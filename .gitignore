@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+out/
+build/
+
+# Generated Prisma Client
+/generated/prisma/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Local SQLite databases
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Logs
+*.log*
+.eslintcache
+
+# Tests and caches
+coverage/
+.vite/
+.turbo/
+*.tsbuildinfo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local editor settings
+.vscode/
+
+# Local AI tool configuration
+.agents/
+.claude/
+.windsurf/

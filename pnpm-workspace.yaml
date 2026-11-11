@@ -1,0 +1,6 @@
+allowBuilds:
+  '@prisma/engines': false
+  better-sqlite3: true
+  electron-winstaller: false
+  esbuild: false
+  prisma: false
