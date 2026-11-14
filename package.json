@@ -25,6 +25,7 @@
     "@electron-toolkit/utils": "^4.0.0",
     "@prisma/adapter-better-sqlite3": "7.10.1",
     "@prisma/client": "7.10.1",
+    "argon2": "^0.45.2",
     "dotenv": "^18.0.10",
     "fastify": "^5.12.8",
     "i18next": "^27.1.1",
