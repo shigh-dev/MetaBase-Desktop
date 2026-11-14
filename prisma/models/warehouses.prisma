@@ -1,0 +1,409 @@
+
+ // prisma/models/warehouses.prisma
+
+enum WarehouseType {
+  MAIN
+  RETAIL_BACKROOM
+  DISTRIBUTION
+  WHOLESALE
+  TRANSIT
+  RETURNS
+  QUARANTINE
+  VIRTUAL
+  OTHER
+}
+
+enum WarehouseStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  CLOSED
+  ARCHIVED
+}
+
+enum StorageLocationType {
+  GENERAL
+  RECEIVING
+  STORAGE
+  PICKING
+  BULK
+  STAGING
+  SHIPPING
+  RETURNS
+  QUARANTINE
+  DAMAGED
+  COLD_STORAGE
+  OTHER
+}
+
+enum StorageLocationStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  ARCHIVED
+}
+
+enum StorageBinType {
+  STANDARD
+  PICK_FACE
+  BULK
+  PALLET
+  SHELF
+  COLD_STORAGE
+  HIGH_VALUE
+  RETURNS
+  DAMAGED
+  OTHER
+}
+
+enum StorageBinStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  QUARANTINE
+  ARCHIVED
+}
+
+model Warehouse {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  code String
+  name String
+  normalizedName String?
+  description String?
+
+  type WarehouseType @default(MAIN)
+  status WarehouseStatus @default(DRAFT)
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowReceiving Boolean @default(true)
+  allowShipping Boolean @default(true)
+  allowTransfers Boolean @default(true)
+  allowReservations Boolean @default(true)
+
+  allowSalesFulfillment Boolean @default(true)
+  allowPurchaseReceiving Boolean @default(true)
+
+  requireLocationTracking Boolean @default(false)
+  requireBinTracking Boolean @default(false)
+
+  allowMixedProducts Boolean @default(true)
+  allowMixedLots Boolean @default(true)
+
+  isQuarantineWarehouse Boolean @default(false)
+  isVirtualWarehouse Boolean @default(false)
+
+  capacityWeightGrams BigInt?
+  capacityVolumeCubicMm BigInt?
+  capacityPalletCount Int?
+
+  addressLine1 String?
+  addressLine2 String?
+  district String?
+  city String?
+  province String?
+  countryCode String?
+
+  latitudeE7 Int?
+  longitudeE7 Int?
+
+  contactPersonName String?
+  contactPhone String?
+  contactEmail String?
+
+  operatingHours Json?
+  operationalSettings Json?
+  operationalSettingsVersion Int @default(1)
+
+  externalReference String?
+  sourceKey String?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  statusReasonCode String?
+
+  activatedAt DateTime?
+  pausedAt DateTime?
+  closedAt DateTime?
+  archivedAt DateTime?
+
+  lastStockCountAt DateTime?
+  lastReconciledAt DateTime?
+  lastActivityAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("WarehouseTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("WarehouseLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("WarehouseBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  storageLocations StorageLocation[] @relation("StorageLocationWarehouse")
+
+  stockMovements StockMovement[] @relation("StockMovementWarehouse")
+  stockBalances StockBalance[] @relation("StockBalanceWarehouse")
+  stockReservations StockReservation[] @relation("StockReservationWarehouse")
+  stockAdjustments StockAdjustment[] @relation("StockAdjustmentWarehouse")
+  stockCounts StockCount[] @relation("StockCountWarehouse")
+
+  stockLots StockLot[] @relation("StockLotWarehouse")
+  serialNumbers SerialNumber[] @relation("SerialNumberWarehouse")
+  stockAllocations StockAllocation[] @relation("StockAllocationWarehouse")
+
+  outgoingStockTransfers StockTransfer[] @relation("StockTransferFromWarehouse")
+  incomingStockTransfers StockTransfer[] @relation("StockTransferToWarehouse")
+
+  stockTransferShipments StockTransferShipment[] @relation("StockTransferShipmentWarehouse")
+  stockTransferReceipts StockTransferReceipt[] @relation("StockTransferReceiptWarehouse")
+
+  receivingPurchaseOrders PurchaseOrder[] @relation("PurchaseOrderReceivingWarehouse")
+  goodsReceipts GoodsReceipt[] @relation("GoodsReceiptWarehouse")
+  purchaseInvoiceLines PurchaseInvoiceLine[] @relation("PurchaseInvoiceLineWarehouse")
+  purchaseReturnLines PurchaseReturnLine[] @relation("PurchaseReturnLineWarehouse")
+
+  fulfillmentSalesOrders SalesOrder[] @relation("SalesOrderFulfillmentWarehouse")
+  deliveryNotes DeliveryNote[] @relation("DeliveryNoteWarehouse")
+  salesInvoiceLines SalesInvoiceLine[] @relation("SalesInvoiceLineWarehouse")
+  salesReturnLines SalesReturnLine[] @relation("SalesReturnLineWarehouse")
+
+  posTerminals PosTerminal[] @relation("PosTerminalDefaultWarehouse")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, code])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, branchId, type])
+  @@index([tenantId, legalEntityId, branchId, isDefault])
+  @@index([tenantId, legalEntityId, branchId, sortOrder])
+  @@index([tenantId, status, name])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, type, status])
+  @@index([tenantId, isQuarantineWarehouse])
+  @@index([tenantId, isVirtualWarehouse])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, lastStockCountAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastActivityAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model StorageLocation {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  warehouseId String
+
+  code String
+  name String
+  normalizedName String?
+  description String?
+
+  type StorageLocationType @default(GENERAL)
+  status StorageLocationStatus @default(ACTIVE)
+
+  floorCode String?
+  zoneCode String?
+  aisleCode String?
+  rackCode String?
+  sectionCode String?
+
+  locationPath String?
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowReceiving Boolean @default(true)
+  allowShipping Boolean @default(true)
+  allowPicking Boolean @default(true)
+  allowPutaway Boolean @default(true)
+  allowReservations Boolean @default(true)
+
+  allowMixedProducts Boolean @default(true)
+  allowMixedLots Boolean @default(true)
+
+  requiresQualityInspection Boolean @default(false)
+  isQuarantineLocation Boolean @default(false)
+
+  capacityWeightGrams BigInt?
+  capacityVolumeCubicMm BigInt?
+  capacityPalletCount Int?
+
+  hasBins Boolean @default(false)
+
+  barcode String?
+  barcodeNormalized String?
+
+  operationalSettings Json?
+  operationalSettingsVersion Int @default(1)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  statusReasonCode String?
+
+  activatedAt DateTime?
+  blockedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  lastStockCountAt DateTime?
+  lastActivityAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  warehouse Warehouse @relation("StorageLocationWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  bins StorageBin[] @relation("StorageBinStorageLocation")
+
+  stockMovements StockMovement[] @relation("StockMovementStorageLocation")
+  stockBalances StockBalance[] @relation("StockBalanceStorageLocation")
+  stockReservations StockReservation[] @relation("StockReservationStorageLocation")
+  stockAdjustments StockAdjustment[] @relation("StockAdjustmentStorageLocation")
+  stockCounts StockCount[] @relation("StockCountStorageLocation")
+  stockCountLines StockCountLine[] @relation("StockCountLineStorageLocation")
+
+  goodsReceiptLines GoodsReceiptLine[] @relation("GoodsReceiptLineStorageLocation")
+
+  serialNumbers SerialNumber[] @relation("SerialNumberStorageLocation")
+  stockAllocations StockAllocation[] @relation("StockAllocationStorageLocation")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, id])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, code])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, barcodeNormalized])
+
+  @@index([tenantId, legalEntityId, branchId, warehouseId, status])
+  @@index([tenantId, legalEntityId, branchId, warehouseId, type])
+  @@index([tenantId, warehouseId, isDefault])
+  @@index([tenantId, warehouseId, zoneCode])
+  @@index([tenantId, warehouseId, aisleCode])
+  @@index([tenantId, warehouseId, rackCode])
+  @@index([tenantId, warehouseId, locationPath])
+  @@index([tenantId, warehouseId, isQuarantineLocation])
+  @@index([tenantId, warehouseId, hasBins])
+  @@index([tenantId, warehouseId, sortOrder])
+  @@index([tenantId, status, lastStockCountAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model StorageBin {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  warehouseId String
+  storageLocationId String
+
+  code String
+  name String?
+  description String?
+
+  type StorageBinType @default(STANDARD)
+  status StorageBinStatus @default(ACTIVE)
+
+  barcode String?
+  barcodeNormalized String?
+
+  positionLabel String?
+  shelfLevel Int?
+  positionIndex Int?
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowPicking Boolean @default(true)
+  allowPutaway Boolean @default(true)
+  allowReservations Boolean @default(true)
+
+  allowMixedProducts Boolean @default(true)
+  allowMixedLots Boolean @default(true)
+
+  requiresQualityInspection Boolean @default(false)
+  isQuarantineBin Boolean @default(false)
+
+  capacityWeightGrams BigInt?
+  capacityVolumeCubicMm BigInt?
+  capacityItemCount BigInt?
+
+  minimumTemperatureMilliCelsius Int?
+  maximumTemperatureMilliCelsius Int?
+
+  operationalSettings Json?
+  operationalSettingsVersion Int @default(1)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  statusReasonCode String?
+
+  activatedAt DateTime?
+  blockedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  lastStockCountAt DateTime?
+  lastActivityAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  storageLocation StorageLocation @relation("StorageBinStorageLocation", fields: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId], references: [tenantId, legalEntityId, branchId, warehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  stockMovements StockMovement[] @relation("StockMovementStorageBin")
+  stockBalances StockBalance[] @relation("StockBalanceStorageBin")
+  stockReservations StockReservation[] @relation("StockReservationStorageBin")
+  stockAdjustments StockAdjustment[] @relation("StockAdjustmentStorageBin")
+  stockCountLines StockCountLine[] @relation("StockCountLineStorageBin")
+
+  goodsReceiptLines GoodsReceiptLine[] @relation("GoodsReceiptLineStorageBin")
+
+  serialNumbers SerialNumber[] @relation("SerialNumberStorageBin")
+  stockAllocations StockAllocation[] @relation("StockAllocationStorageBin")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, storageLocationId, id])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, storageLocationId, code])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, storageLocationId, barcodeNormalized])
+
+  @@index([tenantId, legalEntityId, branchId, warehouseId, storageLocationId, status])
+  @@index([tenantId, warehouseId, storageLocationId, type])
+  @@index([tenantId, warehouseId, storageLocationId, isDefault])
+  @@index([tenantId, warehouseId, storageLocationId, sortOrder])
+  @@index([tenantId, warehouseId, status])
+  @@index([tenantId, warehouseId, type, status])
+  @@index([tenantId, warehouseId, isQuarantineBin])
+  @@index([tenantId, storageLocationId, shelfLevel, positionIndex])
+  @@index([tenantId, status, lastStockCountAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}

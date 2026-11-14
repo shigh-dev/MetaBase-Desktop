@@ -1,0 +1,518 @@
+
+ // prisma/models/pricing.prisma
+
+enum PriceListType {
+  RETAIL
+  WHOLESALE
+  CONTRACT
+  PURCHASE_REFERENCE
+  OTHER
+}
+
+enum PriceListStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+  ARCHIVED
+}
+
+enum PriceListItemStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum BranchPriceStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum PriceChangeType {
+  CREATED
+  PRICE_UPDATED
+  ACTIVATED
+  SUSPENDED
+  SUPERSEDED
+  ARCHIVED
+  CORRECTED
+}
+
+enum PriceChangeSource {
+  PRICE_LIST_ITEM
+  BRANCH_PRICE
+}
+
+enum PriceChangeReason {
+  MANUAL
+  COST_CHANGE
+  MARKET_CHANGE
+  PROMOTION
+  CONTRACT
+  CORRECTION
+  IMPORT
+  OTHER
+}
+
+enum DiscountRuleStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+  ARCHIVED
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum DiscountScope {
+  TENANT
+  LEGAL_ENTITY
+  BRANCH
+}
+
+enum DiscountTarget {
+  ALL_PRODUCTS
+  PRODUCT
+  VARIANT
+}
+
+enum DiscountStackPolicy {
+  EXCLUSIVE
+  STACKABLE
+  BEST_DISCOUNT
+}
+
+model PriceList {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  currencyCode String
+
+  code String
+  name String
+  description String?
+
+  type PriceListType @default(RETAIL)
+  status PriceListStatus @default(DRAFT)
+
+  customerGroupKey String?
+  contractReference String?
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+  taxIncluded Boolean @default(false)
+
+  priority Int @default(0)
+
+  unitPriceScale Int @default(6)
+  roundingMode MoneyRoundingMode @default(HALF_UP)
+
+  effectiveFrom DateTime?
+  effectiveUntil DateTime?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  expiredAt DateTime?
+  archivedAt DateTime?
+
+  statusReasonCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PriceListTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("PriceListLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PriceListCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  items PriceListItem[] @relation("PriceListItemPriceList")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, currencyCode])
+  @@unique([tenantId, code])
+  @@index([tenantId, status, type])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, customerGroupKey])
+  @@index([tenantId, isDefault, status])
+  @@index([tenantId, priority])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model PriceListItem {
+  id String @id @default(uuid())
+  tenantId String
+  priceListId String
+
+  productId String
+  productVariantId String?
+
+  unitId String
+  unitOwnerKey String
+  currencyCode String
+
+  targetKey String
+
+  status PriceListItemStatus @default(DRAFT)
+
+  unitPriceScaled BigInt
+  unitPriceScale Int @default(6)
+
+  compareAtPriceScaled BigInt?
+  minimumAllowedPriceScaled BigInt?
+  maximumAllowedPriceScaled BigInt?
+
+  minimumQuantityScaled BigInt @default(0)
+  quantityScale Int @default(6)
+
+  taxIncluded Boolean @default(false)
+  allowDiscount Boolean @default(true)
+  requiresApprovalBelowMinimum Boolean @default(true)
+
+  priority Int @default(0)
+  sortOrder Int @default(0)
+
+  sourceReference String?
+  internalNotes String?
+
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  supersededAt DateTime?
+  archivedAt DateTime?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  priceList PriceList @relation("PriceListItemPriceList", fields: [tenantId, priceListId, currencyCode], references: [tenantId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+  product Product @relation("PriceListItemProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant? @relation("PriceListItemVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("PriceListItemUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PriceListItemCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  sourceBranchPrices BranchPrice[] @relation("BranchPriceSourceListItem")
+  priceChanges PriceChange[] @relation("PriceChangePriceListItem")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, currencyCode])
+  @@unique([tenantId, priceListId, productId, targetKey, unitOwnerKey, unitId, minimumQuantityScaled, effectiveFrom])
+  @@index([tenantId, priceListId, status])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, priceListId, targetKey])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, productId, unitId])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([tenantId, priceListId, priority])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model BranchPrice {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  productId String
+  productVariantId String?
+
+  unitId String
+  unitOwnerKey String
+  currencyCode String
+
+  sourcePriceListItemId String?
+
+  targetKey String
+
+  status BranchPriceStatus @default(DRAFT)
+
+  unitPriceScaled BigInt
+  unitPriceScale Int @default(6)
+
+  compareAtPriceScaled BigInt?
+  minimumAllowedPriceScaled BigInt?
+  maximumAllowedPriceScaled BigInt?
+
+  minimumQuantityScaled BigInt @default(0)
+  quantityScale Int @default(6)
+
+  taxIncluded Boolean @default(false)
+  allowDiscount Boolean @default(true)
+  requiresApprovalBelowMinimum Boolean @default(true)
+
+  isManualOverride Boolean @default(false)
+  isBranchManaged Boolean @default(true)
+  isPromotional Boolean @default(false)
+
+  priority Int @default(0)
+
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+
+  sourceReference String?
+  changeReasonCode String?
+  internalNotes String?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  supersededAt DateTime?
+  archivedAt DateTime?
+
+  lastSyncedAt DateTime?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("BranchPriceTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("BranchPriceLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("BranchPriceBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("BranchPriceProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant? @relation("BranchPriceVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  unit Unit @relation("BranchPriceUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("BranchPriceCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  sourcePriceListItem PriceListItem? @relation("BranchPriceSourceListItem", fields: [tenantId, sourcePriceListItemId, currencyCode], references: [tenantId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+
+  priceChanges PriceChange[] @relation("PriceChangeBranchPrice")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, currencyCode])
+  @@unique([tenantId, legalEntityId, branchId, id, currencyCode])
+  @@unique([tenantId, legalEntityId, branchId, productId, targetKey, unitOwnerKey, unitId, currencyCode, minimumQuantityScaled, effectiveFrom])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, branchId, productId])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, branchId, currencyCode, status])
+  @@index([tenantId, branchId, targetKey])
+  @@index([tenantId, branchId, isManualOverride])
+  @@index([tenantId, branchId, isPromotional])
+  @@index([tenantId, sourcePriceListItemId])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([tenantId, branchId, lastSyncedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model PriceChange {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  priceListItemId String?
+  branchPriceId String?
+
+  productId String
+  productVariantId String?
+
+  unitId String
+  unitOwnerKey String
+  currencyCode String
+
+  source PriceChangeSource
+  changeType PriceChangeType
+  reason PriceChangeReason @default(MANUAL)
+
+  oldUnitPriceScaled BigInt?
+  newUnitPriceScaled BigInt?
+
+  unitPriceScale Int @default(6)
+
+  oldCompareAtPriceScaled BigInt?
+  newCompareAtPriceScaled BigInt?
+
+  oldMinimumAllowedPriceScaled BigInt?
+  newMinimumAllowedPriceScaled BigInt?
+
+  oldTaxIncluded Boolean?
+  newTaxIncluded Boolean?
+
+  oldStatus String?
+  newStatus String?
+
+  effectiveAt DateTime
+  occurredAt DateTime @default(now())
+
+  actorUserId String?
+  originDeviceId String?
+
+  reasonDetail String?
+  approvalReference String?
+
+  sourceEventId String?
+  sourceReference String?
+  idempotencyKey String?
+
+  aggregateVersion Int?
+  schemaVersion Int @default(1)
+
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation("PriceChangeTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("PriceChangeLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("PriceChangeBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("PriceChangeProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant? @relation("PriceChangeVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  unit Unit @relation("PriceChangeUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PriceChangeCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  priceListItem PriceListItem? @relation("PriceChangePriceListItem", fields: [tenantId, priceListItemId, currencyCode], references: [tenantId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+  branchPrice BranchPrice? @relation("PriceChangeBranchPrice", fields: [tenantId, legalEntityId, branchId, branchPriceId, currencyCode], references: [tenantId, legalEntityId, branchId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, legalEntityId, branchId, occurredAt])
+  @@index([tenantId, productId, occurredAt])
+  @@index([tenantId, productVariantId, occurredAt])
+  @@index([tenantId, priceListItemId, occurredAt])
+  @@index([tenantId, branchPriceId, occurredAt])
+  @@index([tenantId, source, changeType])
+  @@index([tenantId, currencyCode, occurredAt])
+  @@index([tenantId, actorUserId, occurredAt])
+  @@index([tenantId, originDeviceId, occurredAt])
+  @@index([tenantId, sourceEventId])
+  @@index([effectiveAt])
+  @@index([occurredAt])
+}
+
+model DiscountRule {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  productId String?
+  productVariantId String?
+
+  currencyCode String
+
+  code String
+  name String
+  description String?
+
+  scope DiscountScope @default(TENANT)
+  target DiscountTarget @default(ALL_PRODUCTS)
+
+  status DiscountRuleStatus @default(DRAFT)
+  discountType DiscountType
+  stackPolicy DiscountStackPolicy @default(EXCLUSIVE)
+
+  percentageBasisPoints Int?
+  fixedAmountMinor BigInt?
+
+  minimumSubtotalMinor BigInt?
+  maximumDiscountMinor BigInt?
+
+  minimumQuantityScaled BigInt?
+  maximumQuantityScaled BigInt?
+  quantityScale Int @default(6)
+
+  isAutomatic Boolean @default(false)
+  requiresApproval Boolean @default(false)
+  isCouponRequired Boolean @default(false)
+
+  couponCode String?
+  customerGroupKey String?
+
+  appliesBeforeTax Boolean @default(true)
+  allowOnSaleItems Boolean @default(true)
+  allowWithManualDiscount Boolean @default(false)
+
+  priority Int @default(0)
+
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  expiredAt DateTime?
+  archivedAt DateTime?
+
+  statusReasonCode String?
+  approvalReference String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("DiscountRuleTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("DiscountRuleLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("DiscountRuleBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product? @relation("DiscountRuleProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant? @relation("DiscountRuleVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("DiscountRuleCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, scope, status])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, target, status])
+  @@index([tenantId, discountType, status])
+  @@index([tenantId, priority])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([tenantId, customerGroupKey])
+  @@index([tenantId, couponCode])
+  @@index([tenantId, isAutomatic, status])
+  @@index([tenantId, requiresApproval])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}

@@ -1,0 +1,226 @@
+
+ // prisma/models/access.prisma
+
+enum RoleKind {
+  GLOBAL_TEMPLATE
+  TENANT
+}
+
+enum RoleStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum PermissionStatus {
+  ACTIVE
+  DEPRECATED
+  DISABLED
+}
+
+enum PermissionRiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum PermissionScope {
+  TENANT
+  LEGAL_ENTITY
+  BRANCH
+  ANY
+}
+
+enum RolePermissionStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum RoleAssignmentScope {
+  TENANT
+  LEGAL_ENTITY
+  BRANCH
+}
+
+enum RoleAssignmentStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+model Role {
+  id String @id @default(uuid())
+  tenantId String?
+  sourceTemplateRoleId String?
+
+  ownerKey String
+  code String
+  name String
+  description String?
+
+  kind RoleKind @default(TENANT)
+  status RoleStatus @default(DRAFT)
+
+  isSystemProtected Boolean @default(false)
+  isAssignable Boolean @default(true)
+  isDefault Boolean @default(false)
+
+  templateVersion Int @default(1)
+  version Int @default(1)
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant? @relation("RoleTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sourceTemplateRole Role? @relation("RoleTemplateSource", fields: [sourceTemplateRoleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  derivedRoles Role[] @relation("RoleTemplateSource")
+
+  rolePermissions RolePermission[] @relation("RolePermissionRole")
+  roleAssignments RoleAssignment[] @relation("RoleAssignmentRole")
+  approvalSteps ApprovalStep[] @relation("ApprovalStepApproverRole")
+  @@unique([ownerKey, id])
+  @@unique([ownerKey, code])
+  @@index([tenantId, status])
+  @@index([tenantId, kind, status])
+  @@index([ownerKey, isDefault])
+  @@index([sourceTemplateRoleId])
+  @@index([status, isAssignable])
+  @@index([createdAt])
+  @@index([archivedAt])
+}
+
+model Permission {
+  id String @id @default(uuid())
+
+  code String @unique
+  module String
+  resource String
+  action String
+  description String?
+
+  status PermissionStatus @default(ACTIVE)
+  riskLevel PermissionRiskLevel @default(MEDIUM)
+  allowedScope PermissionScope @default(ANY)
+
+  isSystemManaged Boolean @default(true)
+  canUseOffline Boolean @default(false)
+  requiresFreshAuthentication Boolean @default(false)
+  requiresOnlineApproval Boolean @default(false)
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deprecatedAt DateTime?
+  disabledAt DateTime?
+
+  rolePermissions RolePermission[] @relation("RolePermissionPermission")
+
+  @@index([module, resource, action])
+  @@index([status, module])
+  @@index([riskLevel, status])
+  @@index([allowedScope, status])
+  @@index([canUseOffline, status])
+  @@index([requiresOnlineApproval, status])
+}
+
+model RolePermission {
+  id String @id @default(uuid())
+
+  roleOwnerKey String
+  roleId String
+  permissionId String
+
+  status RolePermissionStatus @default(ACTIVE)
+
+  validFrom DateTime @default(now())
+  validUntil DateTime?
+
+  grantedAt DateTime @default(now())
+  suspendedAt DateTime?
+  revokedAt DateTime?
+
+  reason String?
+  revocationReason String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  role Role @relation("RolePermissionRole", fields: [roleOwnerKey, roleId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  permission Permission @relation("RolePermissionPermission", fields: [permissionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([roleOwnerKey, roleId, permissionId])
+  @@index([roleOwnerKey, status])
+  @@index([roleId, status])
+  @@index([permissionId, status])
+  @@index([status, validFrom])
+  @@index([status, validUntil])
+  @@index([revokedAt])
+}
+
+model RoleAssignment {
+  id String @id @default(uuid())
+
+  tenantId String
+  membershipId String
+  roleId String
+
+  legalEntityId String?
+  branchId String?
+
+  scope RoleAssignmentScope
+  targetKey String
+
+  status RoleAssignmentStatus @default(ACTIVE)
+
+  validFrom DateTime @default(now())
+  validUntil DateTime?
+
+  grantedById String?
+  revokedById String?
+
+  grantReason String?
+  suspensionReason String?
+  revocationReason String?
+
+  grantedAt DateTime @default(now())
+  suspendedAt DateTime?
+  revokedAt DateTime?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("RoleAssignmentTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  membership UserMembership @relation("RoleAssignmentUserMembership", fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  role Role @relation("RoleAssignmentRole", fields: [tenantId, roleId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("RoleAssignmentLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("RoleAssignmentBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  grantedBy User? @relation("RoleAssignmentGrantedByUser", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revokedBy User? @relation("RoleAssignmentRevokedByUser", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, membershipId, roleId, targetKey])
+  @@index([tenantId, membershipId, status])
+  @@index([tenantId, roleId, status])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, scope, status])
+  @@index([status, validFrom])
+  @@index([status, validUntil])
+  @@index([grantedById])
+  @@index([revokedById])
+  @@index([revokedAt])
+}

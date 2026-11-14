@@ -1,0 +1,434 @@
+
+ // prisma/models/parties.prisma
+
+enum PartyType {
+  PERSON
+  ORGANIZATION
+}
+
+enum PartyStatus {
+  DRAFT
+  ACTIVE
+  ON_HOLD
+  BLOCKED
+  INACTIVE
+  MERGED
+  ARCHIVED
+}
+
+enum PartyVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum PartyPrivacyLevel {
+  TENANT
+  RESTRICTED
+  CONFIDENTIAL
+}
+
+enum PartyContactType {
+  EMAIL
+  PHONE
+  MOBILE
+  WHATSAPP
+  TELEGRAM
+  FAX
+  WEBSITE
+  OTHER
+}
+
+enum PartyContactStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum PartyContactVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REVOKED
+}
+
+enum PartyAddressType {
+  REGISTERED
+  HOME
+  OFFICE
+  BILLING
+  SHIPPING
+  DELIVERY
+  PICKUP
+  WAREHOUSE
+  OTHER
+}
+
+enum PartyAddressStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum PartyRoleType {
+  CUSTOMER
+  SUPPLIER
+}
+
+enum PartyRoleStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+  ARCHIVED
+}
+
+enum PartyRelationshipType {
+  PARENT_ORGANIZATION
+  SUBSIDIARY
+  AFFILIATE
+  GROUP_MEMBER
+  GUARANTOR
+  GUARANTEED_BY
+  REPRESENTATIVE
+  REPRESENTED_BY
+  REFERRAL
+  RELATED_PARTY
+  OTHER
+}
+
+enum PartyRelationshipStatus {
+  ACTIVE
+  SUSPENDED
+  ENDED
+  REVOKED
+}
+
+model Party {
+  id String @id @default(uuid())
+  tenantId String
+
+  code String
+  type PartyType
+  status PartyStatus @default(DRAFT)
+  verificationStatus PartyVerificationStatus @default(UNVERIFIED)
+  privacyLevel PartyPrivacyLevel @default(TENANT)
+
+  displayName String
+  normalizedName String
+  legalName String?
+  tradingName String?
+  shortName String?
+
+  firstName String?
+  middleName String?
+  lastName String?
+  preferredName String?
+
+  organizationRegistrationNumber String?
+  taxIdentificationNumber String?
+  organizationType String?
+
+  countryCode String?
+  preferredLocale String?
+  preferredCurrencyCode String?
+
+  description String?
+  internalNotes String?
+  tags Json?
+
+  isSensitive Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  externalReference String?
+  sourceKey String?
+
+  mergedIntoPartyId String?
+  mergeReasonCode String?
+  mergedAt DateTime?
+
+  verificationReference String?
+  verifiedAt DateTime?
+  verificationExpiresAt DateTime?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  blockedAt DateTime?
+  archivedAt DateTime?
+
+  tenant Tenant @relation("PartyTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  mergedIntoParty Party? @relation("PartyMerge", fields: [tenantId, mergedIntoPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  mergedParties Party[] @relation("PartyMerge")
+
+  contacts PartyContact[] @relation("PartyContactParty")
+  addresses PartyAddress[] @relation("PartyAddressParty")
+  roles PartyRole[] @relation("PartyRoleParty")
+
+  outgoingRelationships PartyRelationship[] @relation("PartyRelationshipSource")
+  incomingRelationships PartyRelationship[] @relation("PartyRelationshipTarget")
+
+  accounts PartyAccount[] @relation("PartyAccountParty")
+  creditTerms PartyCreditTerm[] @relation("PartyCreditTermParty")
+
+  salesOrders SalesOrder[] @relation("SalesOrderCustomerParty")
+  salesInvoices SalesInvoice[] @relation("SalesInvoiceCustomerParty")
+  salesReturns SalesReturn[] @relation("SalesReturnCustomerParty")
+  deliveryNotes DeliveryNote[] @relation("DeliveryNoteCustomerParty")
+
+  purchaseOrders PurchaseOrder[] @relation("PurchaseOrderSupplierParty")
+  purchaseInvoices PurchaseInvoice[] @relation("PurchaseInvoiceSupplierParty")
+  purchaseReturns PurchaseReturn[] @relation("PurchaseReturnSupplierParty")
+
+  payments Payment[] @relation("PaymentParty")
+  refunds Refund[] @relation("RefundParty")
+  expenses Expense[] @relation("ExpenseParty")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, type, status])
+  @@index([tenantId, status, displayName])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, verificationStatus])
+  @@index([tenantId, privacyLevel, status])
+  @@index([tenantId, organizationRegistrationNumber])
+  @@index([tenantId, taxIdentificationNumber])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, mergedIntoPartyId])
+  @@index([tenantId, isSensitive])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, updatedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model PartyContact {
+  id String @id @default(uuid())
+  tenantId String
+  partyId String
+
+  contactType PartyContactType
+  status PartyContactStatus @default(ACTIVE)
+  verificationStatus PartyContactVerificationStatus @default(UNVERIFIED)
+
+  label String?
+  value String
+  normalizedValue String?
+
+  contactPersonName String?
+  department String?
+  extensionNumber String?
+
+  isPrimary Boolean @default(false)
+  isPreferred Boolean @default(false)
+  isBillingContact Boolean @default(false)
+  isSalesContact Boolean @default(false)
+  isPurchasingContact Boolean @default(false)
+
+  privacyLevel PartyPrivacyLevel @default(TENANT)
+
+  verificationRequestedAt DateTime?
+  verificationExpiresAt DateTime?
+  verifiedAt DateTime?
+  verificationRevokedAt DateTime?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  party Party @relation("PartyContactParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, partyId, contactType, normalizedValue])
+  @@index([tenantId, partyId, status])
+  @@index([tenantId, partyId, contactType])
+  @@index([tenantId, partyId, isPrimary])
+  @@index([tenantId, partyId, isPreferred])
+  @@index([tenantId, contactType, normalizedValue])
+  @@index([tenantId, verificationStatus])
+  @@index([tenantId, privacyLevel])
+  @@index([verificationExpiresAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([archivedAt])
+}
+
+model PartyAddress {
+  id String @id @default(uuid())
+  tenantId String
+  partyId String
+
+  addressType PartyAddressType @default(OTHER)
+  status PartyAddressStatus @default(ACTIVE)
+
+  label String?
+
+  recipientName String?
+  organizationName String?
+  contactPersonName String?
+  contactPhone String?
+
+  addressLine1 String
+  addressLine2 String?
+  landmark String?
+
+  district String?
+  city String?
+  province String?
+  stateOrRegion String?
+  postalCode String?
+  countryCode String @default("AF")
+
+  latitudeE7 Int?
+  longitudeE7 Int?
+
+  deliveryInstructions String?
+  internalNotes String?
+
+  isPrimary Boolean @default(false)
+  isDefaultBilling Boolean @default(false)
+  isDefaultShipping Boolean @default(false)
+  isVerified Boolean @default(false)
+
+  privacyLevel PartyPrivacyLevel @default(TENANT)
+
+  verifiedAt DateTime?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  party Party @relation("PartyAddressParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, partyId, status])
+  @@index([tenantId, partyId, addressType])
+  @@index([tenantId, partyId, isPrimary])
+  @@index([tenantId, partyId, isDefaultBilling])
+  @@index([tenantId, partyId, isDefaultShipping])
+  @@index([tenantId, countryCode, province, city])
+  @@index([tenantId, privacyLevel])
+  @@index([tenantId, partyId, sortOrder])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([archivedAt])
+}
+
+model PartyRole {
+  id String @id @default(uuid())
+  tenantId String
+  partyId String
+
+  roleType PartyRoleType
+  status PartyRoleStatus @default(ACTIVE)
+
+  roleCode String?
+  description String?
+  internalNotes String?
+
+  isPreferred Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  activatedAt DateTime @default(now())
+  suspendedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  statusReasonCode String?
+
+  createdById String?
+  updatedById String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  party Party @relation("PartyRoleParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, partyId, roleType])
+  @@index([tenantId, roleType, status])
+  @@index([tenantId, partyId, status])
+  @@index([tenantId, roleType, isPreferred])
+  @@index([tenantId, roleCode])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([archivedAt])
+}
+
+model PartyRelationship {
+  id String @id @default(uuid())
+  tenantId String
+
+  sourcePartyId String
+  targetPartyId String
+
+  relationshipType PartyRelationshipType
+  status PartyRelationshipStatus @default(ACTIVE)
+
+  relationshipCode String?
+  description String?
+  internalNotes String?
+
+  validFrom DateTime @default(now())
+  validUntil DateTime?
+
+  isVerified Boolean @default(false)
+  verifiedAt DateTime?
+
+  sourceReference String?
+  supportingDocumentReference String?
+
+  createdById String?
+  updatedById String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  suspendedAt DateTime?
+  endedAt DateTime?
+  revokedAt DateTime?
+
+  sourceParty Party @relation("PartyRelationshipSource", fields: [tenantId, sourcePartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  targetParty Party @relation("PartyRelationshipTarget", fields: [tenantId, targetPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, sourcePartyId, targetPartyId, relationshipType])
+  @@index([tenantId, sourcePartyId, status])
+  @@index([tenantId, targetPartyId, status])
+  @@index([tenantId, relationshipType, status])
+  @@index([tenantId, sourcePartyId, relationshipType])
+  @@index([tenantId, targetPartyId, relationshipType])
+  @@index([tenantId, validFrom])
+  @@index([tenantId, validUntil])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([endedAt])
+  @@index([revokedAt])
+}

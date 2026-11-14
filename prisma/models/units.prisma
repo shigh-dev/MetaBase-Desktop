@@ -1,0 +1,304 @@
+
+ // prisma/models/units.prisma
+
+enum UnitStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum UnitDimension {
+  COUNT
+  MASS
+  LENGTH
+  AREA
+  VOLUME
+  TIME
+  OTHER
+}
+
+enum UnitSystem {
+  METRIC
+  IMPERIAL
+  CUSTOM
+}
+
+enum ProductUnitStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum UnitConversionStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum UnitConversionSource {
+  MANUAL
+  STANDARD
+  IMPORT
+  INTEGRATION
+  SYSTEM
+}
+
+model Unit {
+  id String @id @default(uuid())
+  tenantId String?
+
+  ownerKey String
+  code String
+  name String
+  pluralName String?
+  shortName String?
+  symbol String?
+  description String?
+
+  dimension UnitDimension
+  system UnitSystem @default(CUSTOM)
+  status UnitStatus @default(ACTIVE)
+
+  isStandard Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+  allowsFractionalQuantity Boolean @default(true)
+
+  quantityScale Int @default(6)
+  defaultQuantityStepScaled BigInt?
+
+  isoCode String?
+  standardReference String?
+  normalizedName String?
+
+  localization Json?
+  displaySettings Json?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  activatedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant? @relation("UnitTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  productsAsBaseUnit Product[] @relation("ProductBaseUnit")
+  productUnits ProductUnit[] @relation("ProductUnitUnit")
+
+  conversionsFrom UnitConversion[] @relation("UnitConversionFromUnit")
+  conversionsTo UnitConversion[] @relation("UnitConversionToUnit")
+
+  priceListItems PriceListItem[] @relation("PriceListItemUnit")
+  branchPrices BranchPrice[] @relation("BranchPriceUnit")
+  priceChanges PriceChange[] @relation("PriceChangeUnit")
+
+  stockMovements StockMovement[] @relation("StockMovementUnit")
+  stockBalances StockBalance[] @relation("StockBalanceUnit")
+  stockReservations StockReservation[] @relation("StockReservationUnit")
+  stockAdjustmentUnits StockAdjustment[] @relation("StockAdjustmentUnit")
+  stockCountLines StockCountLine[] @relation("StockCountLineUnit")
+  stockLots StockLot[] @relation("StockLotUnit")
+  stockAllocations StockAllocation[] @relation("StockAllocationUnit")
+
+  stockTransferLines StockTransferLine[] @relation("StockTransferLineUnit")
+
+  purchaseOrderLines PurchaseOrderLine[] @relation("PurchaseOrderLineUnit")
+  goodsReceiptLines GoodsReceiptLine[] @relation("GoodsReceiptLineUnit")
+  purchaseInvoiceLines PurchaseInvoiceLine[] @relation("PurchaseInvoiceLineUnit")
+  purchaseReturnLines PurchaseReturnLine[] @relation("PurchaseReturnLineUnit")
+
+  salesOrderLines SalesOrderLine[] @relation("SalesOrderLineUnit")
+  deliveryNoteLines DeliveryNoteLine[] @relation("DeliveryNoteLineUnit")
+  salesInvoiceLines SalesInvoiceLine[] @relation("SalesInvoiceLineUnit")
+  salesReturnLines SalesReturnLine[] @relation("SalesReturnLineUnit")
+
+  expenseLines ExpenseLine[] @relation("ExpenseLineUnit")
+
+  @@unique([ownerKey, id])
+  @@unique([ownerKey, code])
+  @@index([tenantId, status])
+  @@index([tenantId, dimension, status])
+  @@index([ownerKey, status, name])
+  @@index([ownerKey, normalizedName])
+  @@index([dimension, system, status])
+  @@index([isStandard, status])
+  @@index([isoCode])
+  @@index([sortOrder])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model ProductUnit {
+  id String @id @default(uuid())
+  tenantId String
+  productId String
+  productVariantId String?
+
+  unitId String
+  unitOwnerKey String
+
+  targetKey String
+  code String?
+
+  status ProductUnitStatus @default(ACTIVE)
+
+  displayName String?
+  shortName String?
+  description String?
+
+  isBaseUnit Boolean @default(false)
+  isStockUnit Boolean @default(false)
+  isSalesUnit Boolean @default(true)
+  isPurchaseUnit Boolean @default(true)
+
+  isDefaultSalesUnit Boolean @default(false)
+  isDefaultPurchaseUnit Boolean @default(false)
+  isDefaultStockUnit Boolean @default(false)
+
+  allowFractionalQuantity Boolean @default(false)
+
+  quantityScale Int @default(6)
+  quantityStepScaled BigInt?
+  minimumSaleQuantityScaled BigInt?
+  maximumSaleQuantityScaled BigInt?
+  minimumPurchaseQuantityScaled BigInt?
+  maximumPurchaseQuantityScaled BigInt?
+
+  packagingLabel String?
+  packagingCode String?
+  unitsPerPackageNumerator BigInt?
+  unitsPerPackageDenominator BigInt?
+
+  weightGrams BigInt?
+  lengthMm Int?
+  widthMm Int?
+  heightMm Int?
+
+  barcodeRequired Boolean @default(false)
+  priceOverrideAllowed Boolean @default(true)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product Product @relation("ProductUnitProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant? @relation("ProductUnitVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("ProductUnitUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, id])
+  @@unique([tenantId, productId, targetKey, unitOwnerKey, unitId])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, productId, targetKey])
+  @@index([tenantId, productId, isBaseUnit])
+  @@index([tenantId, productId, isStockUnit])
+  @@index([tenantId, productId, isSalesUnit])
+  @@index([tenantId, productId, isPurchaseUnit])
+  @@index([tenantId, productId, isDefaultSalesUnit])
+  @@index([tenantId, productId, isDefaultPurchaseUnit])
+  @@index([tenantId, productId, isDefaultStockUnit])
+  @@index([unitOwnerKey, unitId])
+  @@index([tenantId, status, updatedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model UnitConversion {
+  id String @id @default(uuid())
+  tenantId String
+  productId String
+
+  fromUnitId String
+  fromUnitOwnerKey String
+
+  toUnitId String
+  toUnitOwnerKey String
+
+  scopeKey String @default("PRODUCT")
+  conversionCode String?
+
+  numerator BigInt
+  denominator BigInt
+
+  status UnitConversionStatus @default(DRAFT)
+  source UnitConversionSource @default(MANUAL)
+
+  isSystemProtected Boolean @default(false)
+  isExact Boolean @default(true)
+
+  roundingMode MoneyRoundingMode @default(HALF_UP)
+  resultQuantityScale Int @default(6)
+
+  description String?
+  sourceReference String?
+
+  effectiveFrom DateTime @default(now())
+  effectiveUntil DateTime?
+
+  approvedById String?
+  approvedAt DateTime?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  supersededAt DateTime?
+  archivedAt DateTime?
+
+  statusReasonCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("UnitConversionTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  product Product @relation("UnitConversionProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  fromUnit Unit @relation("UnitConversionFromUnit", fields: [fromUnitOwnerKey, fromUnitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  toUnit Unit @relation("UnitConversionToUnit", fields: [toUnitOwnerKey, toUnitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, scopeKey, fromUnitOwnerKey, fromUnitId, toUnitOwnerKey, toUnitId, effectiveFrom])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, productId, scopeKey, status])
+  @@index([tenantId, productId, fromUnitId, status])
+  @@index([tenantId, productId, toUnitId, status])
+  @@index([fromUnitOwnerKey, fromUnitId])
+  @@index([toUnitOwnerKey, toUnitId])
+  @@index([tenantId, productId, conversionCode])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([tenantId, source, status])
+  @@index([approvedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}

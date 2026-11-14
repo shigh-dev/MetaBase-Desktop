@@ -1,0 +1,508 @@
+
+ // prisma/models/settings.prisma
+
+enum CurrencyStatus {
+  ACTIVE
+  INACTIVE
+  HISTORICAL
+}
+
+enum ExchangeRateStatus {
+  DRAFT
+  APPROVED
+  SUPERSEDED
+  REVOKED
+}
+
+enum ExchangeRateSourceType {
+  MANUAL
+  BANK
+  CENTRAL_BANK
+  PROVIDER
+  CONTRACT
+  OTHER
+}
+
+enum MoneyRoundingMode {
+  HALF_UP
+  HALF_EVEN
+  DOWN
+  UP
+  TOWARD_ZERO
+}
+
+enum InventoryValuationMethod {
+  WEIGHTED_AVERAGE
+  FIFO
+  SPECIFIC_IDENTIFICATION
+}
+
+enum DocumentSequenceStatus {
+  ACTIVE
+  PAUSED
+  CLOSED
+}
+
+enum DocumentSequenceResetPolicy {
+  NEVER
+  FISCAL_YEAR
+  CALENDAR_YEAR
+  MONTHLY
+}
+
+enum DocumentType {
+  SALES_INVOICE
+  SALES_RETURN
+  SALES_ORDER
+  PURCHASE_INVOICE
+  PURCHASE_RETURN
+  PURCHASE_ORDER
+  GOODS_RECEIPT
+  DELIVERY_NOTE
+  PAYMENT_RECEIPT
+  PAYMENT_VOUCHER
+  EXPENSE
+  STOCK_TRANSFER
+  STOCK_ADJUSTMENT
+  STOCK_COUNT
+  JOURNAL_ENTRY
+  OTHER
+}
+
+enum FiscalYearStatus {
+  DRAFT
+  OPEN
+  CLOSING
+  CLOSED
+  LOCKED
+}
+
+enum FiscalCalendarType {
+  GREGORIAN
+  JALALI
+}
+
+model TenantSettings {
+  id String @id @default(uuid())
+  tenantId String @unique
+  defaultCurrencyCode String @default("AFN")
+
+  defaultLocale String @default("fa-AF")
+  defaultTimeZone String @default("Asia/Kabul")
+  defaultCountryCode String @default("AF")
+
+  supportedLocales Json?
+  localeSettingsSchemaVersion Int @default(1)
+
+  allowMultiLegalEntity Boolean @default(true)
+  allowMultiBranch Boolean @default(true)
+  allowCrossBranchReporting Boolean @default(true)
+
+  requireMfaForAdministrators Boolean @default(false)
+  requireDeviceApproval Boolean @default(true)
+  allowOfflineOperation Boolean @default(true)
+  allowPublicProfileDirectory Boolean @default(false)
+  allowExternalConnections Boolean @default(false)
+
+  offlineAuthorizationMaxAgeHours Int?
+  deviceInvitationExpiryMinutes Int @default(60)
+  sessionAbsoluteMaxAgeHours Int?
+
+  mediaRetentionDays Int?
+  auditRetentionDays Int?
+  inactiveSessionRetentionDays Int?
+
+  securityPolicy Json?
+  syncPolicy Json?
+  retentionPolicy Json?
+  featureSettings Json?
+
+  securityPolicyVersion Int @default(1)
+  syncPolicyVersion Int @default(1)
+  retentionPolicyVersion Int @default(1)
+  featureSettingsVersion Int @default(1)
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("TenantSettingsTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  defaultCurrency Currency @relation("TenantSettingsDefaultCurrency", fields: [defaultCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([defaultCurrencyCode])
+  @@index([updatedAt])
+}
+
+model LegalEntitySettings {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+
+  functionalCurrencyCode String @default("AFN")
+  defaultCurrencyCode String @default("AFN")
+
+  defaultLocale String @default("fa-AF")
+  defaultTimeZone String @default("Asia/Kabul")
+
+  fiscalCalendarType FiscalCalendarType @default(GREGORIAN)
+  fiscalYearStartMonth Int @default(1)
+  fiscalYearStartDay Int @default(1)
+
+  quantityScale Int @default(6)
+  unitPriceScale Int @default(6)
+
+  moneyRoundingMode MoneyRoundingMode @default(HALF_UP)
+  taxRoundingMode MoneyRoundingMode @default(HALF_UP)
+
+  inventoryValuationMethod InventoryValuationMethod @default(WEIGHTED_AVERAGE)
+
+  allowNegativeStock Boolean @default(false)
+  allowCrossBranchTransfers Boolean @default(true)
+  allowBackdatedPosting Boolean @default(false)
+  requireApprovalForReturns Boolean @default(false)
+  requireApprovalForStockAdjustments Boolean @default(true)
+
+  allowMultiCurrencyInvoices Boolean @default(true)
+  allowPartialPayments Boolean @default(true)
+  allowOverpayments Boolean @default(false)
+  allowAutomaticCurrencyConversion Boolean @default(false)
+
+  requireBalancedJournalEntries Boolean @default(true)
+  requireOpenAccountingPeriod Boolean @default(true)
+  requireStockMovementForTrackedProducts Boolean @default(true)
+
+  defaultInvoiceNumberWidth Int @default(6)
+  requireBranchCodeInDocumentNumber Boolean @default(true)
+  requireIssuerCodeInOfflineDocumentNumber Boolean @default(true)
+
+  taxSettings Json?
+  accountingSettings Json?
+  inventorySettings Json?
+  documentSettings Json?
+
+  taxSettingsVersion Int @default(1)
+  accountingSettingsVersion Int @default(1)
+  inventorySettingsVersion Int @default(1)
+  documentSettingsVersion Int @default(1)
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("LegalEntitySettingsTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("LegalEntitySettingsLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  functionalCurrency Currency @relation("LegalEntitySettingsFunctionalCurrency", fields: [functionalCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  defaultCurrency Currency @relation("LegalEntitySettingsDefaultCurrency", fields: [defaultCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, legalEntityId])
+  @@index([tenantId, functionalCurrencyCode])
+  @@index([tenantId, defaultCurrencyCode])
+  @@index([updatedAt])
+}
+
+model BranchSettings {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  defaultCurrencyCode String?
+  defaultLocale String?
+  defaultTimeZone String?
+
+  allowOfflineSales Boolean @default(true)
+  allowOfflinePurchases Boolean @default(true)
+  allowOfflinePayments Boolean @default(true)
+  allowOfflineStockMovements Boolean @default(true)
+
+  allowBranchPriceOverride Boolean @default(true)
+  requireManagerForPriceOverride Boolean @default(false)
+  requireManagerForDiscount Boolean @default(false)
+  requireManagerForReturns Boolean @default(false)
+
+  allowNegativeStockOverride Boolean @default(false)
+  requireStockAvailabilityCheck Boolean @default(true)
+
+  requireOpenPosSession Boolean @default(true)
+  requireCashDrawerReconciliation Boolean @default(true)
+  allowMultiplePosTerminals Boolean @default(true)
+
+  allowPartialDelivery Boolean @default(true)
+  allowPartialGoodsReceipt Boolean @default(true)
+
+  autoPrintSalesReceipt Boolean @default(false)
+  autoPrintPurchaseReceipt Boolean @default(false)
+
+  businessDayCutoverMinutes Int @default(0)
+  offlineGracePeriodMinutes Int?
+
+  receiptSettings Json?
+  posSettings Json?
+  inventorySettings Json?
+  notificationSettings Json?
+  dashboardSettings Json?
+
+  receiptSettingsVersion Int @default(1)
+  posSettingsVersion Int @default(1)
+  inventorySettingsVersion Int @default(1)
+  notificationSettingsVersion Int @default(1)
+  dashboardSettingsVersion Int @default(1)
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("BranchSettingsTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("BranchSettingsLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("BranchSettingsBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  defaultCurrency Currency? @relation("BranchSettingsDefaultCurrency", fields: [defaultCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, legalEntityId, branchId])
+  @@index([tenantId, defaultCurrencyCode])
+  @@index([updatedAt])
+}
+
+model Currency {
+  id String @id @default(uuid())
+
+  code String @unique
+  numericCode String?
+
+  name String
+  nativeName String?
+  symbol String?
+  narrowSymbol String?
+
+  minorUnits Int @default(2)
+
+  status CurrencyStatus @default(ACTIVE)
+  isIso4217 Boolean @default(true)
+  isCustom Boolean @default(false)
+
+  description String?
+
+  introducedAt DateTime?
+  retiredAt DateTime?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  defaultTenantSettings TenantSettings[] @relation("TenantSettingsDefaultCurrency")
+  functionalLegalEntitySettings LegalEntitySettings[] @relation("LegalEntitySettingsFunctionalCurrency")
+  defaultLegalEntitySettings LegalEntitySettings[] @relation("LegalEntitySettingsDefaultCurrency")
+  defaultBranchSettings BranchSettings[] @relation("BranchSettingsDefaultCurrency")
+
+  baseExchangeRates ExchangeRate[] @relation("ExchangeRateBaseCurrency")
+  quoteExchangeRates ExchangeRate[] @relation("ExchangeRateQuoteCurrency")
+
+  partyAccounts PartyAccount[] @relation("PartyAccountCurrency")
+  partyCreditTerms PartyCreditTerm[] @relation("PartyCreditTermCurrency")
+  partyBalanceSnapshots PartyBalanceSnapshot[] @relation("PartyBalanceSnapshotCurrency")
+  partyStatementSnapshots PartyStatementSnapshot[] @relation("PartyStatementSnapshotCurrency")
+
+  priceLists PriceList[] @relation("PriceListCurrency")
+  priceListItems PriceListItem[] @relation("PriceListItemCurrency")
+  branchPrices BranchPrice[] @relation("BranchPriceCurrency")
+  priceChanges PriceChange[] @relation("PriceChangeCurrency")
+  discountRules DiscountRule[] @relation("DiscountRuleCurrency")
+
+  purchaseOrderLines PurchaseOrderLine[] @relation("PurchaseOrderLineCurrency")
+  purchaseInvoiceLines PurchaseInvoiceLine[] @relation("PurchaseInvoiceLineCurrency")
+  purchaseReturnLines PurchaseReturnLine[] @relation("PurchaseReturnLineCurrency")
+  goodsReceiptLines GoodsReceiptLine[] @relation("GoodsReceiptLineCurrency")
+
+  salesOrderLines SalesOrderLine[] @relation("SalesOrderLineCurrency")
+  salesInvoiceLines SalesInvoiceLine[] @relation("SalesInvoiceLineCurrency")
+  salesInvoiceCurrencyTotals SalesInvoiceCurrencyTotal[] @relation("SalesInvoiceCurrencyTotalCurrency")
+  salesReturnLines SalesReturnLine[] @relation("SalesReturnLineCurrency")
+
+  payments Payment[] @relation("PaymentCurrency")
+  paymentAllocations PaymentAllocation[] @relation("PaymentAllocationCurrency")
+  refunds Refund[] @relation("RefundCurrency")
+  bankAccounts BankAccount[] @relation("BankAccountCurrency")
+
+  ledgerAccounts LedgerAccount[] @relation("LedgerAccountCurrency")
+
+  baseAccountingPeriods AccountingPeriod[] @relation("AccountingPeriodBaseCurrency")
+  baseJournalEntries JournalEntry[] @relation("JournalEntryBaseCurrency")
+
+  transactionJournalLines JournalLine[] @relation("JournalLineCurrency")
+
+  expenses Expense[] @relation("ExpensePrimaryCurrency")
+  expenseLines ExpenseLine[] @relation("ExpenseLineCurrency")
+
+  approvalSteps ApprovalStep[] @relation("ApprovalStepCurrency")
+  savedReports SavedReport[] @relation("SavedReportDefaultCurrency")
+
+  cashDrawerMovements CashDrawerMovement[] @relation("CashDrawerMovementCurrency")
+  posSessionCloses PosSessionClose[] @relation("PosSessionCloseCurrency")
+
+  @@index([status, code])
+  @@index([numericCode])
+  @@index([isIso4217, status])
+  @@index([isCustom, status])
+  @@index([retiredAt])
+}
+
+model ExchangeRate {
+  id String @id @default(uuid())
+
+  tenantId String
+  legalEntityId String
+
+  baseCurrencyCode String
+  quoteCurrencyCode String
+
+  sourceKey String
+  sourceName String?
+  sourceReference String?
+  sourceType ExchangeRateSourceType @default(MANUAL)
+
+  rateNumerator BigInt
+  rateDenominator BigInt
+
+  status ExchangeRateStatus @default(DRAFT)
+
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+
+  observedAt DateTime?
+  approvedAt DateTime?
+  supersededAt DateTime?
+  revokedAt DateTime?
+
+  approvalReference String?
+  revocationReasonCode String?
+
+  description String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("ExchangeRateTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("ExchangeRateLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  baseCurrency Currency @relation("ExchangeRateBaseCurrency", fields: [baseCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  quoteCurrency Currency @relation("ExchangeRateQuoteCurrency", fields: [quoteCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, legalEntityId, baseCurrencyCode, quoteCurrencyCode, effectiveFrom, sourceKey])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, baseCurrencyCode, quoteCurrencyCode, effectiveFrom])
+  @@index([tenantId, legalEntityId, sourceKey])
+  @@index([status, effectiveFrom])
+  @@index([status, effectiveUntil])
+  @@index([approvedAt])
+  @@index([revokedAt])
+}
+
+model DocumentSequence {
+  id String @id @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String
+  fiscalYearId String?
+
+  documentType DocumentType
+
+  seriesKey String
+  periodKey String @default("ALL")
+  issuerKey String
+
+  prefix String
+  suffix String @default("")
+  separator String @default("-")
+
+  numberWidth Int @default(6)
+  nextValue BigInt @default(1)
+  increment Int @default(1)
+
+  resetPolicy DocumentSequenceResetPolicy @default(NEVER)
+  status DocumentSequenceStatus @default(ACTIVE)
+
+  allowManualOverride Boolean @default(false)
+
+  lastIssuedAt DateTime?
+  lastIssuedDocumentId String?
+  lastIssuedDocumentNumber String?
+
+  activatedAt DateTime?
+  pausedAt DateTime?
+  closedAt DateTime?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("DocumentSequenceTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("DocumentSequenceLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("DocumentSequenceBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  fiscalYear FiscalYear? @relation("DocumentSequenceFiscalYear", fields: [tenantId, legalEntityId, fiscalYearId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, legalEntityId, branchId, documentType, seriesKey, periodKey, issuerKey])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, branchId, documentType])
+  @@index([tenantId, legalEntityId, fiscalYearId])
+  @@index([status, lastIssuedAt])
+  @@index([status, updatedAt])
+}
+
+model FiscalYear {
+  id String @id @default(uuid())
+
+  tenantId String
+  legalEntityId String
+
+  code String
+  name String
+  description String?
+
+  calendarType FiscalCalendarType @default(GREGORIAN)
+  timeZone String @default("Asia/Kabul")
+
+  startsAt DateTime
+  endsAt DateTime
+
+  status FiscalYearStatus @default(DRAFT)
+
+  allowAdjustments Boolean @default(false)
+  allowBackdatedPosting Boolean @default(false)
+
+  openedAt DateTime?
+  closingStartedAt DateTime?
+  closedAt DateTime?
+  lockedAt DateTime?
+  reopenedAt DateTime?
+
+  closingReference String?
+  closingNote String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("FiscalYearTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("FiscalYearLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  documentSequences DocumentSequence[] @relation("DocumentSequenceFiscalYear")
+  accountingPeriods AccountingPeriod[] @relation("AccountingPeriodFiscalYear")
+
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, code])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, startsAt])
+  @@index([tenantId, legalEntityId, endsAt])
+  @@index([status, closedAt])
+  @@index([status, lockedAt])
+}

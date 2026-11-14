@@ -1,8 +1,66 @@
-import { ElectronAPI } from '@electron-toolkit/preload'
+// src/preload/index.d.ts
+
+import type {
+  BootstrapStatus
+} from '../shared/contracts/bootstrap'
+
+export type ThemeMode = 'light' | 'dark' | 'system'
+export type ResolvedTheme = 'light' | 'dark'
+export type Language = 'fa' | 'ps' | 'en'
+
+export interface ThemeState {
+  mode: ThemeMode
+  resolved: ResolvedTheme
+}
+
+export interface MetaBaseAPI {
+  rpc: {
+    invoke: <T = unknown>(
+      method: string,
+      payload: unknown
+    ) => Promise<T>
+  }
+
+  bootstrap: {
+    getStatus: () => Promise<BootstrapStatus>
+  }
+
+  theme: {
+    get: () => Promise<ThemeState>
+    set: (mode: ThemeMode) => Promise<ThemeState>
+    subscribe: (
+      callback: (state: ThemeState) => void
+    ) => () => void
+  }
+
+  language: {
+    get: () => Promise<Language>
+    set: (language: Language) => Promise<Language>
+    subscribe: (
+      callback: (language: Language) => void
+    ) => () => void
+  }
+}
+
+export interface ElectronCompatibilityAPI {
+  ipcRenderer: {
+    send: (channel: 'ping') => void
+  }
+
+  process: {
+    versions: {
+      electron: string
+      chrome: string
+      node: string
+    }
+  }
+}
 
 declare global {
   interface Window {
-    electron: ElectronAPI
-    api: unknown
+    api: MetaBaseAPI
+    electron: ElectronCompatibilityAPI
   }
 }
+
+export {}

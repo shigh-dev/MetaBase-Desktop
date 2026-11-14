@@ -1,0 +1,379 @@
+
+ // prisma/models/security.prisma
+
+enum UserSessionStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  COMPROMISED
+}
+
+enum UserSessionType {
+  DESKTOP
+  MOBILE
+  WEB
+  API
+}
+
+enum AuthChallengeType {
+  EMAIL_VERIFICATION
+  PHONE_VERIFICATION
+  PASSWORD_RESET
+  MFA_VERIFICATION
+  DEVICE_VERIFICATION
+  ACCOUNT_RECOVERY
+  SENSITIVE_ACTION
+}
+
+enum AuthChallengeStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  FAILED
+  CANCELLED
+}
+
+enum UserAuthenticatorType {
+  TOTP
+  PASSKEY
+  SECURITY_KEY
+}
+
+enum UserAuthenticatorStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum RecoveryCodeStatus {
+  AVAILABLE
+  USED
+  REVOKED
+}
+
+enum CredentialEventType {
+  PASSWORD_CREATED
+  PASSWORD_CHANGED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_COMPLETED
+  PASSWORD_REHASHED
+  PASSWORD_EXPIRED
+  LOGIN_SUCCEEDED
+  LOGIN_FAILED
+  LOGIN_BLOCKED
+  ACCOUNT_LOCKED
+  ACCOUNT_UNLOCKED
+  MFA_ENABLED
+  MFA_DISABLED
+  AUTHENTICATOR_REGISTERED
+  AUTHENTICATOR_REVOKED
+  RECOVERY_CODE_USED
+  RECOVERY_CODES_REGENERATED
+  SESSION_REVOKED
+  ALL_SESSIONS_REVOKED
+  CREDENTIAL_COMPROMISED
+}
+
+enum CredentialEventOutcome {
+  SUCCESS
+  FAILURE
+  BLOCKED
+  INFORMATIONAL
+}
+
+model UserSession {
+  id String @id @default(uuid())
+  userId String
+  tenantId String?
+  deviceId String?
+  authenticatorId String?
+
+  sessionType UserSessionType @default(DESKTOP)
+  status UserSessionStatus @default(ACTIVE)
+
+  accessTokenHash String?
+  refreshTokenHash String?
+  refreshTokenFamilyId String?
+  refreshTokenVersion Int @default(1)
+
+  authenticationMethod String?
+  authenticationLevel Int @default(1)
+  mfaSatisfied Boolean @default(false)
+
+  credentialVersion Int @default(1)
+  authorizationVersion Int @default(1)
+
+  clientInstanceId String?
+  clientVersion String?
+  operatingSystem String?
+  userAgent String?
+
+  ipAddress String?
+  ipAddressHash String?
+
+  lastKnownLocale String?
+  lastKnownTimeZone String?
+
+  issuedAt DateTime @default(now())
+  authenticatedAt DateTime @default(now())
+  lastActivityAt DateTime @default(now())
+  lastValidatedAt DateTime?
+
+  accessExpiresAt DateTime?
+  refreshExpiresAt DateTime?
+  absoluteExpiresAt DateTime
+
+  revokedAt DateTime?
+  revocationReasonCode String?
+  revokedBySessionId String?
+
+  compromisedAt DateTime?
+  compromiseReasonCode String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation("UserSessionUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tenant Tenant? @relation("UserSessionTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  device Device? @relation("UserSessionDevice", fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  authenticator UserAuthenticator? @relation("UserSessionAuthenticator", fields: [authenticatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  revokedBySession UserSession? @relation("UserSessionRevocation", fields: [revokedBySessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revokedSessions UserSession[] @relation("UserSessionRevocation")
+
+  authChallenges AuthChallenge[] @relation("AuthChallengeSession")
+  credentialEvents CredentialEvent[] @relation("CredentialEventSession")
+  recoveryCodesUsed RecoveryCode[] @relation("RecoveryCodeUsedFromSession")
+
+  @@unique([userId, id])
+  @@index([userId, status, absoluteExpiresAt])
+  @@index([userId, lastActivityAt])
+  @@index([tenantId, status])
+  @@index([deviceId, status])
+  @@index([authenticatorId])
+  @@index([refreshTokenHash])
+  @@index([accessTokenHash])
+  @@index([refreshTokenFamilyId])
+  @@index([status, absoluteExpiresAt])
+  @@index([refreshExpiresAt])
+  @@index([revokedAt])
+  @@index([compromisedAt])
+  @@index([revokedBySessionId])
+}
+
+model AuthChallenge {
+  id String @id @default(uuid())
+  userId String?
+  sessionId String?
+  deviceId String?
+
+  challengeType AuthChallengeType
+  status AuthChallengeStatus @default(PENDING)
+
+  challengeTokenHash String?
+  verificationCodeHash String?
+  challengeNonceHash String?
+
+  destinationHash String?
+  destinationHint String?
+
+  purposeKey String?
+  resourceType String?
+  resourceId String?
+
+  requestId String?
+  clientInstanceId String?
+
+  attemptCount Int @default(0)
+  maxAttempts Int @default(5)
+
+  resendCount Int @default(0)
+  maxResends Int @default(3)
+
+  issuedAt DateTime @default(now())
+  expiresAt DateTime
+
+  lastAttemptAt DateTime?
+  lastResentAt DateTime?
+
+  verifiedAt DateTime?
+  failedAt DateTime?
+  cancelledAt DateTime?
+
+  failureReasonCode String?
+  cancellationReasonCode String?
+
+  ipAddressHash String?
+  userAgentHash String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User? @relation("AuthChallengeUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  session UserSession? @relation("AuthChallengeSession", fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  device Device? @relation("AuthChallengeDevice", fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  credentialEvents CredentialEvent[] @relation("CredentialEventChallenge")
+
+  @@index([userId, challengeType, status])
+  @@index([sessionId, status])
+  @@index([deviceId, status])
+  @@index([challengeType, status, expiresAt])
+  @@index([challengeTokenHash])
+  @@index([verificationCodeHash])
+  @@index([challengeNonceHash])
+  @@index([destinationHash, challengeType])
+  @@index([requestId])
+  @@index([status, createdAt])
+  @@index([expiresAt])
+}
+
+model UserAuthenticator {
+  id String @id @default(uuid())
+  userId String
+
+  authenticatorType UserAuthenticatorType
+  status UserAuthenticatorStatus @default(PENDING)
+
+  name String?
+  description String?
+
+  credentialId String? @unique
+  publicKey String?
+  publicKeyAlgorithm String?
+
+  rpId String?
+  aaguid String?
+  transports Json?
+
+  signCount BigInt @default(0)
+  userVerificationRequired Boolean @default(false)
+  backupEligible Boolean @default(false)
+  backupState Boolean @default(false)
+
+  secretStorageRef String?
+  secretKeyVersion Int?
+
+  issuer String?
+  accountLabel String?
+  algorithm String?
+  digits Int?
+  periodSeconds Int?
+
+  isPrimary Boolean @default(false)
+
+  registrationChallengeHash String?
+  registrationExpiresAt DateTime?
+
+  lastUsedAt DateTime?
+  lastVerifiedAt DateTime?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  revokedAt DateTime?
+
+  revocationReasonCode String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation("UserAuthenticatorUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  sessions UserSession[] @relation("UserSessionAuthenticator")
+  credentialEvents CredentialEvent[] @relation("CredentialEventAuthenticator")
+
+  @@unique([userId, id])
+  @@index([userId, authenticatorType, status])
+  @@index([userId, isPrimary])
+  @@index([status, lastUsedAt])
+  @@index([rpId])
+  @@index([aaguid])
+  @@index([registrationExpiresAt])
+  @@index([revokedAt])
+}
+
+model RecoveryCode {
+  id String @id @default(uuid())
+  userId String
+
+  generationId String
+  codeHash String @unique
+  hashAlgorithm String @default("HMAC-SHA256")
+
+  status RecoveryCodeStatus @default(AVAILABLE)
+
+  createdAt DateTime @default(now())
+  expiresAt DateTime?
+
+  usedAt DateTime?
+  usedFromDeviceId String?
+  usedFromSessionId String?
+
+  revokedAt DateTime?
+  revocationReasonCode String?
+
+  user User @relation("RecoveryCodeUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usedFromDevice Device? @relation("RecoveryCodeUsedFromDevice", fields: [usedFromDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usedFromSession UserSession? @relation("RecoveryCodeUsedFromSession", fields: [userId, usedFromSessionId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, generationId, status])
+  @@index([userId, status])
+  @@index([status, expiresAt])
+  @@index([usedAt])
+  @@index([revokedAt])
+  @@index([usedFromDeviceId])
+  @@index([usedFromSessionId])
+}
+
+model CredentialEvent {
+  id String @id @default(uuid())
+  userId String
+  sessionId String?
+  deviceId String?
+  authenticatorId String?
+  challengeId String?
+
+  eventType CredentialEventType
+  outcome CredentialEventOutcome @default(INFORMATIONAL)
+
+  eventCode String?
+  reasonCode String?
+
+  credentialVersion Int?
+  authenticationLevel Int?
+
+  ipAddressHash String?
+  userAgentHash String?
+
+  clientInstanceId String?
+  requestId String?
+  correlationId String?
+
+  metadata Json?
+
+  occurredAt DateTime @default(now())
+
+  user User @relation("CredentialEventUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  session UserSession? @relation("CredentialEventSession", fields: [userId, sessionId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+  device Device? @relation("CredentialEventDevice", fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  authenticator UserAuthenticator? @relation("CredentialEventAuthenticator", fields: [userId, authenticatorId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+  challenge AuthChallenge? @relation("CredentialEventChallenge", fields: [challengeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, occurredAt])
+  @@index([userId, eventType, occurredAt])
+  @@index([sessionId, occurredAt])
+  @@index([deviceId, occurredAt])
+  @@index([authenticatorId])
+  @@index([challengeId])
+  @@index([eventType, outcome, occurredAt])
+  @@index([requestId])
+  @@index([correlationId])
+  @@index([occurredAt])
+}

@@ -1,0 +1,433 @@
+
+ // prisma/models/tracking.prisma
+
+enum StockLotStatus {
+  PENDING
+  ACTIVE
+  QUARANTINED
+  EXPIRED
+  RECALLED
+  DEPLETED
+  ARCHIVED
+}
+
+enum StockLotQualityStatus {
+  UNKNOWN
+  PENDING_INSPECTION
+  RELEASED
+  QUARANTINED
+  REJECTED
+}
+
+enum SerialNumberStatus {
+  REGISTERED
+  AVAILABLE
+  RESERVED
+  IN_TRANSIT
+  SOLD
+  RETURNED
+  QUARANTINED
+  DAMAGED
+  LOST
+  SCRAPPED
+  ARCHIVED
+}
+
+enum SerialNumberSource {
+  PURCHASE
+  OPENING
+  RETURN
+  TRANSFER
+  MANUAL
+  IMPORT
+  OTHER
+}
+
+enum StockAllocationType {
+  RESERVATION
+  SALE
+  TRANSFER
+  RETURN
+  ADJUSTMENT
+  MANUAL
+}
+
+enum StockAllocationStatus {
+  PENDING
+  RESERVED
+  COMMITTED
+  PARTIALLY_FULFILLED
+  FULFILLED
+  RELEASED
+  CANCELLED
+  EXPIRED
+}
+
+enum StockAllocationStrategy {
+  FIFO
+  FEFO
+  SPECIFIC_LOT
+  SPECIFIC_SERIAL
+  MANUAL
+}
+
+enum StockAllocationSourceType {
+  SALES_INVOICE_LINE
+  STOCK_TRANSFER_LINE
+  STOCK_MOVEMENT
+  SALES_ORDER_LINE
+  MANUAL
+  OTHER
+}
+
+model StockLot {
+  id String @id @default(uuid())
+  tenantId String
+  productId String
+  productVariantId String
+  unitId String?
+
+  legalEntityId String?
+  branchId String?
+  warehouseId String?
+
+  lotKey String
+  lotNumber String
+  normalizedLotNumber String
+
+  batchNumber String?
+  manufacturerLotNumber String?
+  supplierLotNumber String?
+
+  status StockLotStatus @default(PENDING)
+  qualityStatus StockLotQualityStatus @default(UNKNOWN)
+
+  manufacturingDate DateTime?
+  receivedDate DateTime?
+  expiresOn DateTime?
+  bestBeforeDate DateTime?
+
+  shelfLifeDays Int?
+
+  manufacturerName String?
+  supplierReference String?
+  purchaseReference String?
+
+  countryOfOriginCode String?
+  certificateReference String?
+  qualityCertificateReference String?
+
+  requiresQualityInspection Boolean @default(false)
+  isRecallAffected Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  recallReference String?
+  recallReasonCode String?
+  quarantineReasonCode String?
+
+  description String?
+  internalNotes String?
+
+  externalReference String?
+  sourceKey String?
+
+  sourceEventId String?
+  originDeviceId String?
+  createdById String?
+  updatedById String?
+
+  version Int @default(1)
+
+  activatedAt DateTime?
+  inspectedAt DateTime?
+  releasedAt DateTime?
+  quarantinedAt DateTime?
+  recalledAt DateTime?
+  depletedAt DateTime?
+  archivedAt DateTime?
+
+  lastMovementAt DateTime?
+  lastReconciledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("StockLotTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  product Product @relation("StockLotProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("StockLotVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit? @relation("StockLotUnit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  warehouse Warehouse? @relation("StockLotWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  serialNumbers SerialNumber[] @relation("StockLotSerialNumbers")
+
+  stockMovements StockMovement[] @relation("StockMovementLot")
+  stockBalances StockBalance[] @relation("StockBalanceLot")
+  stockReservations StockReservation[] @relation("StockReservationLot")
+  stockCountLines StockCountLine[] @relation("StockCountLineLot")
+  stockAllocations StockAllocation[] @relation("StockAllocationLot")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, id])
+  @@unique([tenantId, productId, productVariantId, id])
+  @@unique([tenantId, productId, productVariantId, lotKey])
+
+  @@index([tenantId, productId, normalizedLotNumber])
+  @@index([tenantId, productId, batchNumber])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, legalEntityId, branchId, warehouseId])
+  @@index([tenantId, status, qualityStatus])
+  @@index([tenantId, status, expiresOn])
+  @@index([tenantId, requiresQualityInspection, qualityStatus])
+  @@index([tenantId, isRecallAffected])
+  @@index([tenantId, manufacturerLotNumber])
+  @@index([tenantId, supplierLotNumber])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, lastMovementAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model SerialNumber {
+  id String @id @default(uuid())
+  tenantId String
+  productId String
+  productVariantId String
+
+  lotId String?
+
+  legalEntityId String?
+  branchId String?
+  warehouseId String?
+  storageLocationId String?
+  storageBinId String?
+
+  serialNumber String
+  normalizedSerialNumber String
+
+  imei1 String?
+  imei1Normalized String?
+  imei2 String?
+  imei2Normalized String?
+
+  manufacturerSerialNumber String?
+  manufacturerPartNumber String?
+
+  status SerialNumberStatus @default(REGISTERED)
+  source SerialNumberSource @default(MANUAL)
+
+  isSystemProtected Boolean @default(false)
+  requiresVerification Boolean @default(false)
+  isVerified Boolean @default(false)
+
+  purchaseReference String?
+  salesReference String?
+  transferReference String?
+
+  warrantyReference String?
+  warrantyStartsAt DateTime?
+  warrantyEndsAt DateTime?
+
+  externalReference String?
+  sourceKey String?
+
+  statusReasonCode String?
+  quarantineReasonCode String?
+  internalNotes String?
+
+  lastMovementId String?
+  lastMovementEventId String?
+
+  sourceEventId String?
+  originDeviceId String?
+  createdById String?
+  updatedById String?
+
+  version Int @default(1)
+
+  registeredAt DateTime @default(now())
+  receivedAt DateTime?
+  reservedAt DateTime?
+  soldAt DateTime?
+  returnedAt DateTime?
+  transferredAt DateTime?
+  verifiedAt DateTime?
+  quarantinedAt DateTime?
+  damagedAt DateTime?
+  lostAt DateTime?
+  scrappedAt DateTime?
+  archivedAt DateTime?
+
+  lastMovementAt DateTime?
+  lastReconciledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SerialNumberTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("SerialNumberProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("SerialNumberVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  lot StockLot? @relation("StockLotSerialNumbers", fields: [tenantId, productId, productVariantId, lotId], references: [tenantId, productId, productVariantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("SerialNumberBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse Warehouse? @relation("SerialNumberWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  storageLocation StorageLocation? @relation("SerialNumberStorageLocation", fields: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId], references: [tenantId, legalEntityId, branchId, warehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+  storageBin StorageBin? @relation("SerialNumberStorageBin", fields: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId, storageBinId], references: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  stockMovements StockMovement[] @relation("StockMovementSerialNumber")
+  stockReservations StockReservation[] @relation("StockReservationSerialNumber")
+  stockCountLines StockCountLine[] @relation("StockCountLineSerialNumber")
+  stockAllocations StockAllocation[] @relation("StockAllocationSerialNumber")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, id])
+  @@unique([tenantId, productId, productVariantId, id])
+  @@unique([tenantId, productId, normalizedSerialNumber])
+  @@unique([tenantId, imei1Normalized])
+  @@unique([tenantId, imei2Normalized])
+
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, lotId, status])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, branchId, warehouseId])
+  @@index([tenantId, warehouseId, storageLocationId, storageBinId])
+  @@index([tenantId, status, lastMovementAt])
+  @@index([tenantId, source, registeredAt])
+  @@index([tenantId, manufacturerSerialNumber])
+  @@index([tenantId, lastMovementEventId])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, warrantyEndsAt])
+  @@index([tenantId, requiresVerification, isVerified])
+  @@index([tenantId, lastReconciledAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model StockAllocation {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  warehouseId String
+
+  storageLocationId String?
+  storageBinId String?
+
+  productId String
+  productVariantId String
+  unitId String
+
+  lotId String?
+  serialNumberId String?
+
+  stockMovementId String?
+  salesInvoiceLineId String?
+  stockTransferLineId String?
+
+  allocationKey String
+
+  allocationType StockAllocationType
+  sourceType StockAllocationSourceType
+  strategy StockAllocationStrategy @default(FIFO)
+  status StockAllocationStatus @default(PENDING)
+
+  sourceDocumentId String
+  sourceLineKey String
+  sourceEventId String?
+
+  quantityScaled BigInt
+  fulfilledQuantityScaled BigInt @default(0)
+  releasedQuantityScaled BigInt @default(0)
+
+  quantityScale Int @default(6)
+
+  baseQuantityScaled BigInt
+  baseFulfilledQuantityScaled BigInt @default(0)
+  baseReleasedQuantityScaled BigInt @default(0)
+
+  baseQuantityScale Int @default(6)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  priority Int @default(0)
+
+  isSystemGenerated Boolean @default(false)
+  requiresSerialVerification Boolean @default(false)
+  serialVerified Boolean @default(false)
+
+  description String?
+  reasonCode String?
+  internalNotes String?
+
+  correlationId String?
+  causationEventId String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  allocatedAt DateTime @default(now())
+  reservedAt DateTime?
+  committedAt DateTime?
+  fulfilledAt DateTime?
+  releasedAt DateTime?
+  cancelledAt DateTime?
+  expiresAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("StockAllocationTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("StockAllocationLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("StockAllocationBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse Warehouse @relation("StockAllocationWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  storageLocation StorageLocation? @relation("StockAllocationStorageLocation", fields: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId], references: [tenantId, legalEntityId, branchId, warehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+  storageBin StorageBin? @relation("StockAllocationStorageBin", fields: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId, storageBinId], references: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("StockAllocationProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("StockAllocationVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("StockAllocationUnit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  lot StockLot? @relation("StockAllocationLot", fields: [tenantId, productId, productVariantId, lotId], references: [tenantId, productId, productVariantId, id], onDelete: Restrict, onUpdate: Restrict)
+  serialNumber SerialNumber? @relation("StockAllocationSerialNumber", fields: [tenantId, productId, productVariantId, serialNumberId], references: [tenantId, productId, productVariantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  stockMovement StockMovement? @relation("StockAllocationMovement", fields: [tenantId, legalEntityId, branchId, warehouseId, stockMovementId], references: [tenantId, legalEntityId, branchId, warehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+  salesInvoiceLine SalesInvoiceLine? @relation("StockAllocationSalesInvoiceLine", fields: [tenantId, salesInvoiceLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  stockTransferLine StockTransferLine? @relation("StockAllocationTransferLine", fields: [tenantId, stockTransferLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, branchId, allocationKey])
+  @@unique([tenantId, branchId, sourceEventId, allocationKey])
+
+  @@index([tenantId, legalEntityId, branchId, warehouseId, status])
+  @@index([tenantId, warehouseId, productId, productVariantId])
+  @@index([tenantId, warehouseId, storageLocationId, storageBinId])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, lotId, status])
+  @@index([tenantId, serialNumberId, status])
+  @@index([tenantId, stockMovementId])
+  @@index([tenantId, salesInvoiceLineId])
+  @@index([tenantId, stockTransferLineId])
+  @@index([tenantId, sourceType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentId, sourceLineKey])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, strategy, status])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, status, allocatedAt])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, originDeviceId])
+  @@index([createdById])
+  @@index([updatedById])
+}

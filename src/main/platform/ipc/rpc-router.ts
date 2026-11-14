@@ -1,0 +1,381 @@
+// src/main/platform/ipc/rpc-router.ts
+
+import type { IpcMainInvokeEvent } from 'electron'
+import {
+  RPC_CHANNEL,
+  RPC_LIMITS,
+  RPC_PROTOCOL_VERSION,
+  isBoundedRpcValue,
+  isRpcMethod,
+  isRpcRequest,
+  isRpcRequestId
+} from '../../../shared/contracts/rpc'
+import type {
+  RpcAccess,
+  RpcErrorCode,
+  RpcResponse
+} from '../../../shared/contracts/rpc'
+import { registerProtectedIpcHandler } from '../../security/ipc-guard'
+
+export type RpcPrincipal =
+  | {
+      readonly kind: 'anonymous'
+    }
+  | {
+      readonly kind: 'setup'
+      readonly setupGrantId: string
+    }
+  | {
+      readonly kind: 'session'
+      readonly userId: string
+      readonly tenantId: string
+      readonly deviceId: string
+      readonly sessionId: string
+    }
+
+export interface RpcContext {
+  readonly requestId: string
+  readonly method: string
+  readonly senderId: number
+  readonly principal: RpcPrincipal
+}
+
+export interface RpcOperation {
+  readonly method: string
+  readonly access: RpcAccess
+  readonly policy?: string
+  readonly validate: (value: unknown) => boolean
+  readonly handle: (
+    context: RpcContext,
+    payload: unknown
+  ) => unknown | Promise<unknown>
+}
+
+export interface RpcAuthorizers {
+  readonly verifySetup?: (
+    event: IpcMainInvokeEvent,
+    method: string
+  ) => Promise<Extract<RpcPrincipal, { kind: 'setup' }> | null>
+
+  readonly verifySession?: (
+    event: IpcMainInvokeEvent,
+    method: string,
+    policy: string
+  ) => Promise<Extract<RpcPrincipal, { kind: 'session' }> | null>
+}
+
+interface RequestBucket {
+  startedAt: number
+  count: number
+  active: number
+}
+
+const WINDOW_MS = 10_000
+const MAX_REQUESTS_PER_WINDOW = 120
+const MAX_CONCURRENT_REQUESTS = 16
+
+export class RpcFault extends Error {
+  constructor(public readonly code: RpcErrorCode) {
+    super(code)
+    this.name = 'RpcFault'
+  }
+}
+
+export function defineRpcOperation<Input>(
+  definition: {
+    readonly method: string
+    readonly access: RpcAccess
+    readonly policy?: string
+    readonly validate: (value: unknown) => value is Input
+    readonly handle: (
+      context: RpcContext,
+      payload: Input
+    ) => unknown | Promise<unknown>
+  }
+): RpcOperation {
+  return {
+    method: definition.method,
+    access: definition.access,
+    policy: definition.policy,
+    validate: definition.validate,
+    handle: (context, payload) => {
+      return definition.handle(context, payload as Input)
+    }
+  }
+}
+
+function failure(
+  requestId: string,
+  code: RpcErrorCode
+): RpcResponse {
+  return {
+    version: RPC_PROTOCOL_VERSION,
+    requestId,
+    ok: false,
+    error: { code }
+  }
+}
+
+export class RpcRouter {
+  private readonly operations = new Map<string, RpcOperation>()
+  private readonly buckets = new Map<number, RequestBucket>()
+  private installed = false
+
+  constructor(private readonly authorizers: RpcAuthorizers = {}) {}
+
+  register(operation: RpcOperation): void {
+    if (this.installed) {
+      throw new Error('RPC_ROUTER_ALREADY_INSTALLED')
+    }
+
+    if (!isRpcMethod(operation.method)) {
+      throw new Error('INVALID_RPC_METHOD')
+    }
+
+    if (
+      operation.access !== 'public' &&
+      operation.access !== 'setup' &&
+      operation.access !== 'session'
+    ) {
+      throw new Error('INVALID_RPC_ACCESS')
+    }
+
+    if (
+      typeof operation.validate !== 'function' ||
+      typeof operation.handle !== 'function'
+    ) {
+      throw new Error('INVALID_RPC_OPERATION')
+    }
+
+    if (
+      operation.access === 'session' &&
+      (
+        typeof operation.policy !== 'string' ||
+        operation.policy.trim().length === 0
+      )
+    ) {
+      throw new Error('RPC_POLICY_REQUIRED')
+    }
+
+    if (
+      operation.access !== 'session' &&
+      operation.policy !== undefined
+    ) {
+      throw new Error('RPC_UNEXPECTED_POLICY')
+    }
+
+    if (this.operations.has(operation.method)) {
+      throw new Error(`DUPLICATE_RPC_METHOD:${operation.method}`)
+    }
+
+    this.operations.set(operation.method, operation)
+  }
+
+  install(): void {
+    if (this.installed) {
+      throw new Error('RPC_ROUTER_ALREADY_INSTALLED')
+    }
+
+    registerProtectedIpcHandler(
+      RPC_CHANNEL,
+      (event, ...args: unknown[]) => this.dispatch(event, args)
+    )
+
+    this.installed = true
+  }
+
+  private acquire(senderId: number): RpcErrorCode | null {
+    const now = Date.now()
+
+    if (this.buckets.size > 128) {
+      for (const [id, bucket] of this.buckets) {
+        if (
+          bucket.active === 0 &&
+          now - bucket.startedAt >= WINDOW_MS
+        ) {
+          this.buckets.delete(id)
+        }
+      }
+    }
+
+    let bucket = this.buckets.get(senderId)
+
+    if (!bucket) {
+      bucket = {
+        startedAt: now,
+        count: 0,
+        active: 0
+      }
+
+      this.buckets.set(senderId, bucket)
+    }
+
+    if (now - bucket.startedAt >= WINDOW_MS) {
+      bucket.startedAt = now
+      bucket.count = 0
+    }
+
+    if (bucket.count >= MAX_REQUESTS_PER_WINDOW) {
+      return 'RATE_LIMITED'
+    }
+
+    bucket.count += 1
+
+    if (bucket.active >= MAX_CONCURRENT_REQUESTS) {
+      return 'BUSY'
+    }
+
+    bucket.active += 1
+
+    return null
+  }
+
+  private release(senderId: number): void {
+    const bucket = this.buckets.get(senderId)
+
+    if (bucket) {
+      bucket.active = Math.max(0, bucket.active - 1)
+    }
+  }
+
+  private async authorize(
+    event: IpcMainInvokeEvent,
+    operation: RpcOperation
+  ): Promise<RpcPrincipal> {
+    if (operation.access === 'public') {
+      return { kind: 'anonymous' }
+    }
+
+    if (operation.access === 'setup') {
+      const principal = await this.authorizers.verifySetup?.(
+        event,
+        operation.method
+      )
+
+      if (
+        !principal ||
+        principal.kind !== 'setup' ||
+        typeof principal.setupGrantId !== 'string' ||
+        principal.setupGrantId.length === 0
+      ) {
+        throw new RpcFault('SETUP_REQUIRED')
+      }
+
+      return principal
+    }
+
+    if (!operation.policy) {
+      throw new RpcFault('ACCESS_DENIED')
+    }
+
+    const principal = await this.authorizers.verifySession?.(
+      event,
+      operation.method,
+      operation.policy
+    )
+
+    if (
+      !principal ||
+      principal.kind !== 'session' ||
+      !principal.userId ||
+      !principal.tenantId ||
+      !principal.deviceId ||
+      !principal.sessionId
+    ) {
+      throw new RpcFault('AUTH_REQUIRED')
+    }
+
+    return principal
+  }
+
+  private async dispatch(
+    event: IpcMainInvokeEvent,
+    args: unknown[]
+  ): Promise<RpcResponse> {
+    const raw: unknown = args[0]
+
+    const requestId =
+      typeof raw === 'object' &&
+      raw !== null &&
+      'requestId' in raw &&
+      isRpcRequestId(raw.requestId)
+        ? raw.requestId
+        : 'invalid_request'
+
+    const senderId = event.sender.id
+    const limitError = this.acquire(senderId)
+
+    if (limitError) {
+      return failure(requestId, limitError)
+    }
+
+    try {
+      if (args.length !== 1 || !isRpcRequest(raw)) {
+        return failure(requestId, 'INVALID_REQUEST')
+      }
+
+      const operation = this.operations.get(raw.method)
+
+      if (!operation) {
+        return failure(requestId, 'METHOD_NOT_FOUND')
+      }
+
+      let validPayload = false
+
+      try {
+        validPayload = operation.validate(raw.payload)
+      } catch {
+        validPayload = false
+      }
+
+      if (!validPayload) {
+        return failure(requestId, 'INVALID_PAYLOAD')
+      }
+
+      const principal = await this.authorize(event, operation)
+
+      const context: RpcContext = Object.freeze({
+        requestId: raw.requestId,
+        method: raw.method,
+        senderId,
+        principal: Object.freeze(principal)
+      })
+
+      const result = await operation.handle(
+        context,
+        raw.payload
+      )
+
+      const data = result === undefined ? null : result
+
+      if (
+        !isBoundedRpcValue(
+          data,
+          RPC_LIMITS.responseBytes
+        )
+      ) {
+        throw new RpcFault('INTERNAL_ERROR')
+      }
+
+      return {
+        version: RPC_PROTOCOL_VERSION,
+        requestId: raw.requestId,
+        ok: true,
+        data
+      }
+    } catch (error: unknown) {
+      if (error instanceof RpcFault) {
+        return failure(requestId, error.code)
+      }
+
+      console.error('[MetaBase] RPC operation failed:', {
+        requestId,
+        error
+      })
+
+      return failure(requestId, 'INTERNAL_ERROR')
+    } finally {
+      this.release(senderId)
+    }
+  }
+}

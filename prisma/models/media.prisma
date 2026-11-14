@@ -1,0 +1,272 @@
+
+ // prisma/models/media.prisma
+
+enum MediaOwnershipScope {
+  USER
+  TENANT
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  OTHER
+}
+
+enum MediaVisibility {
+  PRIVATE
+  TENANT
+  LEGAL_ENTITY
+  BRANCH
+  PUBLIC
+}
+
+enum MediaAssetStatus {
+  PENDING_UPLOAD
+  SCANNING
+  PROCESSING
+  READY
+  FAILED
+  ARCHIVED
+  DELETED
+}
+
+enum MediaScanStatus {
+  PENDING
+  CLEAN
+  REJECTED
+  FAILED
+  NOT_APPLICABLE
+}
+
+enum MediaVariantKind {
+  THUMBNAIL
+  SMALL
+  MEDIUM
+  LARGE
+  PREVIEW
+  OPTIMIZED
+  CUSTOM
+}
+
+enum MediaVariantStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+  OBSOLETE
+}
+
+enum MediaStorageBackend {
+  LOCAL_DEVICE
+  HUB_STORAGE
+  OBJECT_STORAGE
+  BACKUP_ARCHIVE
+}
+
+enum MediaStorageStatus {
+  PENDING
+  AVAILABLE
+  MISSING
+  CORRUPTED
+  DELETING
+  DELETED
+}
+
+model MediaAsset {
+  id String @id @default(uuid())
+  tenantId String?
+  legalEntityId String?
+  branchId String?
+  ownerUserId String?
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+  productId String?
+  productVariantId String?
+
+  ownershipScope MediaOwnershipScope
+  kind MediaKind
+  visibility MediaVisibility @default(PRIVATE)
+  status MediaAssetStatus @default(PENDING_UPLOAD)
+  scanStatus MediaScanStatus @default(PENDING)
+
+  originalFileName String?
+  displayName String?
+  description String?
+  caption String?
+  altText String?
+
+  mimeType String?
+  fileExtension String?
+  sizeBytes BigInt?
+  sha256 String?
+
+  width Int?
+  height Int?
+  durationMs BigInt?
+  frameCount Int?
+  hasAlphaChannel Boolean?
+  orientationNormalized Boolean @default(false)
+  metadataStripped Boolean @default(false)
+
+  contentRevision Int @default(1)
+  version Int @default(1)
+  sortOrder Int @default(0)
+
+  scanCompletedAt DateTime?
+  scanFailureCode String?
+  processedAt DateTime?
+  lastIntegrityCheckedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+  deletedAt DateTime?
+  purgeAfter DateTime?
+
+  tenant Tenant? @relation("MediaAssetTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("MediaAssetLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("MediaAssetBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  ownerUser User? @relation("MediaAssetOwnerUser", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy User? @relation("MediaAssetCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("MediaAssetUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("MediaAssetOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product? @relation("ProductMediaAssets", fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  productVariant ProductVariant? @relation("ProductVariantMediaAssets", fields: [productVariantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  variants MediaVariant[] @relation("MediaVariantAsset")
+  storageLocations MediaStorageLocation[] @relation("MediaStorageLocationAsset")
+
+  userProfileAvatars UserProfile[] @relation("UserProfileAvatarMediaAsset")
+  userProfilePhotoHistory UserProfilePhotoHistory[] @relation("UserProfilePhotoHistoryMediaAsset")
+
+  businessProfileLogos BusinessProfile[] @relation("BusinessProfileLogoMediaAsset")
+  branchProfileLogos BranchProfile[] @relation("BranchProfileLogoMediaAsset")
+
+  attachments Attachment[] @relation("AttachmentMediaAsset")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, kind, createdAt])
+  @@index([tenantId, sha256])
+  @@index([ownerUserId, createdAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([tenantId, legalEntityId])
+  @@index([tenantId, legalEntityId, branchId])
+  @@index([productId, sortOrder])
+  @@index([productVariantId, sortOrder])
+  @@index([status, purgeAfter])
+}
+
+model MediaVariant {
+  id String @id @default(uuid())
+  mediaAssetId String
+  createdById String?
+  originDeviceId String?
+
+  variantKey String
+  kind MediaVariantKind
+  status MediaVariantStatus @default(PENDING)
+
+  mimeType String?
+  fileExtension String?
+  codec String?
+
+  width Int?
+  height Int?
+  sizeBytes BigInt?
+  sha256 String?
+
+  quality Int?
+  transformSpec Json?
+
+  sourceRevision Int @default(1)
+  recipeVersion Int @default(1)
+  processorVersion String?
+
+  attemptCount Int @default(0)
+  errorCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  processingStartedAt DateTime?
+  processedAt DateTime?
+  lastAttemptAt DateTime?
+
+  mediaAsset MediaAsset @relation("MediaVariantAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy User? @relation("MediaVariantCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("MediaVariantOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  storageLocations MediaStorageLocation[] @relation("MediaStorageLocationVariant")
+
+  @@unique([mediaAssetId, variantKey, sourceRevision, recipeVersion])
+  @@index([mediaAssetId, status])
+  @@index([mediaAssetId, kind])
+  @@index([status, createdAt])
+  @@index([createdById])
+  @@index([originDeviceId])
+}
+
+model MediaStorageLocation {
+  id String @id @default(uuid())
+  tenantId String?
+  mediaAssetId String
+  mediaVariantId String?
+  deviceId String?
+  createdById String?
+
+  backend MediaStorageBackend
+  status MediaStorageStatus @default(PENDING)
+
+  locatorKey String @unique
+  storageNamespace String
+  storageKey String
+
+  storageRegion String?
+  bucketName String?
+
+  contentRevision Int @default(1)
+  contentSha256 String?
+  sizeBytes BigInt?
+  storageEtag String?
+
+  isPrimary Boolean @default(false)
+  isEncrypted Boolean @default(false)
+  encryptionKeyRef String?
+
+  version Int @default(1)
+  attemptCount Int @default(0)
+  lastErrorCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  availableAt DateTime?
+  lastVerifiedAt DateTime?
+  lastSyncedAt DateTime?
+  lastAccessedAt DateTime?
+  deletedAt DateTime?
+
+  tenant Tenant? @relation("MediaStorageLocationTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  mediaAsset MediaAsset @relation("MediaStorageLocationAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  mediaVariant MediaVariant? @relation("MediaStorageLocationVariant", fields: [mediaVariantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  device Device? @relation("MediaStorageLocationDevice", fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy User? @relation("MediaStorageLocationCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, mediaAssetId])
+  @@index([mediaAssetId, status])
+  @@index([mediaVariantId, status])
+  @@index([deviceId, status])
+  @@index([backend, storageNamespace, storageKey])
+  @@index([tenantId, backend, status])
+  @@index([status, lastVerifiedAt])
+  @@index([status, lastSyncedAt])
+  @@index([createdById])
+}

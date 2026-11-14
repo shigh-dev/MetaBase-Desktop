@@ -1,0 +1,517 @@
+
+// prisma/models/expenses.prisma
+
+enum ExpenseStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  POSTED
+  REJECTED
+  VOIDED
+  CANCELLED
+}
+
+enum ExpenseSource {
+  MANUAL
+  PETTY_CASH
+  EMPLOYEE_CLAIM
+  SUPPLIER_BILL
+  RECURRING
+  IMPORT
+  INTEGRATION
+  SYSTEM
+  OTHER
+}
+
+enum ExpenseSettlementType {
+  IMMEDIATE_PAYMENT
+  ACCOUNTS_PAYABLE
+  EMPLOYEE_REIMBURSEMENT
+  ACCRUAL
+  ADVANCE_SETTLEMENT
+}
+
+enum ExpenseSettlementStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERPAID
+  NOT_APPLICABLE
+}
+
+enum ExpenseCurrencyMode {
+  SINGLE_CURRENCY
+  MULTI_CURRENCY
+}
+
+enum ExpenseLineStatus {
+  DRAFT
+  APPROVED
+  POSTED
+  REVERSED
+}
+
+enum ExpenseCategoryStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum ExpenseCategoryType {
+  OPERATING
+  ADMINISTRATIVE
+  SELLING
+  DISTRIBUTION
+  FINANCIAL
+  MAINTENANCE
+  UTILITIES
+  RENT
+  SALARY_RELATED
+  TRAVEL
+  TAX_AND_FEES
+  OTHER
+}
+
+enum ExpensePaymentResponsibility {
+  COMPANY
+  EMPLOYEE
+  THIRD_PARTY
+}
+
+model ExpenseCategory {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+
+  parentCategoryId String?
+  defaultLedgerAccountId String?
+
+  code String
+  name String
+  normalizedName String?
+  description String?
+
+  type ExpenseCategoryType @default(OPERATING)
+  status ExpenseCategoryStatus @default(DRAFT)
+
+  isSystemProtected Boolean @default(false)
+  isTaxDeductibleByDefault Boolean @default(false)
+  requiresApproval Boolean @default(false)
+  requiresReceipt Boolean @default(false)
+  requiresPayee Boolean @default(false)
+
+  allowEmployeeClaims Boolean @default(true)
+  allowDirectPayments Boolean @default(true)
+  allowPayables Boolean @default(true)
+
+  requiresCostCenter Boolean @default(false)
+  requiresProjectReference Boolean @default(false)
+
+  approvalPolicyKey String?
+
+  categoryGroupKey String?
+  categoryPath String?
+
+  hierarchyDepth Int @default(0)
+  sortOrder Int @default(0)
+
+  defaultTaxCategoryCode String?
+  defaultTaxTreatmentCode String?
+
+  localization Json?
+  validationSettings Json?
+  displaySettings Json?
+
+  validationSettingsVersion Int @default(1)
+  displaySettingsVersion Int @default(1)
+
+  externalReference String?
+  sourceKey String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  activatedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("ExpenseCategoryTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("ExpenseCategoryLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  parentCategory ExpenseCategory? @relation("ExpenseCategoryHierarchy", fields: [tenantId, parentCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  childCategories ExpenseCategory[] @relation("ExpenseCategoryHierarchy")
+
+  defaultLedgerAccount LedgerAccount? @relation("ExpenseCategoryDefaultLedgerAccount", fields: [tenantId, legalEntityId, defaultLedgerAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  expenses Expense[] @relation("ExpenseDefaultCategory")
+  expenseLines ExpenseLine[] @relation("ExpenseLineCategory")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, parentCategoryId, status])
+  @@index([tenantId, type, status])
+  @@index([tenantId, status, name])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, categoryGroupKey])
+  @@index([tenantId, categoryPath])
+  @@index([tenantId, hierarchyDepth, sortOrder])
+  @@index([tenantId, legalEntityId, defaultLedgerAccountId])
+  @@index([tenantId, requiresApproval, status])
+  @@index([tenantId, requiresReceipt, status])
+  @@index([tenantId, requiresPayee, status])
+  @@index([tenantId, requiresCostCenter])
+  @@index([tenantId, requiresProjectReference])
+  @@index([tenantId, approvalPolicyKey])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model Expense {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  defaultCategoryId String?
+  payeePartyId String?
+
+  expenseCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  status ExpenseStatus @default(DRAFT)
+  source ExpenseSource @default(MANUAL)
+
+  settlementType ExpenseSettlementType @default(IMMEDIATE_PAYMENT)
+  settlementStatus ExpenseSettlementStatus @default(UNPAID)
+  paymentResponsibility ExpensePaymentResponsibility @default(COMPANY)
+
+  currencyMode ExpenseCurrencyMode @default(SINGLE_CURRENCY)
+  primaryCurrencyCode String?
+
+  title String
+  description String?
+  businessPurpose String?
+  internalNotes String?
+
+  supplierInvoiceNumber String?
+  supplierInvoiceDate DateTime?
+
+  supplierReference String?
+  externalReference String?
+  sourceKey String?
+
+  payeeCodeSnapshot String?
+  payeeNameSnapshot String?
+  payeeAddressSnapshot Json?
+  payeeTaxIdSnapshot String?
+  payeeContactSnapshot Json?
+
+  employeeId String?
+  employeeNameSnapshot String?
+  employeeClaimReference String?
+
+  departmentKey String?
+  costCenterKey String?
+  projectKey String?
+
+  expenseDate DateTime @default(now())
+  accountingDate DateTime?
+  dueDate DateTime?
+  servicePeriodStart DateTime?
+  servicePeriodEnd DateTime?
+
+  paymentTermsSnapshot Json?
+  currencyTotalsSnapshot Json?
+  taxSummarySnapshot Json?
+  withholdingSummarySnapshot Json?
+
+  currencyTotalsSchemaVersion Int @default(1)
+
+  requiresApproval Boolean @default(false)
+  requiresReceipt Boolean @default(false)
+  requiresPayment Boolean @default(true)
+
+  isReimbursable Boolean @default(false)
+  isRecurring Boolean @default(false)
+  isSystemGenerated Boolean @default(false)
+
+  isTaxDeductible Boolean @default(false)
+  hasRecoverableTax Boolean @default(false)
+
+  allowPartialPayment Boolean @default(true)
+  allowMultipleCurrencies Boolean @default(false)
+
+  expectedLineCount Int @default(0)
+  approvedLineCount Int @default(0)
+  postedLineCount Int @default(0)
+
+  currencyCount Int @default(0)
+  attachmentCount Int @default(0)
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+
+  accountingPeriodId String?
+  journalPostingReference String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  postedById String?
+  voidedById String?
+  cancelledById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  voidReasonCode String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  submittedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  postedAt DateTime?
+  voidedAt DateTime?
+  cancelledAt DateTime?
+
+  firstPaymentAt DateTime?
+  lastPaymentAt DateTime?
+  lastReconciledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("ExpenseTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity @relation("ExpenseLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch @relation("ExpenseBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  defaultCategory ExpenseCategory? @relation("ExpenseDefaultCategory", fields: [tenantId, defaultCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  payee Party? @relation("ExpenseParty", fields: [tenantId, payeePartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  primaryCurrency Currency? @relation("ExpensePrimaryCurrency", fields: [primaryCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  lines ExpenseLine[] @relation("ExpenseLineExpense")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, expenseCode])
+  @@unique([tenantId, legalEntityId, branchId, documentNumber])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, branchId, expenseDate])
+  @@index([tenantId, defaultCategoryId, status])
+  @@index([tenantId, payeePartyId, status])
+  @@index([tenantId, employeeId, status])
+  @@index([tenantId, source, status])
+  @@index([tenantId, settlementType, settlementStatus])
+  @@index([tenantId, paymentResponsibility, status])
+  @@index([tenantId, currencyMode, status])
+  @@index([tenantId, primaryCurrencyCode, status])
+  @@index([tenantId, status, accountingDate])
+  @@index([tenantId, status, dueDate])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, servicePeriodStart, servicePeriodEnd])
+  @@index([tenantId, supplierInvoiceNumber])
+  @@index([tenantId, supplierReference])
+  @@index([tenantId, departmentKey])
+  @@index([tenantId, costCenterKey])
+  @@index([tenantId, projectKey])
+  @@index([tenantId, accountingPeriodId])
+  @@index([tenantId, journalPostingReference])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, requiresApproval, status])
+  @@index([tenantId, isReimbursable, status])
+  @@index([tenantId, isRecurring, status])
+  @@index([tenantId, lastPaymentAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([requestedById])
+  @@index([approvedById])
+  @@index([rejectedById])
+  @@index([postedById])
+  @@index([voidedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model ExpenseLine {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  expenseId String
+  categoryId String
+
+  ledgerAccountId String?
+
+  productId String?
+  productVariantId String?
+
+  unitId String?
+  unitOwnerKey String?
+
+  currencyCode String
+
+  lineKey String
+  lineNumber Int
+
+  status ExpenseLineStatus @default(DRAFT)
+
+  description String
+  referenceNumber String?
+  internalNotes String?
+
+  categoryCodeSnapshot String?
+  categoryNameSnapshot String?
+
+  ledgerAccountCodeSnapshot String?
+  ledgerAccountNameSnapshot String?
+
+  productCodeSnapshot String?
+  productNameSnapshot String?
+  variantKeySnapshot String?
+
+  unitCodeSnapshot String?
+  unitNameSnapshot String?
+
+  quantityScale Int @default(6)
+  quantityScaled BigInt @default(1000000)
+
+  unitPriceScaled BigInt
+  unitPriceScale Int @default(6)
+
+  grossAmountMinor BigInt
+  discountMinor BigInt @default(0)
+
+  taxableAmountMinor BigInt @default(0)
+  taxAmountMinor BigInt @default(0)
+  recoverableTaxMinor BigInt @default(0)
+  nonRecoverableTaxMinor BigInt @default(0)
+
+  withholdingAmountMinor BigInt @default(0)
+  additionalChargeMinor BigInt @default(0)
+
+  roundingAdjustmentMinor BigInt @default(0)
+  lineTotalMinor BigInt
+
+  isTaxIncluded Boolean @default(false)
+  isTaxDeductible Boolean @default(false)
+  isReimbursable Boolean @default(false)
+
+  taxCategoryCodeSnapshot String?
+  taxRuleCodeSnapshot String?
+
+  taxRateNumeratorSnapshot BigInt?
+  taxRateDenominatorSnapshot BigInt?
+
+  taxCalculationSnapshot Json?
+  withholdingCalculationSnapshot Json?
+  discountSnapshot Json?
+
+  costCenterKey String?
+  projectKey String?
+  departmentKey String?
+
+  allocationReference String?
+  receiptReference String?
+  supplierLineReference String?
+
+  servicePeriodStart DateTime?
+  servicePeriodEnd DateTime?
+
+  paymentResponsibility ExpensePaymentResponsibility @default(COMPANY)
+
+  requiresApproval Boolean @default(false)
+  requiresReceipt Boolean @default(false)
+
+  sourceEventId String?
+  sourceLineReference String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  approvedAt DateTime?
+  postedAt DateTime?
+  reversedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  expense Expense @relation("ExpenseLineExpense", fields: [tenantId, legalEntityId, branchId, expenseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  category ExpenseCategory @relation("ExpenseLineCategory", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  ledgerAccount LedgerAccount? @relation("ExpenseLineLedgerAccount", fields: [tenantId, legalEntityId, ledgerAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  unit Unit? @relation("ExpenseLineUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("ExpenseLineCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, expenseId, id])
+  @@unique([tenantId, expenseId, lineKey])
+  @@unique([tenantId, expenseId, lineNumber])
+
+  @@index([tenantId, legalEntityId, branchId, expenseId, status])
+  @@index([tenantId, categoryId, status])
+  @@index([tenantId, legalEntityId, ledgerAccountId])
+  @@index([tenantId, productId, productVariantId])
+  @@index([tenantId, unitOwnerKey, unitId])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, expenseId, currencyCode])
+  @@index([tenantId, costCenterKey])
+  @@index([tenantId, projectKey])
+  @@index([tenantId, departmentKey])
+  @@index([tenantId, paymentResponsibility, status])
+  @@index([tenantId, isTaxDeductible, status])
+  @@index([tenantId, isReimbursable, status])
+  @@index([tenantId, requiresApproval, status])
+  @@index([tenantId, requiresReceipt])
+  @@index([tenantId, servicePeriodStart, servicePeriodEnd])
+  @@index([tenantId, receiptReference])
+  @@index([tenantId, supplierLineReference])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, sourceLineReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}

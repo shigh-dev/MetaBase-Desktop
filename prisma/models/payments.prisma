@@ -1,0 +1,796 @@
+
+// prisma/models/payments.prisma
+
+enum PaymentDirection {
+  RECEIPT
+  DISBURSEMENT
+}
+
+enum PaymentStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PENDING_CLEARANCE
+  POSTED
+  FAILED
+  REVERSED
+  VOIDED
+  CANCELLED
+}
+
+enum PaymentSource {
+  MANUAL
+  SALES_INVOICE
+  PURCHASE_INVOICE
+  SALES_RETURN
+  PURCHASE_RETURN
+  POS
+  EXPENSE
+  IMPORT
+  INTEGRATION
+  SYSTEM
+  OTHER
+}
+
+enum PaymentSettlementStatus {
+  NOT_REQUIRED
+  PENDING
+  PARTIALLY_CLEARED
+  CLEARED
+  FAILED
+  DISPUTED
+}
+
+enum PaymentMethodType {
+  CASH
+  BANK_TRANSFER
+  BANK_DEPOSIT
+  CARD
+  MOBILE_MONEY
+  CHEQUE
+  STORE_CREDIT
+  OTHER
+}
+
+enum PaymentMethodStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+  ARCHIVED
+}
+
+enum PaymentAllocationKind {
+  APPLY
+  REVERSE
+}
+
+enum PaymentAllocationStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+enum PaymentAllocationTarget {
+  SALES_INVOICE
+  PURCHASE_INVOICE
+  SALES_RETURN
+  PURCHASE_RETURN
+}
+
+enum BankAccountType {
+  CURRENT
+  SAVINGS
+  BUSINESS
+  MOBILE_WALLET
+  OTHER
+}
+
+enum BankAccountStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  CLOSED
+  ARCHIVED
+}
+
+enum RefundStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PROCESSING
+  POSTED
+  FAILED
+  REJECTED
+  CANCELLED
+}
+
+enum RefundSource {
+  SALES_RETURN
+  PURCHASE_RETURN
+  PAYMENT_REVERSAL
+  MANUAL_CORRECTION
+  OTHER
+}
+
+enum RefundReason {
+  CUSTOMER_RETURN
+  SUPPLIER_CREDIT
+  OVERPAYMENT
+  DUPLICATE_PAYMENT
+  INCORRECT_AMOUNT
+  PAYMENT_CORRECTION
+  ORDER_CANCELLATION
+  OTHER
+}
+
+model Payment {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  partyId String?
+  partyAccountId String?
+
+  paymentMethodId String
+  bankAccountId String?
+
+  posTerminalId String?
+  posSessionId String?
+
+  currencyCode String
+
+  paymentCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  direction PaymentDirection
+  status PaymentStatus @default(DRAFT)
+  source PaymentSource @default(MANUAL)
+  settlementStatus PaymentSettlementStatus @default(NOT_REQUIRED)
+
+  amountMinor BigInt
+  feeAmountMinor BigInt @default(0)
+
+  allocatedAmountMinor BigInt @default(0)
+  unallocatedAmountMinor BigInt @default(0)
+
+  isAdvancePayment Boolean @default(false)
+  isOfflineCaptured Boolean @default(false)
+  isSystemGenerated Boolean @default(false)
+
+  requiresApproval Boolean @default(false)
+  requiresClearance Boolean @default(false)
+
+  payerNameSnapshot String?
+  payeeNameSnapshot String?
+
+  partyCodeSnapshot String?
+  partyNameSnapshot String?
+  partyAccountCodeSnapshot String?
+
+  paymentMethodCodeSnapshot String?
+  paymentMethodNameSnapshot String?
+  bankAccountCodeSnapshot String?
+
+  referenceNumber String?
+  externalReference String?
+
+  providerName String?
+  providerTransactionId String?
+  providerReference String?
+
+  bankTransferReference String?
+  depositReference String?
+  chequeNumber String?
+  chequeDate DateTime?
+
+  description String?
+  internalNotes String?
+  failureReasonCode String?
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceLineKey String?
+
+  reversesPaymentId String?
+  reversalReasonCode String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  postedById String?
+  reversedById String?
+  voidedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  voidReasonCode String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  paymentDate DateTime @default(now())
+  effectiveAt DateTime?
+
+  requestedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+
+  initiatedAt DateTime?
+  clearedAt DateTime?
+  postedAt DateTime?
+
+  reversedAt DateTime?
+  voidedAt DateTime?
+  cancelledAt DateTime?
+
+  lastAllocatedAt DateTime?
+  lastReconciledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PaymentTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("PaymentLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("PaymentBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  party Party? @relation("PaymentParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  partyAccount PartyAccount? @relation("PaymentPartyAccount", fields: [tenantId, legalEntityId, partyAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  method PaymentMethod @relation("PaymentMethodPayments", fields: [tenantId, paymentMethodId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  bankAccount BankAccount? @relation("BankAccountPayments", fields: [tenantId, legalEntityId, bankAccountId, currencyCode], references: [tenantId, legalEntityId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("PaymentCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  posSession PosSession? @relation("PaymentPosSession", fields: [tenantId, legalEntityId, branchId, posTerminalId, posSessionId], references: [tenantId, legalEntityId, branchId, posTerminalId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  reversesPayment Payment? @relation("PaymentReversal", fields: [tenantId, reversesPaymentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  reversalPayments Payment[] @relation("PaymentReversal")
+
+  allocations PaymentAllocation[] @relation("PaymentAllocationPayment")
+
+  refundsAsOriginal Refund[] @relation("RefundOriginalPayment")
+  refundsAsExecution Refund[] @relation("RefundExecutionPayment")
+
+  journalEntries JournalEntry[] @relation("JournalEntryPayment")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, id, currencyCode])
+  @@unique([tenantId, legalEntityId, branchId, paymentCode])
+  @@unique([tenantId, legalEntityId, branchId, documentNumber])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, partyId, status])
+  @@index([tenantId, partyAccountId, status])
+  @@index([tenantId, paymentMethodId, status])
+  @@index([tenantId, bankAccountId, status])
+  @@index([tenantId, currencyCode, direction, status])
+  @@index([tenantId, source, status])
+  @@index([tenantId, settlementStatus, status])
+  @@index([tenantId, posTerminalId, posSessionId])
+  @@index([tenantId, status, paymentDate])
+  @@index([tenantId, status, effectiveAt])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, status, clearedAt])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentId, sourceLineKey])
+  @@index([tenantId, providerName, providerTransactionId])
+  @@index([tenantId, bankTransferReference])
+  @@index([tenantId, chequeNumber])
+  @@index([tenantId, reversesPaymentId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, lastAllocatedAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([approvedById])
+  @@index([postedById])
+  @@index([reversedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model PaymentAllocation {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  paymentId String
+  partyAccountId String?
+
+  currencyCode String
+
+  allocationKey String
+  allocationNumber Int
+
+  kind PaymentAllocationKind @default(APPLY)
+  status PaymentAllocationStatus @default(DRAFT)
+  targetType PaymentAllocationTarget
+
+  salesInvoiceId String?
+  purchaseInvoiceId String?
+  salesReturnId String?
+  purchaseReturnId String?
+
+  reversesAllocationId String?
+
+  amountMinor BigInt
+
+  targetDocumentNumberSnapshot String?
+  targetDocumentDateSnapshot DateTime?
+  targetCurrencyCodeSnapshot String?
+
+  targetTotalMinorSnapshot BigInt?
+  targetOutstandingBeforeMinor BigInt?
+  targetOutstandingAfterMinor BigInt?
+
+  paymentAmountMinorSnapshot BigInt?
+  paymentUnallocatedBeforeMinor BigInt?
+  paymentUnallocatedAfterMinor BigInt?
+
+  description String?
+  reasonCode String?
+  internalNotes String?
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceLineKey String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  allocatedById String?
+  postedById String?
+  cancelledById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  cancellationReasonCode String?
+  reversalReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  effectiveAt DateTime?
+  allocatedAt DateTime @default(now())
+  postedAt DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payment Payment @relation("PaymentAllocationPayment", fields: [tenantId, legalEntityId, branchId, paymentId, currencyCode], references: [tenantId, legalEntityId, branchId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+
+  partyAccount PartyAccount? @relation("PaymentAllocationPartyAccount", fields: [tenantId, legalEntityId, partyAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("PaymentAllocationCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  salesInvoice SalesInvoice? @relation("PaymentAllocationSalesInvoice", fields: [tenantId, legalEntityId, branchId, salesInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseInvoice PurchaseInvoice? @relation("PaymentAllocationPurchaseInvoice", fields: [tenantId, legalEntityId, branchId, purchaseInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  salesReturn SalesReturn? @relation("PaymentAllocationSalesReturn", fields: [tenantId, legalEntityId, branchId, salesReturnId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseReturn PurchaseReturn? @relation("PaymentAllocationPurchaseReturn", fields: [tenantId, legalEntityId, branchId, purchaseReturnId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  reversesAllocation PaymentAllocation? @relation("PaymentAllocationReversal", fields: [tenantId, paymentId, reversesAllocationId], references: [tenantId, paymentId, id], onDelete: Restrict, onUpdate: Restrict)
+  reversalAllocation PaymentAllocation? @relation("PaymentAllocationReversal")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, paymentId, id])
+  @@unique([tenantId, paymentId, allocationKey])
+  @@unique([tenantId, paymentId, allocationNumber])
+  @@unique([tenantId, paymentId, reversesAllocationId])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, paymentId])
+  @@index([tenantId, paymentId, status])
+  @@index([tenantId, partyAccountId, status])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, kind, status])
+  @@index([tenantId, targetType, status])
+  @@index([tenantId, salesInvoiceId, status])
+  @@index([tenantId, purchaseInvoiceId, status])
+  @@index([tenantId, salesReturnId, status])
+  @@index([tenantId, purchaseReturnId, status])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentId, sourceLineKey])
+  @@index([tenantId, status, allocatedAt])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, correlationId])
+  @@index([allocatedById])
+  @@index([postedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model PaymentMethod {
+  id String @id @default(uuid())
+  tenantId String
+
+  code String
+  name String
+  normalizedName String?
+  description String?
+
+  type PaymentMethodType
+  status PaymentMethodStatus @default(ACTIVE)
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowReceipts Boolean @default(true)
+  allowDisbursements Boolean @default(true)
+  allowRefunds Boolean @default(true)
+
+  allowOfflineCapture Boolean @default(false)
+  allowPartialPayment Boolean @default(true)
+
+  requiresReferenceNumber Boolean @default(false)
+  requiresBankAccount Boolean @default(false)
+  requiresExternalConfirmation Boolean @default(false)
+  requiresClearance Boolean @default(false)
+
+  requiresApproval Boolean @default(false)
+  requiresCashDrawer Boolean @default(false)
+  requiresPosSession Boolean @default(false)
+
+  isCashEquivalent Boolean @default(false)
+  isElectronic Boolean @default(false)
+
+  providerCode String?
+  providerName String?
+
+  integrationKey String?
+  integrationSettings Json?
+  integrationSettingsVersion Int @default(1)
+
+  receiptLabel String?
+  localization Json?
+  displaySettings Json?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  disabledAt DateTime?
+  archivedAt DateTime?
+
+  statusReasonCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PaymentMethodTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  payments Payment[] @relation("PaymentMethodPayments")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+
+  @@index([tenantId, type, status])
+  @@index([tenantId, status, name])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, isDefault, status])
+  @@index([tenantId, allowReceipts, status])
+  @@index([tenantId, allowDisbursements, status])
+  @@index([tenantId, allowRefunds, status])
+  @@index([tenantId, allowOfflineCapture, status])
+  @@index([tenantId, requiresCashDrawer])
+  @@index([tenantId, requiresBankAccount])
+  @@index([tenantId, providerCode])
+  @@index([tenantId, integrationKey])
+  @@index([tenantId, sortOrder])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model BankAccount {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String?
+
+  ledgerAccountId String?
+
+  currencyCode String
+
+  code String
+  name String
+  description String?
+
+  type BankAccountType @default(BUSINESS)
+  status BankAccountStatus @default(DRAFT)
+
+  bankName String
+  bankCode String?
+  branchName String?
+  bankBranchCode String?
+
+  countryCode String?
+  swiftBic String?
+
+  accountHolderName String
+
+  accountNumberCiphertext String?
+  accountNumberLast4 String?
+  accountNumberFingerprint String?
+
+  ibanCiphertext String?
+  ibanLast4 String?
+  ibanFingerprint String?
+
+  encryptedDetailsVersion Int @default(1)
+  encryptionKeyReference String?
+
+  routingNumberCiphertext String?
+  routingNumberFingerprint String?
+
+  mobileWalletProvider String?
+  mobileWalletIdentifierCiphertext String?
+  mobileWalletIdentifierFingerprint String?
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowReceipts Boolean @default(true)
+  allowDisbursements Boolean @default(true)
+  allowRefunds Boolean @default(true)
+
+  requiresTwoPersonApproval Boolean @default(false)
+  requiresExternalConfirmation Boolean @default(false)
+
+  externalReference String?
+  integrationKey String?
+
+  reconciliationSettings Json?
+  reconciliationSettingsVersion Int @default(1)
+
+  lastStatementAt DateTime?
+  lastReconciledAt DateTime?
+  lastTransactionAt DateTime?
+
+  openedAt DateTime?
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  closedAt DateTime?
+  archivedAt DateTime?
+
+  statusReasonCode String?
+  closingReasonCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("BankAccountTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("BankAccountLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("BankAccountBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("BankAccountCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  ledgerAccount LedgerAccount? @relation("BankAccountLedgerAccount", fields: [tenantId, legalEntityId, ledgerAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  payments Payment[] @relation("BankAccountPayments")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, id, currencyCode])
+  @@unique([tenantId, legalEntityId, code])
+  @@unique([tenantId, legalEntityId, accountNumberFingerprint])
+  @@unique([tenantId, legalEntityId, ibanFingerprint])
+  @@unique([tenantId, legalEntityId, mobileWalletIdentifierFingerprint])
+
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, currencyCode, status])
+  @@index([tenantId, legalEntityId, type, status])
+  @@index([tenantId, legalEntityId, isDefault, status])
+  @@index([tenantId, bankName, status])
+  @@index([tenantId, bankCode])
+  @@index([tenantId, swiftBic])
+  @@index([tenantId, ledgerAccountId])
+  @@index([tenantId, integrationKey])
+  @@index([tenantId, externalReference])
+  @@index([tenantId, lastStatementAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastTransactionAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model Refund {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  partyId String?
+  partyAccountId String?
+
+  originalPaymentId String?
+  executionPaymentId String?
+
+  salesReturnId String?
+  purchaseReturnId String?
+
+  currencyCode String
+
+  refundCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  source RefundSource
+  reason RefundReason @default(OTHER)
+  status RefundStatus @default(DRAFT)
+
+  direction PaymentDirection
+
+  amountMinor BigInt
+
+  originalPaymentAmountMinorSnapshot BigInt?
+  originalPaymentRefundedMinorSnapshot BigInt?
+
+  sourceDocumentTotalMinorSnapshot BigInt?
+  sourceDocumentRefundedMinorSnapshot BigInt?
+
+  partyNameSnapshot String?
+  partyAccountCodeSnapshot String?
+
+  originalPaymentReferenceSnapshot String?
+  executionPaymentReferenceSnapshot String?
+
+  referenceNumber String?
+  externalReference String?
+  providerRefundReference String?
+
+  description String?
+  reasonDetail String?
+  internalNotes String?
+
+  requiresApproval Boolean @default(true)
+  requiresOriginalPayment Boolean @default(false)
+  requiresReturnDocument Boolean @default(false)
+
+  isOfflineRequested Boolean @default(false)
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  processedById String?
+  postedById String?
+  cancelledById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  failureReasonCode String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  refundDate DateTime @default(now())
+  effectiveAt DateTime?
+
+  requestedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+
+  processingStartedAt DateTime?
+  processedAt DateTime?
+  postedAt DateTime?
+
+  failedAt DateTime?
+  cancelledAt DateTime?
+
+  lastReconciledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("RefundTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("RefundLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("RefundBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  party Party? @relation("RefundParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  partyAccount PartyAccount? @relation("RefundPartyAccount", fields: [tenantId, legalEntityId, partyAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("RefundCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  originalPayment Payment? @relation("RefundOriginalPayment", fields: [tenantId, legalEntityId, branchId, originalPaymentId, currencyCode], references: [tenantId, legalEntityId, branchId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+
+  executionPayment Payment? @relation("RefundExecutionPayment", fields: [tenantId, legalEntityId, branchId, executionPaymentId, currencyCode], references: [tenantId, legalEntityId, branchId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
+
+  salesReturn SalesReturn? @relation("RefundSalesReturn", fields: [tenantId, legalEntityId, branchId, salesReturnId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseReturn PurchaseReturn? @relation("RefundPurchaseReturn", fields: [tenantId, legalEntityId, branchId, purchaseReturnId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  journalEntries JournalEntry[] @relation("JournalEntryRefund")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, refundCode])
+  @@unique([tenantId, legalEntityId, branchId, documentNumber])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+  @@unique([tenantId, executionPaymentId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, partyId, status])
+  @@index([tenantId, partyAccountId, status])
+  @@index([tenantId, originalPaymentId])
+  @@index([tenantId, salesReturnId, status])
+  @@index([tenantId, purchaseReturnId, status])
+  @@index([tenantId, currencyCode, direction, status])
+  @@index([tenantId, source, status])
+  @@index([tenantId, reason, status])
+  @@index([tenantId, status, refundDate])
+  @@index([tenantId, status, effectiveAt])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, providerRefundReference])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([requestedById])
+  @@index([approvedById])
+  @@index([processedById])
+  @@index([postedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}

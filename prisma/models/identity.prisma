@@ -1,0 +1,381 @@
+
+ // prisma/models/identity.prisma
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DISABLED
+  ANONYMIZED
+}
+
+enum UserCredentialStatus {
+  ACTIVE
+  LOCKED
+  REVOKED
+}
+
+enum PasswordHashAlgorithm {
+  ARGON2ID
+  SCRYPT
+  BCRYPT_LEGACY
+  PBKDF2_LEGACY
+}
+
+enum UserMembershipStatus {
+  INVITED
+  PENDING_APPROVAL
+  ACTIVE
+  SUSPENDED
+  REVOKED
+  LEFT
+}
+
+enum EmployeeStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+  ARCHIVED
+}
+
+enum EmploymentStatus {
+  PLANNED
+  ACTIVE
+  ON_LEAVE
+  SUSPENDED
+  ENDED
+  CANCELLED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  TEMPORARY
+  CONTRACTOR
+  INTERN
+  VOLUNTEER
+  OTHER
+}
+
+model User {
+  id String @id @default(uuid())
+
+  username String?
+  usernameNormalized String? @unique
+  email String?
+  emailNormalized String? @unique
+  phoneE164 String?
+
+  emailVerifiedAt DateTime?
+  phoneVerifiedAt DateTime?
+
+  status UserStatus @default(INVITED)
+  version Int @default(1)
+
+  failedLoginCount Int @default(0)
+  lockedUntil DateTime?
+  lastLoginAt DateTime?
+  lastActiveAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  disabledAt DateTime?
+  anonymizedAt DateTime?
+
+  credential UserCredential? @relation("UserCredentialUser")
+  memberships UserMembership[] @relation("UserMembershipUser")
+
+  invitedMemberships UserMembership[] @relation("UserMembershipInvitedByUser")
+  approvedMemberships UserMembership[] @relation("UserMembershipApprovedByUser")
+  revokedMemberships UserMembership[] @relation("UserMembershipRevokedByUser")
+  createdMemberships UserMembership[] @relation("UserMembershipCreatedByUser")
+  updatedMemberships UserMembership[] @relation("UserMembershipUpdatedByUser")
+
+  createdEmployees Employee[] @relation("EmployeeCreatedByUser")
+  updatedEmployees Employee[] @relation("EmployeeUpdatedByUser")
+  createdEmployments Employment[] @relation("EmploymentCreatedByUser")
+  updatedEmployments Employment[] @relation("EmploymentUpdatedByUser")
+
+  createdTenants Tenant[] @relation("TenantCreatedByUser")
+  updatedTenants Tenant[] @relation("TenantUpdatedByUser")
+
+  createdLegalEntities LegalEntity[] @relation("LegalEntityCreatedByUser")
+  updatedLegalEntities LegalEntity[] @relation("LegalEntityUpdatedByUser")
+
+  createdBranches Branch[] @relation("BranchCreatedByUser")
+  updatedBranches Branch[] @relation("BranchUpdatedByUser")
+
+  createdBranchGroups BranchGroup[] @relation("BranchGroupCreatedByUser")
+  updatedBranchGroups BranchGroup[] @relation("BranchGroupUpdatedByUser")
+
+  ownedMediaAssets MediaAsset[] @relation("MediaAssetOwnerUser")
+  createdMediaAssets MediaAsset[] @relation("MediaAssetCreatedByUser")
+  updatedMediaAssets MediaAsset[] @relation("MediaAssetUpdatedByUser")
+  createdMediaVariants MediaVariant[] @relation("MediaVariantCreatedByUser")
+  createdMediaStorageLocations MediaStorageLocation[] @relation("MediaStorageLocationCreatedByUser")
+
+  profile UserProfile? @relation("UserProfileUser")
+  profilePhotoHistory UserProfilePhotoHistory[] @relation("UserProfilePhotoHistoryUser")
+
+  sessions UserSession[] @relation("UserSessionUser")
+  authChallenges AuthChallenge[] @relation("AuthChallengeUser")
+  authenticators UserAuthenticator[] @relation("UserAuthenticatorUser")
+  recoveryCodes RecoveryCode[] @relation("RecoveryCodeUser")
+  credentialEvents CredentialEvent[] @relation("CredentialEventUser")
+
+  assignedDevices Device[] @relation("DeviceAssignedUser")
+  createdEnrollmentInvitations EnrollmentInvitation[] @relation("EnrollmentInvitationCreatedByUser")
+  requestedEnrollments EnrollmentRequest[] @relation("EnrollmentRequestRequestedByUser")
+
+  preference UserPreference? @relation("UserPreferenceUser")
+  dashboardLayouts UserDashboardLayout[] @relation("UserDashboardLayoutUser")
+  savedViews UserSavedView[] @relation("UserSavedViewUser")
+  privacySettings ProfilePrivacySetting? @relation("ProfilePrivacySettingUser")
+
+  grantedRoleAssignments RoleAssignment[] @relation("RoleAssignmentGrantedByUser")
+  revokedRoleAssignments RoleAssignment[] @relation("RoleAssignmentRevokedByUser")
+
+  notificationRecipients NotificationRecipient[] @relation("NotificationRecipientUser")
+  notificationPreferences NotificationPreference[] @relation("NotificationPreferenceUser")
+
+  approvalDecisions ApprovalDecision[] @relation("ApprovalDecisionDeciderUser")
+
+  auditEvents AuditEvent[] @relation("AuditEventActorUser")
+  securityEvents SecurityEvent[] @relation("SecurityEventActorUser")
+  subjectSecurityEvents SecurityEvent[] @relation("SecurityEventSubjectUser")
+  fieldChangeEvents FieldChangeEvent[] @relation("FieldChangeEventActorUser")
+
+  printJobs PrintJob[] @relation("PrintJobRequestedByUser")
+  restoreOperations RestoreOperation[] @relation("RestoreOperationActorUser")
+  reportExports ReportExport[] @relation("ReportExportRequestedByUser")
+
+  @@index([status, createdAt])
+  @@index([status, lockedUntil])
+  @@index([emailVerifiedAt])
+  @@index([phoneE164])
+  @@index([lastLoginAt])
+}
+
+model UserCredential {
+  id String @id @default(uuid())
+  userId String @unique
+
+  passwordHash String
+  hashAlgorithm PasswordHashAlgorithm @default(ARGON2ID)
+  hashParameters Json?
+
+  status UserCredentialStatus @default(ACTIVE)
+  version Int @default(1)
+  credentialVersion Int @default(1)
+
+  mustChangePassword Boolean @default(false)
+  failedAttemptCount Int @default(0)
+
+  passwordSetAt DateTime @default(now())
+  passwordChangedAt DateTime?
+  passwordExpiresAt DateTime?
+  passwordRehashRequiredAt DateTime?
+
+  lockedUntil DateTime?
+  lastVerifiedAt DateTime?
+  lastFailedAt DateTime?
+  revokedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation("UserCredentialUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([status, lockedUntil])
+  @@index([passwordExpiresAt])
+  @@index([revokedAt])
+}
+
+model UserMembership {
+  id String @id @default(uuid())
+  tenantId String
+  userId String
+
+  memberCode String?
+  displayAlias String?
+
+  status UserMembershipStatus @default(INVITED)
+  version Int @default(1)
+
+  invitedById String?
+  approvedById String?
+  revokedById String?
+  createdById String?
+  updatedById String?
+
+  invitedAt DateTime?
+  approvedAt DateTime?
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  revokedAt DateTime?
+  leftAt DateTime?
+  expiresAt DateTime?
+
+  statusReasonCode String?
+  statusNote String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  tenant Tenant @relation("UserMembershipTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user User @relation("UserMembershipUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  invitedBy User? @relation("UserMembershipInvitedByUser", fields: [invitedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvedBy User? @relation("UserMembershipApprovedByUser", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revokedBy User? @relation("UserMembershipRevokedByUser", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  createdBy User? @relation("UserMembershipCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("UserMembershipUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  employee Employee? @relation("EmployeeUserMembership")
+
+  roleAssignments RoleAssignment[] @relation("RoleAssignmentUserMembership")
+  notificationRecipients NotificationRecipient[] @relation("NotificationRecipientUserMembership")
+
+  approvalRequests ApprovalRequest[] @relation("ApprovalRequestRequesterMembership")
+  assignedApprovalSteps ApprovalStep[] @relation("ApprovalStepAssignedMembership")
+  decidedApprovalDecisions ApprovalDecision[] @relation("ApprovalDecisionDeciderMembership")
+
+  actorAuditEvents AuditEvent[] @relation("AuditEventActorMembership")
+  actorSecurityEvents SecurityEvent[] @relation("SecurityEventActorMembership")
+
+  requestedRestoreOperations RestoreOperation[] @relation("RestoreOperationRequesterMembership")
+
+  savedReports SavedReport[] @relation("SavedReportOwnerMembership")
+  generatedReportSnapshots ReportSnapshot[] @relation("ReportSnapshotGeneratedByMembership")
+  ownedReportSchedules ReportSchedule[] @relation("ReportScheduleOwnerMembership")
+  requestedReportExports ReportExport[] @relation("ReportExportRequestedByMembership")
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+  @@unique([tenantId, memberCode])
+  @@index([tenantId, status, createdAt])
+  @@index([userId, status])
+  @@index([tenantId, expiresAt])
+  @@index([invitedById])
+  @@index([approvedById])
+  @@index([revokedById])
+  @@index([createdById])
+  @@index([updatedById])
+}
+
+model Employee {
+  id String @id @default(uuid())
+  tenantId String
+  membershipId String?
+
+  employeeCode String
+  displayName String
+  legalName String?
+  preferredName String?
+
+  workEmail String?
+  workPhoneE164 String?
+
+  status EmployeeStatus @default(DRAFT)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  hiredAt DateTime?
+  lastWorkingAt DateTime?
+  terminatedAt DateTime?
+
+  terminationReasonCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  tenant Tenant @relation("EmployeeTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  membership UserMembership? @relation("EmployeeUserMembership", fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  createdBy User? @relation("EmployeeCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("EmployeeUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("EmployeeOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  employments Employment[] @relation("EmploymentEmployee")
+  posSessions PosSession[] @relation("PosSessionEmployee")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeCode])
+  @@unique([tenantId, membershipId])
+  @@index([tenantId, status])
+  @@index([tenantId, displayName])
+  @@index([tenantId, hiredAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model Employment {
+  id String @id @default(uuid())
+  tenantId String
+  employeeId String
+  legalEntityId String
+  branchId String?
+
+  employmentCode String?
+  employmentType EmploymentType @default(FULL_TIME)
+  status EmploymentStatus @default(PLANNED)
+
+  jobTitle String?
+  departmentCode String?
+  departmentName String?
+  positionCode String?
+
+  effectiveFrom DateTime
+  effectiveTo DateTime?
+
+  probationEndsAt DateTime?
+  confirmedAt DateTime?
+  suspendedAt DateTime?
+  terminatedAt DateTime?
+
+  isPrimary Boolean @default(false)
+  isManager Boolean @default(false)
+
+  contractReference String?
+  terminationReasonCode String?
+  statusReasonCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  tenant Tenant @relation("EmploymentTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee Employee @relation("EmploymentEmployee", fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("EmploymentLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("EmploymentBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  createdBy User? @relation("EmploymentCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("EmploymentUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("EmploymentOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, employmentCode])
+  @@index([tenantId, employeeId, effectiveFrom])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, employeeId, effectiveTo])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}

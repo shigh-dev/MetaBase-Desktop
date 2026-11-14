@@ -1,0 +1,816 @@
+
+// prisma/models/maintenance.prisma
+
+enum BackupDatabaseEngine {
+  SQLITE
+  POSTGRESQL
+}
+
+enum BackupKind {
+  FULL
+  INCREMENTAL
+  DIFFERENTIAL
+  LOGICAL_SNAPSHOT
+}
+
+enum BackupStatus {
+  REQUESTED
+  PREPARING
+  CAPTURING
+  STORING
+  VERIFYING
+  VERIFIED
+  FAILED
+  CORRUPT
+  ARCHIVED
+}
+
+enum BackupStorageType {
+  LOCAL_ENCRYPTED_FILE
+  NETWORK_STORAGE
+  REMOTE_OBJECT_STORAGE
+  REMOVABLE_MEDIA
+  OTHER
+}
+
+enum BackupEncryptionAlgorithm {
+  AES_256_GCM
+  XCHACHA20_POLY1305
+  OTHER
+}
+
+enum BackupVerificationStatus {
+  NOT_VERIFIED
+  PENDING
+  VERIFIED
+  FAILED
+}
+
+enum RestoreMode {
+  VERIFY_ONLY
+  IN_PLACE
+  REPLACE_EXISTING
+  NEW_ISOLATED_INSTANCE
+}
+
+enum RestoreStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  VALIDATING
+  QUIESCING
+  SAFETY_BACKUP
+  RESTORING
+  VERIFYING
+  REINITIALIZING
+  COMPLETED
+  REJECTED
+  FAILED
+  CANCELLED
+  ROLLED_BACK
+}
+
+enum RestoreIdentityPolicy {
+  PRESERVE_VERIFIED_IDENTITY
+  ROTATE_INSTANCE_IDENTITY
+  DISCONNECT_UNTIL_REENROLLED
+}
+
+enum RestoreVerificationStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  PASSED
+  FAILED
+}
+
+enum BackgroundJobType {
+  BACKUP
+  BACKUP_VERIFY
+  BACKUP_RETENTION
+  RESTORE_VERIFY
+  RESTORE_EXECUTE
+  DATABASE_INTEGRITY
+  DATABASE_MAINTENANCE
+  SYNC_PUSH
+  SYNC_PULL
+  SYNC_RETRY
+  SYNC_RECONCILIATION
+  STOCK_REBUILD
+  FINANCIAL_RECONCILIATION
+  REPORT_GENERATION
+  REPORT_EXPORT
+  DOCUMENT_RENDER
+  PRINT_RETRY
+  ATTACHMENT_SCAN
+  MEDIA_PROCESSING
+  NOTIFICATION_DELIVERY
+  DATA_IMPORT
+  DATA_EXPORT
+  CLEANUP
+  OTHER
+}
+
+enum BackgroundJobStatus {
+  QUEUED
+  WAITING_DEPENDENCY
+  AVAILABLE
+  LEASED
+  RUNNING
+  RETRY_SCHEDULED
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  DEAD_LETTER
+}
+
+enum BackgroundJobTrigger {
+  MANUAL
+  SCHEDULED
+  EVENT
+  SYSTEM
+  RECOVERY
+}
+
+enum JobAttemptStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+  ABORTED
+  TIMED_OUT
+  LEASE_LOST
+}
+
+enum JobFailureClass {
+  TRANSIENT
+  PERMANENT
+  AUTHORIZATION
+  DEPENDENCY
+  CONFLICT
+  DATA_INTEGRITY
+  RESOURCE_EXHAUSTION
+  TIMEOUT
+  UNKNOWN
+}
+
+model BackupManifest {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  parentBackupManifestId String?
+  syncCheckpointId String?
+
+  backupKey String
+  backupSequence BigInt
+
+  databaseEngine BackupDatabaseEngine
+  kind BackupKind
+  status BackupStatus @default(REQUESTED)
+  verificationStatus BackupVerificationStatus @default(NOT_VERIFIED)
+
+  sourceInstanceId String
+  sourceDatabaseIdentityHash String
+  sourceDatabaseNameHash String?
+
+  sourceNodeKey String
+  sourceDeviceId String?
+  sourceBranchId String?
+
+  sourceApplicationVersion String
+  sourceSchemaVersion Int
+  sourcePrismaMigrationHash String?
+  sourceSchemaFingerprint String?
+
+  sourceDatabaseVersion String?
+  sourceDatabasePageSize Int?
+
+  sourceDatabaseSizeBytes BigInt?
+  sourceDatabaseIntegrityHash String?
+
+  sourceEventWatermark String?
+  sourceSyncSequence BigInt?
+  sourceJournalWatermark String?
+  sourceStockWatermark String?
+
+  sourceCheckpointHash String?
+
+  parentBackupContentHash String?
+  backupChainDepth Int @default(0)
+
+  storageType BackupStorageType
+  storageProviderKey String?
+  storageObjectReference String?
+  storageObjectVersion String?
+
+  backupFileName String?
+  backupFileExtension String?
+
+  artifactSizeBytes BigInt?
+  artifactContentSha256 String?
+  artifactCiphertextSha256 String?
+
+  artifactManifestHash String?
+  backupChainHash String?
+
+  encryptionAlgorithm BackupEncryptionAlgorithm?
+  encryptionKeyReference String?
+  encryptionKeyVersion Int?
+
+  encryptionNonceReference String?
+  encryptionMetadata Json?
+  encryptionMetadataVersion Int @default(1)
+
+  isEncrypted Boolean @default(true)
+  isCompressed Boolean @default(false)
+
+  compressionAlgorithm String?
+  compressionLevel Int?
+
+  requiresParentBackup Boolean @default(false)
+  isConsistentSnapshot Boolean @default(false)
+
+  databaseIntegrityVerified Boolean @default(false)
+  artifactIntegrityVerified Boolean @default(false)
+  chainIntegrityVerified Boolean @default(false)
+
+  verifiedSchemaVersion Int?
+  verifiedApplicationVersion String?
+
+  verificationMethod String?
+  verificationReference String?
+  verificationReport Json?
+  verificationReportVersion Int @default(1)
+
+  backupSettingsSnapshot Json?
+  backupSettingsVersion Int @default(1)
+
+  description String?
+  reasonCode String?
+  internalNotes String?
+
+  errorCode String?
+  errorDetail String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  requestedById String?
+  verifiedById String?
+  createdById String?
+
+  originDeviceId String?
+
+  retentionPolicyKey String?
+  retentionUntil DateTime?
+
+  legalHold Boolean @default(false)
+  legalHoldReference String?
+
+  isSystemGenerated Boolean @default(false)
+  isRestoreSafetyBackup Boolean @default(false)
+
+  version Int @default(1)
+  manifestSchemaVersion Int @default(1)
+
+  snapshotStartedAt DateTime?
+  snapshotCompletedAt DateTime?
+
+  storageStartedAt DateTime?
+  storedAt DateTime?
+
+  verificationStartedAt DateTime?
+  verifiedAt DateTime?
+
+  failedAt DateTime?
+  archivedAt DateTime?
+
+  lastIntegrityCheckAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("BackupManifestTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("BackupManifestLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("BackupManifestBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  sourceDevice Device? @relation("BackupManifestDevice", fields: [tenantId, sourceDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  parentBackup BackupManifest? @relation("BackupManifestChain", fields: [tenantId, parentBackupManifestId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  childBackups BackupManifest[] @relation("BackupManifestChain")
+
+  syncCheckpoint SyncCheckpoint? @relation("BackupManifestSyncCheckpoint", fields: [tenantId, syncCheckpointId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  sourceRestores RestoreOperation[] @relation("RestoreOperationSourceBackup")
+  safetyRestores RestoreOperation[] @relation("RestoreOperationSafetyBackup")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, backupKey])
+  @@unique([tenantId, sourceInstanceId, backupSequence])
+  @@unique([tenantId, sourceNodeKey, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, databaseEngine, kind, status])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, verificationStatus, status])
+  @@index([tenantId, sourceInstanceId, createdAt])
+  @@index([tenantId, sourceDatabaseIdentityHash])
+  @@index([tenantId, sourceNodeKey, createdAt])
+  @@index([tenantId, sourceDeviceId, createdAt])
+  @@index([tenantId, sourceBranchId, createdAt])
+  @@index([tenantId, sourceSchemaVersion])
+  @@index([tenantId, sourcePrismaMigrationHash])
+  @@index([tenantId, parentBackupManifestId])
+  @@index([tenantId, syncCheckpointId])
+  @@index([tenantId, sourceEventWatermark])
+  @@index([tenantId, storageType, status])
+  @@index([tenantId, storageProviderKey])
+  @@index([tenantId, storageObjectReference])
+  @@index([tenantId, artifactContentSha256])
+  @@index([tenantId, artifactCiphertextSha256])
+  @@index([tenantId, artifactManifestHash])
+  @@index([tenantId, backupChainHash])
+  @@index([tenantId, encryptionKeyReference])
+  @@index([tenantId, isConsistentSnapshot])
+  @@index([tenantId, databaseIntegrityVerified])
+  @@index([tenantId, artifactIntegrityVerified])
+  @@index([tenantId, isRestoreSafetyBackup])
+  @@index([tenantId, retentionPolicyKey])
+  @@index([tenantId, retentionUntil])
+  @@index([tenantId, legalHold])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, verifiedAt])
+  @@index([tenantId, lastIntegrityCheckAt])
+  @@index([requestedById])
+  @@index([verifiedById])
+  @@index([createdById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model RestoreOperation {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  sourceBackupManifestId String
+  safetyBackupManifestId String?
+
+  recoverySyncCheckpointId String?
+
+  requestedByMembershipId String
+
+  restoreKey String
+  restoreNumber String?
+
+  mode RestoreMode @default(VERIFY_ONLY)
+  status RestoreStatus @default(DRAFT)
+
+  identityPolicy RestoreIdentityPolicy @default(DISCONNECT_UNTIL_REENROLLED)
+  verificationStatus RestoreVerificationStatus @default(NOT_STARTED)
+
+  targetInstanceId String
+  targetDatabaseIdentityHash String
+
+  expectedTargetDatabaseIdentityHash String?
+  expectedTargetSchemaVersion Int?
+
+  targetNodeKey String
+  targetDeviceId String?
+  targetBranchId String?
+
+  targetDatabaseEngine BackupDatabaseEngine
+
+  targetApplicationVersion String?
+  targetDatabaseVersion String?
+
+  targetStorageReference String?
+
+  resultingInstanceId String?
+  resultingDatabaseIdentityHash String?
+
+  sourceBackupContentHashSnapshot String?
+  sourceBackupManifestHashSnapshot String?
+  sourceBackupChainHashSnapshot String?
+
+  sourceBackupSchemaVersionSnapshot Int?
+  sourceBackupInstanceIdSnapshot String?
+  sourceBackupDatabaseIdentityHashSnapshot String?
+
+  requiresApproval Boolean @default(true)
+  requiresExclusiveAccess Boolean @default(true)
+  requiresSafetyBackup Boolean @default(true)
+
+  requiresBackupVerification Boolean @default(true)
+  requiresSchemaCompatibilityCheck Boolean @default(true)
+  requiresIdentityVerification Boolean @default(true)
+
+  requiresSyncSuspension Boolean @default(true)
+  requiresDeviceReenrollment Boolean @default(true)
+  requiresPostRestoreReconciliation Boolean @default(true)
+
+  allowOverwriteExisting Boolean @default(false)
+  allowRestoreToNewInstance Boolean @default(false)
+
+  targetIdentityVerified Boolean @default(false)
+  sourceBackupVerified Boolean @default(false)
+
+  schemaCompatibilityVerified Boolean @default(false)
+  backupChainVerified Boolean @default(false)
+
+  exclusiveAccessAcquired Boolean @default(false)
+  syncSuspended Boolean @default(false)
+
+  safetyBackupVerified Boolean @default(false)
+
+  databaseIntegrityVerified Boolean @default(false)
+  financialIntegrityVerified Boolean @default(false)
+  stockIntegrityVerified Boolean @default(false)
+
+  syncIdentityRotated Boolean @default(false)
+  syncReenrollmentCompleted Boolean @default(false)
+
+  restoreSettingsSnapshot Json?
+  restoreSettingsVersion Int @default(1)
+
+  verificationReport Json?
+  verificationReportVersion Int @default(1)
+
+  reconciliationReport Json?
+  reconciliationReportVersion Int @default(1)
+
+  sourceEventWatermarkSnapshot String?
+  restoredEventWatermark String?
+
+  restoredJournalWatermark String?
+  restoredStockWatermark String?
+
+  recoveryCheckpointHash String?
+
+  reasonCode String
+  description String?
+  internalNotes String?
+
+  explicitAuthorizationReference String?
+  approvalReference String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+
+  startedById String?
+  completedById String?
+  rolledBackById String?
+
+  originDeviceId String?
+
+  rejectionReasonCode String?
+  failureReasonCode String?
+  failureDetail String?
+  cancellationReasonCode String?
+  rollbackReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  requestedAt DateTime @default(now())
+  approvedAt DateTime?
+  rejectedAt DateTime?
+
+  validationStartedAt DateTime?
+  validationCompletedAt DateTime?
+
+  exclusiveAccessAcquiredAt DateTime?
+  syncSuspendedAt DateTime?
+
+  safetyBackupCompletedAt DateTime?
+
+  restoreStartedAt DateTime?
+  restoreCompletedAt DateTime?
+
+  verificationStartedAt DateTime?
+  verificationCompletedAt DateTime?
+
+  reconciliationCompletedAt DateTime?
+  syncReinitializedAt DateTime?
+
+  completedAt DateTime?
+  failedAt DateTime?
+  cancelledAt DateTime?
+  rolledBackAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("RestoreOperationTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("RestoreOperationLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("RestoreOperationBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  sourceBackup BackupManifest @relation("RestoreOperationSourceBackup", fields: [tenantId, sourceBackupManifestId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  safetyBackup BackupManifest? @relation("RestoreOperationSafetyBackup", fields: [tenantId, safetyBackupManifestId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  recoverySyncCheckpoint SyncCheckpoint? @relation("RestoreOperationRecoveryCheckpoint", fields: [tenantId, recoverySyncCheckpointId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  requesterMembership UserMembership @relation("RestoreOperationRequesterMembership", fields: [tenantId, requestedByMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  actorUser User? @relation("RestoreOperationActorUser", fields: [startedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, restoreKey])
+  @@unique([tenantId, targetNodeKey, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, mode, status])
+  @@index([tenantId, identityPolicy, status])
+  @@index([tenantId, verificationStatus, status])
+  @@index([tenantId, sourceBackupManifestId])
+  @@index([tenantId, safetyBackupManifestId])
+  @@index([tenantId, recoverySyncCheckpointId])
+  @@index([tenantId, requestedByMembershipId, status])
+  @@index([tenantId, targetInstanceId, status])
+  @@index([tenantId, targetDatabaseIdentityHash])
+  @@index([tenantId, targetNodeKey, status])
+  @@index([tenantId, targetDeviceId])
+  @@index([tenantId, targetBranchId])
+  @@index([tenantId, resultingInstanceId])
+  @@index([tenantId, sourceBackupInstanceIdSnapshot])
+  @@index([tenantId, sourceBackupDatabaseIdentityHashSnapshot])
+  @@index([tenantId, requiresApproval, status])
+  @@index([tenantId, requiresSyncSuspension, status])
+  @@index([tenantId, targetIdentityVerified])
+  @@index([tenantId, sourceBackupVerified])
+  @@index([tenantId, schemaCompatibilityVerified])
+  @@index([tenantId, databaseIntegrityVerified])
+  @@index([tenantId, financialIntegrityVerified])
+  @@index([tenantId, stockIntegrityVerified])
+  @@index([tenantId, syncIdentityRotated])
+  @@index([tenantId, syncReenrollmentCompleted])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, status, requestedAt])
+  @@index([tenantId, status, restoreStartedAt])
+  @@index([tenantId, status, completedAt])
+  @@index([tenantId, failedAt])
+  @@index([requestedById])
+  @@index([approvedById])
+  @@index([startedById])
+  @@index([completedById])
+  @@index([rolledBackById])
+  @@index([originDeviceId])
+}
+
+model BackgroundJob {
+  id String @id @default(uuid())
+  tenantId String?
+  legalEntityId String?
+  branchId String?
+
+  ownerScopeKey String
+
+  parentJobId String?
+
+  jobKey String
+  jobType BackgroundJobType
+  status BackgroundJobStatus @default(QUEUED)
+  trigger BackgroundJobTrigger @default(SYSTEM)
+
+  queueKey String @default("DEFAULT")
+  workerTypeKey String?
+
+  name String?
+  description String?
+
+  resourceType String?
+  resourceId String?
+
+  payload Json?
+  payloadSchemaVersion Int @default(1)
+  payloadHash String?
+
+  result Json?
+  resultSchemaVersion Int @default(1)
+  resultHash String?
+
+  progressCurrent BigInt @default(0)
+  progressTotal BigInt?
+
+  priority Int @default(0)
+
+  attemptCount Int @default(0)
+  maximumAttemptCount Int @default(5)
+
+  retryBaseDelaySeconds Int @default(30)
+  retryMaximumDelaySeconds Int @default(3600)
+
+  retryBackoffMultiplier Int @default(2)
+  retryJitterEnabled Boolean @default(true)
+
+  timeoutSeconds Int?
+  leaseDurationSeconds Int @default(300)
+
+  scheduledAt DateTime?
+  availableAt DateTime?
+
+  dependencyCount Int @default(0)
+  completedDependencyCount Int @default(0)
+
+  dependencyReferences Json?
+  dependencySchemaVersion Int @default(1)
+
+  requiresOnlineAccess Boolean @default(false)
+  requiresExclusiveExecution Boolean @default(false)
+  requiresApproval Boolean @default(false)
+
+  isFinancialJob Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowManualRetry Boolean @default(true)
+  allowAutomaticRetry Boolean @default(true)
+
+  workerNodeKey String?
+  workerDeviceId String?
+
+  leaseTokenHash String?
+  leaseOwnerKey String?
+  leaseVersion Int @default(0)
+
+  leaseAcquiredAt DateTime?
+  leaseExpiresAt DateTime?
+
+  lastHeartbeatAt DateTime?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  originNodeKey String?
+  originDeviceId String?
+
+  lastErrorCode String?
+  lastErrorClass JobFailureClass?
+  lastErrorDetail String?
+
+  cancellationReasonCode String?
+  deadLetterReasonCode String?
+
+  createdById String?
+  cancelledById String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  queuedAt DateTime @default(now())
+
+  firstStartedAt DateTime?
+  lastStartedAt DateTime?
+
+  nextRetryAt DateTime?
+
+  completedAt DateTime?
+  failedAt DateTime?
+  cancelledAt DateTime?
+  deadLetteredAt DateTime?
+
+  lastAttemptFinishedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant? @relation("BackgroundJobTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("BackgroundJobBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  parentJob BackgroundJob? @relation("BackgroundJobHierarchy", fields: [ownerScopeKey, parentJobId], references: [ownerScopeKey, id], onDelete: Restrict, onUpdate: Restrict)
+  childJobs BackgroundJob[] @relation("BackgroundJobHierarchy")
+
+  attempts JobAttempt[] @relation("JobAttemptBackgroundJob")
+
+  @@unique([ownerScopeKey, id])
+  @@unique([ownerScopeKey, jobKey])
+  @@unique([ownerScopeKey, idempotencyKey])
+  @@unique([ownerScopeKey, originNodeKey, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([ownerScopeKey, jobType, status])
+  @@index([ownerScopeKey, queueKey, status, priority])
+  @@index([ownerScopeKey, queueKey, status, availableAt])
+  @@index([ownerScopeKey, status, scheduledAt])
+  @@index([ownerScopeKey, status, nextRetryAt])
+  @@index([ownerScopeKey, status, leaseExpiresAt])
+  @@index([ownerScopeKey, parentJobId])
+  @@index([ownerScopeKey, resourceType, resourceId])
+  @@index([ownerScopeKey, trigger, status])
+  @@index([ownerScopeKey, workerTypeKey, status])
+  @@index([ownerScopeKey, workerNodeKey, status])
+  @@index([ownerScopeKey, workerDeviceId])
+  @@index([ownerScopeKey, leaseOwnerKey, leaseExpiresAt])
+  @@index([ownerScopeKey, lastHeartbeatAt])
+  @@index([ownerScopeKey, isFinancialJob, status])
+  @@index([ownerScopeKey, requiresOnlineAccess, status])
+  @@index([ownerScopeKey, requiresExclusiveExecution, status])
+  @@index([ownerScopeKey, payloadHash])
+  @@index([ownerScopeKey, resultHash])
+  @@index([ownerScopeKey, correlationId])
+  @@index([ownerScopeKey, causationEventId])
+  @@index([ownerScopeKey, attemptCount])
+  @@index([ownerScopeKey, lastErrorClass])
+  @@index([ownerScopeKey, lastErrorCode])
+  @@index([ownerScopeKey, status, createdAt])
+  @@index([ownerScopeKey, completedAt])
+  @@index([ownerScopeKey, failedAt])
+  @@index([ownerScopeKey, deadLetteredAt])
+  @@index([createdById])
+  @@index([cancelledById])
+}
+
+model JobAttempt {
+  id String @id @default(uuid())
+  ownerScopeKey String
+  backgroundJobId String
+
+  attemptNumber Int
+
+  status JobAttemptStatus @default(STARTED)
+
+  workerNodeKey String
+  workerDeviceId String?
+
+  workerInstanceKey String?
+  workerVersion String?
+
+  leaseVersion Int
+  leaseTokenHash String?
+
+  executionTokenHash String?
+  executionReference String?
+
+  inputPayloadHash String?
+  outputResultHash String?
+
+  progressCurrent BigInt @default(0)
+  progressTotal BigInt?
+
+  processedItemCount BigInt @default(0)
+  succeededItemCount BigInt @default(0)
+  failedItemCount BigInt @default(0)
+
+  resultSummary Json?
+  resultSummaryVersion Int @default(1)
+
+  failureClass JobFailureClass?
+  errorCode String?
+  errorDetail String?
+
+  retryable Boolean @default(false)
+  retryDelaySeconds Int?
+
+  timeoutSeconds Int?
+
+  cancellationRequested Boolean @default(false)
+  cancellationReasonCode String?
+
+  sourceEventId String?
+  correlationId String?
+
+  schemaVersion Int @default(1)
+
+  startedAt DateTime @default(now())
+  lastHeartbeatAt DateTime?
+
+  leaseExpiresAt DateTime?
+
+  finishedAt DateTime?
+  failedAt DateTime?
+  timedOutAt DateTime?
+  abortedAt DateTime?
+  leaseLostAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  job BackgroundJob @relation("JobAttemptBackgroundJob", fields: [ownerScopeKey, backgroundJobId], references: [ownerScopeKey, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([ownerScopeKey, id])
+  @@unique([ownerScopeKey, backgroundJobId, attemptNumber])
+
+  @@index([ownerScopeKey, backgroundJobId, status])
+  @@index([ownerScopeKey, status, startedAt])
+  @@index([ownerScopeKey, workerNodeKey, startedAt])
+  @@index([ownerScopeKey, workerDeviceId, startedAt])
+  @@index([ownerScopeKey, workerInstanceKey])
+  @@index([ownerScopeKey, leaseVersion])
+  @@index([ownerScopeKey, leaseExpiresAt])
+  @@index([ownerScopeKey, lastHeartbeatAt])
+  @@index([ownerScopeKey, executionReference])
+  @@index([ownerScopeKey, failureClass])
+  @@index([ownerScopeKey, errorCode])
+  @@index([ownerScopeKey, sourceEventId])
+  @@index([ownerScopeKey, correlationId])
+  @@index([ownerScopeKey, status, finishedAt])
+  @@index([ownerScopeKey, failedAt])
+  @@index([ownerScopeKey, timedOutAt])
+  @@index([ownerScopeKey, leaseLostAt])
+}

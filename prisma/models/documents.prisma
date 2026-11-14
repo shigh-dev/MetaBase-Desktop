@@ -1,0 +1,809 @@
+
+// prisma/models/documents.prisma
+
+enum DocumentTemplateStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum DocumentTemplateScope {
+  TENANT
+  LEGAL_ENTITY
+  BRANCH
+}
+
+enum DocumentRenderFormat {
+  PDF
+  HTML
+  THERMAL
+  PLAIN_TEXT
+}
+
+enum DocumentTemplateEngine {
+  STRUCTURED_LAYOUT
+  MUSTACHE
+  HANDLEBARS_RESTRICTED
+}
+
+enum DocumentTextDirection {
+  LTR
+  RTL
+  AUTO
+}
+
+enum DocumentPaperType {
+  A4
+  A5
+  LETTER
+  LEGAL
+  RECEIPT_58MM
+  RECEIPT_80MM
+  CUSTOM
+}
+
+enum AttachmentStatus {
+  PENDING
+  AVAILABLE
+  QUARANTINED
+  BLOCKED
+  ARCHIVED
+}
+
+enum AttachmentSource {
+  MEDIA_ASSET
+  EXTERNAL_FILE
+}
+
+enum AttachmentVisibility {
+  PRIVATE
+  AUTHORIZED
+  TENANT
+  PUBLIC
+}
+
+enum AttachmentScanStatus {
+  NOT_SCANNED
+  PENDING
+  CLEAN
+  SUSPICIOUS
+  INFECTED
+  FAILED
+}
+
+enum DocumentAttachmentStatus {
+  ACTIVE
+  SUPERSEDED
+  REVOKED
+  ARCHIVED
+}
+
+enum DocumentAttachmentRole {
+  RECEIPT
+  INVOICE_COPY
+  CONTRACT
+  CERTIFICATE
+  EVIDENCE
+  SUPPORTING_DOCUMENT
+  PRODUCT_IMAGE
+  SIGNATURE
+  OTHER
+}
+
+enum PrintJobType {
+  PRINT
+  REPRINT
+  PREVIEW
+  EXPORT_PDF
+}
+
+enum PrintJobStatus {
+  QUEUED
+  RENDERING
+  READY
+  SPOOLING
+  PRINTING
+  RETRY_PENDING
+  COMPLETED
+  FAILED
+  BLOCKED
+  CANCELLED
+  EXPIRED
+}
+
+enum PrintJobPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum PrintAttemptStatus {
+  CREATED
+  DISPATCHING
+  DISPATCHED
+  ACKNOWLEDGED
+  FAILED
+  TIMED_OUT
+  CANCELLED
+}
+
+enum PrintConfirmationLevel {
+  NONE
+  SPOOL_ACCEPTED
+  DEVICE_ACCEPTED
+  DEVICE_REPORTED_COMPLETE
+  OPERATOR_CONFIRMED
+}
+
+model DocumentTemplate {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  supersedesTemplateId String?
+
+  scope DocumentTemplateScope @default(TENANT)
+  scopeKey String
+
+  templateKey String
+  templateFamilyKey String
+  revision Int @default(1)
+
+  code String
+  name String
+  description String?
+
+  documentType String
+  renderFormat DocumentRenderFormat @default(PDF)
+  engine DocumentTemplateEngine @default(STRUCTURED_LAYOUT)
+
+  status DocumentTemplateStatus @default(DRAFT)
+
+  locale String @default("fa-AF")
+  textDirection DocumentTextDirection @default(RTL)
+
+  paperType DocumentPaperType @default(A4)
+
+  paperWidthMm Int?
+  paperHeightMm Int?
+
+  marginTopMm Int @default(10)
+  marginBottomMm Int @default(10)
+  marginLeftMm Int @default(10)
+  marginRightMm Int @default(10)
+
+  printDpi Int @default(203)
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowReprint Boolean @default(true)
+  allowExport Boolean @default(true)
+  allowOfflineRendering Boolean @default(true)
+
+  requiresApproval Boolean @default(false)
+
+  templateBody String?
+  layoutSchema Json?
+  styleSheet String?
+
+  headerSchema Json?
+  footerSchema Json?
+
+  variableSchema Json?
+  allowedVariables Json?
+
+  renderingSettings Json?
+  printerSettings Json?
+
+  localization Json?
+
+  layoutSchemaVersion Int @default(1)
+  variableSchemaVersion Int @default(1)
+  renderingSettingsVersion Int @default(1)
+  printerSettingsVersion Int @default(1)
+
+  contentHash String?
+  styleHash String?
+
+  approvedContentHash String?
+  approvedLayoutHash String?
+
+  rendererVersion String?
+  minimumRendererVersion String?
+
+  logoMediaAssetId String?
+  watermarkMediaAssetId String?
+
+  externalReference String?
+  sourceKey String?
+
+  createdById String?
+  updatedById String?
+  approvedById String?
+  activatedById String?
+
+  originDeviceId String?
+
+  approvalReference String?
+  statusReasonCode String?
+
+  version Int @default(1)
+
+  effectiveFrom DateTime?
+  effectiveUntil DateTime?
+
+  approvedAt DateTime?
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  supersededAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("DocumentTemplateTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("DocumentTemplateLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("DocumentTemplateBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  supersedesTemplate DocumentTemplate? @relation("DocumentTemplateRevision", fields: [tenantId, supersedesTemplateId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  supersededByTemplates DocumentTemplate[] @relation("DocumentTemplateRevision")
+
+  printJobs PrintJob[] @relation("PrintJobDocumentTemplate")
+  businessBrandings BusinessBranding[] @relation("BusinessBrandingPrintTemplate")
+  @@unique([tenantId, id])
+  @@unique([tenantId, scopeKey, documentType, locale, templateKey, revision])
+  @@unique([tenantId, scopeKey, templateFamilyKey, revision, renderFormat, locale])
+    @@unique([tenantId, legalEntityId, id])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, scope, status])
+  @@index([tenantId, scopeKey, documentType, status])
+  @@index([tenantId, documentType, locale, status])
+  @@index([tenantId, renderFormat, status])
+  @@index([tenantId, engine, status])
+  @@index([tenantId, templateFamilyKey, revision])
+  @@index([tenantId, isDefault, status])
+  @@index([tenantId, paperType])
+  @@index([tenantId, textDirection])
+  @@index([tenantId, contentHash])
+  @@index([tenantId, approvedContentHash])
+  @@index([tenantId, supersedesTemplateId])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([approvedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model Attachment {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  mediaAssetId String?
+
+  attachmentKey String
+
+  source AttachmentSource @default(MEDIA_ASSET)
+  status AttachmentStatus @default(PENDING)
+  visibility AttachmentVisibility @default(AUTHORIZED)
+  scanStatus AttachmentScanStatus @default(NOT_SCANNED)
+
+  fileName String
+  originalFileName String?
+  displayName String?
+
+  fileExtension String?
+  declaredMimeType String?
+  detectedMimeType String?
+
+  sizeBytes BigInt?
+  contentSha256 String?
+
+  externalFileReference String?
+  externalStorageProviderKey String?
+
+  externalStorageObjectVersion String?
+
+  encryptionKeyReference String?
+  encryptionVersion Int?
+
+  isEncrypted Boolean @default(false)
+  isCompressed Boolean @default(false)
+
+  isSystemProtected Boolean @default(false)
+  isTemporary Boolean @default(false)
+
+  containsPersonalData Boolean @default(false)
+  containsSensitiveData Boolean @default(false)
+
+  allowDownload Boolean @default(true)
+  allowPreview Boolean @default(true)
+  allowPrint Boolean @default(true)
+
+  requiresAccessAudit Boolean @default(false)
+
+  classificationCode String?
+  retentionPolicyKey String?
+
+  description String?
+  internalNotes String?
+
+  metadata Json?
+  metadataSchemaVersion Int @default(1)
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  externalReference String?
+
+  uploadedById String?
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  scanEngineKey String?
+  scanEngineVersion String?
+  scanResultReference String?
+
+  quarantineReasonCode String?
+  blockReasonCode String?
+
+  legalHold Boolean @default(false)
+  legalHoldReference String?
+
+  version Int @default(1)
+
+  uploadedAt DateTime?
+  scannedAt DateTime?
+  availableAt DateTime?
+  quarantinedAt DateTime?
+  blockedAt DateTime?
+
+  expiresAt DateTime?
+  retentionUntil DateTime?
+  archivedAt DateTime?
+
+  lastAccessedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("AttachmentTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("AttachmentLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("AttachmentBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  mediaAsset MediaAsset? @relation("AttachmentMediaAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  documentLinks DocumentAttachment[] @relation("DocumentAttachmentAttachment")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, attachmentKey])
+  @@unique([tenantId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, mediaAssetId])
+  @@index([tenantId, source, status])
+  @@index([tenantId, visibility, status])
+  @@index([tenantId, scanStatus, status])
+  @@index([tenantId, declaredMimeType])
+  @@index([tenantId, detectedMimeType])
+  @@index([tenantId, contentSha256])
+  @@index([tenantId, fileName])
+  @@index([tenantId, externalStorageProviderKey])
+  @@index([tenantId, externalFileReference])
+  @@index([tenantId, isEncrypted])
+  @@index([tenantId, isTemporary])
+  @@index([tenantId, containsSensitiveData])
+  @@index([tenantId, requiresAccessAudit])
+  @@index([tenantId, classificationCode])
+  @@index([tenantId, retentionPolicyKey])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, externalReference])
+  @@index([tenantId, legalHold])
+  @@index([tenantId, expiresAt])
+  @@index([tenantId, retentionUntil])
+  @@index([tenantId, status, createdAt])
+  @@index([uploadedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model DocumentAttachment {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  attachmentId String
+
+  documentType String
+  documentId String
+  documentVersion Int?
+
+  linkKey String
+  role DocumentAttachmentRole @default(SUPPORTING_DOCUMENT)
+  status DocumentAttachmentStatus @default(ACTIVE)
+
+  title String?
+  description String?
+
+  sortOrder Int @default(0)
+
+  isPrimary Boolean @default(false)
+  isRequired Boolean @default(false)
+
+  isEvidence Boolean @default(false)
+  isImmutableReference Boolean @default(false)
+
+  documentStatusSnapshot String?
+  documentNumberSnapshot String?
+
+  attachmentHashSnapshot String?
+  attachmentVersionSnapshot Int?
+
+  accessPolicyKey String?
+  accessPolicyVersion Int @default(1)
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  linkedById String?
+  revokedById String?
+  supersededById String?
+
+  originDeviceId String?
+
+  version Int @default(1)
+
+  linkedAt DateTime @default(now())
+  supersededAt DateTime?
+  revokedAt DateTime?
+  archivedAt DateTime?
+
+  revocationReasonCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("DocumentAttachmentTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  attachment Attachment @relation("DocumentAttachmentAttachment", fields: [tenantId, attachmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentType, documentId, linkKey])
+  @@unique([tenantId, documentType, documentId, attachmentId, role])
+  @@unique([tenantId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, attachmentId, status])
+  @@index([tenantId, documentType, documentId])
+  @@index([tenantId, documentType, documentId, status])
+  @@index([tenantId, documentType, documentId, documentVersion])
+  @@index([tenantId, documentType, documentId, role])
+  @@index([tenantId, documentType, documentId, sortOrder])
+  @@index([tenantId, documentType, documentId, isPrimary])
+  @@index([tenantId, isRequired, status])
+  @@index([tenantId, isEvidence, status])
+  @@index([tenantId, isImmutableReference])
+  @@index([tenantId, attachmentHashSnapshot])
+  @@index([tenantId, accessPolicyKey])
+  @@index([tenantId, sourceEventId])
+  @@index([linkedById])
+  @@index([revokedById])
+  @@index([supersededById])
+  @@index([originDeviceId])
+  @@index([tenantId, linkedAt])
+  @@index([tenantId, archivedAt])
+}
+
+model PrintJob {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  documentTemplateId String?
+
+  salesInvoiceId String?
+  purchaseInvoiceId String?
+
+  printerDeviceId String?
+
+  reprintOfJobId String?
+
+  jobKey String
+  jobNumber String?
+
+  type PrintJobType @default(PRINT)
+  status PrintJobStatus @default(QUEUED)
+  priority PrintJobPriority @default(NORMAL)
+
+  documentType String
+  documentId String
+  documentVersion Int?
+
+  documentNumberSnapshot String?
+  documentStatusSnapshot String?
+
+  documentContentHash String?
+  documentSnapshotHash String?
+
+  templateKeySnapshot String?
+  templateRevisionSnapshot Int?
+  templateContentHashSnapshot String?
+
+  locale String @default("fa-AF")
+  textDirection DocumentTextDirection @default(RTL)
+
+  renderFormat DocumentRenderFormat @default(PDF)
+  paperType DocumentPaperType @default(A4)
+
+  printerKey String?
+  printerNameSnapshot String?
+  printerEndpointAlias String?
+
+  rendererVersion String?
+  rendererSettingsSnapshot Json?
+
+  printerSettingsSnapshot Json?
+
+  requestedCopies Int @default(1)
+  completedCopies Int @default(0)
+
+  totalAttemptCount Int @default(0)
+  maximumAttemptCount Int @default(5)
+
+  allowRetry Boolean @default(true)
+  requiresOnlineRendering Boolean @default(false)
+  isOfflineSpool Boolean @default(false)
+
+  spoolReference String?
+  spoolContentHash String?
+
+  renderedArtifactReference String?
+  renderedArtifactHash String?
+
+  renderedSizeBytes BigInt?
+
+  spoolEncryptionKeyReference String?
+  spoolEncryptionVersion Int?
+
+  isSpoolEncrypted Boolean @default(false)
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  correlationId String?
+  causationEventId String?
+
+  requestedById String?
+  approvedById String?
+  cancelledById String?
+
+  originDeviceId String?
+  originNodeKey String?
+
+  requiresApproval Boolean @default(false)
+  approvalReference String?
+
+  lastErrorCode String?
+  lastErrorDetail String?
+
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  requestedAt DateTime @default(now())
+
+  queuedAt DateTime?
+  renderingStartedAt DateTime?
+  renderedAt DateTime?
+
+  spoolCreatedAt DateTime?
+  printingStartedAt DateTime?
+
+  firstAttemptAt DateTime?
+  lastAttemptAt DateTime?
+  nextRetryAt DateTime?
+
+  completedAt DateTime?
+  failedAt DateTime?
+  blockedAt DateTime?
+  cancelledAt DateTime?
+
+  expiresAt DateTime?
+  spoolRetentionUntil DateTime?
+
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PrintJobTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("PrintJobLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("PrintJobBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  template DocumentTemplate? @relation("PrintJobDocumentTemplate", fields: [tenantId, documentTemplateId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  salesInvoice SalesInvoice? @relation("PrintJobSalesInvoice", fields: [tenantId, legalEntityId, branchId, salesInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseInvoice PurchaseInvoice? @relation("PrintJobPurchaseInvoice", fields: [tenantId, legalEntityId, branchId, purchaseInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  printerDevice Device? @relation("PrintJobPrinterDevice", fields: [tenantId, printerDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  requestedBy User? @relation("PrintJobRequestedByUser", fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  reprintOfJob PrintJob? @relation("PrintJobReprint", fields: [tenantId, reprintOfJobId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  reprintJobs PrintJob[] @relation("PrintJobReprint")
+
+  history DocumentPrintHistory[] @relation("DocumentPrintHistoryJob")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, jobKey])
+  @@unique([tenantId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, status, priority, requestedAt])
+  @@index([tenantId, status, nextRetryAt])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, type, status])
+  @@index([tenantId, documentType, documentId])
+  @@index([tenantId, documentType, documentId, status])
+  @@index([tenantId, documentTemplateId, status])
+  @@index([tenantId, salesInvoiceId])
+  @@index([tenantId, purchaseInvoiceId])
+  @@index([tenantId, printerDeviceId, status])
+  @@index([tenantId, printerKey, status])
+  @@index([tenantId, printerKey, requestedAt])
+  @@index([tenantId, reprintOfJobId])
+  @@index([tenantId, renderFormat, status])
+  @@index([tenantId, paperType])
+  @@index([tenantId, isOfflineSpool, status])
+  @@index([tenantId, requiresOnlineRendering, status])
+  @@index([tenantId, spoolContentHash])
+  @@index([tenantId, renderedArtifactHash])
+  @@index([tenantId, documentContentHash])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, lastAttemptAt])
+  @@index([tenantId, completedAt])
+  @@index([tenantId, spoolRetentionUntil])
+  @@index([tenantId, lastSyncedAt])
+  @@index([requestedById])
+  @@index([approvedById])
+  @@index([cancelledById])
+}
+
+model DocumentPrintHistory {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  printJobId String
+
+  attemptNumber Int
+
+  status PrintAttemptStatus @default(CREATED)
+  confirmationLevel PrintConfirmationLevel @default(NONE)
+
+  printerKey String?
+  printerNameSnapshot String?
+
+  printerDeviceId String?
+  originDeviceId String?
+
+  documentTypeSnapshot String
+  documentIdSnapshot String
+  documentVersionSnapshot Int?
+
+  documentContentHashSnapshot String?
+
+  templateKeySnapshot String?
+  templateRevisionSnapshot Int?
+  templateContentHashSnapshot String?
+
+  renderFormatSnapshot DocumentRenderFormat
+  localeSnapshot String
+
+  requestedCopies Int @default(1)
+  acceptedCopies Int @default(0)
+  reportedPrintedCopies Int @default(0)
+
+  spoolReference String?
+  spoolContentHash String?
+
+  renderedArtifactHash String?
+
+  transportReference String?
+  printerJobReference String?
+
+  printerResponseCode String?
+  printerResponseHash String?
+
+  confirmationReference String?
+
+  isOfflineAttempt Boolean @default(false)
+  isReprintAttempt Boolean @default(false)
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  correlationId String?
+
+  errorCode String?
+  errorDetail String?
+
+  requestedById String?
+  dispatchedById String?
+  confirmedById String?
+
+  schemaVersion Int @default(1)
+
+  createdAt DateTime @default(now())
+
+  dispatchStartedAt DateTime?
+  dispatchedAt DateTime?
+
+  acknowledgedAt DateTime?
+  reportedCompletedAt DateTime?
+  operatorConfirmedAt DateTime?
+
+  failedAt DateTime?
+  timedOutAt DateTime?
+  cancelledAt DateTime?
+
+  job PrintJob @relation("DocumentPrintHistoryJob", fields: [tenantId, printJobId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, printJobId, attemptNumber])
+  @@unique([tenantId, printJobId, idempotencyKey])
+
+  @@index([tenantId, printJobId, status])
+  @@index([tenantId, printJobId, createdAt])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, status, dispatchedAt])
+  @@index([tenantId, printerKey, createdAt])
+  @@index([tenantId, printerDeviceId, createdAt])
+  @@index([tenantId, originDeviceId, createdAt])
+  @@index([tenantId, documentTypeSnapshot, documentIdSnapshot])
+  @@index([tenantId, confirmationLevel, status])
+  @@index([tenantId, printerJobReference])
+  @@index([tenantId, transportReference])
+  @@index([tenantId, spoolContentHash])
+  @@index([tenantId, renderedArtifactHash])
+  @@index([tenantId, documentContentHashSnapshot])
+  @@index([tenantId, isOfflineAttempt, status])
+  @@index([tenantId, isReprintAttempt])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, errorCode])
+  @@index([tenantId, acknowledgedAt])
+  @@index([tenantId, reportedCompletedAt])
+  @@index([tenantId, operatorConfirmedAt])
+  @@index([requestedById])
+  @@index([dispatchedById])
+  @@index([confirmedById])
+}

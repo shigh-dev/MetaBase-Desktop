@@ -1,0 +1,192 @@
+/* src/renderer/src/styles/theme.css */
+
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-app: var(--mb-bg);
+  --color-surface: var(--mb-surface);
+  --color-surface-secondary: var(--mb-surface-secondary);
+  --color-surface-hover: var(--mb-surface-hover);
+
+  --color-content: var(--mb-text);
+  --color-content-secondary: var(--mb-text-secondary);
+  --color-content-muted: var(--mb-text-muted);
+
+  --color-line: var(--mb-border);
+  --color-line-strong: var(--mb-border-strong);
+
+  --color-brand: var(--mb-primary);
+  --color-brand-hover: var(--mb-primary-hover);
+  --color-on-brand: var(--mb-primary-text);
+  --color-brand-soft: var(--mb-primary-soft);
+
+  --color-success: var(--mb-success);
+  --color-warning: var(--mb-warning);
+  --color-danger: var(--mb-danger);
+  --color-info: var(--mb-info);
+  --color-field: var(--mb-input-bg);
+
+  --font-app: var(--mb-font-family);
+
+  --radius-app-sm: var(--mb-radius-sm);
+  --radius-app-md: var(--mb-radius-md);
+  --radius-app-lg: var(--mb-radius-lg);
+  --radius-app-xl: var(--mb-radius-xl);
+
+  --shadow-app-sm: var(--mb-shadow-sm);
+  --shadow-app-md: var(--mb-shadow-md);
+}
+
+:root {
+  color-scheme: light;
+
+  --mb-bg: #f4f7fb;
+  --mb-surface: #ffffff;
+  --mb-surface-secondary: #f1f5f9;
+  --mb-surface-hover: #e8effb;
+
+  --mb-text: #17243b;
+  --mb-text-secondary: #52627a;
+  --mb-text-muted: #64748b;
+
+  --mb-border: #dce4ee;
+  --mb-border-strong: #bdcbdc;
+
+  --mb-primary: #2563eb;
+  --mb-primary-hover: #1d4ed8;
+  --mb-primary-text: #ffffff;
+  --mb-primary-soft: #dbeafe;
+
+  --mb-success: #15803d;
+  --mb-warning: #b45309;
+  --mb-danger: #dc2626;
+  --mb-info: #0284c7;
+
+  --mb-input-bg: #ffffff;
+  --mb-focus: #2563eb;
+
+  --mb-shadow-sm: 0 1px 3px rgb(15 23 42 / 6%);
+  --mb-shadow-md: 0 8px 24px rgb(15 23 42 / 8%);
+
+  --mb-radius-sm: 6px;
+  --mb-radius-md: 10px;
+  --mb-radius-lg: 14px;
+  --mb-radius-xl: 18px;
+
+  --mb-space-1: 4px;
+  --mb-space-2: 8px;
+  --mb-space-3: 12px;
+  --mb-space-4: 16px;
+  --mb-space-5: 20px;
+  --mb-space-6: 24px;
+  --mb-space-8: 32px;
+
+  --mb-font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif;
+
+  --mb-transition-fast: 120ms ease;
+  --mb-transition-normal: 200ms ease;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --mb-bg: #0d1422;
+  --mb-surface: #172235;
+  --mb-surface-secondary: #202d42;
+  --mb-surface-hover: #263750;
+
+  --mb-text: #f1f5f9;
+  --mb-text-secondary: #c1ccdc;
+  --mb-text-muted: #94a3b8;
+
+  --mb-border: #334155;
+  --mb-border-strong: #475569;
+
+  --mb-primary: #60a5fa;
+  --mb-primary-hover: #93c5fd;
+  --mb-primary-text: #0d1422;
+  --mb-primary-soft: #1e3a5f;
+
+  --mb-success: #4ade80;
+  --mb-warning: #fbbf24;
+  --mb-danger: #f87171;
+  --mb-info: #38bdf8;
+
+  --mb-input-bg: #111c2d;
+  --mb-focus: #93c5fd;
+
+  --mb-shadow-sm: 0 1px 3px rgb(0 0 0 / 18%);
+  --mb-shadow-md: 0 8px 24px rgb(0 0 0 / 24%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+
+    --mb-bg: #0d1422;
+    --mb-surface: #172235;
+    --mb-surface-secondary: #202d42;
+    --mb-surface-hover: #263750;
+
+    --mb-text: #f1f5f9;
+    --mb-text-secondary: #c1ccdc;
+    --mb-text-muted: #94a3b8;
+
+    --mb-border: #334155;
+    --mb-border-strong: #475569;
+
+    --mb-primary: #60a5fa;
+    --mb-primary-hover: #93c5fd;
+    --mb-primary-text: #0d1422;
+    --mb-primary-soft: #1e3a5f;
+
+    --mb-success: #4ade80;
+    --mb-warning: #fbbf24;
+    --mb-danger: #f87171;
+    --mb-info: #38bdf8;
+
+    --mb-input-bg: #111c2d;
+    --mb-focus: #93c5fd;
+
+    --mb-shadow-sm: 0 1px 3px rgb(0 0 0 / 18%);
+    --mb-shadow-md: 0 8px 24px rgb(0 0 0 / 24%);
+  }
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-height: 100%;
+}
+
+body {
+  display: block;
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--mb-bg);
+  color: var(--mb-text);
+  font-family: var(--mb-font-family);
+}
+
+#root {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  text-align: start;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--mb-focus);
+  outline-offset: 2px;
+}

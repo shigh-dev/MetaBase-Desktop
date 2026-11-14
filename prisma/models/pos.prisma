@@ -1,0 +1,589 @@
+
+// prisma/models/pos.prisma
+
+enum PosTerminalType {
+  FIXED
+  MOBILE
+  SELF_SERVICE
+  VIRTUAL
+}
+
+enum PosTerminalStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  DISABLED
+  RETIRED
+  ARCHIVED
+}
+
+enum PosSessionStatus {
+  OPENING
+  OPEN
+  SUSPENDED
+  CLOSING
+  PENDING_APPROVAL
+  CLOSED
+  FORCE_CLOSED
+  CANCELLED
+}
+
+enum PosSessionSource {
+  MANUAL
+  SCHEDULED
+  RECOVERY
+  SYSTEM
+}
+
+enum CashDrawerMovementType {
+  OPENING_FLOAT
+  CASH_SALE
+  CASH_REFUND
+  CASH_IN
+  CASH_OUT
+  CASH_DROP
+  CASH_TRANSFER_IN
+  CASH_TRANSFER_OUT
+  CASH_CORRECTION
+  REVERSAL
+}
+
+enum CashDrawerMovementDirection {
+  IN
+  OUT
+}
+
+enum CashDrawerMovementStatus {
+  DRAFT
+  POSTED
+  REVERSED
+  CANCELLED
+}
+
+enum CashDrawerMovementSource {
+  OPENING
+  PAYMENT
+  REFUND
+  SALES_INVOICE
+  MANUAL
+  RECONCILIATION
+  SYSTEM
+  OTHER
+}
+
+enum PosSessionCloseStatus {
+  DRAFT
+  COUNTED
+  PENDING_APPROVAL
+  APPROVED
+  FINALIZED
+  REJECTED
+  VOIDED
+}
+
+enum PosSessionVarianceStatus {
+  NOT_COUNTED
+  BALANCED
+  SHORTAGE
+  OVERAGE
+  UNDER_REVIEW
+  ACCEPTED
+}
+
+model PosTerminal {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  defaultWarehouseId String?
+  defaultCurrencyCode String?
+  defaultPriceListId String?
+
+  code String
+  name String
+  normalizedName String?
+  description String?
+
+  type PosTerminalType @default(FIXED)
+  status PosTerminalStatus @default(DRAFT)
+
+  deviceId String?
+  deviceFingerprint String?
+  deviceBindingVersion Int @default(1)
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  isOfflineEnabled Boolean @default(true)
+  requiresDeviceBinding Boolean @default(true)
+  requiresCashierAuthentication Boolean @default(true)
+
+  allowsCashPayments Boolean @default(true)
+  allowsNonCashPayments Boolean @default(true)
+  allowsCreditSales Boolean @default(false)
+  allowsReturns Boolean @default(true)
+  allowsPriceOverride Boolean @default(false)
+  allowsManualDiscount Boolean @default(false)
+
+  requiresSessionOpening Boolean @default(true)
+  requiresSessionClosing Boolean @default(true)
+  requiresCloseApproval Boolean @default(false)
+
+  allowMultipleOpenSessions Boolean @default(false)
+  allowNegativeCashDrawer Boolean @default(false)
+
+  requiresReceiptPrinting Boolean @default(false)
+  allowsReprinting Boolean @default(true)
+
+  sessionSequence BigInt @default(0)
+  lastDocumentSequence BigInt @default(0)
+
+  receiptPrinterKey String?
+  cashDrawerDeviceKey String?
+  barcodeScannerKey String?
+  customerDisplayKey String?
+
+  terminalSettings Json?
+  terminalSettingsVersion Int @default(1)
+
+  receiptSettings Json?
+  receiptSettingsVersion Int @default(1)
+
+  paymentSettings Json?
+  paymentSettingsVersion Int @default(1)
+
+  externalReference String?
+  sourceKey String?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  activatedById String?
+  originDeviceId String?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  disabledAt DateTime?
+  retiredAt DateTime?
+  archivedAt DateTime?
+
+  lastOnlineAt DateTime?
+  lastSessionOpenedAt DateTime?
+  lastSessionClosedAt DateTime?
+  lastSyncedAt DateTime?
+
+  statusReasonCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PosTerminalTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("PosTerminalLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("PosTerminalBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  defaultWarehouse Warehouse? @relation("PosTerminalDefaultWarehouse", fields: [tenantId, legalEntityId, branchId, defaultWarehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  sessions PosSession[] @relation("PosSessionTerminal")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, code])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, branchId, type, status])
+  @@index([tenantId, branchId, isDefault])
+  @@index([tenantId, branchId, sortOrder])
+  @@index([tenantId, defaultWarehouseId])
+  @@index([tenantId, defaultCurrencyCode])
+  @@index([tenantId, defaultPriceListId])
+  @@index([tenantId, deviceId])
+  @@index([tenantId, deviceFingerprint])
+  @@index([tenantId, isOfflineEnabled, status])
+  @@index([tenantId, status, lastOnlineAt])
+  @@index([tenantId, lastSessionOpenedAt])
+  @@index([tenantId, lastSessionClosedAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([activatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model PosSession {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  posTerminalId String
+
+  sessionKey String
+  sessionNumber String?
+  shiftNumber String?
+
+  businessDate DateTime
+
+  status PosSessionStatus @default(OPENING)
+  source PosSessionSource @default(MANUAL)
+
+  cashierUserId String?
+  cashierMembershipId String?
+  cashierEmployeeId String?
+
+  openingCashSummarySnapshot Json?
+  openingCashSummaryVersion Int @default(1)
+
+  expectedCurrencyCount Int @default(0)
+  closingCurrencyCount Int @default(0)
+  finalizedCurrencyCount Int @default(0)
+
+  expectedCashMovementCount BigInt @default(0)
+  postedCashMovementCount BigInt @default(0)
+
+  salesInvoiceCount Int @default(0)
+  voidedInvoiceCount Int @default(0)
+  refundCount Int @default(0)
+
+  requiresCloseApproval Boolean @default(false)
+  allowCashDrawerAccess Boolean @default(true)
+  allowNewSales Boolean @default(true)
+
+  isOfflineSession Boolean @default(false)
+  isRecoverySession Boolean @default(false)
+  requiresReconciliation Boolean @default(true)
+
+  lastMovementSequence BigInt @default(0)
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  openingReference String?
+  closingReference String?
+  reconciliationReference String?
+
+  description String?
+  openingNotes String?
+  closingNotes String?
+  internalNotes String?
+
+  suspensionReasonCode String?
+  forceCloseReasonCode String?
+  cancellationReasonCode String?
+
+  openedById String?
+  suspendedById String?
+  resumedById String?
+  closingRequestedById String?
+  closedById String?
+  forceClosedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  openedAt DateTime?
+  suspendedAt DateTime?
+  resumedAt DateTime?
+
+  closingRequestedAt DateTime?
+  closedAt DateTime?
+  forceClosedAt DateTime?
+  cancelledAt DateTime?
+
+  lastCashMovementAt DateTime?
+  lastSaleAt DateTime?
+  lastRefundAt DateTime?
+
+  lastReconciledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PosSessionTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("PosSessionLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("PosSessionBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  terminal PosTerminal @relation("PosSessionTerminal", fields: [tenantId, legalEntityId, branchId, posTerminalId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  cashierEmployee Employee? @relation("PosSessionEmployee", fields: [tenantId, cashierEmployeeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  cashMovements CashDrawerMovement[] @relation("CashDrawerMovementSession")
+  closes PosSessionClose[] @relation("PosSessionCloseSession")
+  payments Payment[] @relation("PaymentPosSession")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, posTerminalId, id])
+  @@unique([tenantId, posTerminalId, sessionKey])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, posTerminalId, status])
+  @@index([tenantId, posTerminalId, businessDate])
+  @@index([tenantId, branchId, businessDate, status])
+  @@index([tenantId, cashierUserId, status])
+  @@index([tenantId, cashierMembershipId, status])
+  @@index([tenantId, cashierEmployeeId, status])
+  @@index([tenantId, status, openedAt])
+  @@index([tenantId, status, closedAt])
+  @@index([tenantId, requiresReconciliation, status])
+  @@index([tenantId, isOfflineSession, status])
+  @@index([tenantId, isRecoverySession, status])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, lastCashMovementAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([openedById])
+  @@index([closedById])
+  @@index([forceClosedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model CashDrawerMovement {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String
+  posTerminalId String
+  posSessionId String
+
+  currencyCode String
+
+  movementKey String
+  movementSequence BigInt
+
+  type CashDrawerMovementType
+  direction CashDrawerMovementDirection
+  status CashDrawerMovementStatus @default(DRAFT)
+  source CashDrawerMovementSource @default(MANUAL)
+
+  amountMinor BigInt
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceLineKey String?
+
+  paymentId String?
+  refundId String?
+  salesInvoiceId String?
+  salesReturnId String?
+
+  reversesMovementId String?
+  reversalReasonCode String?
+
+  counterpartyNameSnapshot String?
+  referenceNumber String?
+  externalReference String?
+
+  description String?
+  reasonCode String?
+  internalNotes String?
+
+  cashDrawerOpenRequired Boolean @default(false)
+  requiresApproval Boolean @default(false)
+
+  approvedById String?
+  approvedAt DateTime?
+  approvalReference String?
+
+  actorUserId String?
+  originDeviceId String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  schemaVersion Int @default(1)
+
+  occurredAt DateTime
+  effectiveAt DateTime
+
+  postedAt DateTime?
+  reversedAt DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation("CashDrawerMovementTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("CashDrawerMovementLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("CashDrawerMovementBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  session PosSession @relation("CashDrawerMovementSession", fields: [tenantId, legalEntityId, branchId, posTerminalId, posSessionId], references: [tenantId, legalEntityId, branchId, posTerminalId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("CashDrawerMovementCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  reversesMovement CashDrawerMovement? @relation("CashDrawerMovementReversal", fields: [tenantId, posSessionId, reversesMovementId], references: [tenantId, posSessionId, id], onDelete: Restrict, onUpdate: Restrict)
+  reversalMovement CashDrawerMovement? @relation("CashDrawerMovementReversal")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, posSessionId, id])
+  @@unique([tenantId, posSessionId, movementKey])
+  @@unique([tenantId, posSessionId, movementSequence])
+  @@unique([tenantId, posSessionId, reversesMovementId])
+  @@unique([tenantId, branchId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, posTerminalId, posSessionId])
+  @@index([tenantId, posSessionId, status])
+  @@index([tenantId, posSessionId, currencyCode, status])
+  @@index([tenantId, currencyCode, type, status])
+  @@index([tenantId, type, direction])
+  @@index([tenantId, source, status])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentId, sourceLineKey])
+  @@index([tenantId, paymentId])
+  @@index([tenantId, refundId])
+  @@index([tenantId, salesInvoiceId])
+  @@index([tenantId, salesReturnId])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, status, occurredAt])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, actorUserId, occurredAt])
+  @@index([tenantId, originDeviceId, occurredAt])
+  @@index([approvedById])
+  @@index([reversedAt])
+  @@index([cancelledAt])
+}
+
+model PosSessionClose {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  posTerminalId String
+  posSessionId String
+
+  currencyCode String
+
+  closeBatchKey String
+  closeReference String?
+
+  status PosSessionCloseStatus @default(DRAFT)
+  varianceStatus PosSessionVarianceStatus @default(NOT_COUNTED)
+
+  openingFloatMinor BigInt @default(0)
+
+  cashSalesMinor BigInt @default(0)
+  cashRefundsMinor BigInt @default(0)
+
+  cashInMinor BigInt @default(0)
+  cashOutMinor BigInt @default(0)
+
+  cashDropsMinor BigInt @default(0)
+  cashTransfersInMinor BigInt @default(0)
+  cashTransfersOutMinor BigInt @default(0)
+
+  cashCorrectionsInMinor BigInt @default(0)
+  cashCorrectionsOutMinor BigInt @default(0)
+
+  cashReversalsInMinor BigInt @default(0)
+  cashReversalsOutMinor BigInt @default(0)
+
+  expectedCashMinor BigInt @default(0)
+  countedCashMinor BigInt?
+  varianceMinor BigInt?
+
+  acceptedVarianceMinor BigInt?
+  unresolvedVarianceMinor BigInt?
+
+  countedDenominationsSnapshot Json?
+  countSnapshotVersion Int @default(1)
+
+  movementCount BigInt @default(0)
+  sourceEventWatermark String?
+  sourceMovementSequence BigInt?
+  lastSourceMovementId String?
+  lastSourceMovementAt DateTime?
+
+  calculationVersion Int @default(1)
+  calculationHash String?
+
+  requiresApproval Boolean @default(false)
+  varianceRequiresApproval Boolean @default(true)
+
+  varianceReasonCode String?
+  varianceExplanation String?
+  reconciliationReference String?
+
+  description String?
+  internalNotes String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  countedById String?
+  reviewedById String?
+  approvedById String?
+  rejectedById String?
+  finalizedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  voidReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  countStartedAt DateTime?
+  countedAt DateTime?
+
+  reviewedAt DateTime?
+  submittedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+
+  finalizedAt DateTime?
+  voidedAt DateTime?
+  lastReconciledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  session PosSession @relation("PosSessionCloseSession", fields: [tenantId, legalEntityId, branchId, posTerminalId, posSessionId], references: [tenantId, legalEntityId, branchId, posTerminalId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("PosSessionCloseCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, posSessionId, currencyCode])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, posTerminalId, posSessionId])
+  @@index([tenantId, posSessionId, status])
+  @@index([tenantId, posSessionId, closeBatchKey])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, branchId, status])
+  @@index([tenantId, varianceStatus, status])
+  @@index([tenantId, requiresApproval, status])
+  @@index([tenantId, varianceRequiresApproval, varianceStatus])
+  @@index([tenantId, sourceEventWatermark])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, status, countedAt])
+  @@index([tenantId, status, approvedAt])
+  @@index([tenantId, status, finalizedAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([countedById])
+  @@index([reviewedById])
+  @@index([approvedById])
+  @@index([rejectedById])
+  @@index([finalizedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}

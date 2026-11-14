@@ -1,0 +1,376 @@
+
+ // prisma/models/business-profile.prisma
+
+enum BusinessProfileStatus {
+  DRAFT
+  ACTIVE
+  HIDDEN
+  ARCHIVED
+}
+
+enum BusinessDataVisibility {
+  PRIVATE
+  AUTHORIZED
+  PUBLIC
+}
+
+enum BusinessProfileTarget {
+  LEGAL_ENTITY
+  BRANCH
+}
+
+enum BusinessAddressType {
+  REGISTERED
+  OPERATING
+  BILLING
+  SHIPPING
+  DELIVERY
+  PICKUP
+  OTHER
+}
+
+enum BusinessContactType {
+  EMAIL
+  PHONE
+  MOBILE
+  WHATSAPP
+  TELEGRAM
+  FAX
+  WEBSITE
+  OTHER
+}
+
+enum BusinessContactVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REVOKED
+}
+
+enum BusinessRecordStatus {
+  ACTIVE
+  HIDDEN
+  ARCHIVED
+}
+
+enum BusinessBrandingStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum BusinessTextDirection {
+  AUTO
+  LTR
+  RTL
+}
+
+enum BusinessLogoPlacement {
+  START
+  CENTER
+  END
+  HIDDEN
+}
+
+model BusinessProfile {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  logoMediaAssetId String?
+
+  displayName String
+  shortName String?
+  tagline String?
+  description String?
+  aboutText String?
+  industryCode String?
+  industryLabel String?
+  websiteUrl String?
+  supportWebsiteUrl String?
+  publicEmail String?
+  publicPhone String?
+
+  status BusinessProfileStatus @default(DRAFT)
+  visibility BusinessDataVisibility @default(PRIVATE)
+  isPublicListed Boolean @default(false)
+  isVerified Boolean @default(false)
+
+  version Int @default(1)
+
+  verifiedAt DateTime?
+  publishedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  tenant Tenant @relation("BusinessProfileTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("BusinessProfileLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  logoMediaAsset MediaAsset? @relation("BusinessProfileLogoMediaAsset", fields: [tenantId, logoMediaAssetId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  addresses BusinessAddress[] @relation("BusinessAddressBusinessProfile")
+  contacts BusinessContact[] @relation("BusinessContactBusinessProfile")
+  socialLinks BusinessSocialLink[] @relation("BusinessSocialLinkBusinessProfile")
+  brandings BusinessBranding[] @relation("BusinessBrandingBusinessProfile")
+
+  @@unique([tenantId, legalEntityId])
+  @@unique([tenantId, legalEntityId, id])
+  @@index([tenantId, status])
+  @@index([tenantId, visibility, isPublicListed])
+  @@index([logoMediaAssetId])
+  @@index([updatedAt])
+}
+
+model BranchProfile {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  logoMediaAssetId String?
+
+  displayName String?
+  shortName String?
+  tagline String?
+  description String?
+  aboutText String?
+  publicEmail String?
+  publicPhone String?
+  websiteUrl String?
+  locationDescription String?
+  serviceAreaDescription String?
+  openingHours Json?
+
+  status BusinessProfileStatus @default(DRAFT)
+  visibility BusinessDataVisibility @default(PRIVATE)
+  isPublicListed Boolean @default(false)
+  isVerified Boolean @default(false)
+
+  version Int @default(1)
+
+  verifiedAt DateTime?
+  publishedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  branch Branch @relation("BranchProfileBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  logoMediaAsset MediaAsset? @relation("BranchProfileLogoMediaAsset", fields: [tenantId, logoMediaAssetId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  addresses BusinessAddress[] @relation("BusinessAddressBranchProfile")
+  contacts BusinessContact[] @relation("BusinessContactBranchProfile")
+  socialLinks BusinessSocialLink[] @relation("BusinessSocialLinkBranchProfile")
+  brandings BusinessBranding[] @relation("BusinessBrandingBranchProfile")
+
+  @@unique([tenantId, legalEntityId, branchId])
+  @@unique([tenantId, legalEntityId, id])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, visibility, isPublicListed])
+  @@index([logoMediaAssetId])
+  @@index([updatedAt])
+}
+
+model BusinessAddress {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  businessProfileId String?
+  branchProfileId String?
+
+  targetType BusinessProfileTarget
+  addressType BusinessAddressType @default(OTHER)
+  label String?
+
+  recipientName String?
+  organizationName String?
+
+  addressLine1 String
+  addressLine2 String?
+  landmark String?
+
+  district String?
+  city String?
+  province String?
+  stateOrRegion String?
+  postalCode String?
+  countryCode String @default("AF")
+
+  latitudeE7 Int?
+  longitudeE7 Int?
+  deliveryInstructions String?
+
+  isPrimary Boolean @default(false)
+  isVerified Boolean @default(false)
+
+  visibility BusinessDataVisibility @default(PRIVATE)
+  status BusinessRecordStatus @default(ACTIVE)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  verifiedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  businessProfile BusinessProfile? @relation("BusinessAddressBusinessProfile", fields: [tenantId, legalEntityId, businessProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  branchProfile BranchProfile? @relation("BusinessAddressBranchProfile", fields: [tenantId, legalEntityId, branchProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, legalEntityId, businessProfileId, status])
+  @@index([tenantId, legalEntityId, branchProfileId, status])
+  @@index([businessProfileId, addressType, isPrimary])
+  @@index([branchProfileId, addressType, isPrimary])
+  @@index([countryCode, province, city])
+  @@index([archivedAt])
+}
+
+model BusinessContact {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  businessProfileId String?
+  branchProfileId String?
+
+  targetType BusinessProfileTarget
+  contactType BusinessContactType
+  label String?
+
+  contactValue String
+  normalizedValue String?
+  department String?
+  contactPersonName String?
+
+  isPrimary Boolean @default(false)
+  isPreferred Boolean @default(false)
+
+  verificationStatus BusinessContactVerificationStatus @default(UNVERIFIED)
+  verificationRequestedAt DateTime?
+  verificationExpiresAt DateTime?
+  verifiedAt DateTime?
+  verificationRevokedAt DateTime?
+
+  visibility BusinessDataVisibility @default(PRIVATE)
+  status BusinessRecordStatus @default(ACTIVE)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  businessProfile BusinessProfile? @relation("BusinessContactBusinessProfile", fields: [tenantId, legalEntityId, businessProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  branchProfile BranchProfile? @relation("BusinessContactBranchProfile", fields: [tenantId, legalEntityId, branchProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, legalEntityId, businessProfileId, status])
+  @@index([tenantId, legalEntityId, branchProfileId, status])
+  @@index([businessProfileId, contactType, isPrimary])
+  @@index([branchProfileId, contactType, isPrimary])
+  @@index([contactType, normalizedValue])
+  @@index([verificationStatus, verificationExpiresAt])
+  @@index([archivedAt])
+}
+
+model BusinessSocialLink {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  businessProfileId String?
+  branchProfileId String?
+
+  targetType BusinessProfileTarget
+
+  platformKey String
+  platformName String?
+  displayLabel String?
+  username String?
+
+  profileUrl String
+  normalizedUrl String?
+
+  isFeatured Boolean @default(false)
+
+  visibility BusinessDataVisibility @default(PRIVATE)
+  status BusinessRecordStatus @default(ACTIVE)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  businessProfile BusinessProfile? @relation("BusinessSocialLinkBusinessProfile", fields: [tenantId, legalEntityId, businessProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  branchProfile BranchProfile? @relation("BusinessSocialLinkBranchProfile", fields: [tenantId, legalEntityId, branchProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, legalEntityId, businessProfileId, status])
+  @@index([tenantId, legalEntityId, branchProfileId, status])
+  @@index([businessProfileId, platformKey])
+  @@index([branchProfileId, platformKey])
+  @@index([businessProfileId, isFeatured, sortOrder])
+  @@index([branchProfileId, isFeatured, sortOrder])
+  @@index([normalizedUrl])
+  @@index([archivedAt])
+}
+
+model BusinessBranding {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  businessProfileId String?
+  branchProfileId String?
+  printDocumentTemplateId String?
+
+  targetType BusinessProfileTarget
+
+  brandingKey String @default("default")
+  name String?
+  description String?
+
+  status BusinessBrandingStatus @default(DRAFT)
+  isDefault Boolean @default(false)
+
+  locale String?
+  textDirection BusinessTextDirection @default(AUTO)
+
+  primaryColorHex String?
+  secondaryColorHex String?
+  accentColorHex String?
+  backgroundColorHex String?
+  textColorHex String?
+
+  fontFamily String?
+  headingFontFamily String?
+  fontScalePercent Int @default(100)
+
+  showLogo Boolean @default(true)
+  logoPlacement BusinessLogoPlacement @default(START)
+
+  headerText String?
+  footerText String?
+  invoiceFooterText String?
+  receiptFooterText String?
+  invoiceTerms String?
+  watermarkText String?
+
+  printPageSize String?
+  printMarginMm Int?
+
+  version Int @default(1)
+
+  publishedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  businessProfile BusinessProfile? @relation("BusinessBrandingBusinessProfile", fields: [tenantId, legalEntityId, businessProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  branchProfile BranchProfile? @relation("BusinessBrandingBranchProfile", fields: [tenantId, legalEntityId, branchProfileId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  printDocumentTemplate DocumentTemplate? @relation("BusinessBrandingPrintTemplate", fields: [tenantId, legalEntityId, printDocumentTemplateId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, legalEntityId, businessProfileId, brandingKey])
+  @@unique([tenantId, legalEntityId, branchProfileId, brandingKey])
+  @@index([tenantId, legalEntityId, businessProfileId, status])
+  @@index([tenantId, legalEntityId, branchProfileId, status])
+  @@index([businessProfileId, isDefault])
+  @@index([branchProfileId, isDefault])
+  @@index([printDocumentTemplateId])
+  @@index([status, updatedAt])
+}

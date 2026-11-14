@@ -1,0 +1,708 @@
+
+// prisma/models/sales.prisma
+
+enum SalesInvoiceStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  POSTED
+  VOIDED
+  CANCELLED
+}
+
+enum SalesInvoiceSource {
+  MANUAL
+  SALES_ORDER
+  DELIVERY_NOTE
+  POS
+  IMPORT
+  INTEGRATION
+  SYSTEM
+}
+
+enum SalesInvoiceType {
+  RETAIL
+  WHOLESALE
+  CONTRACT
+  POS
+  OTHER
+}
+
+enum SalesInvoiceLineStatus {
+  DRAFT
+  APPROVED
+  POSTED
+  REVERSED
+}
+
+enum SalesReturnStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  POSTED
+  VOIDED
+  CANCELLED
+}
+
+enum SalesReturnReason {
+  DAMAGED
+  DEFECTIVE
+  EXPIRED
+  WRONG_PRODUCT
+  WRONG_QUANTITY
+  CUSTOMER_DISSATISFACTION
+  WARRANTY
+  PRICE_CORRECTION
+  AGREEMENT
+  OTHER
+}
+
+enum SalesReturnDisposition {
+  RESTOCK
+  QUARANTINE
+  RETURN_TO_SUPPLIER
+  SCRAP
+  NO_STOCK_ACTION
+  OTHER
+}
+
+enum SalesReturnCondition {
+  GOOD
+  OPENED
+  DAMAGED
+  DEFECTIVE
+  EXPIRED
+  UNKNOWN
+}
+
+enum SalesReturnLineStatus {
+  DRAFT
+  APPROVED
+  POSTED
+  REVERSED
+}
+
+model SalesInvoice {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  customerPartyId String?
+  salesOrderId String?
+  deliveryNoteId String?
+
+  invoiceCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  status SalesInvoiceStatus @default(DRAFT)
+  source SalesInvoiceSource @default(MANUAL)
+  type SalesInvoiceType @default(RETAIL)
+
+  customerReference String?
+  purchaseOrderReference String?
+  externalReference String?
+  sourceKey String?
+
+  customerCodeSnapshot String?
+  customerNameSnapshot String
+  customerAddressSnapshot Json?
+  customerContactSnapshot Json?
+  customerTaxIdSnapshot String?
+
+  billingAddressSnapshot Json?
+  shippingAddressSnapshot Json?
+
+  description String?
+  customerNotes String?
+  internalNotes String?
+  termsAndConditions String?
+
+  paymentTermsSnapshot Json?
+  taxSummarySnapshot Json?
+  discountSummarySnapshot Json?
+
+  currencyTotalsSnapshot Json?
+  currencyTotalsSchemaVersion Int @default(1)
+
+  invoiceDate DateTime @default(now())
+  accountingDate DateTime?
+  dueDate DateTime?
+
+  requiresApproval Boolean @default(false)
+  requiresCreditCheck Boolean @default(false)
+  creditCheckPassed Boolean?
+
+  allowPartialPayment Boolean @default(true)
+  allowPartialDelivery Boolean @default(true)
+
+  isTaxIncluded Boolean @default(false)
+  isSystemGenerated Boolean @default(false)
+
+  expectedLineCount Int @default(0)
+  postedLineCount Int @default(0)
+  currencyTotalCount Int @default(0)
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  posSessionId String?
+  posTerminalId String?
+  cashierUserId String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  postedById String?
+  voidedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  creditApprovalReference String?
+  rejectionReasonCode String?
+  voidReasonCode String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  submittedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  postedAt DateTime?
+  voidedAt DateTime?
+  cancelledAt DateTime?
+
+  firstPaymentAt DateTime?
+  lastPaymentAt DateTime?
+  lastReturnAt DateTime?
+  lastReconciledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SalesInvoiceTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("SalesInvoiceLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("SalesInvoiceBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  customer Party? @relation("SalesInvoiceCustomerParty", fields: [tenantId, customerPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  salesOrder SalesOrder? @relation("SalesInvoiceSalesOrder", fields: [tenantId, legalEntityId, branchId, salesOrderId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  deliveryNote DeliveryNote? @relation("SalesInvoiceDeliveryNote", fields: [tenantId, legalEntityId, branchId, deliveryNoteId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  lines SalesInvoiceLine[] @relation("SalesInvoiceLineInvoice")
+  currencyTotals SalesInvoiceCurrencyTotal[] @relation("SalesInvoiceCurrencyTotalInvoice")
+  returns SalesReturn[] @relation("SalesReturnOriginalInvoice")
+
+  stockMovements StockMovement[] @relation("SalesInvoiceStockMovements")
+  paymentAllocations PaymentAllocation[] @relation("PaymentAllocationSalesInvoice")
+  journalEntries JournalEntry[] @relation("JournalEntrySalesInvoice")
+  printJobs PrintJob[] @relation("PrintJobSalesInvoice")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, invoiceCode])
+  @@unique([tenantId, legalEntityId, branchId, documentNumber])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, customerPartyId, status])
+  @@index([tenantId, salesOrderId])
+  @@index([tenantId, deliveryNoteId])
+  @@index([tenantId, source, status])
+  @@index([tenantId, type, status])
+  @@index([tenantId, status, invoiceDate])
+  @@index([tenantId, status, accountingDate])
+  @@index([tenantId, status, dueDate])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, customerReference])
+  @@index([tenantId, purchaseOrderReference])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, posSessionId])
+  @@index([tenantId, posTerminalId])
+  @@index([tenantId, cashierUserId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, lastPaymentAt])
+  @@index([tenantId, lastReturnAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([approvedById])
+  @@index([postedById])
+  @@index([voidedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model SalesInvoiceLine {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  salesInvoiceId String
+
+  salesOrderId String?
+  salesOrderLineId String?
+
+  deliveryNoteId String?
+  deliveryNoteLineId String?
+
+  warehouseId String?
+
+  productId String
+  productVariantId String
+
+  unitId String
+  unitOwnerKey String
+  currencyCode String
+
+  lineKey String
+  lineNumber Int
+
+  status SalesInvoiceLineStatus @default(DRAFT)
+
+  productCodeSnapshot String?
+  productNameSnapshot String
+  variantKeySnapshot String?
+  variantNameSnapshot String?
+  unitCodeSnapshot String?
+  unitNameSnapshot String?
+  barcodeSnapshot String?
+
+  description String?
+  internalNotes String?
+
+  isStockItem Boolean @default(true)
+  requiresStockMovement Boolean @default(true)
+  isTaxIncluded Boolean @default(false)
+
+  quantityScale Int @default(6)
+  baseQuantityScale Int @default(6)
+
+  invoicedQuantityScaled BigInt
+  invoicedBaseQuantityScaled BigInt
+
+  deliveredQuantityScaled BigInt @default(0)
+  returnedQuantityScaled BigInt @default(0)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  unitPriceScaled BigInt
+  unitPriceScale Int @default(6)
+
+  grossAmountMinor BigInt
+  discountMinor BigInt @default(0)
+  taxableAmountMinor BigInt
+  taxMinor BigInt @default(0)
+  lineTotalMinor BigInt
+
+  taxCategoryCodeSnapshot String?
+  taxRuleCodeSnapshot String?
+  taxRateNumeratorSnapshot BigInt?
+  taxRateDenominatorSnapshot BigInt?
+  taxCalculationSnapshot Json?
+
+  priceSourceReference String?
+  priceListItemIdSnapshot String?
+  discountSnapshot Json?
+
+  costBasisMinor BigInt?
+  costCurrencyCode String?
+  valuationMethodSnapshot InventoryValuationMethod?
+
+  lotNumberSnapshot String?
+  serialNumberSnapshot String?
+  expiryDateSnapshot DateTime?
+
+  requiresLotTracking Boolean @default(false)
+  requiresSerialTracking Boolean @default(false)
+  requiresExpiryCheck Boolean @default(false)
+
+  sourceEventId String?
+  sourceLineReference String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  approvedAt DateTime?
+  postedAt DateTime?
+  reversedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  invoice SalesInvoice @relation("SalesInvoiceLineInvoice", fields: [tenantId, legalEntityId, branchId, salesInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  salesOrderLine SalesOrderLine? @relation("SalesInvoiceLineSalesOrderLine", fields: [tenantId, legalEntityId, branchId, salesOrderId, salesOrderLineId], references: [tenantId, legalEntityId, branchId, salesOrderId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  deliveryNoteLine DeliveryNoteLine? @relation("SalesInvoiceLineDeliveryNoteLine", fields: [tenantId, legalEntityId, branchId, deliveryNoteId, deliveryNoteLineId], references: [tenantId, legalEntityId, branchId, deliveryNoteId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  warehouse Warehouse? @relation("SalesInvoiceLineWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("SalesInvoiceLineProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("SalesInvoiceLineVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("SalesInvoiceLineUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("SalesInvoiceLineCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  returnLines SalesReturnLine[] @relation("SalesReturnLineOriginalInvoiceLine")
+  stockAllocations StockAllocation[] @relation("StockAllocationSalesInvoiceLine")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, salesInvoiceId, id])
+  @@unique([tenantId, salesInvoiceId, lineKey])
+  @@unique([tenantId, salesInvoiceId, lineNumber])
+
+  @@index([tenantId, legalEntityId, branchId, salesInvoiceId, status])
+  @@index([tenantId, salesOrderId, salesOrderLineId])
+  @@index([tenantId, deliveryNoteId, deliveryNoteLineId])
+  @@index([tenantId, productId, productVariantId])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, warehouseId])
+  @@index([tenantId, unitOwnerKey, unitId])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, requiresStockMovement])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, sourceLineReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model SalesInvoiceCurrencyTotal {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  salesInvoiceId String
+
+  currencyCode String
+
+  lineCount Int @default(0)
+
+  grossAmountMinor BigInt @default(0)
+  lineDiscountMinor BigInt @default(0)
+  invoiceDiscountMinor BigInt @default(0)
+  totalDiscountMinor BigInt @default(0)
+
+  taxableAmountMinor BigInt @default(0)
+  taxAmountMinor BigInt @default(0)
+
+  shippingAmountMinor BigInt @default(0)
+  additionalChargesMinor BigInt @default(0)
+
+  roundingAdjustmentMinor BigInt @default(0)
+  totalAmountMinor BigInt @default(0)
+
+  taxIncluded Boolean @default(false)
+
+  roundingMode MoneyRoundingMode @default(HALF_UP)
+
+  calculationVersion Int @default(1)
+  snapshotVersion Int @default(1)
+
+  calculationHash String?
+
+  isFinalized Boolean @default(false)
+
+  calculatedAt DateTime?
+  finalizedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  invoice SalesInvoice @relation("SalesInvoiceCurrencyTotalInvoice", fields: [tenantId, legalEntityId, branchId, salesInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("SalesInvoiceCurrencyTotalCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, salesInvoiceId, currencyCode])
+  @@index([tenantId, legalEntityId, branchId, salesInvoiceId])
+  @@index([tenantId, currencyCode])
+  @@index([tenantId, currencyCode, isFinalized])
+  @@index([tenantId, isFinalized, finalizedAt])
+  @@index([tenantId, calculationHash])
+}
+
+model SalesReturn {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  originalSalesInvoiceId String
+  customerPartyId String?
+
+  returnCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  status SalesReturnStatus @default(DRAFT)
+  reason SalesReturnReason @default(OTHER)
+
+  returnDate DateTime @default(now())
+  accountingDate DateTime?
+
+  customerReference String?
+  customerReturnReference String?
+
+  description String?
+  reasonDetail String?
+  internalNotes String?
+
+  customerNameSnapshot String
+  customerAddressSnapshot Json?
+  customerTaxIdSnapshot String?
+
+  currencyTotalsSnapshot Json?
+  taxSummarySnapshot Json?
+  refundSummarySnapshot Json?
+
+  currencyTotalsSchemaVersion Int @default(1)
+
+  requiresApproval Boolean @default(true)
+  requiresOriginalInvoice Boolean @default(true)
+  allowPartialReturn Boolean @default(true)
+
+  expectedLineCount Int @default(0)
+  postedLineCount Int @default(0)
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  postedById String?
+  voidedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  voidReasonCode String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  submittedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  postedAt DateTime?
+  voidedAt DateTime?
+  cancelledAt DateTime?
+
+  lastRefundAt DateTime?
+  lastSettledAt DateTime?
+  lastReconciledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SalesReturnTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("SalesReturnLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("SalesReturnBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  customer Party? @relation("SalesReturnCustomerParty", fields: [tenantId, customerPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  originalInvoice SalesInvoice @relation("SalesReturnOriginalInvoice", fields: [tenantId, legalEntityId, branchId, originalSalesInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  lines SalesReturnLine[] @relation("SalesReturnLineReturn")
+
+  stockMovements StockMovement[] @relation("SalesReturnStockMovements")
+  paymentAllocations PaymentAllocation[] @relation("PaymentAllocationSalesReturn")
+  journalEntries JournalEntry[] @relation("JournalEntrySalesReturn")
+  refunds Refund[] @relation("RefundSalesReturn")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, originalSalesInvoiceId, id])
+  @@unique([tenantId, legalEntityId, branchId, returnCode])
+  @@unique([tenantId, legalEntityId, branchId, documentNumber])
+  @@unique([tenantId, branchId, idempotencyKey])
+  @@unique([tenantId, branchId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, customerPartyId, status])
+  @@index([tenantId, originalSalesInvoiceId])
+  @@index([tenantId, status, returnDate])
+  @@index([tenantId, status, accountingDate])
+  @@index([tenantId, reason, status])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, customerReturnReference])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, lastRefundAt])
+  @@index([tenantId, lastSettledAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([approvedById])
+  @@index([postedById])
+  @@index([voidedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model SalesReturnLine {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+
+  salesReturnId String
+  originalSalesInvoiceId String
+  originalSalesInvoiceLineId String
+
+  warehouseId String?
+
+  productId String
+  productVariantId String
+
+  unitId String
+  unitOwnerKey String
+  currencyCode String
+
+  lineKey String
+  lineNumber Int
+
+  status SalesReturnLineStatus @default(DRAFT)
+  reason SalesReturnReason @default(OTHER)
+  disposition SalesReturnDisposition @default(QUARANTINE)
+  condition SalesReturnCondition @default(UNKNOWN)
+
+  productCodeSnapshot String?
+  productNameSnapshot String
+  variantKeySnapshot String?
+  variantNameSnapshot String?
+  unitCodeSnapshot String?
+  unitNameSnapshot String?
+  barcodeSnapshot String?
+
+  description String?
+  reasonDetail String?
+  internalNotes String?
+
+  isStockItem Boolean @default(true)
+  requiresStockMovement Boolean @default(false)
+
+  quantityScale Int @default(6)
+  baseQuantityScale Int @default(6)
+
+  returnedQuantityScaled BigInt
+  acceptedQuantityScaled BigInt @default(0)
+  rejectedQuantityScaled BigInt @default(0)
+
+  restockQuantityScaled BigInt @default(0)
+  quarantineQuantityScaled BigInt @default(0)
+  scrapQuantityScaled BigInt @default(0)
+
+  returnedBaseQuantityScaled BigInt
+  acceptedBaseQuantityScaled BigInt @default(0)
+
+  restockBaseQuantityScaled BigInt @default(0)
+  quarantineBaseQuantityScaled BigInt @default(0)
+  scrapBaseQuantityScaled BigInt @default(0)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  originalUnitPriceScaled BigInt
+  returnUnitPriceScaled BigInt
+  unitPriceScale Int @default(6)
+
+  grossAmountMinor BigInt
+  discountMinor BigInt @default(0)
+  taxableAmountMinor BigInt
+  taxMinor BigInt @default(0)
+  lineTotalMinor BigInt
+
+  originalInvoiceCurrencyCode String
+
+  taxCategoryCodeSnapshot String?
+  taxRuleCodeSnapshot String?
+  taxRateNumeratorSnapshot BigInt?
+  taxRateDenominatorSnapshot BigInt?
+  taxCalculationSnapshot Json?
+
+  originalDiscountSnapshot Json?
+
+  lotNumberSnapshot String?
+  serialNumberSnapshot String?
+  expiryDateSnapshot DateTime?
+
+  requiresLotVerification Boolean @default(false)
+  requiresSerialVerification Boolean @default(false)
+
+  qualityInspectionRequired Boolean @default(false)
+  qualityInspectionPassed Boolean?
+  qualityInspectionReference String?
+
+  sourceEventId String?
+  sourceLineReference String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  inspectedAt DateTime?
+  approvedAt DateTime?
+  postedAt DateTime?
+  reversedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  salesReturn SalesReturn @relation("SalesReturnLineReturn", fields: [tenantId, legalEntityId, branchId, originalSalesInvoiceId, salesReturnId], references: [tenantId, legalEntityId, branchId, originalSalesInvoiceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  originalInvoiceLine SalesInvoiceLine @relation("SalesReturnLineOriginalInvoiceLine", fields: [tenantId, legalEntityId, branchId, originalSalesInvoiceId, originalSalesInvoiceLineId], references: [tenantId, legalEntityId, branchId, salesInvoiceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  warehouse Warehouse? @relation("SalesReturnLineWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("SalesReturnLineProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("SalesReturnLineVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("SalesReturnLineUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("SalesReturnLineCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, salesReturnId, id])
+  @@unique([tenantId, salesReturnId, lineKey])
+  @@unique([tenantId, salesReturnId, lineNumber])
+
+  @@index([tenantId, legalEntityId, branchId, salesReturnId, status])
+  @@index([tenantId, originalSalesInvoiceId, originalSalesInvoiceLineId])
+  @@index([tenantId, productId, productVariantId])
+  @@index([tenantId, warehouseId])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, reason, status])
+  @@index([tenantId, disposition, status])
+  @@index([tenantId, condition, status])
+  @@index([tenantId, requiresSerialVerification])
+  @@index([tenantId, qualityInspectionRequired, qualityInspectionPassed])
+  @@index([tenantId, lotNumberSnapshot])
+  @@index([tenantId, serialNumberSnapshot])
+  @@index([tenantId, expiryDateSnapshot])
+  @@index([tenantId, sourceEventId])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}

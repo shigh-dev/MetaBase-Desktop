@@ -1,74 +1,282 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
-import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+// src/main/index.ts
+
+/// <reference types="vite/client" />
+
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  nativeTheme,
+  session
+} from 'electron'
+import { join } from 'node:path'
+import {
+  electronApp,
+  optimizer,
+  is
+} from '@electron-toolkit/utils'
+
+import { disconnectDatabase } from './database/client'
+import {
+  assertTrustedIpcSender,
+  registerTrustedIpcWindow
+} from './security/ipc-guard'
+import {
+  registerBootstrapIpcHandlers
+} from './modules/bootstrap/bootstrap.ipc'
+import {
+  RpcRouter
+} from './platform/ipc/rpc-router'
+import type {
+  RpcAuthorizers
+} from './platform/ipc/rpc-router'
+import {
+  registerBackendModules
+} from './platform/modules/registry'
+import { registerThemeHandlers } from './theme'
+import { registerLanguageHandlers } from './language'
+
 import icon from '../../resources/icon.png?asset'
 
-function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
-    show: false,
-    autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+let databaseDisconnecting = false
+let databaseDisconnected = false
+
+function createAuthorizers(): RpcAuthorizers {
+  const discovered = import.meta.glob<RpcAuthorizers>(
+    './modules/*/*.authorization.ts',
+    {
+      eager: true,
+      import: 'default'
     }
-  })
+  )
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
-  })
+  let verifySetup: RpcAuthorizers['verifySetup']
+  let verifySession: RpcAuthorizers['verifySession']
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+  const entries = Object.entries(discovered).sort(
+    ([left], [right]) => left.localeCompare(right)
+  )
 
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  for (const [path, provider] of entries) {
+    const match = path.match(
+      /^\.\/modules\/([a-z][a-z0-9-]*)\/([a-z][a-z0-9-]*)\.authorization\.ts$/
+    )
+
+    if (
+      !match ||
+      match[1] !== match[2] ||
+      !provider ||
+      typeof provider !== 'object'
+    ) {
+      throw new Error('INVALID_AUTHORIZATION_MODULE')
+    }
+
+    if (
+      provider.verifySetup !== undefined &&
+      typeof provider.verifySetup !== 'function'
+    ) {
+      throw new Error('INVALID_SETUP_AUTHORIZER')
+    }
+
+    if (
+      provider.verifySession !== undefined &&
+      typeof provider.verifySession !== 'function'
+    ) {
+      throw new Error('INVALID_SESSION_AUTHORIZER')
+    }
+
+    if (
+      !provider.verifySetup &&
+      !provider.verifySession
+    ) {
+      throw new Error('EMPTY_AUTHORIZATION_MODULE')
+    }
+
+    if (provider.verifySetup) {
+      if (verifySetup) {
+        throw new Error('DUPLICATE_SETUP_AUTHORIZER')
+      }
+
+      verifySetup = provider.verifySetup
+    }
+
+    if (provider.verifySession) {
+      if (verifySession) {
+        throw new Error('DUPLICATE_SESSION_AUTHORIZER')
+      }
+
+      verifySession = provider.verifySession
+    }
+  }
+
+  return {
+    verifySetup,
+    verifySession
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+function registerApplicationModules(): void {
+  const router = new RpcRouter(createAuthorizers())
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
+  registerBackendModules(router)
+  router.install()
+}
+
+function createWindow(): BrowserWindow {
+  const mainWindow = new BrowserWindow({
+    title: 'MetaBase',
+    width: 1120,
+    height: 760,
+    minWidth: 480,
+    minHeight: 520,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors
+      ? '#0d1422'
+      : '#f4f7fb',
+    icon,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      nodeIntegration: false,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      webviewTag: false
+    }
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  registerTrustedIpcWindow(mainWindow)
 
-  createWindow()
-
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  mainWindow.once('ready-to-show', () => {
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.show()
+    }
   })
+
+  mainWindow.webContents.setWindowOpenHandler(() => {
+    return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-navigate', (event) => {
+    event.preventDefault()
+  })
+
+  mainWindow.webContents.on('will-redirect', (event) => {
+    event.preventDefault()
+  })
+
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+
+  const loading =
+    is.dev && rendererUrl
+      ? mainWindow.loadURL(rendererUrl)
+      : mainWindow.loadFile(
+          join(__dirname, '../renderer/index.html')
+        )
+
+  void loading.catch((error: unknown) => {
+    console.error(
+      '[MetaBase] Renderer loading failed:',
+      error
+    )
+
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.close()
+    }
+  })
+
+  return mainWindow
+}
+
+function registerApplicationServices(): void {
+  registerThemeHandlers()
+  registerLanguageHandlers()
+  registerBootstrapIpcHandlers()
+  registerApplicationModules()
+
+  ipcMain.on('ping', (event, ...args: unknown[]) => {
+    assertTrustedIpcSender(event)
+
+    if (args.length !== 0) {
+      return
+    }
+
+    console.info('[MetaBase] pong')
+  })
+}
+
+app.on('before-quit', (event) => {
+  if (databaseDisconnected) {
+    return
+  }
+
+  event.preventDefault()
+
+  if (databaseDisconnecting) {
+    return
+  }
+
+  databaseDisconnecting = true
+
+  void disconnectDatabase()
+    .catch((error: unknown) => {
+      console.error(
+        '[MetaBase] Database disconnect failed:',
+        error
+      )
+    })
+    .finally(() => {
+      databaseDisconnected = true
+      app.quit()
+    })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+app.whenReady()
+  .then(() => {
+    electronApp.setAppUserModelId('af.metabase.app')
+
+    session.defaultSession.setPermissionRequestHandler(
+      (_webContents, _permission, callback) => {
+        callback(false)
+      }
+    )
+
+    session.defaultSession.setPermissionCheckHandler(
+      () => false
+    )
+
+    app.on('browser-window-created', (_event, window) => {
+      optimizer.watchWindowShortcuts(window)
+    })
+
+    app.on('web-contents-created', (_event, contents) => {
+      contents.on('will-attach-webview', (event) => {
+        event.preventDefault()
+      })
+    })
+
+    registerApplicationServices()
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      }
+    })
+  })
+  .catch((error: unknown) => {
+    console.error(
+      '[MetaBase] Application startup failed:',
+      error
+    )
+
+    app.quit()
+  })
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
 })
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.

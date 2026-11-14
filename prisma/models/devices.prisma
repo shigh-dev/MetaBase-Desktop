@@ -1,0 +1,443 @@
+
+ // prisma/models/devices.prisma
+
+enum DeviceKind {
+  DESKTOP_WORKSTATION
+  POS_TERMINAL
+  BRANCH_SERVER
+  HUB_SERVER
+  MOBILE
+  TABLET
+  OTHER
+}
+
+enum DeviceStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  SUSPENDED
+  REVOKED
+  LOST
+  RETIRED
+}
+
+enum DeviceTrustStatus {
+  UNVERIFIED
+  PENDING_VERIFICATION
+  VERIFIED
+  FAILED
+  COMPROMISED
+}
+
+enum DeviceEnrollmentScope {
+  TENANT
+  BRANCH
+}
+
+enum EnrollmentInvitationStatus {
+  ACTIVE
+  CONSUMED
+  EXPIRED
+  REVOKED
+}
+
+enum EnrollmentRequestStatus {
+  PENDING
+  CHALLENGED
+  PROOF_VERIFIED
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum DeviceKeyAlgorithm {
+  ED25519
+  ECDSA_P256
+  ECDSA_P384
+  RSA_PSS_SHA256
+}
+
+enum DeviceCredentialStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  SUPERSEDED
+  REVOKED
+  EXPIRED
+}
+
+enum DeviceCredentialPurpose {
+  AUTHENTICATION
+  SIGNING
+  TRANSPORT
+}
+
+enum DeviceRevocationScope {
+  DEVICE
+  CREDENTIAL
+}
+
+model Device {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+  assignedUserId String?
+
+  deviceCode String
+  displayName String
+  description String?
+
+  kind DeviceKind @default(DESKTOP_WORKSTATION)
+  status DeviceStatus @default(PENDING_APPROVAL)
+  trustStatus DeviceTrustStatus @default(UNVERIFIED)
+
+  installationIdHash String?
+  hardwareFingerprintHash String?
+
+  platform String?
+  operatingSystem String?
+  operatingSystemVersion String?
+  architecture String?
+  applicationVersion String?
+  applicationBuild String?
+
+  publicKeyFingerprint String?
+  activeCredentialVersion Int @default(0)
+
+  isManaged Boolean @default(true)
+  isHub Boolean @default(false)
+  requiresReauthentication Boolean @default(false)
+
+  lastKnownPolicyVersion Int @default(0)
+  lastKnownRevocationVersion Int @default(0)
+
+  statusReasonCode String?
+  trustFailureCode String?
+
+  version Int @default(1)
+
+  enrolledAt DateTime?
+  approvedAt DateTime?
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  revokedAt DateTime?
+  lostAt DateTime?
+  retiredAt DateTime?
+
+  lastSeenAt DateTime?
+  lastAuthenticatedAt DateTime?
+  lastSyncAt DateTime?
+  lastTrustVerifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  tenant Tenant @relation("DeviceTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("DeviceBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  assignedUser User? @relation("DeviceAssignedUser", fields: [assignedUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  enrollmentRequests EnrollmentRequest[] @relation("EnrollmentRequestDevice")
+  issuedEnrollmentInvitations EnrollmentInvitation[] @relation("EnrollmentInvitationIssuedByDevice")
+
+  credentials DeviceCredential[] @relation("DeviceCredentialDevice")
+  revocations DeviceRevocation[] @relation("DeviceRevocationDevice")
+  issuedRevocations DeviceRevocation[] @relation("DeviceRevocationIssuedByDevice")
+
+  originatedTenants Tenant[] @relation("TenantOriginDevice")
+  originatedLegalEntities LegalEntity[] @relation("LegalEntityOriginDevice")
+  originatedBranches Branch[] @relation("BranchOriginDevice")
+  originatedBranchGroups BranchGroup[] @relation("BranchGroupOriginDevice")
+
+  originatedMediaAssets MediaAsset[] @relation("MediaAssetOriginDevice")
+  originatedMediaVariants MediaVariant[] @relation("MediaVariantOriginDevice")
+  mediaStorageLocations MediaStorageLocation[] @relation("MediaStorageLocationDevice")
+
+  originatedEmployees Employee[] @relation("EmployeeOriginDevice")
+  originatedEmployments Employment[] @relation("EmploymentOriginDevice")
+
+  userSessions UserSession[] @relation("UserSessionDevice")
+  authChallenges AuthChallenge[] @relation("AuthChallengeDevice")
+  usedRecoveryCodes RecoveryCode[] @relation("RecoveryCodeUsedFromDevice")
+  credentialEvents CredentialEvent[] @relation("CredentialEventDevice")
+
+  syncPeers SyncPeer[] @relation("SyncPeerDevice")
+  originSyncOutboxes SyncOutbox[] @relation("SyncOutboxOriginDevice")
+  syncBatches SyncBatch[] @relation("SyncBatchDevice")
+
+  auditEvents AuditEvent[] @relation("AuditEventActorDevice")
+  securityEvents SecurityEvent[] @relation("SecurityEventActorDevice")
+
+  printJobs PrintJob[] @relation("PrintJobPrinterDevice")
+  backupManifests BackupManifest[] @relation("BackupManifestDevice")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, deviceCode])
+  @@index([tenantId, status, kind])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, assignedUserId, status])
+  @@index([tenantId, installationIdHash])
+  @@index([tenantId, hardwareFingerprintHash])
+  @@index([tenantId, publicKeyFingerprint])
+  @@index([tenantId, trustStatus])
+  @@index([tenantId, lastSeenAt])
+  @@index([tenantId, lastSyncAt])
+  @@index([status, lastAuthenticatedAt])
+  @@index([status, archivedAt])
+}
+
+model EnrollmentInvitation {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  createdById String?
+  issuedFromDeviceId String?
+
+  scope DeviceEnrollmentScope @default(BRANCH)
+  status EnrollmentInvitationStatus @default(ACTIVE)
+
+  tokenHash String @unique
+  tokenHint String?
+
+  expectedDeviceKind DeviceKind?
+  expectedDeviceName String?
+
+  invitationPurpose String?
+  invitationNote String?
+
+  maxUses Int @default(1)
+  useCount Int @default(0)
+  failedAttemptCount Int @default(0)
+
+  issuedAt DateTime @default(now())
+  expiresAt DateTime
+  consumedAt DateTime?
+  revokedAt DateTime?
+  lastAttemptAt DateTime?
+
+  revocationReasonCode String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("EnrollmentInvitationTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("EnrollmentInvitationBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  createdBy User? @relation("EnrollmentInvitationCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  issuedFromDevice Device? @relation("EnrollmentInvitationIssuedByDevice", fields: [tenantId, issuedFromDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  enrollmentRequests EnrollmentRequest[] @relation("EnrollmentRequestInvitation")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, scope, status])
+  @@index([createdById, issuedAt])
+  @@index([issuedFromDeviceId])
+  @@index([status, consumedAt])
+  @@index([status, revokedAt])
+  @@index([expiresAt])
+}
+
+model EnrollmentRequest {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  invitationId String
+  deviceId String?
+  requestedByUserId String?
+  reviewedByUserId String?
+
+  requestKey String?
+  status EnrollmentRequestStatus @default(PENDING)
+
+  requestedDeviceCode String?
+  requestedDeviceName String
+  requestedDeviceKind DeviceKind
+
+  requestedPlatform String?
+  requestedOperatingSystem String?
+  requestedOperatingSystemVersion String?
+  requestedArchitecture String?
+  requestedApplicationVersion String?
+
+  installationIdHash String?
+
+  publicKey String
+  publicKeyFingerprint String
+  keyAlgorithm DeviceKeyAlgorithm @default(ED25519)
+
+  challengeHash String?
+  proofSignature String?
+  proofAlgorithm String?
+
+  proofAttemptCount Int @default(0)
+  maxProofAttempts Int @default(5)
+
+  requestIpHash String?
+  requestUserAgentHash String?
+
+  trustEvidenceHash String?
+  attestationFormat String?
+  attestationSummary Json?
+
+  statusReasonCode String?
+  rejectionReasonCode String?
+  reviewNote String?
+
+  requestedAt DateTime @default(now())
+  expiresAt DateTime
+
+  challengedAt DateTime?
+  challengeExpiresAt DateTime?
+  proofVerifiedAt DateTime?
+
+  reviewedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  cancelledAt DateTime?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("EnrollmentRequestTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("EnrollmentRequestBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  invitation EnrollmentInvitation @relation("EnrollmentRequestInvitation", fields: [tenantId, invitationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  device Device? @relation("EnrollmentRequestDevice", fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  requestedBy User? @relation("EnrollmentRequestRequestedByUser", fields: [requestedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  issuedCredentials DeviceCredential[] @relation("DeviceCredentialEnrollmentRequest")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, invitationId, status])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, deviceId])
+  @@index([tenantId, publicKeyFingerprint])
+  @@index([tenantId, status, requestedAt])
+  @@index([tenantId, status, expiresAt])
+  @@index([requestedByUserId])
+  @@index([reviewedByUserId])
+  @@index([status, challengeExpiresAt])
+  @@index([status, approvedAt])
+  @@index([status, rejectedAt])
+}
+
+model DeviceCredential {
+  id String @id @default(uuid())
+  tenantId String
+  deviceId String
+  enrollmentRequestId String?
+
+  credentialVersion Int
+  purpose DeviceCredentialPurpose @default(AUTHENTICATION)
+  status DeviceCredentialStatus @default(PENDING)
+
+  keyAlgorithm DeviceKeyAlgorithm @default(ED25519)
+  publicKey String
+  publicKeyFingerprint String
+
+  certificatePem String?
+  certificateSerialNumber String?
+  certificateIssuer String?
+
+  attestationFormat String?
+  attestationEvidenceHash String?
+
+  issuerKeyId String?
+  keyUsage Json?
+
+  proofOfPossessionVerifiedAt DateTime?
+
+  issuedAt DateTime @default(now())
+  validFrom DateTime @default(now())
+  expiresAt DateTime?
+
+  activatedAt DateTime?
+  lastVerifiedAt DateTime?
+  lastUsedAt DateTime?
+
+  suspendedAt DateTime?
+  supersededAt DateTime?
+  revokedAt DateTime?
+
+  revocationReasonCode String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  device Device @relation("DeviceCredentialDevice", fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  enrollmentRequest EnrollmentRequest? @relation("DeviceCredentialEnrollmentRequest", fields: [tenantId, enrollmentRequestId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  revocations DeviceRevocation[] @relation("DeviceRevocationCredential")
+
+  @@unique([tenantId, deviceId, id])
+  @@unique([tenantId, deviceId, credentialVersion])
+  @@unique([tenantId, publicKeyFingerprint])
+  @@index([tenantId, deviceId, status])
+  @@index([tenantId, deviceId, purpose, status])
+  @@index([tenantId, enrollmentRequestId])
+  @@index([status, expiresAt])
+  @@index([status, lastUsedAt])
+  @@index([certificateSerialNumber])
+  @@index([revokedAt])
+  @@index([supersededAt])
+}
+
+model DeviceRevocation {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  deviceId String
+  credentialId String?
+
+  issuedByUserId String?
+  issuedByDeviceId String?
+
+  scope DeviceRevocationScope
+
+  reasonCode String
+  reasonDetail String?
+
+  idempotencyKey String?
+  revocationSequence Int?
+
+  effectiveAt DateTime @default(now())
+  recordedAt DateTime @default(now())
+
+  publishedAt DateTime?
+  lastPublishAttemptAt DateTime?
+  publishAttemptCount Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  device Device @relation("DeviceRevocationDevice", fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  credential DeviceCredential? @relation("DeviceRevocationCredential", fields: [tenantId, deviceId, credentialId], references: [tenantId, deviceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  issuedByDevice Device? @relation("DeviceRevocationIssuedByDevice", fields: [tenantId, issuedByDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, deviceId, revocationSequence])
+  @@index([tenantId, deviceId, recordedAt])
+  @@index([tenantId, scope, effectiveAt])
+  @@index([tenantId, credentialId])
+  @@index([issuedByUserId])
+  @@index([issuedByDeviceId])
+  @@index([effectiveAt])
+  @@index([publishedAt])
+  @@index([lastPublishAttemptAt])
+}

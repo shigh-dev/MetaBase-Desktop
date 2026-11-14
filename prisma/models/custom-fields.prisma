@@ -1,0 +1,284 @@
+
+ // prisma/models/custom-fields.prisma
+
+enum CustomFieldDataType {
+  SHORT_TEXT
+  LONG_TEXT
+  INTEGER
+  DECIMAL
+  BOOLEAN
+  DATE
+  DATETIME
+  SINGLE_SELECT
+  MULTI_SELECT
+  EMAIL
+  PHONE
+  URL
+  JSON
+}
+
+enum CustomFieldDefinitionStatus {
+  DRAFT
+  ACTIVE
+  DISABLED
+  ARCHIVED
+}
+
+enum CustomFieldOptionStatus {
+  ACTIVE
+  DISABLED
+  ARCHIVED
+}
+
+enum CustomFieldValueStatus {
+  ACTIVE
+  INVALIDATED
+  ARCHIVED
+}
+
+enum CustomFieldVisibility {
+  PRIVATE
+  AUTHORIZED
+  TENANT
+  PUBLIC
+}
+
+enum CustomFieldSyncPolicy {
+  LOCAL_ONLY
+  AUTHORIZED_BRANCHES
+  TENANT_WIDE
+}
+
+enum CustomFieldValueSource {
+  MANUAL
+  IMPORT
+  INTEGRATION
+  SYSTEM
+  MIGRATION
+}
+
+model CustomFieldDefinition {
+  id String @id @default(uuid())
+  tenantId String
+
+  entityType String
+  fieldKey String
+
+  name String
+  description String?
+  helpText String?
+  placeholder String?
+
+  dataType CustomFieldDataType
+  status CustomFieldDefinitionStatus @default(DRAFT)
+  visibility CustomFieldVisibility @default(AUTHORIZED)
+  syncPolicy CustomFieldSyncPolicy @default(AUTHORIZED_BRANCHES)
+
+  isRequired Boolean @default(false)
+  isUnique Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+  isSensitive Boolean @default(false)
+
+  isSearchable Boolean @default(false)
+  isFilterable Boolean @default(false)
+  isSortable Boolean @default(false)
+
+  isEditable Boolean @default(true)
+  allowMultipleValues Boolean @default(false)
+  allowEmptyValue Boolean @default(true)
+
+  showInForms Boolean @default(true)
+  showInLists Boolean @default(false)
+  showInReports Boolean @default(false)
+  showInPrint Boolean @default(false)
+
+  readPermissionCode String?
+  writePermissionCode String?
+
+  defaultValueSpec Json?
+
+  minLength Int?
+  maxLength Int?
+
+  minimumInteger BigInt?
+  maximumInteger BigInt?
+
+  minimumDecimalScaled BigInt?
+  maximumDecimalScaled BigInt?
+  decimalScale Int @default(6)
+
+  minimumDate DateTime?
+  maximumDate DateTime?
+
+  regexPattern String?
+  regexFlags String?
+
+  allowedMimeTypes Json?
+  validationRules Json?
+  displaySettings Json?
+  localization Json?
+
+  validationSchemaVersion Int @default(1)
+  displaySchemaVersion Int @default(1)
+  localizationSchemaVersion Int @default(1)
+
+  fieldGroupKey String?
+  sortOrder Int @default(0)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  activatedAt DateTime?
+  disabledAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("CustomFieldDefinitionTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  options CustomFieldOption[] @relation("CustomFieldOptionDefinition")
+  values CustomFieldValue[] @relation("CustomFieldValueDefinition")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, entityType])
+  @@unique([tenantId, entityType, fieldKey])
+  @@index([tenantId, entityType, status])
+  @@index([tenantId, dataType, status])
+  @@index([tenantId, fieldGroupKey, sortOrder])
+  @@index([tenantId, visibility, status])
+  @@index([tenantId, isRequired])
+  @@index([tenantId, isSearchable])
+  @@index([tenantId, isFilterable])
+  @@index([tenantId, isSensitive])
+  @@index([tenantId, syncPolicy])
+  @@index([readPermissionCode])
+  @@index([writePermissionCode])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model CustomFieldOption {
+  id String @id @default(uuid())
+  tenantId String
+  definitionId String
+
+  optionKey String
+  label String
+  description String?
+
+  normalizedLabel String?
+  localization Json?
+  displaySettings Json?
+
+  status CustomFieldOptionStatus @default(ACTIVE)
+
+  isDefault Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+
+  activatedAt DateTime?
+  disabledAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  definition CustomFieldDefinition @relation("CustomFieldOptionDefinition", fields: [tenantId, definitionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  selectedValues CustomFieldValue[] @relation("CustomFieldValueSelectedOption")
+
+  @@unique([tenantId, definitionId, id])
+  @@unique([tenantId, definitionId, optionKey])
+  @@index([tenantId, definitionId, status])
+  @@index([tenantId, definitionId, sortOrder])
+  @@index([tenantId, definitionId, isDefault])
+  @@index([tenantId, definitionId, normalizedLabel])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([archivedAt])
+}
+
+model CustomFieldValue {
+  id String @id @default(uuid())
+  tenantId String
+  definitionId String
+
+  entityType String
+  entityId String
+
+  occurrenceIndex Int @default(0)
+  selectedOptionId String?
+
+  status CustomFieldValueStatus @default(ACTIVE)
+  source CustomFieldValueSource @default(MANUAL)
+
+  valueText String?
+  valueTextNormalized String?
+
+  valueInteger BigInt?
+  valueDecimalScaled BigInt?
+
+  valueBoolean Boolean?
+  valueDate DateTime?
+  valueDateTime DateTime?
+
+  valueJson Json?
+
+  valueFingerprint String?
+  sourceReference String?
+
+  validationVersion Int @default(1)
+  lastValidatedAt DateTime?
+  validationErrorCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  effectiveFrom DateTime?
+  effectiveUntil DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  invalidatedAt DateTime?
+  archivedAt DateTime?
+
+  tenant Tenant @relation("CustomFieldValueTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  definition CustomFieldDefinition @relation("CustomFieldValueDefinition", fields: [tenantId, definitionId, entityType], references: [tenantId, id, entityType], onDelete: Restrict, onUpdate: Restrict)
+  selectedOption CustomFieldOption? @relation("CustomFieldValueSelectedOption", fields: [tenantId, definitionId, selectedOptionId], references: [tenantId, definitionId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, definitionId, entityType, entityId, occurrenceIndex])
+  @@unique([tenantId, definitionId, entityType, entityId, selectedOptionId])
+  @@index([tenantId, entityType, entityId, status])
+  @@index([tenantId, definitionId, status])
+  @@index([tenantId, definitionId, valueTextNormalized])
+  @@index([tenantId, definitionId, valueInteger])
+  @@index([tenantId, definitionId, valueDecimalScaled])
+  @@index([tenantId, definitionId, valueBoolean])
+  @@index([tenantId, definitionId, valueDate])
+  @@index([tenantId, definitionId, valueDateTime])
+  @@index([tenantId, definitionId, selectedOptionId])
+  @@index([tenantId, definitionId, valueFingerprint])
+  @@index([tenantId, source, createdAt])
+  @@index([tenantId, status, updatedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([effectiveFrom])
+  @@index([effectiveUntil])
+  @@index([archivedAt])
+}

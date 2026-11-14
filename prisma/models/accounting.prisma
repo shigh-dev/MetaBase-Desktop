@@ -1,0 +1,754 @@
+
+// prisma/models/accounting.prisma
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  COST_OF_GOODS_SOLD
+  EXPENSE
+  OTHER_INCOME
+  OTHER_EXPENSE
+}
+
+enum LedgerAccountStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum LedgerNormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerAccountCurrencyPolicy {
+  BASE_ONLY
+  SPECIFIC_CURRENCY
+  MULTI_CURRENCY
+}
+
+enum JournalEntryType {
+  GENERAL
+  AUTOMATIC
+  OPENING
+  ADJUSTMENT
+  RECLASSIFICATION
+  CLOSING
+  REVERSAL
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  POSTED
+  REVERSED
+  REJECTED
+  CANCELLED
+}
+
+enum JournalEntrySourceType {
+  MANUAL
+  OPENING_BALANCE
+  SALES_INVOICE
+  SALES_RETURN
+  PURCHASE_INVOICE
+  PURCHASE_RETURN
+  PAYMENT
+  REFUND
+  EXPENSE
+  STOCK_MOVEMENT
+  STOCK_ADJUSTMENT
+  STOCK_COUNT
+  STOCK_TRANSFER
+  POS_SESSION_CLOSE
+  CURRENCY_REVALUATION
+  PERIOD_CLOSING
+  OTHER
+}
+
+enum JournalLineSource {
+  MANUAL
+  POSTING_RULE
+  IMPORT
+  INTEGRATION
+  SYSTEM
+}
+
+enum AccountingPeriodType {
+  REGULAR
+  OPENING
+  ADJUSTMENT
+  CLOSING
+}
+
+enum AccountingPeriodStatus {
+  PLANNED
+  OPEN
+  SOFT_CLOSED
+  CLOSED
+  LOCKED
+}
+
+enum PostingRuleStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum PostingRuleSide {
+  DEBIT
+  CREDIT
+}
+
+enum PostingRuleAmountSource {
+  GROSS_AMOUNT
+  NET_AMOUNT
+  TAX_AMOUNT
+  DISCOUNT_AMOUNT
+  TOTAL_AMOUNT
+  COST_AMOUNT
+  PAYMENT_AMOUNT
+  REFUND_AMOUNT
+  FEE_AMOUNT
+  ROUNDING_ADJUSTMENT
+  EXCHANGE_DIFFERENCE
+  CUSTOM
+}
+
+enum PostingRuleAccountSource {
+  FIXED
+  PARTY_RECEIVABLE
+  PARTY_PAYABLE
+  PAYMENT_CLEARING
+  BANK_ACCOUNT
+  CASH_CONTROL
+  INVENTORY
+  REVENUE
+  EXPENSE
+  COST_OF_GOODS_SOLD
+  TAX_PAYABLE
+  TAX_RECOVERABLE
+}
+
+enum PostingRuleCurrencyBasis {
+  SOURCE_CURRENCY
+  BASE_CURRENCY
+}
+
+model LedgerAccount {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+
+  parentLedgerAccountId String?
+  currencyCode String?
+
+  code String
+  name String
+  normalizedName String?
+  description String?
+
+  type LedgerAccountType
+  normalBalance LedgerNormalBalance
+  currencyPolicy LedgerAccountCurrencyPolicy @default(MULTI_CURRENCY)
+
+  status LedgerAccountStatus @default(DRAFT)
+
+  isPostable Boolean @default(true)
+  isControlAccount Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  allowManualPosting Boolean @default(true)
+  allowAutomaticPosting Boolean @default(true)
+
+  requiresPartyAccount Boolean @default(false)
+  requiresBankReconciliation Boolean @default(false)
+
+  allowNegativeBalance Boolean @default(true)
+
+  isCashAccount Boolean @default(false)
+  isBankAccount Boolean @default(false)
+  isTaxAccount Boolean @default(false)
+
+  accountGroupKey String?
+  accountPath String?
+
+  hierarchyDepth Int @default(0)
+  sortOrder Int @default(0)
+
+  reportingCategoryCode String?
+  financialStatementCode String?
+  externalAccountCode String?
+
+  localization Json?
+  accountSettings Json?
+  accountSettingsVersion Int @default(1)
+
+  sourceKey String?
+  externalReference String?
+
+  openingBalanceReference String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  activatedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  lastPostedAt DateTime?
+  lastReconciledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("LedgerAccountTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("LedgerAccountLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  parentAccount LedgerAccount? @relation("LedgerAccountHierarchy", fields: [tenantId, legalEntityId, parentLedgerAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  childAccounts LedgerAccount[] @relation("LedgerAccountHierarchy")
+
+  currency Currency? @relation("LedgerAccountCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  journalLines JournalLine[] @relation("JournalLineLedgerAccount")
+  postingRules PostingRule[] @relation("PostingRuleLedgerAccount")
+
+  partyAccounts PartyAccount[] @relation("PartyAccountLedgerAccount")
+  bankAccounts BankAccount[] @relation("BankAccountLedgerAccount")
+
+  expenseCategories ExpenseCategory[] @relation("ExpenseCategoryDefaultLedgerAccount")
+  expenseLines ExpenseLine[] @relation("ExpenseLineLedgerAccount")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, code])
+
+  @@index([tenantId, legalEntityId, parentLedgerAccountId])
+  @@index([tenantId, legalEntityId, type, status])
+  @@index([tenantId, legalEntityId, normalBalance])
+  @@index([tenantId, legalEntityId, currencyCode])
+  @@index([tenantId, legalEntityId, currencyPolicy])
+  @@index([tenantId, legalEntityId, isPostable, status])
+  @@index([tenantId, legalEntityId, isControlAccount])
+  @@index([tenantId, legalEntityId, requiresPartyAccount])
+  @@index([tenantId, legalEntityId, requiresBankReconciliation])
+  @@index([tenantId, legalEntityId, accountGroupKey])
+  @@index([tenantId, legalEntityId, accountPath])
+  @@index([tenantId, legalEntityId, hierarchyDepth, sortOrder])
+  @@index([tenantId, reportingCategoryCode])
+  @@index([tenantId, financialStatementCode])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, lastPostedAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model AccountingPeriod {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  fiscalYearId String
+
+  baseCurrencyCode String
+
+  periodCode String
+  name String
+  description String?
+
+  periodNumber Int
+  type AccountingPeriodType @default(REGULAR)
+  status AccountingPeriodStatus @default(PLANNED)
+
+  startsAt DateTime
+  endsAt DateTime
+
+  allowManualPosting Boolean @default(true)
+  allowAutomaticPosting Boolean @default(true)
+  allowBackdatedPosting Boolean @default(false)
+
+  requiresCloseApproval Boolean @default(true)
+  isSystemProtected Boolean @default(false)
+
+  expectedEntryCount BigInt @default(0)
+  postedEntryCount BigInt @default(0)
+
+  lastJournalEntryId String?
+  lastJournalPostedAt DateTime?
+
+  closeReference String?
+  closeSnapshotHash String?
+
+  openingReference String?
+  reopeningReference String?
+
+  statusReasonCode String?
+  closingNotes String?
+  internalNotes String?
+
+  openedById String?
+  softClosedById String?
+  closedById String?
+  lockedById String?
+  reopenedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  openedAt DateTime?
+  softClosedAt DateTime?
+  closedAt DateTime?
+  lockedAt DateTime?
+  reopenedAt DateTime?
+
+  lastReconciledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("AccountingPeriodTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("AccountingPeriodLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  fiscalYear FiscalYear @relation("AccountingPeriodFiscalYear", fields: [tenantId, legalEntityId, fiscalYearId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  baseCurrency Currency @relation("AccountingPeriodBaseCurrency", fields: [baseCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  journalEntries JournalEntry[] @relation("JournalEntryPeriod")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, id, baseCurrencyCode])
+  @@unique([tenantId, legalEntityId, periodCode])
+  @@unique([tenantId, legalEntityId, fiscalYearId, periodNumber, type])
+
+  @@index([tenantId, legalEntityId, fiscalYearId, status])
+  @@index([tenantId, legalEntityId, status, startsAt])
+  @@index([tenantId, legalEntityId, status, endsAt])
+  @@index([tenantId, legalEntityId, type, status])
+  @@index([tenantId, baseCurrencyCode])
+  @@index([tenantId, status, openedAt])
+  @@index([tenantId, status, closedAt])
+  @@index([tenantId, status, lockedAt])
+  @@index([tenantId, lastJournalPostedAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([openedById])
+  @@index([closedById])
+  @@index([lockedById])
+  @@index([reopenedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model JournalEntry {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String?
+
+  accountingPeriodId String
+  baseCurrencyCode String
+
+  entryCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  type JournalEntryType @default(AUTOMATIC)
+  status JournalEntryStatus @default(DRAFT)
+  sourceType JournalEntrySourceType
+
+  postingPurpose String @default("PRIMARY")
+  postingRevision Int @default(1)
+
+  sourceDocumentId String?
+  sourceDocumentNumber String?
+  sourceLineKey String?
+  sourceAggregateVersion Int?
+
+  salesInvoiceId String?
+  salesReturnId String?
+  purchaseInvoiceId String?
+  purchaseReturnId String?
+  paymentId String?
+  refundId String?
+
+  expenseId String?
+  stockAdjustmentId String?
+  stockMovementId String?
+  stockTransferId String?
+  posSessionCloseId String?
+
+  reversesJournalEntryId String?
+  reversalReasonCode String?
+
+  description String
+  referenceNumber String?
+  internalNotes String?
+
+  accountingDate DateTime
+  documentDate DateTime?
+  effectiveAt DateTime?
+
+  baseDebitMinor BigInt @default(0)
+  baseCreditMinor BigInt @default(0)
+
+  lineCount Int @default(0)
+  postedLineCount Int @default(0)
+
+  sourceCurrencyTotalsSnapshot Json?
+  sourceCurrencyTotalsVersion Int @default(1)
+
+  roundingAdjustmentMinor BigInt @default(0)
+
+  requiresApproval Boolean @default(false)
+  requiresReconciliation Boolean @default(false)
+
+  isSystemGenerated Boolean @default(false)
+  isOfflineOrigin Boolean @default(false)
+
+  postingRuleSetKey String?
+  postingRuleVersion Int?
+
+  calculationVersion Int @default(1)
+  calculationHash String?
+  postingHash String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  postedById String?
+  reversedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  submittedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  postedAt DateTime?
+  reversedAt DateTime?
+  cancelledAt DateTime?
+
+  lastReconciledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("JournalEntryTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("JournalEntryLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("JournalEntryBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  accountingPeriod AccountingPeriod @relation("JournalEntryPeriod", fields: [tenantId, legalEntityId, accountingPeriodId, baseCurrencyCode], references: [tenantId, legalEntityId, id, baseCurrencyCode], onDelete: Restrict, onUpdate: Restrict)
+
+  baseCurrency Currency @relation("JournalEntryBaseCurrency", fields: [baseCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  salesInvoice SalesInvoice? @relation("JournalEntrySalesInvoice", fields: [tenantId, legalEntityId, branchId, salesInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  salesReturn SalesReturn? @relation("JournalEntrySalesReturn", fields: [tenantId, legalEntityId, branchId, salesReturnId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseInvoice PurchaseInvoice? @relation("JournalEntryPurchaseInvoice", fields: [tenantId, legalEntityId, branchId, purchaseInvoiceId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseReturn PurchaseReturn? @relation("JournalEntryPurchaseReturn", fields: [tenantId, legalEntityId, branchId, purchaseReturnId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  payment Payment? @relation("JournalEntryPayment", fields: [tenantId, legalEntityId, branchId, paymentId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  refund Refund? @relation("JournalEntryRefund", fields: [tenantId, legalEntityId, branchId, refundId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  reversesEntry JournalEntry? @relation("JournalEntryReversal", fields: [tenantId, legalEntityId, reversesJournalEntryId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  reversalEntry JournalEntry? @relation("JournalEntryReversal")
+
+  lines JournalLine[] @relation("JournalLineEntry")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, entryCode])
+  @@unique([tenantId, legalEntityId, documentNumber])
+  @@unique([tenantId, legalEntityId, reversesJournalEntryId])
+  @@unique([tenantId, legalEntityId, sourceType, sourceDocumentId, postingPurpose, postingRevision])
+  @@unique([tenantId, legalEntityId, sourceEventId, postingPurpose])
+  @@unique([tenantId, legalEntityId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, legalEntityId, accountingPeriodId, status])
+  @@index([tenantId, legalEntityId, accountingDate, status])
+  @@index([tenantId, legalEntityId, sourceType, status])
+  @@index([tenantId, legalEntityId, type, status])
+  @@index([tenantId, baseCurrencyCode, status])
+  @@index([tenantId, sourceType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentId, sourceLineKey])
+  @@index([tenantId, salesInvoiceId])
+  @@index([tenantId, salesReturnId])
+  @@index([tenantId, purchaseInvoiceId])
+  @@index([tenantId, purchaseReturnId])
+  @@index([tenantId, paymentId])
+  @@index([tenantId, refundId])
+  @@index([tenantId, expenseId])
+  @@index([tenantId, stockAdjustmentId])
+  @@index([tenantId, stockMovementId])
+  @@index([tenantId, stockTransferId])
+  @@index([tenantId, posSessionCloseId])
+  @@index([tenantId, postingRuleSetKey, postingRuleVersion])
+  @@index([tenantId, postingHash])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, lastReconciledAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([approvedById])
+  @@index([postedById])
+  @@index([reversedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model JournalLine {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+
+  journalEntryId String
+  ledgerAccountId String
+  partyAccountId String?
+
+  currencyCode String
+
+  lineKey String
+  lineNumber Int
+
+  source JournalLineSource @default(POSTING_RULE)
+
+  description String?
+  referenceNumber String?
+
+  debitMinor BigInt @default(0)
+  creditMinor BigInt @default(0)
+
+  baseDebitMinor BigInt @default(0)
+  baseCreditMinor BigInt @default(0)
+
+  fxRateNumerator BigInt?
+  fxRateDenominator BigInt?
+
+  fxRateSource String?
+  fxRateReference String?
+  fxRateEffectiveAt DateTime?
+
+  fxRoundingAdjustmentMinor BigInt @default(0)
+
+  accountCodeSnapshot String
+  accountNameSnapshot String?
+  accountTypeSnapshot LedgerAccountType?
+  normalBalanceSnapshot LedgerNormalBalance?
+
+  partyAccountCodeSnapshot String?
+  partyCodeSnapshot String?
+  partyNameSnapshot String?
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceLineKey String?
+
+  postingRuleId String?
+  postingRuleSetKey String?
+  postingRuleVersion Int?
+
+  costCenterKey String?
+  projectKey String?
+  departmentKey String?
+
+  taxCodeSnapshot String?
+  taxRuleReference String?
+
+  allocationReference String?
+  reconciliationReference String?
+
+  isReconciled Boolean @default(false)
+  isSystemGenerated Boolean @default(false)
+
+  sourceEventId String?
+
+  originDeviceId String?
+  createdById String?
+
+  schemaVersion Int @default(1)
+
+  reconciledAt DateTime?
+  createdAt DateTime @default(now())
+
+  entry JournalEntry @relation("JournalLineEntry", fields: [tenantId, legalEntityId, journalEntryId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  ledgerAccount LedgerAccount @relation("JournalLineLedgerAccount", fields: [tenantId, legalEntityId, ledgerAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  partyAccount PartyAccount? @relation("JournalLinePartyAccount", fields: [tenantId, legalEntityId, partyAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  currency Currency @relation("JournalLineCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, journalEntryId, id])
+  @@unique([tenantId, journalEntryId, lineKey])
+  @@unique([tenantId, journalEntryId, lineNumber])
+
+  @@index([tenantId, legalEntityId, journalEntryId])
+  @@index([tenantId, legalEntityId, ledgerAccountId])
+  @@index([tenantId, legalEntityId, partyAccountId])
+  @@index([tenantId, ledgerAccountId, currencyCode])
+  @@index([tenantId, currencyCode, createdAt])
+  @@index([tenantId, source, createdAt])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentId, sourceLineKey])
+  @@index([tenantId, postingRuleId])
+  @@index([tenantId, postingRuleSetKey, postingRuleVersion])
+  @@index([tenantId, costCenterKey])
+  @@index([tenantId, projectKey])
+  @@index([tenantId, departmentKey])
+  @@index([tenantId, taxCodeSnapshot])
+  @@index([tenantId, isReconciled, reconciledAt])
+  @@index([tenantId, sourceEventId])
+  @@index([originDeviceId])
+  @@index([createdById])
+}
+
+model PostingRule {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String?
+
+  ledgerAccountId String?
+
+  ruleSetKey String
+  ruleCode String
+  ruleVersion Int @default(1)
+
+  lineNumber Int
+  priority Int @default(0)
+
+  name String
+  description String?
+
+  status PostingRuleStatus @default(DRAFT)
+
+  sourceType JournalEntrySourceType
+  postingPurpose String @default("PRIMARY")
+
+  side PostingRuleSide
+  amountSource PostingRuleAmountSource
+  accountSource PostingRuleAccountSource @default(FIXED)
+  currencyBasis PostingRuleCurrencyBasis @default(SOURCE_CURRENCY)
+
+  transactionTypeKey String?
+  documentSubtypeKey String?
+
+  taxCategoryCode String?
+  paymentMethodCode String?
+  productCategoryCode String?
+
+  appliesToReturns Boolean @default(false)
+  appliesToReversals Boolean @default(false)
+  requiresPartyAccount Boolean @default(false)
+
+  allowZeroAmount Boolean @default(false)
+  requireNonNegativeAmount Boolean @default(true)
+
+  matchingConditions Json?
+  matchingConditionsVersion Int @default(1)
+
+  calculationSettings Json?
+  calculationSettingsVersion Int @default(1)
+
+  accountResolutionSettings Json?
+  accountResolutionSettingsVersion Int @default(1)
+
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+
+  approvedById String?
+  approvalReference String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  statusReasonCode String?
+  internalNotes String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  approvedAt DateTime?
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  supersededAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PostingRuleTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity @relation("PostingRuleLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("PostingRuleBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  ledgerAccount LedgerAccount? @relation("PostingRuleLedgerAccount", fields: [tenantId, legalEntityId, ledgerAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, ruleCode, ruleVersion])
+  @@unique([tenantId, legalEntityId, ruleSetKey, ruleVersion, lineNumber])
+
+  @@index([tenantId, legalEntityId, branchId, sourceType, status])
+  @@index([tenantId, legalEntityId, sourceType, status, priority])
+  @@index([tenantId, legalEntityId, ruleSetKey, status])
+  @@index([tenantId, legalEntityId, postingPurpose, status])
+  @@index([tenantId, legalEntityId, ledgerAccountId])
+  @@index([tenantId, sourceType, transactionTypeKey])
+  @@index([tenantId, sourceType, documentSubtypeKey])
+  @@index([tenantId, accountSource, status])
+  @@index([tenantId, amountSource, status])
+  @@index([tenantId, taxCategoryCode])
+  @@index([tenantId, paymentMethodCode])
+  @@index([tenantId, productCategoryCode])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([tenantId, approvedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}

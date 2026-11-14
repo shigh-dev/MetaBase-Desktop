@@ -1,0 +1,304 @@
+
+ // prisma/models/notifications.prisma
+
+enum NotificationType {
+  SYSTEM
+  SECURITY
+  ACCOUNT
+  APPROVAL
+  SALES
+  PURCHASES
+  INVENTORY
+  PAYMENTS
+  ACCOUNTING
+  SYNC
+  DEVICE
+  BACKUP
+  REPORT
+  GENERAL
+}
+
+enum NotificationPriority {
+  LOW
+  NORMAL
+  HIGH
+  CRITICAL
+}
+
+enum NotificationStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  CANCELLED
+  EXPIRED
+  ARCHIVED
+}
+
+enum NotificationRecipientStatus {
+  PENDING
+  DELIVERED
+  READ
+  DISMISSED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum NotificationChannel {
+  IN_APP
+  DESKTOP
+  EMAIL
+  SMS
+  PUSH
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  RETRY_SCHEDULED
+  CANCELLED
+  EXPIRED
+}
+
+enum NotificationDeliveryErrorType {
+  NETWORK
+  TIMEOUT
+  PROVIDER
+  AUTHENTICATION
+  INVALID_DESTINATION
+  RATE_LIMIT
+  PERMISSION_DENIED
+  EXPIRED
+  UNKNOWN
+}
+
+model Notification {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  notificationKey String?
+  idempotencyKey String?
+
+  type NotificationType @default(GENERAL)
+  priority NotificationPriority @default(NORMAL)
+  status NotificationStatus @default(DRAFT)
+
+  title String
+  body String?
+  summary String?
+
+  locale String?
+  templateKey String?
+  templateVersion Int?
+
+  payload Json?
+  payloadSchemaVersion Int @default(1)
+
+  sourceModule String?
+  sourceEventId String?
+  sourceAggregateType String?
+  sourceAggregateId String?
+  sourceAggregateVersion Int?
+
+  actionType String?
+  actionTargetType String?
+  actionTargetId String?
+  actionRoute String?
+
+  isSensitive Boolean @default(false)
+  requiresAcknowledgement Boolean @default(false)
+  allowExternalDelivery Boolean @default(false)
+
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  expiresAt DateTime?
+  cancelledAt DateTime?
+  archivedAt DateTime?
+
+  cancellationReasonCode String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("NotificationTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("NotificationLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("NotificationBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  recipients NotificationRecipient[] @relation("NotificationRecipientNotification")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, notificationKey])
+  @@index([tenantId, type, status])
+  @@index([tenantId, priority, createdAt])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, scheduledAt, status])
+  @@index([tenantId, expiresAt])
+  @@index([tenantId, sourceModule, sourceAggregateType, sourceAggregateId])
+  @@index([tenantId, sourceEventId])
+  @@index([status, publishedAt])
+  @@index([status, archivedAt])
+  @@index([createdAt])
+}
+
+model NotificationRecipient {
+  id String @id @default(uuid())
+  tenantId String
+  notificationId String
+  userId String
+  membershipId String?
+
+  status NotificationRecipientStatus @default(PENDING)
+
+  isMuted Boolean @default(false)
+  isPinned Boolean @default(false)
+  requiresAcknowledgement Boolean @default(false)
+
+  deliveredAt DateTime?
+  firstSeenAt DateTime?
+  readAt DateTime?
+  acknowledgedAt DateTime?
+  dismissedAt DateTime?
+  failedAt DateTime?
+  cancelledAt DateTime?
+  expiresAt DateTime?
+
+  lastDeliveryAttemptAt DateTime?
+  deliveryAttemptCount Int @default(0)
+
+  failureReasonCode String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  notification Notification @relation("NotificationRecipientNotification", fields: [tenantId, notificationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  user User @relation("NotificationRecipientUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  membership UserMembership? @relation("NotificationRecipientUserMembership", fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  deliveryAttempts NotificationDeliveryAttempt[] @relation("NotificationDeliveryAttemptRecipient")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, notificationId, userId])
+  @@index([tenantId, userId, status, createdAt])
+  @@index([tenantId, userId, readAt])
+  @@index([tenantId, userId, isPinned])
+  @@index([tenantId, membershipId, status])
+  @@index([tenantId, notificationId, status])
+  @@index([userId, status, createdAt])
+  @@index([status, expiresAt])
+  @@index([status, lastDeliveryAttemptAt])
+  @@index([acknowledgedAt])
+  @@index([dismissedAt])
+}
+
+model NotificationPreference {
+  id String @id @default(uuid())
+  tenantId String
+  userId String
+
+  notificationType NotificationType
+  channel NotificationChannel
+
+  enabled Boolean @default(true)
+  allowLowPriority Boolean @default(true)
+  allowNormalPriority Boolean @default(true)
+  allowHighPriority Boolean @default(true)
+  allowCriticalPriority Boolean @default(true)
+
+  muteUntil DateTime?
+
+  quietHoursEnabled Boolean @default(false)
+  quietHoursStartMinute Int?
+  quietHoursEndMinute Int?
+  quietHoursTimeZone String?
+
+  digestEnabled Boolean @default(false)
+  digestIntervalMinutes Int?
+  digestTimeZone String?
+
+  allowSensitiveContent Boolean @default(false)
+  showPreview Boolean @default(true)
+  playSound Boolean @default(true)
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("NotificationPreferenceTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user User @relation("NotificationPreferenceUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId, notificationType, channel])
+  @@index([tenantId, userId])
+  @@index([tenantId, notificationType, channel])
+  @@index([userId, enabled])
+  @@index([muteUntil])
+  @@index([quietHoursEnabled])
+  @@index([digestEnabled])
+  @@index([updatedAt])
+}
+
+model NotificationDeliveryAttempt {
+  id String @id @default(uuid())
+  tenantId String
+  recipientId String
+
+  channel NotificationChannel
+  status NotificationDeliveryStatus @default(PENDING)
+
+  attemptNumber Int @default(1)
+  idempotencyKey String?
+
+  providerKey String?
+  providerMessageId String?
+  providerRequestId String?
+
+  destinationHash String?
+  destinationHint String?
+
+  errorType NotificationDeliveryErrorType?
+  errorCode String?
+  errorMessageSafe String?
+
+  responseStatusCode Int?
+  retryable Boolean @default(false)
+
+  scheduledAt DateTime?
+  startedAt DateTime?
+  completedAt DateTime?
+  deliveredAt DateTime?
+  nextRetryAt DateTime?
+  expiresAt DateTime?
+
+  durationMs Int?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  recipient NotificationRecipient @relation("NotificationDeliveryAttemptRecipient", fields: [tenantId, recipientId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, recipientId, channel, attemptNumber])
+  @@index([tenantId, recipientId, status])
+  @@index([tenantId, channel, status])
+  @@index([tenantId, status, scheduledAt])
+  @@index([tenantId, status, nextRetryAt])
+  @@index([providerKey, providerMessageId])
+  @@index([providerKey, providerRequestId])
+  @@index([status, createdAt])
+  @@index([status, expiresAt])
+  @@index([completedAt])
+}

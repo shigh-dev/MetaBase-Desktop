@@ -1,0 +1,595 @@
+
+ // prisma/models/purchase-orders.prisma
+
+enum PurchaseOrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SENT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  REJECTED
+  CANCELLED
+  CLOSED
+}
+
+enum PurchaseOrderLineStatus {
+  DRAFT
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+  CLOSED
+}
+
+enum PurchaseOrderSource {
+  MANUAL
+  REORDER
+  IMPORT
+  INTEGRATION
+  SYSTEM
+}
+
+enum GoodsReceiptStatus {
+  DRAFT
+  IN_PROGRESS
+  PENDING_INSPECTION
+  PENDING_APPROVAL
+  APPROVED
+  PARTIALLY_POSTED
+  POSTED
+  REJECTED
+  CANCELLED
+}
+
+enum GoodsReceiptLineStatus {
+  DRAFT
+  COUNTED
+  PENDING_INSPECTION
+  ACCEPTED
+  PARTIALLY_ACCEPTED
+  REJECTED
+  POSTED
+  CANCELLED
+}
+
+enum GoodsReceiptSource {
+  PURCHASE_ORDER
+  PURCHASE_INVOICE
+  DIRECT
+  OTHER
+}
+
+enum GoodsReceiptCondition {
+  GOOD
+  PARTIALLY_DAMAGED
+  DAMAGED
+  QUARANTINED
+  REJECTED
+}
+
+model PurchaseOrder {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  receivingWarehouseId String?
+  supplierPartyId String
+
+  orderCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  status PurchaseOrderStatus @default(DRAFT)
+  source PurchaseOrderSource @default(MANUAL)
+
+  supplierReference String?
+  supplierQuotationNumber String?
+  supplierInvoiceReference String?
+
+  description String?
+  internalNotes String?
+  termsAndConditions String?
+  deliveryInstructions String?
+
+  orderDate DateTime @default(now())
+  expectedDeliveryAt DateTime?
+  requestedDeliveryAt DateTime?
+
+  supplierContactSnapshot Json?
+  supplierAddressSnapshot Json?
+  deliveryAddressSnapshot Json?
+
+  paymentTermsSnapshot Json?
+  taxSummarySnapshot Json?
+  currencyTotalsSnapshot Json?
+
+  requireApproval Boolean @default(true)
+  allowPartialDelivery Boolean @default(true)
+  allowOverReceiving Boolean @default(false)
+  allowDirectInvoicing Boolean @default(true)
+
+  expectedLineCount Int @default(0)
+  approvedLineCount Int @default(0)
+  receivedLineCount Int @default(0)
+  cancelledLineCount Int @default(0)
+
+  receiptCount Int @default(0)
+  invoiceCount Int @default(0)
+
+  sourceEventId String?
+  idempotencyKey String?
+  externalReference String?
+  sourceKey String?
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  cancelledById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  cancellationReasonCode String?
+  closingReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  submittedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  sentAt DateTime?
+
+  firstReceivedAt DateTime?
+  lastReceivedAt DateTime?
+
+  cancelledAt DateTime?
+  closedAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PurchaseOrderTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("PurchaseOrderLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("PurchaseOrderBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  receivingWarehouse Warehouse? @relation("PurchaseOrderReceivingWarehouse", fields: [tenantId, legalEntityId, branchId, receivingWarehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  supplier Party @relation("PurchaseOrderSupplierParty", fields: [tenantId, supplierPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  lines PurchaseOrderLine[] @relation("PurchaseOrderLineOrder")
+  goodsReceipts GoodsReceipt[] @relation("GoodsReceiptPurchaseOrder")
+  purchaseInvoices PurchaseInvoice[] @relation("PurchaseInvoicePurchaseOrder")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, orderCode])
+  @@unique([tenantId, branchId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, supplierPartyId, status])
+  @@index([tenantId, receivingWarehouseId, status])
+  @@index([tenantId, status, orderDate])
+  @@index([tenantId, status, expectedDeliveryAt])
+  @@index([tenantId, status, requestedDeliveryAt])
+  @@index([tenantId, source, status])
+  @@index([tenantId, supplierReference])
+  @@index([tenantId, supplierQuotationNumber])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, lastReceivedAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([requestedById])
+  @@index([approvedById])
+  @@index([rejectedById])
+  @@index([cancelledById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([closedAt])
+}
+
+model PurchaseOrderLine {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  purchaseOrderId String
+
+  productId String
+  productVariantId String
+  unitId String
+  unitOwnerKey String
+  currencyCode String
+
+  lineKey String
+  lineNumber Int
+
+  status PurchaseOrderLineStatus @default(DRAFT)
+
+  productCodeSnapshot String?
+  productNameSnapshot String
+  variantKeySnapshot String?
+  variantNameSnapshot String?
+  unitCodeSnapshot String?
+  unitNameSnapshot String?
+
+  supplierProductCode String?
+  supplierBarcodeSnapshot String?
+
+  description String?
+  internalNotes String?
+
+  quantityScale Int @default(6)
+  baseQuantityScale Int @default(6)
+
+  orderedQuantityScaled BigInt
+  approvedQuantityScaled BigInt?
+
+  receivedQuantityScaled BigInt @default(0)
+  acceptedQuantityScaled BigInt @default(0)
+  rejectedQuantityScaled BigInt @default(0)
+  damagedQuantityScaled BigInt @default(0)
+  cancelledQuantityScaled BigInt @default(0)
+
+  orderedBaseQuantityScaled BigInt
+  approvedBaseQuantityScaled BigInt?
+
+  receivedBaseQuantityScaled BigInt @default(0)
+  acceptedBaseQuantityScaled BigInt @default(0)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  unitPriceScaled BigInt
+  unitPriceScale Int @default(6)
+
+  discountMinor BigInt @default(0)
+  taxMinor BigInt @default(0)
+
+  subtotalMinor BigInt?
+  lineTotalMinor BigInt?
+
+  taxIncluded Boolean @default(false)
+  taxRuleCodeSnapshot String?
+  taxRateSnapshot Json?
+
+  priceSourceReference String?
+  discountReference String?
+
+  requiresLotTracking Boolean @default(false)
+  requiresSerialTracking Boolean @default(false)
+  requiresExpiryDate Boolean @default(false)
+  requiresQualityInspection Boolean @default(false)
+
+  allowPartialReceipt Boolean @default(true)
+  allowOverReceiving Boolean @default(false)
+
+  expectedDeliveryAt DateTime?
+  requestedDeliveryAt DateTime?
+
+  sourceEventId String?
+  originDeviceId String?
+
+  createdById String?
+  updatedById String?
+
+  version Int @default(1)
+
+  approvedAt DateTime?
+  firstReceivedAt DateTime?
+  lastReceivedAt DateTime?
+  cancelledAt DateTime?
+  closedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchaseOrder PurchaseOrder @relation("PurchaseOrderLineOrder", fields: [tenantId, legalEntityId, branchId, purchaseOrderId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("PurchaseOrderLineProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("PurchaseOrderLineVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("PurchaseOrderLineUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PurchaseOrderLineCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  goodsReceiptLines GoodsReceiptLine[] @relation("GoodsReceiptLinePurchaseOrderLine")
+  purchaseInvoiceLines PurchaseInvoiceLine[] @relation("PurchaseInvoiceLinePurchaseOrderLine")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, purchaseOrderId, id])
+  @@unique([tenantId, purchaseOrderId, lineKey])
+  @@unique([tenantId, purchaseOrderId, lineNumber])
+
+  @@index([tenantId, legalEntityId, branchId, purchaseOrderId, status])
+  @@index([tenantId, productId, productVariantId])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, unitOwnerKey, unitId])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, purchaseOrderId, expectedDeliveryAt])
+  @@index([tenantId, purchaseOrderId, lastReceivedAt])
+  @@index([tenantId, sourceEventId])
+  @@index([originDeviceId])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([cancelledAt])
+}
+
+model GoodsReceipt {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  warehouseId String
+
+  purchaseOrderId String?
+
+  receiptCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  status GoodsReceiptStatus @default(DRAFT)
+  source GoodsReceiptSource @default(PURCHASE_ORDER)
+
+  supplierPartyId String?
+  supplierNameSnapshot String?
+  supplierReference String?
+  supplierDeliveryNoteNumber String?
+  supplierInvoiceNumber String?
+
+  description String?
+  deliveryNotes String?
+  internalNotes String?
+
+  carrierName String?
+  carrierReference String?
+  trackingNumber String?
+  vehicleReference String?
+
+  deliveryAddressSnapshot Json?
+  supplierDocumentSnapshot Json?
+
+  expectedLineCount Int @default(0)
+  countedLineCount Int @default(0)
+  acceptedLineCount Int @default(0)
+  rejectedLineCount Int @default(0)
+  postedLineCount Int @default(0)
+
+  requiresInspection Boolean @default(false)
+  requiresApproval Boolean @default(false)
+  allowPartialReceipt Boolean @default(true)
+
+  inspectionReference String?
+  approvalReference String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  receivedById String?
+  inspectedById String?
+  approvedById String?
+  rejectedById String?
+  postedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  rejectionReasonCode String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  expectedAt DateTime?
+  physicallyReceivedAt DateTime?
+  inspectionStartedAt DateTime?
+  inspectedAt DateTime?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  firstPostedAt DateTime?
+  postedAt DateTime?
+  cancelledAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("GoodsReceiptTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("GoodsReceiptLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("GoodsReceiptBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse Warehouse @relation("GoodsReceiptWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseOrder PurchaseOrder? @relation("GoodsReceiptPurchaseOrder", fields: [tenantId, legalEntityId, branchId, purchaseOrderId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  lines GoodsReceiptLine[] @relation("GoodsReceiptLineReceipt")
+  stockMovements StockMovement[] @relation("GoodsReceiptStockMovements")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, id])
+  @@unique([tenantId, legalEntityId, branchId, receiptCode])
+  @@unique([tenantId, branchId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, warehouseId, status])
+  @@index([tenantId, purchaseOrderId, status])
+  @@index([tenantId, supplierPartyId, status])
+  @@index([tenantId, source, status])
+  @@index([tenantId, status, physicallyReceivedAt])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, supplierDeliveryNoteNumber])
+  @@index([tenantId, supplierInvoiceNumber])
+  @@index([tenantId, lastSyncedAt])
+  @@index([receivedById])
+  @@index([inspectedById])
+  @@index([approvedById])
+  @@index([postedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([cancelledAt])
+}
+
+model GoodsReceiptLine {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  warehouseId String
+  goodsReceiptId String
+
+  purchaseOrderId String?
+  purchaseOrderLineId String?
+
+  productId String
+  productVariantId String
+  unitId String
+  unitOwnerKey String
+  currencyCode String
+
+  lineKey String
+  lineNumber Int
+
+  status GoodsReceiptLineStatus @default(DRAFT)
+  condition GoodsReceiptCondition @default(GOOD)
+
+  productCodeSnapshot String?
+  productNameSnapshot String
+  variantKeySnapshot String?
+  variantNameSnapshot String?
+  unitCodeSnapshot String?
+  unitNameSnapshot String?
+
+  supplierProductCodeSnapshot String?
+  supplierBarcodeSnapshot String?
+
+  quantityScale Int @default(6)
+  baseQuantityScale Int @default(6)
+
+  expectedQuantityScaled BigInt?
+  physicallyReceivedQuantityScaled BigInt
+
+  acceptedQuantityScaled BigInt @default(0)
+  rejectedQuantityScaled BigInt @default(0)
+  damagedQuantityScaled BigInt @default(0)
+  quarantinedQuantityScaled BigInt @default(0)
+
+  expectedBaseQuantityScaled BigInt?
+  physicallyReceivedBaseQuantityScaled BigInt
+
+  acceptedBaseQuantityScaled BigInt @default(0)
+  rejectedBaseQuantityScaled BigInt @default(0)
+  damagedBaseQuantityScaled BigInt @default(0)
+  quarantinedBaseQuantityScaled BigInt @default(0)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  unitCostScaled BigInt?
+  unitCostScale Int?
+  acceptedValueMinor BigInt?
+
+  taxMinor BigInt @default(0)
+  discountMinor BigInt @default(0)
+
+  lotNumberSnapshot String?
+  batchNumberSnapshot String?
+  serialNumberSnapshot String?
+
+  manufacturingDateSnapshot DateTime?
+  expiryDateSnapshot DateTime?
+
+  requiresLotTracking Boolean @default(false)
+  requiresSerialTracking Boolean @default(false)
+  requiresQualityInspection Boolean @default(false)
+
+  qualityInspectionPassed Boolean?
+  qualityInspectionReference String?
+
+  storageLocationId String?
+  storageBinId String?
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  description String?
+  discrepancyReasonCode String?
+  rejectionReasonCode String?
+  damageReasonCode String?
+  internalNotes String?
+
+  countedById String?
+  inspectedById String?
+  approvedById String?
+  postedById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  firstCountedAt DateTime?
+  lastCountedAt DateTime?
+  inspectedAt DateTime?
+  approvedAt DateTime?
+  postedAt DateTime?
+  rejectedAt DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  goodsReceipt GoodsReceipt @relation("GoodsReceiptLineReceipt", fields: [tenantId, legalEntityId, branchId, warehouseId, goodsReceiptId], references: [tenantId, legalEntityId, branchId, warehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseOrderLine PurchaseOrderLine? @relation("GoodsReceiptLinePurchaseOrderLine", fields: [tenantId, legalEntityId, branchId, purchaseOrderId, purchaseOrderLineId], references: [tenantId, legalEntityId, branchId, purchaseOrderId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("GoodsReceiptLineProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("GoodsReceiptLineVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("GoodsReceiptLineUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("GoodsReceiptLineCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  storageLocation StorageLocation? @relation("GoodsReceiptLineStorageLocation", fields: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId], references: [tenantId, legalEntityId, branchId, warehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+  storageBin StorageBin? @relation("GoodsReceiptLineStorageBin", fields: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId, storageBinId], references: [tenantId, legalEntityId, branchId, warehouseId, storageLocationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  purchaseInvoiceLines PurchaseInvoiceLine[] @relation("PurchaseInvoiceLineGoodsReceiptLine")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, branchId, id])
+  @@unique([tenantId, legalEntityId, branchId, warehouseId, goodsReceiptId, id])
+  @@unique([tenantId, goodsReceiptId, lineKey])
+  @@unique([tenantId, goodsReceiptId, lineNumber])
+  @@unique([tenantId, branchId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, warehouseId, goodsReceiptId])
+  @@index([tenantId, goodsReceiptId, status])
+  @@index([tenantId, purchaseOrderId, purchaseOrderLineId])
+  @@index([tenantId, productId, productVariantId])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, unitOwnerKey, unitId])
+  @@index([tenantId, currencyCode, status])
+  @@index([tenantId, storageLocationId, storageBinId])
+  @@index([tenantId, status, condition])
+  @@index([tenantId, requiresQualityInspection, qualityInspectionPassed])
+  @@index([tenantId, lotNumberSnapshot])
+  @@index([tenantId, serialNumberSnapshot])
+  @@index([tenantId, expiryDateSnapshot])
+  @@index([tenantId, sourceEventId])
+  @@index([countedById])
+  @@index([inspectedById])
+  @@index([approvedById])
+  @@index([postedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}

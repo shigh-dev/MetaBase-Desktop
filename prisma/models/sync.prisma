@@ -1,0 +1,956 @@
+
+// prisma/models/sync.prisma
+
+enum SyncPeerType {
+  DEVICE
+  BRANCH_GATEWAY
+  TENANT_HUB
+  CLOUD_HUB
+  SERVICE_REPLICA
+}
+
+enum SyncPeerStatus {
+  PENDING_ENROLLMENT
+  ACTIVE
+  SUSPENDED
+  REVOKED
+  RETIRED
+}
+
+enum SyncPeerTrustStatus {
+  UNVERIFIED
+  PENDING_VERIFICATION
+  TRUSTED
+  REJECTED
+  REVOKED
+}
+
+enum SyncTransport {
+  LOCAL_NETWORK
+  HTTPS
+  WEBSOCKET
+  FILE_EXCHANGE
+  OTHER
+}
+
+enum SyncOutboxStatus {
+  PREPARED
+  READY
+  HELD
+  QUARANTINED
+  ARCHIVED
+}
+
+enum SyncEventSensitivity {
+  PUBLIC
+  INTERNAL
+  CONFIDENTIAL
+  RESTRICTED
+}
+
+enum SyncInboxStatus {
+  RECEIVED
+  VALIDATING
+  VERIFIED
+  APPLYING
+  APPLIED
+  REJECTED
+  CONFLICT
+  QUARANTINED
+}
+
+enum SyncDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum SyncBatchStatus {
+  CREATED
+  PREPARING
+  READY
+  TRANSFERRING
+  TRANSFERRED
+  ACKNOWLEDGED
+  PARTIALLY_ACKNOWLEDGED
+  RETRY_PENDING
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum SyncConflictType {
+  VERSION_MISMATCH
+  CONCURRENT_UPDATE
+  OWNERSHIP_MISMATCH
+  PERMISSION_DENIED
+  MISSING_DEPENDENCY
+  REFERENTIAL_INTEGRITY
+  DUPLICATE_BUSINESS_OPERATION
+  FINANCIAL_IMBALANCE
+  INVALID_STATE_TRANSITION
+  SCHEMA_INCOMPATIBILITY
+  INVALID_SIGNATURE
+  DELETED_RESOURCE
+  OTHER
+}
+
+enum SyncConflictStatus {
+  OPEN
+  UNDER_REVIEW
+  WAITING_FOR_DEPENDENCY
+  RESOLUTION_PROPOSED
+  RESOLVED
+  REJECTED
+  QUARANTINED
+  CLOSED
+}
+
+enum SyncConflictResolution {
+  NONE
+  ACCEPT_LOCAL
+  ACCEPT_REMOTE
+  MANUAL_MERGE
+  REPLAY_CORRECTED_EVENT
+  REJECT_REMOTE_EVENT
+  COMPENSATING_TRANSACTION
+  DEPENDENCY_REPAIR
+}
+
+enum SyncCheckpointStatus {
+  PREPARING
+  READY
+  VERIFIED
+  COMMITTED
+  INVALIDATED
+  FAILED
+  ARCHIVED
+}
+
+enum SyncCheckpointType {
+  EVENT_WATERMARK
+  STATE_SNAPSHOT
+  FULL_RECONCILIATION
+  RECOVERY_BASELINE
+}
+
+model SyncPeer {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+  deviceId String?
+
+  peerKey String
+  peerCode String?
+  name String
+  description String?
+
+  type SyncPeerType
+  status SyncPeerStatus @default(PENDING_ENROLLMENT)
+  trustStatus SyncPeerTrustStatus @default(UNVERIFIED)
+  transport SyncTransport @default(HTTPS)
+
+  endpointReference String?
+  endpointFingerprint String?
+
+  publicKeyFingerprint String?
+  publicKeyReference String?
+  certificateFingerprint String?
+
+  protocolVersion Int @default(1)
+  minimumProtocolVersion Int @default(1)
+  maximumProtocolVersion Int @default(1)
+
+  schemaVersion Int @default(1)
+  minimumSchemaVersion Int @default(1)
+  maximumSchemaVersion Int @default(1)
+
+  capabilities Json?
+  capabilitiesVersion Int @default(1)
+
+  allowedScopes Json?
+  allowedScopesVersion Int @default(1)
+
+  allowedAggregateTypes Json?
+  allowedEventTypes Json?
+
+  allowPush Boolean @default(true)
+  allowPull Boolean @default(true)
+  allowSnapshotTransfer Boolean @default(false)
+
+  requiresSignedEvents Boolean @default(true)
+  requiresMutualAuthentication Boolean @default(true)
+  requiresEncryption Boolean @default(true)
+
+  isAuthoritativeHub Boolean @default(false)
+  isReadOnlyPeer Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  maxBatchEvents Int @default(500)
+  maxBatchBytes BigInt?
+
+  lastSuccessfulProtocolVersion Int?
+  lastSuccessfulSchemaVersion Int?
+
+  lastHandshakeReference String?
+  lastHandshakeNonceHash String?
+
+  lastRemoteCheckpointId String?
+  lastRemoteCheckpointHash String?
+
+  lastInboundEventAt DateTime?
+  lastOutboundEventAt DateTime?
+  lastSuccessfulSyncAt DateTime?
+  lastFailedSyncAt DateTime?
+  lastSeenAt DateTime?
+
+  consecutiveFailureCount Int @default(0)
+  totalFailureCount BigInt @default(0)
+
+  enrollmentReference String?
+  revocationReference String?
+  statusReasonCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  enrolledAt DateTime?
+  verifiedAt DateTime?
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  revokedAt DateTime?
+  retiredAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SyncPeerTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity? @relation("SyncPeerLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("SyncPeerBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  device Device? @relation("SyncPeerDevice", fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  targetedOutboxEvents SyncOutbox[] @relation("SyncOutboxTargetPeer")
+  inboxEvents SyncInbox[] @relation("SyncInboxSourcePeer")
+  cursors SyncCursor[] @relation("SyncCursorPeer")
+  batches SyncBatch[] @relation("SyncBatchPeer")
+  conflicts SyncConflict[] @relation("SyncConflictPeer")
+  checkpoints SyncCheckpoint[] @relation("SyncCheckpointPeer")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, peerKey])
+  @@unique([tenantId, peerCode])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, deviceId, status])
+  @@index([tenantId, type, status])
+  @@index([tenantId, trustStatus, status])
+  @@index([tenantId, transport, status])
+  @@index([tenantId, endpointFingerprint])
+  @@index([tenantId, publicKeyFingerprint])
+  @@index([tenantId, certificateFingerprint])
+  @@index([tenantId, protocolVersion])
+  @@index([tenantId, schemaVersion])
+  @@index([tenantId, isAuthoritativeHub, status])
+  @@index([tenantId, lastSuccessfulSyncAt])
+  @@index([tenantId, lastFailedSyncAt])
+  @@index([tenantId, lastSeenAt])
+  @@index([tenantId, consecutiveFailureCount])
+  @@index([tenantId, enrollmentReference])
+  @@index([tenantId, revocationReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([revokedAt])
+}
+
+model SyncOutbox {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  originNodeKey String
+  originDeviceId String?
+  originBranchId String?
+  originSequence BigInt
+
+  targetPeerId String?
+
+  aggregateType String
+  aggregateId String
+  aggregateVersion Int
+
+  eventOrdinal Int @default(0)
+  eventType String
+
+  status SyncOutboxStatus @default(PREPARED)
+  sensitivity SyncEventSensitivity @default(INTERNAL)
+
+  payload Json
+  payloadSchemaVersion Int @default(1)
+
+  payloadHash String
+  canonicalizationVersion Int @default(1)
+
+  metadata Json?
+  metadataSchemaVersion Int @default(1)
+
+  previousEventHash String?
+  eventChainHash String?
+
+  signatureAlgorithm String?
+  signatureValue String?
+  signingKeyFingerprint String?
+
+  correlationId String?
+  causationEventId String?
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceDocumentVersion Int?
+
+  actorUserId String?
+  actorMembershipId String?
+
+  requiresServerValidation Boolean @default(true)
+  requiresOnlineAuthorization Boolean @default(false)
+  isFinancialEvent Boolean @default(false)
+
+  isSystemGenerated Boolean @default(false)
+  isSnapshotEvent Boolean @default(false)
+
+  deliveryPriority Int @default(0)
+
+  lastBatchId String?
+  lastDeliveryAttemptAt DateTime?
+  lastTransportErrorCode String?
+
+  deliveryAttemptCount Int @default(0)
+
+  idempotencyKey String?
+
+  producerSchemaVersion Int @default(1)
+  protocolVersion Int @default(1)
+
+  occurredAt DateTime
+  effectiveAt DateTime?
+
+  readyAt DateTime?
+  heldAt DateTime?
+  quarantinedAt DateTime?
+  archivedAt DateTime?
+
+  retentionUntil DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SyncOutboxTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originBranch Branch? @relation("SyncOutboxOriginBranch", fields: [tenantId, originBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("SyncOutboxOriginDevice", fields: [tenantId, originDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  targetPeer SyncPeer? @relation("SyncOutboxTargetPeer", fields: [tenantId, targetPeerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  conflicts SyncConflict[] @relation("SyncConflictOutbox")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, originNodeKey, originSequence])
+  @@unique([tenantId, aggregateType, aggregateId, aggregateVersion, eventOrdinal])
+  @@unique([tenantId, originNodeKey, idempotencyKey])
+
+  @@index([tenantId, status, deliveryPriority, createdAt])
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, originDeviceId, status])
+  @@index([tenantId, originBranchId, status])
+  @@index([tenantId, originNodeKey, occurredAt])
+  @@index([tenantId, aggregateType, aggregateId])
+  @@index([tenantId, aggregateType, aggregateId, aggregateVersion])
+  @@index([tenantId, eventType, status])
+  @@index([tenantId, targetPeerId, status])
+  @@index([tenantId, sensitivity, status])
+  @@index([tenantId, isFinancialEvent, status])
+  @@index([tenantId, requiresServerValidation, status])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, causationEventId])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, actorMembershipId])
+  @@index([tenantId, payloadHash])
+  @@index([tenantId, lastBatchId])
+  @@index([tenantId, lastDeliveryAttemptAt])
+  @@index([tenantId, status, retentionUntil])
+}
+
+model SyncInbox {
+  id String @id @default(uuid())
+  tenantId String
+
+  sourcePeerId String
+  batchId String?
+  destinationBranchId String?
+
+  eventId String
+
+  originNodeKey String
+  originDeviceId String?
+  originBranchId String?
+  originSequence BigInt
+
+  aggregateType String
+  aggregateId String
+  aggregateVersion Int
+
+  eventOrdinal Int @default(0)
+  eventType String
+
+  status SyncInboxStatus @default(RECEIVED)
+  sensitivity SyncEventSensitivity @default(INTERNAL)
+
+  payload Json?
+  payloadSchemaVersion Int @default(1)
+
+  payloadHash String
+  canonicalizationVersion Int @default(1)
+
+  metadata Json?
+  metadataSchemaVersion Int @default(1)
+
+  signatureAlgorithm String?
+  signatureValue String?
+  signingKeyFingerprint String?
+
+  signatureVerified Boolean @default(false)
+  payloadHashVerified Boolean @default(false)
+  ownershipVerified Boolean @default(false)
+  authorizationVerified Boolean @default(false)
+  dependencyCheckPassed Boolean @default(false)
+
+  requiresManualReview Boolean @default(false)
+  isFinancialEvent Boolean @default(false)
+
+  correlationId String?
+  causationEventId String?
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+
+  localAggregateVersionBefore Int?
+  localAggregateVersionAfter Int?
+
+  appliedLocalEventId String?
+  appliedTransactionReference String?
+
+  validationErrorCode String?
+  applicationErrorCode String?
+  rejectionReasonCode String?
+
+  processingAttemptCount Int @default(0)
+  lastProcessingAttemptAt DateTime?
+
+  protocolVersion Int @default(1)
+  producerSchemaVersion Int @default(1)
+
+  occurredAt DateTime
+  receivedAt DateTime @default(now())
+
+  validationStartedAt DateTime?
+  verifiedAt DateTime?
+  applicationStartedAt DateTime?
+  appliedAt DateTime?
+
+  rejectedAt DateTime?
+  conflictDetectedAt DateTime?
+  quarantinedAt DateTime?
+
+  lastAcknowledgedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SyncInboxTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  destinationBranch Branch? @relation("SyncInboxDestinationBranch", fields: [tenantId, destinationBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  sourcePeer SyncPeer @relation("SyncInboxSourcePeer", fields: [tenantId, sourcePeerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  batch SyncBatch? @relation("SyncInboxBatch", fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  conflicts SyncConflict[] @relation("SyncConflictInbox")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, sourcePeerId, eventId])
+  @@unique([tenantId, sourcePeerId, originNodeKey, originSequence])
+
+  @@index([tenantId, sourcePeerId, status])
+  @@index([tenantId, batchId, status])
+  @@index([tenantId, destinationBranchId, status])
+  @@index([tenantId, status, receivedAt])
+  @@index([tenantId, status, appliedAt])
+  @@index([tenantId, originNodeKey, originSequence])
+  @@index([tenantId, originDeviceId, occurredAt])
+  @@index([tenantId, originBranchId, occurredAt])
+  @@index([tenantId, aggregateType, aggregateId])
+  @@index([tenantId, aggregateType, aggregateId, aggregateVersion])
+  @@index([tenantId, eventType, status])
+  @@index([tenantId, sensitivity, status])
+  @@index([tenantId, isFinancialEvent, status])
+  @@index([tenantId, requiresManualReview, status])
+  @@index([tenantId, signatureVerified, status])
+  @@index([tenantId, ownershipVerified, status])
+  @@index([tenantId, authorizationVerified, status])
+  @@index([tenantId, dependencyCheckPassed, status])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, causationEventId])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, validationErrorCode])
+  @@index([tenantId, applicationErrorCode])
+  @@index([tenantId, payloadHash])
+  @@index([tenantId, lastProcessingAttemptAt])
+  @@index([tenantId, lastAcknowledgedAt])
+}
+
+model SyncCursor {
+  id String @id @default(uuid())
+  tenantId String
+  peerId String
+
+  direction SyncDirection
+
+  streamKey String
+  scopeKey String
+
+  aggregateTypeFilter String?
+  branchScopeKey String?
+
+  lastReceivedSequence BigInt @default(0)
+  lastVerifiedSequence BigInt @default(0)
+  lastAppliedSequence BigInt @default(0)
+  lastAcknowledgedSequence BigInt @default(0)
+
+  lastReceivedEventId String?
+  lastVerifiedEventId String?
+  lastAppliedEventId String?
+  lastAcknowledgedEventId String?
+
+  lastCheckpointId String?
+  lastCheckpointHash String?
+
+  lastBatchId String?
+  lastBatchKey String?
+
+  lastRemoteWatermark String?
+  lastLocalWatermark String?
+
+  hasSequenceGap Boolean @default(false)
+  firstMissingSequence BigInt?
+
+  requiresRescan Boolean @default(false)
+  requiresFullReconciliation Boolean @default(false)
+
+  cursorVersion Int @default(1)
+  protocolVersion Int @default(1)
+
+  lastReceivedAt DateTime?
+  lastVerifiedAt DateTime?
+  lastAppliedAt DateTime?
+  lastAcknowledgedAt DateTime?
+
+  lastCheckpointAt DateTime?
+  lastRescanAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SyncCursorTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  peer SyncPeer @relation("SyncCursorPeer", fields: [tenantId, peerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, peerId, direction, streamKey, scopeKey])
+
+  @@index([tenantId, peerId, direction])
+  @@index([tenantId, peerId, streamKey])
+  @@index([tenantId, direction, scopeKey])
+  @@index([tenantId, aggregateTypeFilter])
+  @@index([tenantId, branchScopeKey])
+  @@index([tenantId, hasSequenceGap])
+  @@index([tenantId, requiresRescan])
+  @@index([tenantId, requiresFullReconciliation])
+  @@index([tenantId, lastCheckpointId])
+  @@index([tenantId, lastBatchId])
+  @@index([tenantId, lastReceivedAt])
+  @@index([tenantId, lastAppliedAt])
+  @@index([tenantId, lastAcknowledgedAt])
+  @@index([tenantId, lastCheckpointAt])
+}
+
+model SyncBatch {
+  id String @id @default(uuid())
+  tenantId String
+  peerId String
+  branchId String?
+
+  batchKey String
+  batchNumber BigInt?
+
+  direction SyncDirection
+  status SyncBatchStatus @default(CREATED)
+
+  streamKey String
+  scopeKey String
+
+  originNodeKey String?
+  originDeviceId String?
+  originBranchId String?
+
+  protocolVersion Int @default(1)
+  schemaVersion Int @default(1)
+
+  firstSequence BigInt?
+  lastSequence BigInt?
+
+  eventCount Int @default(0)
+  transferredEventCount Int @default(0)
+  verifiedEventCount Int @default(0)
+  appliedEventCount Int @default(0)
+  acknowledgedEventCount Int @default(0)
+  rejectedEventCount Int @default(0)
+  conflictEventCount Int @default(0)
+
+  payloadSizeBytes BigInt?
+  compressedSizeBytes BigInt?
+
+  compressionAlgorithm String?
+  encryptionAlgorithm String?
+
+  manifest Json?
+  manifestSchemaVersion Int @default(1)
+  manifestHash String?
+
+  payloadHash String?
+  payloadStorageReference String?
+
+  signatureAlgorithm String?
+  signatureValue String?
+  signingKeyFingerprint String?
+
+  remoteBatchReference String?
+  remoteAcknowledgementReference String?
+
+  localCheckpointId String?
+  remoteCheckpointId String?
+
+  retryCount Int @default(0)
+  maximumRetryCount Int @default(10)
+
+  requiresReconciliation Boolean @default(false)
+  isSnapshotBatch Boolean @default(false)
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  lastErrorCode String?
+  lastErrorDetail String?
+
+  createdById String?
+  originRequestId String?
+
+  version Int @default(1)
+
+  preparedAt DateTime?
+  readyAt DateTime?
+
+  transferStartedAt DateTime?
+  transferredAt DateTime?
+
+  acknowledgementReceivedAt DateTime?
+  acknowledgedAt DateTime?
+
+  nextRetryAt DateTime?
+  lastRetryAt DateTime?
+
+  failedAt DateTime?
+  cancelledAt DateTime?
+  expiresAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SyncBatchTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("SyncBatchBranch", fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  device Device? @relation("SyncBatchDevice", fields: [tenantId, originDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  peer SyncPeer @relation("SyncBatchPeer", fields: [tenantId, peerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  inboxEvents SyncInbox[] @relation("SyncInboxBatch")
+  checkpoints SyncCheckpoint[] @relation("SyncCheckpointBatch")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, peerId, direction, batchKey])
+  @@unique([tenantId, peerId, direction, idempotencyKey])
+
+  @@index([tenantId, peerId, direction, status])
+  @@index([tenantId, peerId, streamKey, scopeKey])
+  @@index([tenantId, peerId, firstSequence, lastSequence])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, branchId, status])
+  @@index([tenantId, status, nextRetryAt])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, originNodeKey])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, originBranchId])
+  @@index([tenantId, manifestHash])
+  @@index([tenantId, payloadHash])
+  @@index([tenantId, remoteBatchReference])
+  @@index([tenantId, localCheckpointId])
+  @@index([tenantId, remoteCheckpointId])
+  @@index([tenantId, requiresReconciliation, status])
+  @@index([tenantId, isSnapshotBatch, status])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, transferStartedAt])
+  @@index([tenantId, acknowledgedAt])
+  @@index([createdById])
+}
+
+model SyncConflict {
+  id String @id @default(uuid())
+  tenantId String
+  peerId String
+  branchId String?
+
+  inboxId String?
+  outboxId String?
+
+  conflictKey String
+
+  aggregateType String
+  aggregateId String
+
+  localAggregateVersion Int?
+  remoteAggregateVersion Int?
+  expectedAggregateVersion Int?
+
+  type SyncConflictType
+  status SyncConflictStatus @default(OPEN)
+  resolution SyncConflictResolution @default(NONE)
+
+  isFinancialConflict Boolean @default(false)
+  requiresManualResolution Boolean @default(true)
+  requiresOnlineAuthorization Boolean @default(true)
+
+  localEventId String?
+  remoteEventId String?
+
+  localPayloadHash String?
+  remotePayloadHash String?
+  commonBaseHash String?
+
+  localStateFingerprint String?
+  remoteStateFingerprint String?
+
+  conflictSummary Json?
+  conflictSummaryVersion Int @default(1)
+
+  proposedResolution Json?
+  proposedResolutionVersion Int @default(1)
+
+  resolutionEvidence Json?
+  resolutionEvidenceHash String?
+
+  resolutionEventId String?
+  compensatingDocumentType String?
+  compensatingDocumentId String?
+
+  reasonCode String?
+  description String?
+  internalNotes String?
+
+  detectedByNodeKey String?
+  detectedByDeviceId String?
+
+  assignedToMembershipId String?
+  resolvedByMembershipId String?
+  reviewedByMembershipId String?
+
+  resolutionApprovalReference String?
+  rejectionReasonCode String?
+  quarantineReasonCode String?
+
+  sourceEventId String?
+  correlationId String?
+  causationEventId String?
+
+  lastAttemptCount Int @default(0)
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  detectedAt DateTime @default(now())
+  reviewStartedAt DateTime?
+
+  resolutionProposedAt DateTime?
+  resolvedAt DateTime?
+  rejectedAt DateTime?
+  quarantinedAt DateTime?
+  closedAt DateTime?
+
+  lastRetriedAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SyncConflictTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("SyncConflictBranch", fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  peer SyncPeer @relation("SyncConflictPeer", fields: [tenantId, peerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  inbox SyncInbox? @relation("SyncConflictInbox", fields: [tenantId, inboxId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  outbox SyncOutbox? @relation("SyncConflictOutbox", fields: [tenantId, outboxId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, peerId, conflictKey])
+
+  @@index([tenantId, peerId, status])
+  @@index([tenantId, branchId, status])
+  @@index([tenantId, inboxId])
+  @@index([tenantId, outboxId])
+  @@index([tenantId, aggregateType, aggregateId])
+  @@index([tenantId, aggregateType, aggregateId, status])
+  @@index([tenantId, type, status])
+  @@index([tenantId, resolution, status])
+  @@index([tenantId, isFinancialConflict, status])
+  @@index([tenantId, requiresManualResolution, status])
+  @@index([tenantId, requiresOnlineAuthorization, status])
+  @@index([tenantId, localEventId])
+  @@index([tenantId, remoteEventId])
+  @@index([tenantId, localPayloadHash])
+  @@index([tenantId, remotePayloadHash])
+  @@index([tenantId, resolutionEventId])
+  @@index([tenantId, compensatingDocumentType, compensatingDocumentId])
+  @@index([tenantId, assignedToMembershipId, status])
+  @@index([tenantId, resolvedByMembershipId])
+  @@index([tenantId, reviewedByMembershipId])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, status, detectedAt])
+  @@index([tenantId, status, resolvedAt])
+  @@index([tenantId, lastRetriedAt])
+  @@index([tenantId, lastSyncedAt])
+}
+
+model SyncCheckpoint {
+  id String @id @default(uuid())
+  tenantId String
+  peerId String
+  batchId String?
+  branchId String?
+
+  checkpointKey String
+
+  direction SyncDirection
+  type SyncCheckpointType
+  status SyncCheckpointStatus @default(PREPARING)
+
+  streamKey String
+  scopeKey String
+
+  originNodeKey String?
+  originDeviceId String?
+
+  firstSequence BigInt?
+  lastSequence BigInt?
+
+  lastEventId String?
+  lastEventHash String?
+
+  sourceEventWatermark String?
+  destinationEventWatermark String?
+
+  aggregateCount BigInt?
+  eventCount BigInt?
+
+  snapshotManifest Json?
+  snapshotManifestVersion Int @default(1)
+
+  snapshotStorageReference String?
+  snapshotHash String?
+
+  manifestHash String?
+  checkpointHash String?
+
+  previousCheckpointId String?
+  previousCheckpointHash String?
+
+  schemaVersion Int @default(1)
+  protocolVersion Int @default(1)
+
+  isFullSnapshot Boolean @default(false)
+  requiresReconciliation Boolean @default(false)
+
+  isLocallyVerified Boolean @default(false)
+  isRemotelyVerified Boolean @default(false)
+
+  verificationReference String?
+  reconciliationReference String?
+
+  failureReasonCode String?
+  invalidationReasonCode String?
+
+  createdByNodeKey String?
+  createdByDeviceId String?
+
+  sourceEventId String?
+  correlationId String?
+
+  version Int @default(1)
+
+  snapshotStartedAt DateTime?
+  snapshotCompletedAt DateTime?
+
+  verifiedAt DateTime?
+  committedAt DateTime?
+  invalidatedAt DateTime?
+  failedAt DateTime?
+  archivedAt DateTime?
+
+  lastReconciledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SyncCheckpointTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch? @relation("SyncCheckpointBranch", fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  peer SyncPeer @relation("SyncCheckpointPeer", fields: [tenantId, peerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  batch SyncBatch? @relation("SyncCheckpointBatch", fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  backupManifests BackupManifest[] @relation("BackupManifestSyncCheckpoint")
+  restoreOperations RestoreOperation[] @relation("RestoreOperationRecoveryCheckpoint")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, peerId, checkpointKey])
+  @@unique([tenantId, peerId, direction, streamKey, scopeKey, lastSequence])
+
+  @@index([tenantId, peerId, direction, status])
+  @@index([tenantId, branchId, status])
+  @@index([tenantId, peerId, type, status])
+  @@index([tenantId, peerId, streamKey, scopeKey])
+  @@index([tenantId, peerId, lastSequence])
+  @@index([tenantId, batchId])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, status, committedAt])
+  @@index([tenantId, type, status])
+  @@index([tenantId, originNodeKey])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, snapshotHash])
+  @@index([tenantId, manifestHash])
+  @@index([tenantId, checkpointHash])
+  @@index([tenantId, previousCheckpointId])
+  @@index([tenantId, previousCheckpointHash])
+  @@index([tenantId, lastEventId])
+  @@index([tenantId, lastEventHash])
+  @@index([tenantId, requiresReconciliation, status])
+  @@index([tenantId, isLocallyVerified, isRemotelyVerified])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, lastReconciledAt])
+  @@index([archivedAt])
+}

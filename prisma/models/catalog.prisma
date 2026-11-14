@@ -1,0 +1,620 @@
+
+ // prisma/models/catalog.prisma
+
+enum ProductKind {
+  STOCK_ITEM
+  NON_STOCK_ITEM
+  SERVICE
+  DIGITAL
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  DISCONTINUED
+  ARCHIVED
+}
+
+enum ProductVariantStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  DISCONTINUED
+  ARCHIVED
+}
+
+enum CategoryStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum BrandStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum ProductBarcodeFormat {
+  EAN_8
+  EAN_13
+  UPC_A
+  UPC_E
+  GTIN_14
+  ISBN
+  GS1_128
+  CODE_128
+  QR_CODE
+  DATA_MATRIX
+  INTERNAL
+  OTHER
+}
+
+enum ProductBarcodeStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum ProductAttributeDataType {
+  TEXT
+  INTEGER
+  DECIMAL
+  BOOLEAN
+  DATE
+  DATETIME
+  SINGLE_SELECT
+  MULTI_SELECT
+  JSON
+}
+
+enum ProductAttributeScope {
+  PRODUCT
+  VARIANT
+  BOTH
+}
+
+enum ProductAttributeStatus {
+  DRAFT
+  ACTIVE
+  DISABLED
+  ARCHIVED
+}
+
+enum ProductAttributeValueStatus {
+  ACTIVE
+  SUPERSEDED
+  ARCHIVED
+}
+
+enum ProductAttributeValueSource {
+  MANUAL
+  IMPORT
+  INTEGRATION
+  SYSTEM
+}
+
+model Product {
+  id String @id @default(uuid())
+  tenantId String
+  categoryId String?
+  brandId String?
+  baseUnitId String?
+  taxCategoryId String?
+
+  code String
+  name String
+  normalizedName String
+  shortName String?
+  description String?
+  internalNotes String?
+
+  kind ProductKind @default(STOCK_ITEM)
+  status ProductStatus @default(DRAFT)
+
+  hasVariants Boolean @default(false)
+  isSellable Boolean @default(true)
+  isPurchasable Boolean @default(true)
+  isReturnable Boolean @default(true)
+
+  trackInventory Boolean @default(true)
+  trackLots Boolean @default(false)
+  trackSerialNumbers Boolean @default(false)
+  requiresExpiryDate Boolean @default(false)
+  allowFractionalQuantity Boolean @default(false)
+
+  isFeatured Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  manufacturerName String?
+  manufacturerProductCode String?
+  modelName String?
+  countryOfOriginCode String?
+
+  defaultLocale String @default("fa-AF")
+  searchKeywords String?
+  tags Json?
+  localization Json?
+
+  externalReference String?
+  sourceKey String?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  discontinuedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("ProductTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category Category? @relation("ProductCategory", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  brand Brand? @relation("ProductBrand", fields: [tenantId, brandId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  baseUnit Unit? @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  taxCategory TaxCategory? @relation("ProductTaxCategory", fields: [tenantId, taxCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  variants ProductVariant[] @relation("ProductVariantProduct")
+  barcodes ProductBarcode[] @relation("ProductBarcodeProduct")
+  attributeValues ProductAttributeValue[] @relation("ProductAttributeValueProduct")
+  mediaAssets MediaAsset[] @relation("ProductMediaAssets")
+
+  productUnits ProductUnit[] @relation("ProductUnitProduct")
+  unitConversions UnitConversion[] @relation("UnitConversionProduct")
+
+  priceListItems PriceListItem[] @relation("PriceListItemProduct")
+  branchPrices BranchPrice[] @relation("BranchPriceProduct")
+  priceChanges PriceChange[] @relation("PriceChangeProduct")
+  discountRules DiscountRule[] @relation("DiscountRuleProduct")
+
+  taxRules TaxRule[] @relation("TaxRuleProduct")
+
+  stockMovements StockMovement[] @relation("StockMovementProduct")
+  stockBalances StockBalance[] @relation("StockBalanceProduct")
+  stockReservations StockReservation[] @relation("StockReservationProduct")
+  stockCountLines StockCountLine[] @relation("StockCountLineProduct")
+
+  stockLots StockLot[] @relation("StockLotProduct")
+  serialNumbers SerialNumber[] @relation("SerialNumberProduct")
+  stockAllocations StockAllocation[] @relation("StockAllocationProduct")
+
+  stockTransferLines StockTransferLine[] @relation("StockTransferLineProduct")
+
+  purchaseOrderLines PurchaseOrderLine[] @relation("PurchaseOrderLineProduct")
+  goodsReceiptLines GoodsReceiptLine[] @relation("GoodsReceiptLineProduct")
+  purchaseInvoiceLines PurchaseInvoiceLine[] @relation("PurchaseInvoiceLineProduct")
+  purchaseReturnLines PurchaseReturnLine[] @relation("PurchaseReturnLineProduct")
+
+  salesOrderLines SalesOrderLine[] @relation("SalesOrderLineProduct")
+  deliveryNoteLines DeliveryNoteLine[] @relation("DeliveryNoteLineProduct")
+  salesInvoiceLines SalesInvoiceLine[] @relation("SalesInvoiceLineProduct")
+  salesReturnLines SalesReturnLine[] @relation("SalesReturnLineProduct")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, status, name])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, kind, status])
+  @@index([tenantId, categoryId, status])
+  @@index([tenantId, brandId, status])
+  @@index([tenantId, baseUnitId])
+  @@index([tenantId, taxCategoryId])
+  @@index([tenantId, trackInventory, status])
+  @@index([tenantId, trackLots])
+  @@index([tenantId, trackSerialNumbers])
+  @@index([tenantId, isSellable, status])
+  @@index([tenantId, isPurchasable, status])
+  @@index([tenantId, isFeatured, sortOrder])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model ProductVariant {
+  id String @id @default(uuid())
+  tenantId String
+  productId String
+
+  variantKey String
+  sku String?
+  skuNormalized String?
+
+  name String?
+  displayName String?
+  description String?
+
+  status ProductVariantStatus @default(DRAFT)
+
+  isDefault Boolean @default(false)
+  isSellable Boolean @default(true)
+  isPurchasable Boolean @default(true)
+  isReturnable Boolean @default(true)
+
+  attributeSignature String?
+  optionSummary String?
+
+  manufacturerPartNumber String?
+  modelNumber String?
+  countryOfOriginCode String?
+
+  weightGrams BigInt?
+  lengthMm Int?
+  widthMm Int?
+  heightMm Int?
+
+  externalReference String?
+  sourceKey String?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  discontinuedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("ProductVariantTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  product Product @relation("ProductVariantProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  barcodes ProductBarcode[] @relation("ProductBarcodeVariant")
+  attributeValues ProductAttributeValue[] @relation("ProductAttributeValueVariant")
+  mediaAssets MediaAsset[] @relation("ProductVariantMediaAssets")
+
+  productUnits ProductUnit[] @relation("ProductUnitVariant")
+
+  priceListItems PriceListItem[] @relation("PriceListItemVariant")
+  branchPrices BranchPrice[] @relation("BranchPriceVariant")
+  priceChanges PriceChange[] @relation("PriceChangeVariant")
+  discountRules DiscountRule[] @relation("DiscountRuleVariant")
+
+  stockMovements StockMovement[] @relation("StockMovementVariant")
+  stockBalances StockBalance[] @relation("StockBalanceVariant")
+  stockReservations StockReservation[] @relation("StockReservationVariant")
+  stockCountLines StockCountLine[] @relation("StockCountLineVariant")
+
+  stockLots StockLot[] @relation("StockLotVariant")
+  serialNumbers SerialNumber[] @relation("SerialNumberVariant")
+  stockAllocations StockAllocation[] @relation("StockAllocationVariant")
+
+  stockTransferLines StockTransferLine[] @relation("StockTransferLineVariant")
+
+  purchaseOrderLines PurchaseOrderLine[] @relation("PurchaseOrderLineVariant")
+  goodsReceiptLines GoodsReceiptLine[] @relation("GoodsReceiptLineVariant")
+  purchaseInvoiceLines PurchaseInvoiceLine[] @relation("PurchaseInvoiceLineVariant")
+  purchaseReturnLines PurchaseReturnLine[] @relation("PurchaseReturnLineVariant")
+
+  salesOrderLines SalesOrderLine[] @relation("SalesOrderLineVariant")
+  deliveryNoteLines DeliveryNoteLine[] @relation("DeliveryNoteLineVariant")
+  salesInvoiceLines SalesInvoiceLine[] @relation("SalesInvoiceLineVariant")
+  salesReturnLines SalesReturnLine[] @relation("SalesReturnLineVariant")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, id])
+  @@unique([tenantId, productId, variantKey])
+  @@unique([tenantId, skuNormalized])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, productId, isDefault])
+  @@index([tenantId, productId, sortOrder])
+  @@index([tenantId, attributeSignature])
+  @@index([tenantId, manufacturerPartNumber])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model Category {
+  id String @id @default(uuid())
+  tenantId String
+  parentCategoryId String?
+
+  code String
+  slug String?
+  name String
+  normalizedName String
+  description String?
+
+  status CategoryStatus @default(ACTIVE)
+
+  hierarchyPath String?
+  depth Int @default(0)
+  sortOrder Int @default(0)
+
+  isFeatured Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  localization Json?
+  iconKey String?
+
+  externalReference String?
+  sourceKey String?
+
+  createdById String?
+  updatedById String?
+
+  version Int @default(1)
+
+  activatedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("CategoryTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parentCategory Category? @relation("CategoryHierarchy", fields: [tenantId, parentCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  childCategories Category[] @relation("CategoryHierarchy")
+
+  products Product[] @relation("ProductCategory")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@unique([tenantId, slug])
+  @@index([tenantId, parentCategoryId, status])
+  @@index([tenantId, status, name])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, hierarchyPath])
+  @@index([tenantId, depth, sortOrder])
+  @@index([tenantId, isFeatured, sortOrder])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([archivedAt])
+}
+
+model Brand {
+  id String @id @default(uuid())
+  tenantId String
+
+  code String
+  slug String?
+  name String
+  normalizedName String
+
+  description String?
+  manufacturerName String?
+  websiteUrl String?
+  countryCode String?
+
+  status BrandStatus @default(ACTIVE)
+
+  isFeatured Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  localization Json?
+  externalReference String?
+  sourceKey String?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+
+  activatedAt DateTime?
+  deactivatedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("BrandTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  products Product[] @relation("ProductBrand")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@unique([tenantId, slug])
+  @@index([tenantId, status, name])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, isFeatured, sortOrder])
+  @@index([tenantId, countryCode])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([archivedAt])
+}
+
+model ProductBarcode {
+  id String @id @default(uuid())
+  tenantId String
+  productId String
+  productVariantId String?
+
+  value String
+  normalizedValue String
+  format ProductBarcodeFormat @default(OTHER)
+  status ProductBarcodeStatus @default(ACTIVE)
+
+  label String?
+  description String?
+
+  isPrimary Boolean @default(false)
+  isInternal Boolean @default(false)
+  isSupplierAssigned Boolean @default(false)
+
+  sourceKey String?
+  externalReference String?
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  tenant Tenant @relation("ProductBarcodeTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  product Product @relation("ProductBarcodeProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant? @relation("ProductBarcodeVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, normalizedValue])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, productId, isPrimary])
+  @@index([tenantId, productVariantId, isPrimary])
+  @@index([tenantId, format, status])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model ProductAttribute {
+  id String @id @default(uuid())
+  tenantId String
+
+  code String
+  name String
+  description String?
+  helpText String?
+
+  dataType ProductAttributeDataType
+  scope ProductAttributeScope @default(BOTH)
+  status ProductAttributeStatus @default(DRAFT)
+
+  isRequired Boolean @default(false)
+  isVariantDefining Boolean @default(false)
+  isFilterable Boolean @default(false)
+  isSearchable Boolean @default(false)
+  isVisibleOnInvoice Boolean @default(false)
+
+  allowMultipleValues Boolean @default(false)
+  allowCustomOption Boolean @default(false)
+
+  decimalScale Int @default(6)
+
+  minimumInteger BigInt?
+  maximumInteger BigInt?
+  minimumDecimalScaled BigInt?
+  maximumDecimalScaled BigInt?
+
+  minLength Int?
+  maxLength Int?
+
+  optionValues Json?
+  validationRules Json?
+  localization Json?
+  displaySettings Json?
+
+  validationSchemaVersion Int @default(1)
+  displaySchemaVersion Int @default(1)
+
+  attributeGroupKey String?
+  sortOrder Int @default(0)
+
+  createdById String?
+  updatedById String?
+
+  version Int @default(1)
+
+  activatedAt DateTime?
+  disabledAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("ProductAttributeTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  values ProductAttributeValue[] @relation("ProductAttributeValueDefinition")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, status, name])
+  @@index([tenantId, dataType, status])
+  @@index([tenantId, scope, status])
+  @@index([tenantId, isVariantDefining])
+  @@index([tenantId, isFilterable])
+  @@index([tenantId, isSearchable])
+  @@index([tenantId, attributeGroupKey, sortOrder])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([archivedAt])
+}
+
+model ProductAttributeValue {
+  id String @id @default(uuid())
+  tenantId String
+  productId String
+  productVariantId String?
+  attributeId String
+
+  targetKey String
+
+  status ProductAttributeValueStatus @default(ACTIVE)
+  source ProductAttributeValueSource @default(MANUAL)
+
+  valueText String?
+  valueTextNormalized String?
+  valueInteger BigInt?
+  valueDecimalScaled BigInt?
+  valueBoolean Boolean?
+  valueDate DateTime?
+  valueDateTime DateTime?
+  valueJson Json?
+  selectedOptionKey String?
+
+  valueFingerprint String?
+
+  validationVersion Int @default(1)
+  lastValidatedAt DateTime?
+  validationErrorCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  effectiveFrom DateTime?
+  effectiveUntil DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  supersededAt DateTime?
+  archivedAt DateTime?
+
+  product Product @relation("ProductAttributeValueProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant? @relation("ProductAttributeValueVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  attribute ProductAttribute @relation("ProductAttributeValueDefinition", fields: [tenantId, attributeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, attributeId, targetKey])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, productId, productVariantId, status])
+  @@index([tenantId, attributeId, status])
+  @@index([tenantId, attributeId, valueTextNormalized])
+  @@index([tenantId, attributeId, valueInteger])
+  @@index([tenantId, attributeId, valueDecimalScaled])
+  @@index([tenantId, attributeId, valueBoolean])
+  @@index([tenantId, attributeId, valueDate])
+  @@index([tenantId, attributeId, selectedOptionKey])
+  @@index([tenantId, attributeId, valueFingerprint])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}

@@ -1,0 +1,614 @@
+
+// prisma/models/audit.prisma
+
+enum AuditEventCategory {
+  DATA_ACCESS
+  DATA_CHANGE
+  BUSINESS_OPERATION
+  FINANCIAL_POSTING
+  FINANCIAL_REVERSAL
+  INVENTORY_OPERATION
+  APPROVAL
+  ACCESS_CONTROL
+  CONFIGURATION
+  DEVICE_MANAGEMENT
+  SYNC_OPERATION
+  IMPORT_EXPORT
+  SYSTEM_OPERATION
+  OTHER
+}
+
+enum AuditEventOutcome {
+  SUCCESS
+  FAILURE
+  PARTIAL
+  DENIED
+  CANCELLED
+}
+
+enum AuditActorKind {
+  USER
+  DEVICE
+  SYSTEM
+  SERVICE
+  INTEGRATION
+  ANONYMOUS
+}
+
+enum AuditEventOrigin {
+  DESKTOP
+  LOCAL_SERVER
+  BRANCH_SERVER
+  TENANT_HUB
+  CLOUD_SERVER
+  MOBILE
+  API
+  IMPORT
+  SYNC
+  SYSTEM
+}
+
+enum AuditDataSensitivity {
+  PUBLIC
+  INTERNAL
+  CONFIDENTIAL
+  RESTRICTED
+}
+
+enum AuditRetentionClass {
+  STANDARD
+  BUSINESS
+  FINANCIAL
+  SECURITY
+  LEGAL
+  CUSTOM
+}
+
+enum SecurityEventCategory {
+  AUTHENTICATION
+  AUTHORIZATION
+  SESSION
+  CREDENTIAL
+  MULTI_FACTOR_AUTH
+  ACCOUNT_RECOVERY
+  ACCOUNT_LOCKOUT
+  ROLE_PERMISSION
+  DEVICE_ENROLLMENT
+  DEVICE_REVOCATION
+  SYNC_SECURITY
+  DATA_ACCESS
+  DATA_EXPORT
+  CONFIGURATION_CHANGE
+  INTEGRITY_VIOLATION
+  SUSPICIOUS_ACTIVITY
+  SYSTEM_SECURITY
+  OTHER
+}
+
+enum SecurityEventSeverity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum SecurityEventOutcome {
+  SUCCESS
+  FAILURE
+  DENIED
+  BLOCKED
+  CHALLENGED
+  DETECTED
+}
+
+enum SecurityDetectionMethod {
+  USER_ACTION
+  APPLICATION
+  POLICY_ENGINE
+  AUTHENTICATION_SERVICE
+  INTEGRITY_CHECK
+  SYNC_VALIDATION
+  AUTOMATED_MONITOR
+  ADMINISTRATOR
+  OTHER
+}
+
+enum AuditFieldChangeOperation {
+  SET
+  UNSET
+  ADD
+  REMOVE
+  REPLACE
+  INCREMENT
+  DECREMENT
+  REORDER
+}
+
+model AuditEvent {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  actorUserId String?
+  actorMembershipId String?
+  actorDeviceId String?
+
+  actorKind AuditActorKind
+  actorServiceKey String?
+
+  category AuditEventCategory
+  outcome AuditEventOutcome
+  origin AuditEventOrigin
+
+  actionCode String
+  actionName String?
+  description String?
+  reasonCode String?
+
+  resourceType String
+  resourceId String
+
+  resourceVersionBefore Int?
+  resourceVersionAfter Int?
+
+  resourceLegalEntityId String?
+  resourceBranchId String?
+
+  resourceCodeSnapshot String?
+  resourceNameSnapshot String?
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceDocumentNumber String?
+
+  sourceEventId String?
+  sourceAggregateVersion Int?
+
+  beforeSnapshot Json?
+  afterSnapshot Json?
+
+  snapshotSchemaVersion Int @default(1)
+
+  changedFieldsSnapshot Json?
+  changedFieldsSchemaVersion Int @default(1)
+
+  beforeStateHash String?
+  afterStateHash String?
+
+  changeSetHash String?
+
+  hasFieldChanges Boolean @default(false)
+  isFinancialEvent Boolean @default(false)
+  isSecurityRelevant Boolean @default(false)
+
+  containsPersonalData Boolean @default(false)
+  containsSensitiveData Boolean @default(false)
+
+  sensitivity AuditDataSensitivity @default(INTERNAL)
+  retentionClass AuditRetentionClass @default(BUSINESS)
+
+  redactionPolicyKey String?
+  redactionPolicyVersion Int @default(1)
+
+  payloadRedacted Boolean @default(true)
+  payloadOmitted Boolean @default(false)
+
+  actorDisplaySnapshot String?
+  actorRoleSnapshot String?
+  actorPermissionSnapshot String?
+
+  authorizationPolicyKey String?
+  authorizationPolicyVersion Int?
+
+  authorizationDecisionReference String?
+  approvalReference String?
+
+  requestId String?
+  correlationId String?
+  causationEventId String?
+  idempotencyKey String?
+
+  originNodeKey String
+  originBranchId String?
+  originDeviceId String?
+
+  originSequence BigInt?
+
+  chainKey String
+  chainSequence BigInt
+
+  previousEventHash String?
+  eventHash String
+  hashAlgorithm String @default("SHA-256")
+  canonicalizationVersion Int @default(1)
+
+  signatureAlgorithm String?
+  signatureValue String?
+  signingKeyFingerprint String?
+
+  integrityVerifiedAt DateTime?
+  integrityVerificationReference String?
+
+  metadata Json?
+  metadataSchemaVersion Int @default(1)
+
+  legalHold Boolean @default(false)
+  legalHoldReference String?
+
+  retentionUntil DateTime?
+  archivedAt DateTime?
+  archiveReference String?
+
+  schemaVersion Int @default(1)
+
+  occurredAt DateTime
+  effectiveAt DateTime?
+  recordedAt DateTime @default(now())
+
+  tenant Tenant @relation("AuditEventTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("AuditEventLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("AuditEventBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  actorUser User? @relation("AuditEventActorUser", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  actorMembership UserMembership? @relation("AuditEventActorMembership", fields: [tenantId, actorMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  actorDevice Device? @relation("AuditEventActorDevice", fields: [tenantId, actorDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  fieldChanges FieldChangeEvent[] @relation("FieldChangeEventAuditEvent")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, chainKey, chainSequence])
+  @@unique([tenantId, originNodeKey, originSequence])
+  @@unique([tenantId, originNodeKey, sourceEventId])
+  @@unique([tenantId, originNodeKey, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, occurredAt])
+  @@index([tenantId, actorUserId, occurredAt])
+  @@index([tenantId, actorMembershipId, occurredAt])
+  @@index([tenantId, actorDeviceId, occurredAt])
+  @@index([tenantId, actorKind, occurredAt])
+  @@index([tenantId, actorServiceKey])
+  @@index([tenantId, category, occurredAt])
+  @@index([tenantId, outcome, occurredAt])
+  @@index([tenantId, origin, occurredAt])
+  @@index([tenantId, actionCode, occurredAt])
+  @@index([tenantId, resourceType, resourceId])
+  @@index([tenantId, resourceType, resourceId, occurredAt])
+  @@index([tenantId, resourceLegalEntityId, resourceBranchId])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentNumber])
+  @@index([tenantId, requestId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, causationEventId])
+  @@index([tenantId, originNodeKey, occurredAt])
+  @@index([tenantId, originDeviceId, occurredAt])
+  @@index([tenantId, originBranchId, occurredAt])
+  @@index([tenantId, isFinancialEvent, occurredAt])
+  @@index([tenantId, isSecurityRelevant, occurredAt])
+  @@index([tenantId, sensitivity, occurredAt])
+  @@index([tenantId, retentionClass, recordedAt])
+  @@index([tenantId, legalHold])
+  @@index([tenantId, retentionUntil])
+  @@index([tenantId, eventHash])
+  @@index([tenantId, previousEventHash])
+  @@index([tenantId, changeSetHash])
+  @@index([tenantId, integrityVerifiedAt])
+  @@index([tenantId, archivedAt])
+  @@index([occurredAt])
+  @@index([recordedAt])
+}
+
+model SecurityEvent {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String?
+  legalEntityId String?
+  branchId String?
+
+  ownerScopeKey String
+
+  actorUserId String?
+  actorMembershipId String?
+  subjectUserId String?
+
+  actorDeviceId String?
+  subjectDeviceId String?
+
+  actorKind AuditActorKind @default(ANONYMOUS)
+  actorServiceKey String?
+
+  category SecurityEventCategory
+  severity SecurityEventSeverity @default(INFO)
+  outcome SecurityEventOutcome
+  detectionMethod SecurityDetectionMethod @default(APPLICATION)
+
+  actionCode String
+  actionName String?
+
+  description String?
+  reasonCode String?
+  errorCode String?
+
+  resourceType String?
+  resourceId String?
+
+  subjectType String?
+  subjectId String?
+
+  attemptedIdentityHash String?
+  attemptedIdentityType String?
+
+  authenticationMethodCode String?
+  authenticationProviderCode String?
+
+  sessionId String?
+  credentialId String?
+  authenticatorId String?
+  challengeId String?
+
+  permissionCode String?
+  roleId String?
+  policyKey String?
+  policyVersion Int?
+
+  authorizationScopeSnapshot Json?
+  authorizationScopeVersion Int @default(1)
+
+  deviceFingerprint String?
+  devicePublicKeyFingerprint String?
+  deviceTrustReference String?
+
+  networkAddressHash String?
+  networkAddressMasked String?
+  networkAddressHashKeyVersion Int?
+
+  userAgentHash String?
+  userAgentSummary String?
+
+  clientApplicationCode String?
+  clientApplicationVersion String?
+
+  operatingSystemCode String?
+  operatingSystemVersion String?
+
+  requestMethod String?
+  requestRouteTemplate String?
+  responseStatusCode Int?
+
+  riskScore Int?
+  riskSignals Json?
+  riskSignalsVersion Int @default(1)
+
+  detectionRuleKey String?
+  detectionRuleVersion Int?
+
+  isSuspicious Boolean @default(false)
+  isPolicyViolation Boolean @default(false)
+  isIntegrityViolation Boolean @default(false)
+  requiresInvestigation Boolean @default(false)
+
+  investigationReference String?
+  incidentReference String?
+
+  mitigationActionCode String?
+  mitigationReference String?
+
+  sensitivity AuditDataSensitivity @default(CONFIDENTIAL)
+  retentionClass AuditRetentionClass @default(SECURITY)
+
+  payloadRedacted Boolean @default(true)
+
+  metadata Json?
+  metadataSchemaVersion Int @default(1)
+
+  requestId String?
+  correlationId String?
+  causationEventId String?
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  originNodeKey String
+  originBranchId String?
+  originDeviceId String?
+
+  originSequence BigInt?
+
+  chainKey String
+  chainSequence BigInt
+
+  previousEventHash String?
+  eventHash String
+  hashAlgorithm String @default("SHA-256")
+  canonicalizationVersion Int @default(1)
+
+  signatureAlgorithm String?
+  signatureValue String?
+  signingKeyFingerprint String?
+
+  integrityVerifiedAt DateTime?
+  integrityVerificationReference String?
+
+  legalHold Boolean @default(false)
+  legalHoldReference String?
+
+  retentionUntil DateTime?
+  archivedAt DateTime?
+  archiveReference String?
+
+  schemaVersion Int @default(1)
+
+  occurredAt DateTime
+  detectedAt DateTime?
+  recordedAt DateTime @default(now())
+
+  tenant Tenant? @relation("SecurityEventTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("SecurityEventLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("SecurityEventBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  actorUser User? @relation("SecurityEventActorUser", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  subjectUser User? @relation("SecurityEventSubjectUser", fields: [subjectUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  actorMembership UserMembership? @relation("SecurityEventActorMembership", fields: [tenantId, actorMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  actorDevice Device? @relation("SecurityEventActorDevice", fields: [tenantId, actorDeviceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([ownerScopeKey, id])
+  @@unique([ownerScopeKey, chainKey, chainSequence])
+  @@unique([ownerScopeKey, originNodeKey, originSequence])
+  @@unique([ownerScopeKey, originNodeKey, sourceEventId])
+  @@unique([ownerScopeKey, originNodeKey, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, occurredAt])
+  @@index([ownerScopeKey, category, occurredAt])
+  @@index([ownerScopeKey, severity, occurredAt])
+  @@index([ownerScopeKey, outcome, occurredAt])
+  @@index([ownerScopeKey, actionCode, occurredAt])
+  @@index([ownerScopeKey, isSuspicious, occurredAt])
+  @@index([ownerScopeKey, requiresInvestigation, occurredAt])
+  @@index([ownerScopeKey, isPolicyViolation, occurredAt])
+  @@index([ownerScopeKey, isIntegrityViolation, occurredAt])
+  @@index([ownerScopeKey, riskScore, occurredAt])
+  @@index([ownerScopeKey, detectionRuleKey])
+  @@index([ownerScopeKey, incidentReference])
+  @@index([ownerScopeKey, investigationReference])
+  @@index([actorUserId, occurredAt])
+  @@index([subjectUserId, occurredAt])
+  @@index([tenantId, actorMembershipId, occurredAt])
+  @@index([tenantId, actorDeviceId, occurredAt])
+  @@index([tenantId, subjectDeviceId, occurredAt])
+  @@index([ownerScopeKey, attemptedIdentityHash])
+  @@index([ownerScopeKey, networkAddressHash, occurredAt])
+  @@index([ownerScopeKey, deviceFingerprint])
+  @@index([ownerScopeKey, sessionId])
+  @@index([ownerScopeKey, credentialId])
+  @@index([ownerScopeKey, challengeId])
+  @@index([ownerScopeKey, permissionCode])
+  @@index([ownerScopeKey, policyKey, policyVersion])
+  @@index([ownerScopeKey, resourceType, resourceId])
+  @@index([ownerScopeKey, requestId])
+  @@index([ownerScopeKey, correlationId])
+  @@index([ownerScopeKey, originNodeKey, occurredAt])
+  @@index([ownerScopeKey, eventHash])
+  @@index([ownerScopeKey, previousEventHash])
+  @@index([ownerScopeKey, legalHold])
+  @@index([ownerScopeKey, retentionUntil])
+  @@index([ownerScopeKey, integrityVerifiedAt])
+  @@index([ownerScopeKey, archivedAt])
+  @@index([occurredAt])
+  @@index([recordedAt])
+}
+
+model FieldChangeEvent {
+  id String @id @default(uuid())
+
+  tenantId String
+  auditEventId String
+
+  actorUserId String?
+
+  changeIndex Int
+
+  resourceType String
+  resourceId String
+
+  resourceVersionBefore Int?
+  resourceVersionAfter Int?
+
+  fieldPath String
+  fieldKey String?
+
+  operation AuditFieldChangeOperation
+
+  valueTypeBefore String?
+  valueTypeAfter String?
+
+  beforeValueRedacted Json?
+  afterValueRedacted Json?
+
+  beforeValueHash String?
+  afterValueHash String?
+
+  valueHashAlgorithm String @default("SHA-256")
+
+  valueChanged Boolean @default(true)
+  isSensitiveField Boolean @default(false)
+  isPersonalData Boolean @default(false)
+
+  sensitivity AuditDataSensitivity @default(INTERNAL)
+
+  beforeValueOmitted Boolean @default(false)
+  afterValueOmitted Boolean @default(false)
+
+  redactionPolicyKey String?
+  redactionPolicyVersion Int @default(1)
+
+  changeReasonCode String?
+  changeDescription String?
+
+  fieldSchemaVersion Int @default(1)
+  valueEncodingVersion Int @default(1)
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceLineKey String?
+
+  correlationId String?
+  causationEventId String?
+
+  originDeviceId String?
+  sourceEventId String?
+
+  legalHold Boolean @default(false)
+  retentionClass AuditRetentionClass @default(BUSINESS)
+
+  retentionUntil DateTime?
+
+  schemaVersion Int @default(1)
+
+  occurredAt DateTime
+  recordedAt DateTime @default(now())
+
+  auditEvent AuditEvent @relation("FieldChangeEventAuditEvent", fields: [tenantId, auditEventId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  actorUser User? @relation("FieldChangeEventActorUser", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, auditEventId, changeIndex])
+
+  @@index([tenantId, auditEventId])
+  @@index([tenantId, resourceType, resourceId])
+  @@index([tenantId, resourceType, resourceId, fieldPath])
+  @@index([tenantId, resourceType, resourceId, occurredAt])
+  @@index([tenantId, fieldPath, occurredAt])
+  @@index([tenantId, fieldKey, occurredAt])
+  @@index([tenantId, operation, occurredAt])
+  @@index([tenantId, sensitivity, occurredAt])
+  @@index([tenantId, isSensitiveField, occurredAt])
+  @@index([tenantId, isPersonalData, occurredAt])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, sourceDocumentId, sourceLineKey])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, causationEventId])
+  @@index([tenantId, originDeviceId, occurredAt])
+  @@index([tenantId, sourceEventId])
+  @@index([actorUserId, occurredAt])
+  @@index([tenantId, beforeValueHash])
+  @@index([tenantId, afterValueHash])
+  @@index([tenantId, retentionClass])
+  @@index([tenantId, legalHold])
+  @@index([tenantId, retentionUntil])
+  @@index([occurredAt])
+  @@index([recordedAt])
+}

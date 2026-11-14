@@ -1,0 +1,378 @@
+
+// prisma/models/organization.prisma
+
+enum TenantStatus {
+  PROVISIONING
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum LegalEntityStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  CLOSED
+  ARCHIVED
+}
+
+enum BranchStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  CLOSED
+  ARCHIVED
+}
+
+enum BranchGroupStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum BranchType {
+  RETAIL
+  WHOLESALE
+  MIXED
+  WAREHOUSE
+  OFFICE
+  SERVICE
+  OTHER
+}
+
+model Tenant {
+  id String @id @default(uuid())
+  code String
+  name String
+  description String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+  version Int @default(1)
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+  status TenantStatus @default(PROVISIONING)
+
+  legalEntities LegalEntity[] @relation("LegalEntityTenant")
+  branches Branch[] @relation("BranchTenant")
+  branchGroups BranchGroup[] @relation("BranchGroupTenant")
+  createdBy User? @relation("TenantCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("TenantUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("TenantOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  mediaAssets MediaAsset[] @relation("MediaAssetTenant")
+  mediaStorageLocations MediaStorageLocation[] @relation("MediaStorageLocationTenant")
+  userMemberships UserMembership[] @relation("UserMembershipTenant")
+  employees Employee[] @relation("EmployeeTenant")
+  employments Employment[] @relation("EmploymentTenant")
+  businessProfiles BusinessProfile[] @relation("BusinessProfileTenant")
+  roles Role[] @relation("RoleTenant")
+  roleAssignments RoleAssignment[] @relation("RoleAssignmentTenant")
+  userSessions UserSession[] @relation("UserSessionTenant")
+  userSavedViews UserSavedView[] @relation("UserSavedViewTenant")
+  tenantSettings TenantSettings? @relation("TenantSettingsTenant")
+  legalEntitySettings LegalEntitySettings[] @relation("LegalEntitySettingsTenant")
+  branchSettings BranchSettings[] @relation("BranchSettingsTenant")
+  exchangeRates ExchangeRate[] @relation("ExchangeRateTenant")
+  documentSequences DocumentSequence[] @relation("DocumentSequenceTenant")
+  fiscalYears FiscalYear[] @relation("FiscalYearTenant")
+  notifications Notification[] @relation("NotificationTenant")
+  notificationPreferences NotificationPreference[] @relation("NotificationPreferenceTenant")
+  parties Party[] @relation("PartyTenant")
+  partyAccounts PartyAccount[] @relation("PartyAccountTenant")
+  partyCreditTerms PartyCreditTerm[] @relation("PartyCreditTermTenant")
+  customFieldDefinitions CustomFieldDefinition[] @relation("CustomFieldDefinitionTenant")
+  customFieldValues CustomFieldValue[] @relation("CustomFieldValueTenant")
+  products Product[] @relation("ProductTenant")
+  productVariants ProductVariant[] @relation("ProductVariantTenant")
+  categories Category[] @relation("CategoryTenant")
+  brands Brand[] @relation("BrandTenant")
+  productBarcodes ProductBarcode[] @relation("ProductBarcodeTenant")
+  productAttributes ProductAttribute[] @relation("ProductAttributeTenant")
+  units Unit[] @relation("UnitTenant")
+  unitConversions UnitConversion[] @relation("UnitConversionTenant")
+  priceLists PriceList[] @relation("PriceListTenant")
+  branchPrices BranchPrice[] @relation("BranchPriceTenant")
+  priceChanges PriceChange[] @relation("PriceChangeTenant")
+  discountRules DiscountRule[] @relation("DiscountRuleTenant")
+  taxCategories TaxCategory[] @relation("TaxCategoryTenant")
+  taxRules TaxRule[] @relation("TaxRuleTenant")
+  taxExemptions TaxExemption[] @relation("TaxExemptionTenant")
+  warehouses Warehouse[] @relation("WarehouseTenant")
+  stockMovements StockMovement[] @relation("StockMovementTenant")
+  stockBalances StockBalance[] @relation("StockBalanceTenant")
+  stockReservations StockReservation[] @relation("StockReservationTenant")
+  stockAdjustments StockAdjustment[] @relation("StockAdjustmentTenant")
+  stockCounts StockCount[] @relation("StockCountTenant")
+  stockLots StockLot[] @relation("StockLotTenant")
+  serialNumbers SerialNumber[] @relation("SerialNumberTenant")
+  stockAllocations StockAllocation[] @relation("StockAllocationTenant")
+  stockTransfers StockTransfer[] @relation("StockTransferTenant")
+  purchaseOrders PurchaseOrder[] @relation("PurchaseOrderTenant")
+  goodsReceipts GoodsReceipt[] @relation("GoodsReceiptTenant")
+  purchaseInvoices PurchaseInvoice[] @relation("PurchaseInvoiceTenant")
+  purchaseReturns PurchaseReturn[] @relation("PurchaseReturnTenant")
+  salesOrders SalesOrder[] @relation("SalesOrderTenant")
+  deliveryNotes DeliveryNote[] @relation("DeliveryNoteTenant")
+  salesInvoices SalesInvoice[] @relation("SalesInvoiceTenant")
+  salesReturns SalesReturn[] @relation("SalesReturnTenant")
+  posTerminals PosTerminal[] @relation("PosTerminalTenant")
+  posSessions PosSession[] @relation("PosSessionTenant")
+  cashDrawerMovements CashDrawerMovement[] @relation("CashDrawerMovementTenant")
+  payments Payment[] @relation("PaymentTenant")
+  paymentMethods PaymentMethod[] @relation("PaymentMethodTenant")
+  bankAccounts BankAccount[] @relation("BankAccountTenant")
+  refunds Refund[] @relation("RefundTenant")
+  ledgerAccounts LedgerAccount[] @relation("LedgerAccountTenant")
+  journalEntries JournalEntry[] @relation("JournalEntryTenant")
+  accountingPeriods AccountingPeriod[] @relation("AccountingPeriodTenant")
+  postingRules PostingRule[] @relation("PostingRuleTenant")
+  expenses Expense[] @relation("ExpenseTenant")
+  expenseCategories ExpenseCategory[] @relation("ExpenseCategoryTenant")
+  approvalRequests ApprovalRequest[] @relation("ApprovalRequestTenant")
+  syncOutboxes SyncOutbox[] @relation("SyncOutboxTenant")
+  syncInboxes SyncInbox[] @relation("SyncInboxTenant")
+  syncCursors SyncCursor[] @relation("SyncCursorTenant")
+  syncConflicts SyncConflict[] @relation("SyncConflictTenant")
+  syncCheckpoints SyncCheckpoint[] @relation("SyncCheckpointTenant")
+  syncPeers SyncPeer[] @relation("SyncPeerTenant")
+  syncBatches SyncBatch[] @relation("SyncBatchTenant")
+  auditEvents AuditEvent[] @relation("AuditEventTenant")
+  securityEvents SecurityEvent[] @relation("SecurityEventTenant")
+  documentTemplates DocumentTemplate[] @relation("DocumentTemplateTenant")
+  attachments Attachment[] @relation("AttachmentTenant")
+  documentAttachments DocumentAttachment[] @relation("DocumentAttachmentTenant")
+  printJobs PrintJob[] @relation("PrintJobTenant")
+  backupManifests BackupManifest[] @relation("BackupManifestTenant")
+  restoreOperations RestoreOperation[] @relation("RestoreOperationTenant")
+  backgroundJobs BackgroundJob[] @relation("BackgroundJobTenant")
+  savedReports SavedReport[] @relation("SavedReportTenant")
+  devices Device[] @relation("DeviceTenant")
+  enrollmentInvitations EnrollmentInvitation[] @relation("EnrollmentInvitationTenant")
+  enrollmentRequests EnrollmentRequest[] @relation("EnrollmentRequestTenant")
+
+  @@unique([code])
+  @@index([status, createdAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model LegalEntity {
+  id String @id @default(uuid())
+  code String
+  name String
+  description String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+  version Int @default(1)
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+  status LegalEntityStatus @default(DRAFT)
+  tenantId String
+  legalName String?
+  registrationNumber String?
+  taxId String?
+  countryCode String @default("AF")
+  establishedAt DateTime?
+  closedAt DateTime?
+
+  tenant Tenant @relation("LegalEntityTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branches Branch[] @relation("BranchLegalEntity")
+  createdBy User? @relation("LegalEntityCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("LegalEntityUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("LegalEntityOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  mediaAssets MediaAsset[] @relation("MediaAssetLegalEntity")
+  employments Employment[] @relation("EmploymentLegalEntity")
+  businessProfile BusinessProfile? @relation("BusinessProfileLegalEntity")
+  roleAssignments RoleAssignment[] @relation("RoleAssignmentLegalEntity")
+  legalEntitySettings LegalEntitySettings? @relation("LegalEntitySettingsLegalEntity")
+  branchSettings BranchSettings[] @relation("BranchSettingsLegalEntity")
+  exchangeRates ExchangeRate[] @relation("ExchangeRateLegalEntity")
+  documentSequences DocumentSequence[] @relation("DocumentSequenceLegalEntity")
+  fiscalYears FiscalYear[] @relation("FiscalYearLegalEntity")
+  notifications Notification[] @relation("NotificationLegalEntity")
+  partyAccounts PartyAccount[] @relation("PartyAccountLegalEntity")
+  partyCreditTerms PartyCreditTerm[] @relation("PartyCreditTermLegalEntity")
+  priceLists PriceList[] @relation("PriceListLegalEntity")
+  branchPrices BranchPrice[] @relation("BranchPriceLegalEntity")
+  priceChanges PriceChange[] @relation("PriceChangeLegalEntity")
+  discountRules DiscountRule[] @relation("DiscountRuleLegalEntity")
+  taxRules TaxRule[] @relation("TaxRuleLegalEntity")
+  taxExemptions TaxExemption[] @relation("TaxExemptionLegalEntity")
+  syncPeers SyncPeer[] @relation("SyncPeerLegalEntity")
+  warehouses Warehouse[] @relation("WarehouseLegalEntity")
+  stockMovements StockMovement[] @relation("StockMovementLegalEntity")
+  stockBalances StockBalance[] @relation("StockBalanceLegalEntity")
+  stockReservations StockReservation[] @relation("StockReservationLegalEntity")
+  stockAdjustments StockAdjustment[] @relation("StockAdjustmentLegalEntity")
+  stockCounts StockCount[] @relation("StockCountLegalEntity")
+  stockAllocations StockAllocation[] @relation("StockAllocationLegalEntity")
+  stockTransfers StockTransfer[] @relation("StockTransferLegalEntity")
+  purchaseOrders PurchaseOrder[] @relation("PurchaseOrderLegalEntity")
+  goodsReceipts GoodsReceipt[] @relation("GoodsReceiptLegalEntity")
+  purchaseInvoices PurchaseInvoice[] @relation("PurchaseInvoiceLegalEntity")
+  purchaseReturns PurchaseReturn[] @relation("PurchaseReturnLegalEntity")
+  salesOrders SalesOrder[] @relation("SalesOrderLegalEntity")
+  deliveryNotes DeliveryNote[] @relation("DeliveryNoteLegalEntity")
+  salesInvoices SalesInvoice[] @relation("SalesInvoiceLegalEntity")
+  salesReturns SalesReturn[] @relation("SalesReturnLegalEntity")
+  posTerminals PosTerminal[] @relation("PosTerminalLegalEntity")
+  posSessions PosSession[] @relation("PosSessionLegalEntity")
+  cashDrawerMovements CashDrawerMovement[] @relation("CashDrawerMovementLegalEntity")
+  payments Payment[] @relation("PaymentLegalEntity")
+  bankAccounts BankAccount[] @relation("BankAccountLegalEntity")
+  refunds Refund[] @relation("RefundLegalEntity")
+  ledgerAccounts LedgerAccount[] @relation("LedgerAccountLegalEntity")
+  journalEntries JournalEntry[] @relation("JournalEntryLegalEntity")
+  accountingPeriods AccountingPeriod[] @relation("AccountingPeriodLegalEntity")
+  postingRules PostingRule[] @relation("PostingRuleLegalEntity")
+  expenses Expense[] @relation("ExpenseLegalEntity")
+  expenseCategories ExpenseCategory[] @relation("ExpenseCategoryLegalEntity")
+  approvalRequests ApprovalRequest[] @relation("ApprovalRequestLegalEntity")
+  auditEvents AuditEvent[] @relation("AuditEventLegalEntity")
+  securityEvents SecurityEvent[] @relation("SecurityEventLegalEntity")
+  documentTemplates DocumentTemplate[] @relation("DocumentTemplateLegalEntity")
+  attachments Attachment[] @relation("AttachmentLegalEntity")
+  printJobs PrintJob[] @relation("PrintJobLegalEntity")
+  backupManifests BackupManifest[] @relation("BackupManifestLegalEntity")
+  restoreOperations RestoreOperation[] @relation("RestoreOperationLegalEntity")
+  savedReports SavedReport[] @relation("SavedReportLegalEntity")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, status, name])
+  @@index([tenantId, registrationNumber])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([tenantId, originDeviceId])
+}
+
+model Branch {
+  id String @id @default(uuid())
+  code String
+  name String
+  description String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+  version Int @default(1)
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+  status BranchStatus @default(DRAFT)
+  tenantId String
+  legalEntityId String
+  branchGroupId String?
+  branchType BranchType @default(OTHER)
+  timeZone String @default("Asia/Kabul")
+  openedAt DateTime?
+  closedAt DateTime?
+
+  tenant Tenant @relation("BranchTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("BranchLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branchGroup BranchGroup? @relation("BranchGroupBranches", fields: [tenantId, branchGroupId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy User? @relation("BranchCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("BranchUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("BranchOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  mediaAssets MediaAsset[] @relation("MediaAssetBranch")
+  employments Employment[] @relation("EmploymentBranch")
+  branchProfile BranchProfile? @relation("BranchProfileBranch")
+  roleAssignments RoleAssignment[] @relation("RoleAssignmentBranch")
+  devices Device[] @relation("DeviceBranch")
+  enrollmentInvitations EnrollmentInvitation[] @relation("EnrollmentInvitationBranch")
+  enrollmentRequests EnrollmentRequest[] @relation("EnrollmentRequestBranch")
+  branchSettings BranchSettings? @relation("BranchSettingsBranch")
+  documentSequences DocumentSequence[] @relation("DocumentSequenceBranch")
+  notifications Notification[] @relation("NotificationBranch")
+  branchPrices BranchPrice[] @relation("BranchPriceBranch")
+  priceChanges PriceChange[] @relation("PriceChangeBranch")
+  discountRules DiscountRule[] @relation("DiscountRuleBranch")
+  warehouses Warehouse[] @relation("WarehouseBranch")
+  stockMovements StockMovement[] @relation("StockMovementBranch")
+  stockBalances StockBalance[] @relation("StockBalanceBranch")
+  stockReservations StockReservation[] @relation("StockReservationBranch")
+  stockAdjustments StockAdjustment[] @relation("StockAdjustmentBranch")
+  stockCounts StockCount[] @relation("StockCountBranch")
+  serialNumbers SerialNumber[] @relation("SerialNumberBranch")
+  stockAllocations StockAllocation[] @relation("StockAllocationBranch")
+  outgoingStockTransfers StockTransfer[] @relation("StockTransferFromBranch")
+  incomingStockTransfers StockTransfer[] @relation("StockTransferToBranch")
+  stockTransferShipments StockTransferShipment[] @relation("StockTransferShipmentBranch")
+  stockTransferReceipts StockTransferReceipt[] @relation("StockTransferReceiptBranch")
+  purchaseOrders PurchaseOrder[] @relation("PurchaseOrderBranch")
+  goodsReceipts GoodsReceipt[] @relation("GoodsReceiptBranch")
+  purchaseInvoices PurchaseInvoice[] @relation("PurchaseInvoiceBranch")
+  purchaseReturns PurchaseReturn[] @relation("PurchaseReturnBranch")
+  salesOrders SalesOrder[] @relation("SalesOrderBranch")
+  deliveryNotes DeliveryNote[] @relation("DeliveryNoteBranch")
+  salesInvoices SalesInvoice[] @relation("SalesInvoiceBranch")
+  salesReturns SalesReturn[] @relation("SalesReturnBranch")
+  posTerminals PosTerminal[] @relation("PosTerminalBranch")
+  posSessions PosSession[] @relation("PosSessionBranch")
+  cashDrawerMovements CashDrawerMovement[] @relation("CashDrawerMovementBranch")
+  payments Payment[] @relation("PaymentBranch")
+  bankAccounts BankAccount[] @relation("BankAccountBranch")
+  refunds Refund[] @relation("RefundBranch")
+  journalEntries JournalEntry[] @relation("JournalEntryBranch")
+  expenses Expense[] @relation("ExpenseBranch")
+  approvalRequests ApprovalRequest[] @relation("ApprovalRequestBranch")
+  postingRules PostingRule[] @relation("PostingRuleBranch")
+  originSyncOutboxes SyncOutbox[] @relation("SyncOutboxOriginBranch")
+  destinationSyncInboxes SyncInbox[] @relation("SyncInboxDestinationBranch")
+  syncConflicts SyncConflict[] @relation("SyncConflictBranch")
+  syncCheckpoints SyncCheckpoint[] @relation("SyncCheckpointBranch")
+  syncPeers SyncPeer[] @relation("SyncPeerBranch")
+  syncBatches SyncBatch[] @relation("SyncBatchBranch")
+  auditEvents AuditEvent[] @relation("AuditEventBranch")
+  securityEvents SecurityEvent[] @relation("SecurityEventBranch")
+  documentTemplates DocumentTemplate[] @relation("DocumentTemplateBranch")
+  attachments Attachment[] @relation("AttachmentBranch")
+  printJobs PrintJob[] @relation("PrintJobBranch")
+  backupManifests BackupManifest[] @relation("BackupManifestBranch")
+  restoreOperations RestoreOperation[] @relation("RestoreOperationBranch")
+  backgroundJobs BackgroundJob[] @relation("BackgroundJobBranch")
+  savedReports SavedReport[] @relation("SavedReportBranch")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, branchGroupId])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([tenantId, originDeviceId])
+}
+
+model BranchGroup {
+  id String @id @default(uuid())
+  code String
+  name String
+  description String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+  version Int @default(1)
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+  status BranchGroupStatus @default(ACTIVE)
+  tenantId String
+
+  tenant Tenant @relation("BranchGroupTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branches Branch[] @relation("BranchGroupBranches")
+  createdBy User? @relation("BranchGroupCreatedByUser", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User? @relation("BranchGroupUpdatedByUser", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originDevice Device? @relation("BranchGroupOriginDevice", fields: [originDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, status, name])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([tenantId, originDeviceId])
+}

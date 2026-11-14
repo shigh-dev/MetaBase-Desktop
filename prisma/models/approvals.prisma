@@ -1,0 +1,517 @@
+
+// prisma/models/approvals.prisma
+
+enum ApprovalRequestStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  CANCELLED
+  EXPIRED
+  INVALIDATED
+  APPLIED
+}
+
+enum ApprovalRequestSource {
+  MANUAL
+  WORKFLOW
+  SYSTEM
+  IMPORT
+  INTEGRATION
+  SYNC
+}
+
+enum ApprovalActionCategory {
+  GENERAL
+  ACCESS_CONTROL
+  PRICE_OVERRIDE
+  DISCOUNT
+  CREDIT_LIMIT
+  STOCK_ADJUSTMENT
+  STOCK_TRANSFER
+  PURCHASE
+  SALE
+  PAYMENT
+  REFUND
+  CASH_VARIANCE
+  DOCUMENT_VOID
+  ACCOUNTING
+  ACCOUNTING_PERIOD
+  ADMINISTRATION
+  OTHER
+}
+
+enum ApprovalExecutionMode {
+  ONLINE_REQUIRED
+  OFFLINE_PROPOSAL
+  OFFLINE_ALLOWED
+}
+
+enum ApprovalStepStatus {
+  WAITING
+  ACTIVE
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  SKIPPED
+  EXPIRED
+  CANCELLED
+}
+
+enum ApprovalStepAssignmentType {
+  ROLE
+  MEMBERSHIP
+  PERMISSION
+  ANY_AUTHORIZED
+}
+
+enum ApprovalStepDecisionPolicy {
+  ANY_ONE
+  ALL_ASSIGNED
+  QUORUM
+}
+
+enum ApprovalDecisionType {
+  APPROVE
+  REJECT
+  REQUEST_CHANGES
+  ABSTAIN
+  REVOKE
+}
+
+enum ApprovalDecisionOrigin {
+  INTERACTIVE
+  OFFLINE
+  SYSTEM_POLICY
+}
+
+enum ApprovalDecisionVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  INVALIDATED
+}
+
+model ApprovalRequest {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  requestedByMembershipId String
+
+  requestKey String
+  requestNumber String?
+  correlationId String?
+
+  source ApprovalRequestSource @default(MANUAL)
+  category ApprovalActionCategory @default(GENERAL)
+  executionMode ApprovalExecutionMode @default(ONLINE_REQUIRED)
+  status ApprovalRequestStatus @default(DRAFT)
+
+  actionCode String
+  resourceType String
+  resourceId String
+
+  resourceVersion Int?
+  resourceFingerprint String?
+  resourceSnapshotHash String?
+
+  resourceLegalEntityId String?
+  resourceBranchId String?
+
+  policyKey String
+  policyVersion Int
+
+  policySnapshot Json?
+  policySnapshotVersion Int @default(1)
+
+  requestedChangesSnapshot Json?
+  requestedChangesHash String?
+
+  requestContextSnapshot Json?
+  requestContextVersion Int @default(1)
+
+  title String
+  description String?
+  justification String?
+
+  reasonCode String?
+  priority Int @default(0)
+
+  requiresOnlineVerification Boolean @default(true)
+  requiresSeparationOfDuties Boolean @default(true)
+  allowRequesterApproval Boolean @default(false)
+
+  requiresFreshResourceVersion Boolean @default(true)
+  requiresRevalidationBeforeApply Boolean @default(true)
+
+  minimumApproverCount Int @default(1)
+  totalStepCount Int @default(0)
+  completedStepCount Int @default(0)
+  currentStepOrder Int @default(0)
+
+  verifiedApprovalCount Int @default(0)
+  verifiedRejectionCount Int @default(0)
+
+  decisionSnapshotHash String?
+  finalApprovalReference String?
+
+  sourceDocumentType String?
+  sourceDocumentId String?
+  sourceDocumentVersion Int?
+
+  sourceEventId String?
+  idempotencyKey String?
+  causationEventId String?
+
+  originDeviceId String?
+  originBranchId String?
+
+  submittedByMembershipId String?
+  cancelledByMembershipId String?
+  appliedByMembershipId String?
+
+  invalidationReasonCode String?
+  rejectionReasonCode String?
+  cancellationReasonCode String?
+  applicationFailureCode String?
+
+  resultEventId String?
+  resultDocumentType String?
+  resultDocumentId String?
+  resultDocumentVersion Int?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  requestedAt DateTime @default(now())
+  submittedAt DateTime?
+  reviewStartedAt DateTime?
+
+  dueAt DateTime?
+  expiresAt DateTime?
+
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  changesRequestedAt DateTime?
+
+  cancelledAt DateTime?
+  expiredAt DateTime?
+  invalidatedAt DateTime?
+
+  appliedAt DateTime?
+  lastEvaluatedAt DateTime?
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("ApprovalRequestTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("ApprovalRequestLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("ApprovalRequestBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  requesterMembership UserMembership @relation("ApprovalRequestRequesterMembership", fields: [tenantId, requestedByMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  steps ApprovalStep[] @relation("ApprovalStepRequest")
+  decisions ApprovalDecision[] @relation("ApprovalDecisionRequest")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, requestKey])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, requestedByMembershipId, idempotencyKey])
+  @@unique([tenantId, sourceEventId])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, requestedByMembershipId, status])
+  @@index([tenantId, category, status])
+  @@index([tenantId, source, status])
+  @@index([tenantId, executionMode, status])
+  @@index([tenantId, actionCode, status])
+  @@index([tenantId, resourceType, resourceId])
+  @@index([tenantId, resourceType, resourceId, status])
+  @@index([tenantId, resourceLegalEntityId, resourceBranchId])
+  @@index([tenantId, resourceVersion])
+  @@index([tenantId, resourceFingerprint])
+  @@index([tenantId, policyKey, policyVersion])
+  @@index([tenantId, status, priority])
+  @@index([tenantId, status, requestedAt])
+  @@index([tenantId, status, submittedAt])
+  @@index([tenantId, status, dueAt])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, status, approvedAt])
+  @@index([tenantId, status, appliedAt])
+  @@index([tenantId, sourceDocumentType, sourceDocumentId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, causationEventId])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, originBranchId])
+  @@index([tenantId, resultEventId])
+  @@index([tenantId, resultDocumentType, resultDocumentId])
+  @@index([tenantId, lastEvaluatedAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([submittedByMembershipId])
+  @@index([cancelledByMembershipId])
+  @@index([appliedByMembershipId])
+}
+
+model ApprovalStep {
+  id String @id @default(uuid())
+  tenantId String
+  approvalRequestId String
+
+  stepKey String
+  stepOrder Int
+
+  name String
+  description String?
+
+  status ApprovalStepStatus @default(WAITING)
+
+  assignmentType ApprovalStepAssignmentType
+  decisionPolicy ApprovalStepDecisionPolicy @default(ANY_ONE)
+
+  approverRoleId String?
+  approverRoleOwnerKey String?
+
+  assignedMembershipId String?
+  requiredPermissionCode String?
+
+  requiredApprovalCount Int @default(1)
+  requiredRejectionCount Int @default(1)
+
+  verifiedApprovalCount Int @default(0)
+  verifiedRejectionCount Int @default(0)
+  verifiedAbstentionCount Int @default(0)
+
+  totalDecisionCount Int @default(0)
+
+  allowDelegation Boolean @default(false)
+  allowParallelDecisions Boolean @default(false)
+  allowDecisionReplacement Boolean @default(false)
+
+  requireDistinctApprovers Boolean @default(true)
+  requireOnlineDecision Boolean @default(true)
+  requireReasonForRejection Boolean @default(true)
+  requireEvidence Boolean @default(false)
+
+  allowSelfApproval Boolean @default(false)
+
+  approverScopeKey String?
+  permissionScopeKey String?
+
+  assignmentSnapshot Json?
+  assignmentSnapshotVersion Int @default(1)
+
+  conditionSnapshot Json?
+  conditionSnapshotVersion Int @default(1)
+
+  escalationPolicySnapshot Json?
+  escalationPolicyVersion Int @default(1)
+
+  minimumAuthorityLevel Int?
+  maximumApprovalAmountMinor BigInt?
+  approvalCurrencyCode String?
+
+  activatedByMembershipId String?
+  resolvedByMembershipId String?
+
+  resolutionReasonCode String?
+  resolutionReference String?
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  originDeviceId String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  availableFrom DateTime?
+  dueAt DateTime?
+  expiresAt DateTime?
+
+  activatedAt DateTime?
+  firstDecisionAt DateTime?
+  lastDecisionAt DateTime?
+
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  changesRequestedAt DateTime?
+
+  skippedAt DateTime?
+  expiredAt DateTime?
+  cancelledAt DateTime?
+
+  resolvedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  request ApprovalRequest @relation("ApprovalStepRequest", fields: [tenantId, approvalRequestId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  approverRole Role? @relation("ApprovalStepApproverRole", fields: [approverRoleOwnerKey, approverRoleId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+
+  assignedMembership UserMembership? @relation("ApprovalStepAssignedMembership", fields: [tenantId, assignedMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  approvalCurrency Currency? @relation("ApprovalStepCurrency", fields: [approvalCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  decisions ApprovalDecision[] @relation("ApprovalDecisionStep")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, approvalRequestId, id])
+  @@unique([tenantId, approvalRequestId, stepKey])
+  @@unique([tenantId, approvalRequestId, stepOrder])
+  @@unique([tenantId, approvalRequestId, idempotencyKey])
+
+  @@index([tenantId, approvalRequestId, status])
+  @@index([tenantId, approvalRequestId, stepOrder, status])
+  @@index([tenantId, status, dueAt])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, status, activatedAt])
+  @@index([tenantId, assignmentType, status])
+  @@index([tenantId, decisionPolicy, status])
+  @@index([tenantId, approverRoleOwnerKey, approverRoleId])
+  @@index([tenantId, assignedMembershipId, status])
+  @@index([tenantId, requiredPermissionCode, status])
+  @@index([tenantId, approverScopeKey])
+  @@index([tenantId, permissionScopeKey])
+  @@index([tenantId, requireOnlineDecision, status])
+  @@index([tenantId, minimumAuthorityLevel])
+  @@index([tenantId, approvalCurrencyCode])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, originDeviceId])
+  @@index([activatedByMembershipId])
+  @@index([resolvedByMembershipId])
+  @@index([resolvedAt])
+}
+
+model ApprovalDecision {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  approvalRequestId String
+  approvalStepId String
+
+  decidedByMembershipId String?
+  decidedByUserId String?
+
+  decisionKey String
+  decisionSequence Int
+
+  type ApprovalDecisionType
+  origin ApprovalDecisionOrigin @default(INTERACTIVE)
+  verificationStatus ApprovalDecisionVerificationStatus @default(PENDING)
+
+  decisionReasonCode String?
+  reasonDetail String?
+  comment String?
+
+  evidenceReferences Json?
+  evidenceSchemaVersion Int @default(1)
+  evidenceHash String?
+
+  requestVersionSnapshot Int
+  resourceVersionSnapshot Int?
+  resourceFingerprintSnapshot String?
+
+  policyKeySnapshot String
+  policyVersionSnapshot Int
+
+  stepVersionSnapshot Int
+  approverRoleIdSnapshot String?
+  approverRoleOwnerKeySnapshot String?
+
+  permissionCodeSnapshot String?
+  authorityScopeSnapshot Json?
+
+  requiresOnlineVerification Boolean @default(true)
+
+  offlineAuthorityReference String?
+  offlineAuthorityVersion Int?
+  offlineAuthorityExpiresAt DateTime?
+
+  credentialFingerprint String?
+  signatureAlgorithm String?
+  signatureValue String?
+  signedPayloadHash String?
+
+  revokesDecisionId String?
+  revocationReasonCode String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  originDeviceId String?
+  originBranchId String?
+
+  verificationReference String?
+  verificationFailureCode String?
+
+  recordedByMembershipId String?
+  verifiedByMembershipId String?
+
+  systemPolicyKey String?
+
+  schemaVersion Int @default(1)
+
+  decidedAt DateTime
+  receivedAt DateTime @default(now())
+
+  verifiedAt DateTime?
+  rejectedAt DateTime?
+  invalidatedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  request ApprovalRequest @relation("ApprovalDecisionRequest", fields: [tenantId, approvalRequestId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  step ApprovalStep @relation("ApprovalDecisionStep", fields: [tenantId, approvalRequestId, approvalStepId], references: [tenantId, approvalRequestId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  deciderMembership UserMembership? @relation("ApprovalDecisionDeciderMembership", fields: [tenantId, decidedByMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  deciderUser User? @relation("ApprovalDecisionDeciderUser", fields: [decidedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  revokesDecision ApprovalDecision? @relation("ApprovalDecisionRevocation", fields: [tenantId, approvalRequestId, revokesDecisionId], references: [tenantId, approvalRequestId, id], onDelete: Restrict, onUpdate: Restrict)
+  revocationDecisions ApprovalDecision[] @relation("ApprovalDecisionRevocation")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, approvalRequestId, id])
+  @@unique([tenantId, approvalRequestId, approvalStepId, decisionKey])
+  @@unique([tenantId, approvalRequestId, approvalStepId, decisionSequence])
+  @@unique([tenantId, originDeviceId, idempotencyKey])
+  @@unique([tenantId, sourceEventId])
+
+   @@index([tenantId, approvalRequestId, createdAt])
+  @@index([tenantId, approvalStepId, createdAt])
+  @@index([tenantId, approvalRequestId, approvalStepId, type])
+  @@index([tenantId, decidedByMembershipId, decidedAt])
+  @@index([decidedByUserId, decidedAt])
+  @@index([tenantId, type, verificationStatus])
+  @@index([tenantId, origin, verificationStatus])
+  @@index([tenantId, verificationStatus, receivedAt])
+  @@index([tenantId, verificationStatus, verifiedAt])
+  @@index([tenantId, requestVersionSnapshot])
+  @@index([tenantId, resourceVersionSnapshot])
+  @@index([tenantId, policyKeySnapshot, policyVersionSnapshot])
+  @@index([tenantId, approverRoleOwnerKeySnapshot, approverRoleIdSnapshot])
+  @@index([tenantId, permissionCodeSnapshot])
+  @@index([tenantId, revokesDecisionId])
+  @@index([tenantId, evidenceHash])
+  @@index([tenantId, signedPayloadHash])
+  @@index([tenantId, credentialFingerprint])
+  @@index([tenantId, offlineAuthorityExpiresAt])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, originBranchId])
+  @@index([tenantId, recordedByMembershipId])
+  @@index([tenantId, verifiedByMembershipId])
+  @@index([tenantId, decidedAt])
+  @@index([tenantId, receivedAt])
+}

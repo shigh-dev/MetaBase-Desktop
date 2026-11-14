@@ -1,0 +1,242 @@
+
+ // prisma/models/user-profile.prisma
+
+enum UserProfileStatus {
+  ACTIVE
+  HIDDEN
+  ARCHIVED
+}
+
+enum ProfileVisibility {
+  PRIVATE
+  AUTHORIZED
+  PUBLIC
+}
+
+enum UserAddressType {
+  HOME
+  WORK
+  BILLING
+  SHIPPING
+  OTHER
+}
+
+enum UserContactType {
+  EMAIL
+  PHONE
+  WHATSAPP
+  TELEGRAM
+  OTHER
+}
+
+enum UserContactVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REVOKED
+}
+
+enum UserProfileRecordStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum UserProfilePhotoChangeType {
+  SET
+  REPLACED
+  REMOVED
+  RESTORED
+}
+
+model UserProfile {
+  id String @id @default(uuid())
+  userId String @unique
+  avatarMediaAssetId String?
+
+  displayName String
+  firstName String?
+  lastName String?
+  preferredName String?
+  headline String?
+  bio String?
+  occupation String?
+  locationText String?
+  websiteUrl String?
+
+  status UserProfileStatus @default(ACTIVE)
+  visibility ProfileVisibility @default(PRIVATE)
+
+  displayNameVisibility ProfileVisibility @default(AUTHORIZED)
+  avatarVisibility ProfileVisibility @default(PRIVATE)
+  bioVisibility ProfileVisibility @default(PRIVATE)
+  locationVisibility ProfileVisibility @default(PRIVATE)
+
+  avatarRevision Int @default(0)
+  avatarChangedAt DateTime?
+  profileCompletedAt DateTime?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  user User @relation("UserProfileUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avatarMediaAsset MediaAsset? @relation("UserProfileAvatarMediaAsset", fields: [avatarMediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  addresses UserAddress[] @relation("UserAddressProfile")
+  contactMethods UserContactMethod[] @relation("UserContactMethodProfile")
+  socialLinks UserSocialLink[] @relation("UserSocialLinkProfile")
+  photoHistory UserProfilePhotoHistory[] @relation("UserProfilePhotoHistoryProfile")
+
+  @@unique([userId, id])
+  @@index([status, visibility])
+  @@index([displayName])
+  @@index([avatarMediaAssetId])
+  @@index([updatedAt])
+}
+
+model UserAddress {
+  id String @id @default(uuid())
+  userProfileId String
+
+  addressType UserAddressType @default(OTHER)
+  label String?
+
+  recipientName String?
+  organizationName String?
+
+  addressLine1 String
+  addressLine2 String?
+  landmark String?
+
+  district String?
+  city String?
+  province String?
+  stateOrRegion String?
+  postalCode String?
+  countryCode String @default("AF")
+
+  deliveryInstructions String?
+
+  isDefault Boolean @default(false)
+  isVerified Boolean @default(false)
+
+  visibility ProfileVisibility @default(PRIVATE)
+  status UserProfileRecordStatus @default(ACTIVE)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  verifiedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  userProfile UserProfile @relation("UserAddressProfile", fields: [userProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userProfileId, status])
+  @@index([userProfileId, addressType])
+  @@index([userProfileId, isDefault])
+  @@index([userProfileId, sortOrder])
+  @@index([countryCode, province, city])
+  @@index([archivedAt])
+}
+
+model UserContactMethod {
+  id String @id @default(uuid())
+  userProfileId String
+
+  contactType UserContactType
+  label String?
+
+  value String
+  normalizedValue String?
+
+  isPrimary Boolean @default(false)
+  isPreferred Boolean @default(false)
+
+  verificationStatus UserContactVerificationStatus @default(UNVERIFIED)
+  verificationRequestedAt DateTime?
+  verificationExpiresAt DateTime?
+  verifiedAt DateTime?
+  verificationRevokedAt DateTime?
+
+  visibility ProfileVisibility @default(PRIVATE)
+  status UserProfileRecordStatus @default(ACTIVE)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  userProfile UserProfile @relation("UserContactMethodProfile", fields: [userProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userProfileId, contactType, normalizedValue])
+  @@index([userProfileId, status])
+  @@index([userProfileId, contactType, isPrimary])
+  @@index([userProfileId, isPreferred])
+  @@index([verificationStatus, verificationExpiresAt])
+  @@index([archivedAt])
+}
+
+model UserSocialLink {
+  id String @id @default(uuid())
+  userProfileId String
+
+  platformKey String
+  platformName String?
+  displayLabel String?
+  username String?
+
+  profileUrl String
+  normalizedUrl String?
+
+  isFeatured Boolean @default(false)
+
+  visibility ProfileVisibility @default(PRIVATE)
+  status UserProfileRecordStatus @default(ACTIVE)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  userProfile UserProfile @relation("UserSocialLinkProfile", fields: [userProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userProfileId, platformKey, profileUrl])
+  @@index([userProfileId, status])
+  @@index([userProfileId, platformKey])
+  @@index([userProfileId, isFeatured, sortOrder])
+  @@index([normalizedUrl])
+  @@index([archivedAt])
+}
+
+model UserProfilePhotoHistory {
+  id String @id @default(uuid())
+  userId String
+  userProfileId String
+  mediaAssetId String?
+
+  photoRevision Int
+  changeType UserProfilePhotoChangeType
+
+  captionSnapshot String?
+  visibilitySnapshot ProfileVisibility @default(PRIVATE)
+
+  changedAt DateTime @default(now())
+
+  user User @relation("UserProfilePhotoHistoryUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userProfile UserProfile @relation("UserProfilePhotoHistoryProfile", fields: [userId, userProfileId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+  mediaAsset MediaAsset? @relation("UserProfilePhotoHistoryMediaAsset", fields: [mediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userProfileId, photoRevision])
+  @@index([userId, changedAt])
+  @@index([userProfileId, changedAt])
+  @@index([mediaAssetId])
+  @@index([changeType, changedAt])
+}

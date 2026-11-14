@@ -1,0 +1,865 @@
+
+// prisma/models/reporting.prisma
+
+enum SavedReportStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum SavedReportVisibility {
+  PRIVATE
+  BRANCH
+  LEGAL_ENTITY
+  TENANT
+}
+
+enum ReportDataSource {
+  GENERAL_LEDGER
+  TRIAL_BALANCE
+  BALANCE_SHEET
+  PROFIT_AND_LOSS
+  CASH_FLOW
+  SALES
+  PURCHASES
+  INVENTORY
+  STOCK_MOVEMENTS
+  ACCOUNTS_RECEIVABLE
+  ACCOUNTS_PAYABLE
+  PAYMENTS
+  POS
+  EXPENSES
+  TAX
+  AUDIT
+  CUSTOM_COMPOSITE
+}
+
+enum ReportSnapshotStatus {
+  QUEUED
+  GENERATING
+  COMPLETED
+  FAILED
+  INVALIDATED
+  ARCHIVED
+}
+
+enum ReportSnapshotConsistency {
+  NOT_CHECKED
+  CONSISTENT
+  PARTIAL
+  STALE
+  CONFLICTED
+}
+
+enum ReportCalculationBasis {
+  POSTED_ONLY
+  APPROVED_AND_POSTED
+  OPERATIONAL_CURRENT
+  HISTORICAL_AS_OF
+}
+
+enum ReportScheduleStatus {
+  ACTIVE
+  PAUSED
+  SUSPENDED
+  ARCHIVED
+}
+
+enum ReportScheduleFrequency {
+  ONCE
+  HOURLY
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  CRON
+}
+
+enum ReportOutputFormat {
+  PDF
+  CSV
+  XLSX
+  JSON
+  HTML
+}
+
+enum ReportExportStatus {
+  REQUESTED
+  QUEUED
+  GENERATING
+  READY
+  FAILED
+  EXPIRED
+  CANCELLED
+  ARCHIVED
+}
+
+enum ReportExportDestination {
+  SECURE_DOWNLOAD
+  LOCAL_ENCRYPTED_FILE
+  ENCRYPTED_STORAGE
+  AUTHORIZED_DELIVERY
+}
+
+enum ReportExportClassification {
+  INTERNAL
+  CONFIDENTIAL
+  RESTRICTED
+}
+
+model SavedReport {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String?
+  branchId String?
+
+  ownerMembershipId String
+
+  reportKey String
+  reportCode String?
+
+  name String
+  normalizedName String?
+  description String?
+
+  status SavedReportStatus @default(DRAFT)
+  visibility SavedReportVisibility @default(PRIVATE)
+
+  dataSource ReportDataSource
+
+  calculationBasis ReportCalculationBasis @default(POSTED_ONLY)
+
+  isSystemReport Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+  isDefault Boolean @default(false)
+
+  allowManualExecution Boolean @default(true)
+  allowScheduling Boolean @default(true)
+  allowExport Boolean @default(true)
+  allowSharing Boolean @default(false)
+
+  requiresLivePermissionCheck Boolean @default(true)
+  requiresFreshData Boolean @default(false)
+
+  containsFinancialData Boolean @default(false)
+  containsPersonalData Boolean @default(false)
+  containsSensitiveData Boolean @default(false)
+
+  requiresReconciliation Boolean @default(false)
+
+  reportDefinition Json
+  reportDefinitionVersion Int @default(1)
+
+  filterDefinition Json?
+  filterDefinitionVersion Int @default(1)
+
+  parameterSchema Json?
+  parameterSchemaVersion Int @default(1)
+
+  columnDefinition Json?
+  columnDefinitionVersion Int @default(1)
+
+  groupingDefinition Json?
+  sortingDefinition Json?
+
+  aggregationDefinition Json?
+  calculationDefinition Json?
+
+  layoutDefinition Json?
+  layoutDefinitionVersion Int @default(1)
+
+  visualizationSettings Json?
+  visualizationSettingsVersion Int @default(1)
+
+  allowedScopeDefinition Json?
+  allowedScopeVersion Int @default(1)
+
+  permissionPolicyKey String?
+  permissionPolicyVersion Int?
+
+  requiredPermissionCodes Json?
+  authorizedRoleKeys Json?
+
+  defaultCurrencyCode String?
+  defaultLocale String @default("fa-AF")
+  defaultTimeZone String @default("Asia/Kabul")
+
+  defaultOutputFormat ReportOutputFormat @default(PDF)
+
+  currencyPresentationSettings Json?
+  datePresentationSettings Json?
+
+  maximumRows Int?
+  executionTimeoutSeconds Int?
+
+  definitionHash String?
+  filterDefinitionHash String?
+
+  sourceKey String?
+  externalReference String?
+
+  lastSnapshotId String?
+  lastSnapshotHash String?
+
+  lastExecutionStatus ReportSnapshotStatus?
+  lastExecutionErrorCode String?
+
+  lastExecutionAt DateTime?
+  lastSuccessfulExecutionAt DateTime?
+
+  lastSourceSyncAt DateTime?
+  lastSourceReconciledAt DateTime?
+
+  executionCount BigInt @default(0)
+  successfulExecutionCount BigInt @default(0)
+  failedExecutionCount BigInt @default(0)
+
+  scheduleCount Int @default(0)
+  exportCount BigInt @default(0)
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  createdById String?
+  updatedById String?
+  approvedById String?
+
+  originDeviceId String?
+
+  approvalReference String?
+  suspensionReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  archivedAt DateTime?
+
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("SavedReportTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  legalEntity LegalEntity? @relation("SavedReportLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch? @relation("SavedReportBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  ownerMembership UserMembership @relation("SavedReportOwnerMembership", fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  defaultCurrency Currency? @relation("SavedReportDefaultCurrency", fields: [defaultCurrencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  snapshots ReportSnapshot[] @relation("ReportSnapshotSavedReport")
+  schedules ReportSchedule[] @relation("ReportScheduleSavedReport")
+  exports ReportExport[] @relation("ReportExportSavedReport")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, reportKey])
+  @@unique([tenantId, reportCode])
+  @@unique([tenantId, ownerMembershipId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, status])
+  @@index([tenantId, ownerMembershipId, status])
+  @@index([tenantId, visibility, status])
+  @@index([tenantId, dataSource, status])
+  @@index([tenantId, calculationBasis, status])
+  @@index([tenantId, isSystemReport, status])
+  @@index([tenantId, isDefault, status])
+  @@index([tenantId, status, name])
+  @@index([tenantId, normalizedName])
+  @@index([tenantId, allowScheduling, status])
+  @@index([tenantId, allowExport, status])
+  @@index([tenantId, containsFinancialData, status])
+  @@index([tenantId, containsPersonalData, status])
+  @@index([tenantId, containsSensitiveData, status])
+  @@index([tenantId, requiresReconciliation, status])
+  @@index([tenantId, permissionPolicyKey])
+  @@index([tenantId, defaultCurrencyCode])
+  @@index([tenantId, definitionHash])
+  @@index([tenantId, filterDefinitionHash])
+  @@index([tenantId, lastSnapshotId])
+  @@index([tenantId, lastExecutionStatus])
+  @@index([tenantId, lastExecutionAt])
+  @@index([tenantId, lastSuccessfulExecutionAt])
+  @@index([tenantId, lastSourceSyncAt])
+  @@index([tenantId, lastSourceReconciledAt])
+  @@index([tenantId, sourceKey, externalReference])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, lastSyncedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([approvedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model ReportSnapshot {
+  id String @id @default(uuid())
+  tenantId String
+  savedReportId String
+
+  generatedByMembershipId String?
+
+  snapshotKey String
+  snapshotNumber BigInt?
+
+  status ReportSnapshotStatus @default(QUEUED)
+  consistency ReportSnapshotConsistency @default(NOT_CHECKED)
+
+  dataSource ReportDataSource
+  calculationBasis ReportCalculationBasis @default(POSTED_ONLY)
+
+  reportDefinitionVersionSnapshot Int
+  reportDefinitionHash String
+
+  reportVersionSnapshot Int
+  reportNameSnapshot String
+
+  filterSnapshot Json?
+  filterSnapshotVersion Int @default(1)
+
+  parameterSnapshot Json?
+  parameterSnapshotVersion Int @default(1)
+
+  scopeSnapshot Json?
+  scopeSnapshotVersion Int @default(1)
+
+  permissionSnapshot Json?
+  permissionSnapshotVersion Int @default(1)
+
+  queryPlanHash String?
+  calculationVersion Int @default(1)
+
+  reportPeriodStart DateTime?
+  reportPeriodEnd DateTime?
+
+  dataAsOfAt DateTime?
+  sourceCutoffAt DateTime?
+
+  sourceLedgerWatermark String?
+  sourceJournalWatermark String?
+  sourceStockMovementWatermark String?
+  sourceSalesWatermark String?
+  sourcePurchaseWatermark String?
+  sourcePaymentWatermark String?
+
+  sourceSyncCheckpointId String?
+  sourceSyncCheckpointHash String?
+
+  sourceLedgerReconciledAt DateTime?
+  sourceStockReconciledAt DateTime?
+
+  sourceLastSyncedAt DateTime?
+
+  sourceHasPendingEvents Boolean @default(false)
+  sourceHasUnresolvedConflicts Boolean @default(false)
+
+  isFinanciallyReconciled Boolean @default(false)
+  isStockReconciled Boolean @default(false)
+
+  hasPartialData Boolean @default(false)
+  hasStaleData Boolean @default(false)
+
+  rowCount BigInt @default(0)
+  columnCount Int @default(0)
+
+  sourceRecordCount BigInt?
+  processedRecordCount BigInt @default(0)
+
+  currencyTotalsSnapshot Json?
+  currencyTotalsSchemaVersion Int @default(1)
+
+  aggregateResultsSnapshot Json?
+  aggregateResultsVersion Int @default(1)
+
+  resultPreview Json?
+  resultPreviewVersion Int @default(1)
+
+  resultStorageReference String?
+  resultStorageProviderKey String?
+
+  resultContentHash String?
+  resultSizeBytes BigInt?
+
+  snapshotManifest Json?
+  snapshotManifestVersion Int @default(1)
+
+  snapshotHash String?
+  manifestHash String?
+
+  hashAlgorithm String @default("SHA-256")
+  canonicalizationVersion Int @default(1)
+
+  isEncrypted Boolean @default(true)
+  encryptionKeyReference String?
+  encryptionVersion Int?
+
+  isImmutable Boolean @default(false)
+  isSystemGenerated Boolean @default(false)
+
+  requiresReconciliation Boolean @default(false)
+
+  executionReference String?
+  backgroundJobId String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  originNodeKey String?
+  originDeviceId String?
+
+  failureCode String?
+  failureDetail String?
+
+  invalidationReasonCode String?
+
+  schemaVersion Int @default(1)
+
+  requestedAt DateTime @default(now())
+
+  generationStartedAt DateTime?
+  generatedAt DateTime?
+
+  consistencyCheckedAt DateTime?
+  reconciledAt DateTime?
+
+  finalizedAt DateTime?
+  invalidatedAt DateTime?
+  failedAt DateTime?
+
+  expiresAt DateTime?
+  retentionUntil DateTime?
+  archivedAt DateTime?
+
+  lastVerifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  savedReport SavedReport @relation("ReportSnapshotSavedReport", fields: [tenantId, savedReportId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  generatedByMembership UserMembership? @relation("ReportSnapshotGeneratedByMembership", fields: [tenantId, generatedByMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  exports ReportExport[] @relation("ReportExportSnapshot")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, savedReportId, id])
+  @@unique([tenantId, savedReportId, snapshotKey])
+  @@unique([tenantId, savedReportId, idempotencyKey])
+
+  @@index([tenantId, savedReportId, status])
+  @@index([tenantId, savedReportId, generatedAt])
+  @@index([tenantId, generatedByMembershipId, requestedAt])
+  @@index([tenantId, status, requestedAt])
+  @@index([tenantId, status, generatedAt])
+  @@index([tenantId, consistency, status])
+  @@index([tenantId, dataSource, status])
+  @@index([tenantId, calculationBasis, status])
+  @@index([tenantId, reportDefinitionHash])
+  @@index([tenantId, queryPlanHash])
+  @@index([tenantId, reportPeriodStart, reportPeriodEnd])
+  @@index([tenantId, dataAsOfAt])
+  @@index([tenantId, sourceCutoffAt])
+  @@index([tenantId, sourceLedgerWatermark])
+  @@index([tenantId, sourceJournalWatermark])
+  @@index([tenantId, sourceStockMovementWatermark])
+  @@index([tenantId, sourceSyncCheckpointId])
+  @@index([tenantId, sourceSyncCheckpointHash])
+  @@index([tenantId, sourceLastSyncedAt])
+  @@index([tenantId, sourceHasPendingEvents])
+  @@index([tenantId, sourceHasUnresolvedConflicts])
+  @@index([tenantId, isFinanciallyReconciled])
+  @@index([tenantId, isStockReconciled])
+  @@index([tenantId, hasPartialData])
+  @@index([tenantId, hasStaleData])
+  @@index([tenantId, resultContentHash])
+  @@index([tenantId, snapshotHash])
+  @@index([tenantId, manifestHash])
+  @@index([tenantId, backgroundJobId])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, originNodeKey])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, failureCode])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, retentionUntil])
+  @@index([tenantId, archivedAt])
+  @@index([tenantId, lastVerifiedAt])
+}
+
+model ReportSchedule {
+  id String @id @default(uuid())
+  tenantId String
+  savedReportId String
+
+  ownerMembershipId String
+
+  scheduleKey String
+  scheduleCode String?
+
+  name String
+  description String?
+
+  status ReportScheduleStatus @default(ACTIVE)
+  frequency ReportScheduleFrequency
+
+  cronExpression String?
+  timeZone String @default("Asia/Kabul")
+
+  scheduledHour Int?
+  scheduledMinute Int?
+
+  dayOfWeek Int?
+  dayOfMonth Int?
+  monthOfYear Int?
+
+  intervalValue Int @default(1)
+
+  scheduleStartAt DateTime?
+  scheduleEndAt DateTime?
+
+  nextRunAt DateTime?
+  lastRunAt DateTime?
+  lastSuccessfulRunAt DateTime?
+
+  lastSnapshotId String?
+  lastExportId String?
+
+  outputFormat ReportOutputFormat @default(PDF)
+  destination ReportExportDestination @default(SECURE_DOWNLOAD)
+
+  destinationSettings Json?
+  destinationSettingsVersion Int @default(1)
+
+  filterOverride Json?
+  filterOverrideVersion Int @default(1)
+
+  parameterOverride Json?
+  parameterOverrideVersion Int @default(1)
+
+  executionScopeSnapshot Json?
+  executionScopeVersion Int @default(1)
+
+  requiredPermissionCodes Json?
+
+  requireFreshPermissionCheck Boolean @default(true)
+  requireFreshData Boolean @default(false)
+
+  requireFinancialReconciliation Boolean @default(false)
+  requireStockReconciliation Boolean @default(false)
+
+  allowPartialData Boolean @default(false)
+  allowStaleData Boolean @default(false)
+
+  requireEncryptedExport Boolean @default(true)
+  requireAuthorizedDelivery Boolean @default(true)
+
+  allowOfflineGeneration Boolean @default(false)
+  allowAutomaticRetry Boolean @default(true)
+
+  maximumRetryCount Int @default(3)
+  retryDelaySeconds Int @default(300)
+
+  executionTimeoutSeconds Int?
+
+  maximumRows Int?
+  maximumExportSizeBytes BigInt?
+
+  consecutiveFailureCount Int @default(0)
+
+  runCount BigInt @default(0)
+  successfulRunCount BigInt @default(0)
+  failedRunCount BigInt @default(0)
+
+  lastErrorCode String?
+  lastErrorDetail String?
+
+  lastRunKey String?
+  lastExecutionReference String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+
+  createdById String?
+  updatedById String?
+  pausedById String?
+  resumedById String?
+
+  originDeviceId String?
+
+  statusReasonCode String?
+  internalNotes String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  activatedAt DateTime?
+  pausedAt DateTime?
+  resumedAt DateTime?
+  suspendedAt DateTime?
+  archivedAt DateTime?
+
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  savedReport SavedReport @relation("ReportScheduleSavedReport", fields: [tenantId, savedReportId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  ownerMembership UserMembership @relation("ReportScheduleOwnerMembership", fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  exports ReportExport[] @relation("ReportExportSchedule")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, savedReportId, id])
+  @@unique([tenantId, savedReportId, scheduleKey])
+  @@unique([tenantId, scheduleCode])
+  @@unique([tenantId, ownerMembershipId, idempotencyKey])
+
+  @@index([tenantId, savedReportId, status])
+  @@index([tenantId, ownerMembershipId, status])
+  @@index([tenantId, frequency, status])
+  @@index([tenantId, status, nextRunAt])
+  @@index([tenantId, status, scheduleStartAt])
+  @@index([tenantId, status, scheduleEndAt])
+  @@index([tenantId, destination, status])
+  @@index([tenantId, outputFormat, status])
+  @@index([tenantId, requireFreshData, status])
+  @@index([tenantId, requireFinancialReconciliation, status])
+  @@index([tenantId, requireStockReconciliation, status])
+  @@index([tenantId, allowOfflineGeneration, status])
+  @@index([tenantId, requireEncryptedExport, status])
+  @@index([tenantId, lastRunAt])
+  @@index([tenantId, lastSuccessfulRunAt])
+  @@index([tenantId, lastSnapshotId])
+  @@index([tenantId, lastExportId])
+  @@index([tenantId, lastRunKey])
+  @@index([tenantId, consecutiveFailureCount])
+  @@index([tenantId, lastErrorCode])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, lastSyncedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([pausedById])
+  @@index([resumedById])
+  @@index([archivedAt])
+}
+
+model ReportExport {
+  id String @id @default(uuid())
+  tenantId String
+
+  savedReportId String
+  reportSnapshotId String
+  reportScheduleId String?
+
+  requestedByMembershipId String?
+  requestedByUserId String?
+
+  parentExportId String?
+
+  exportKey String
+  exportNumber String?
+
+  status ReportExportStatus @default(REQUESTED)
+
+  format ReportOutputFormat @default(PDF)
+  destination ReportExportDestination @default(SECURE_DOWNLOAD)
+
+  classification ReportExportClassification @default(CONFIDENTIAL)
+
+  fileName String?
+  fileExtension String?
+  mimeType String?
+
+  fileSizeBytes BigInt?
+  fileContentSha256 String?
+
+  storageProviderKey String?
+  storageObjectReference String?
+  storageObjectVersion String?
+
+  storageRegionCode String?
+
+  isEncrypted Boolean @default(true)
+  encryptionAlgorithm String?
+  encryptionKeyReference String?
+  encryptionVersion Int?
+
+  isCompressed Boolean @default(false)
+  compressionAlgorithm String?
+
+  signedDownloadReference String?
+  downloadTokenHash String?
+
+  allowDownload Boolean @default(true)
+  allowSharing Boolean @default(false)
+  requireAuthentication Boolean @default(true)
+
+  requireFreshPermissionCheck Boolean @default(true)
+  requireDownloadAudit Boolean @default(true)
+
+  containsFinancialData Boolean @default(false)
+  containsPersonalData Boolean @default(false)
+  containsSensitiveData Boolean @default(false)
+
+  sourceReportDefinitionHash String?
+  sourceSnapshotHash String?
+
+  sourceDataAsOfAt DateTime?
+  sourceLastSyncedAt DateTime?
+
+  sourceConsistency ReportSnapshotConsistency @default(NOT_CHECKED)
+
+  isPartialData Boolean @default(false)
+  isStaleData Boolean @default(false)
+
+  rowCount BigInt?
+  columnCount Int?
+
+  currencyTotalsSnapshot Json?
+  currencyTotalsSchemaVersion Int @default(1)
+
+  locale String @default("fa-AF")
+  timeZone String @default("Asia/Kabul")
+
+  renderSettingsSnapshot Json?
+  renderSettingsVersion Int @default(1)
+
+  exportManifest Json?
+  exportManifestVersion Int @default(1)
+
+  manifestHash String?
+
+  deliveryReference String?
+  deliveryStatusCode String?
+
+  downloadCount Int @default(0)
+  maximumDownloadCount Int?
+
+  lastDownloadedByMembershipId String?
+
+  backgroundJobId String?
+  executionReference String?
+
+  sourceEventId String?
+  idempotencyKey String?
+  correlationId String?
+  causationEventId String?
+
+  originDeviceId String?
+  originNodeKey String?
+
+  failureCode String?
+  failureDetail String?
+
+  cancellationReasonCode String?
+  expirationReasonCode String?
+
+  legalHold Boolean @default(false)
+  legalHoldReference String?
+
+  retentionPolicyKey String?
+  retentionUntil DateTime?
+
+  requestedAt DateTime @default(now())
+
+  queuedAt DateTime?
+  generationStartedAt DateTime?
+  generatedAt DateTime?
+
+  readyAt DateTime?
+
+  deliveryRequestedAt DateTime?
+  deliveredAt DateTime?
+
+  firstDownloadedAt DateTime?
+  lastDownloadedAt DateTime?
+
+  expiresAt DateTime?
+  failedAt DateTime?
+  cancelledAt DateTime?
+  archivedAt DateTime?
+
+  lastVerifiedAt DateTime?
+  lastSyncedAt DateTime?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  savedReport SavedReport @relation("ReportExportSavedReport", fields: [tenantId, savedReportId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  snapshot ReportSnapshot @relation("ReportExportSnapshot", fields: [tenantId, savedReportId, reportSnapshotId], references: [tenantId, savedReportId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  schedule ReportSchedule? @relation("ReportExportSchedule", fields: [tenantId, savedReportId, reportScheduleId], references: [tenantId, savedReportId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  requestedByMembership UserMembership? @relation("ReportExportRequestedByMembership", fields: [tenantId, requestedByMembershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  requestedByUser User? @relation("ReportExportRequestedByUser", fields: [requestedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  parentExport ReportExport? @relation("ReportExportRevision", fields: [tenantId, parentExportId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  childExports ReportExport[] @relation("ReportExportRevision")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, exportKey])
+  @@unique([tenantId, exportNumber])
+  @@unique([tenantId, requestedByMembershipId, idempotencyKey])
+
+  @@index([tenantId, savedReportId, status])
+  @@index([tenantId, reportSnapshotId, status])
+  @@index([tenantId, reportScheduleId, status])
+  @@index([tenantId, requestedByMembershipId, requestedAt])
+  @@index([tenantId, requestedByUserId, requestedAt])
+  @@index([tenantId, parentExportId])
+  @@index([tenantId, format, status])
+  @@index([tenantId, destination, status])
+  @@index([tenantId, classification, status])
+  @@index([tenantId, status, requestedAt])
+  @@index([tenantId, status, readyAt])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, sourceReportDefinitionHash])
+  @@index([tenantId, sourceSnapshotHash])
+  @@index([tenantId, sourceDataAsOfAt])
+  @@index([tenantId, sourceLastSyncedAt])
+  @@index([tenantId, sourceConsistency])
+  @@index([tenantId, isPartialData])
+  @@index([tenantId, isStaleData])
+  @@index([tenantId, storageProviderKey])
+  @@index([tenantId, storageObjectReference])
+  @@index([tenantId, fileContentSha256])
+  @@index([tenantId, manifestHash])
+  @@index([tenantId, encryptionKeyReference])
+  @@index([tenantId, isEncrypted])
+  @@index([tenantId, requireDownloadAudit])
+  @@index([tenantId, containsFinancialData])
+  @@index([tenantId, containsPersonalData])
+  @@index([tenantId, containsSensitiveData])
+  @@index([tenantId, downloadTokenHash])
+  @@index([tenantId, backgroundJobId])
+  @@index([tenantId, executionReference])
+  @@index([tenantId, deliveryReference])
+  @@index([tenantId, deliveryStatusCode])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, originDeviceId])
+  @@index([tenantId, originNodeKey])
+  @@index([tenantId, lastDownloadedAt])
+  @@index([tenantId, lastDownloadedByMembershipId])
+  @@index([tenantId, legalHold])
+  @@index([tenantId, retentionPolicyKey])
+  @@index([tenantId, retentionUntil])
+  @@index([tenantId, lastVerifiedAt])
+  @@index([tenantId, lastSyncedAt])
+  @@index([tenantId, archivedAt])
+}

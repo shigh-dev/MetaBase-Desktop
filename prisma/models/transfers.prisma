@@ -1,0 +1,503 @@
+
+ // prisma/models/transfers.prisma
+
+enum StockTransferType {
+  WAREHOUSE
+  INTER_BRANCH
+}
+
+enum StockTransferStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PARTIALLY_SHIPPED
+  IN_TRANSIT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  RECONCILED
+  REJECTED
+  CANCELLED
+  CLOSED
+}
+
+enum StockTransferLineStatus {
+  DRAFT
+  APPROVED
+  ALLOCATED
+  PARTIALLY_SHIPPED
+  SHIPPED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  REJECTED
+  CANCELLED
+}
+
+enum StockTransferShipmentStatus {
+  DRAFT
+  POSTED
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+enum StockTransferReceiptStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  POSTED
+  REJECTED
+  CANCELLED
+}
+
+enum StockTransferReceiptCondition {
+  GOOD
+  PARTIALLY_DAMAGED
+  DAMAGED
+  REJECTED
+}
+
+model StockTransfer {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+
+  fromBranchId String
+  toBranchId String
+  fromWarehouseId String
+  toWarehouseId String
+
+  transferCode String
+  documentNumber String?
+  seriesKey String?
+  issuerKey String?
+
+  type StockTransferType
+  status StockTransferStatus @default(DRAFT)
+
+  description String?
+  reasonCode String?
+  internalNotes String?
+
+  requiresApproval Boolean @default(true)
+  allowPartialShipment Boolean @default(true)
+  allowPartialReceipt Boolean @default(true)
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  expectedLineCount Int @default(0)
+  approvedLineCount Int @default(0)
+  shippedLineCount Int @default(0)
+  receivedLineCount Int @default(0)
+
+  shipmentCount Int @default(0)
+  receiptCount Int @default(0)
+
+  requestedById String?
+  approvedById String?
+  rejectedById String?
+  cancelledById String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  approvalReference String?
+  rejectionReasonCode String?
+  cancellationReasonCode String?
+  reconciliationReference String?
+
+  correlationId String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  requestedAt DateTime @default(now())
+  approvedAt DateTime?
+  rejectedAt DateTime?
+
+  plannedShipAt DateTime?
+  plannedReceiveAt DateTime?
+
+  firstShippedAt DateTime?
+  lastShippedAt DateTime?
+  firstReceivedAt DateTime?
+  lastReceivedAt DateTime?
+
+  reconciledAt DateTime?
+  cancelledAt DateTime?
+  closedAt DateTime?
+
+  lastSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("StockTransferTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("StockTransferLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  fromBranch Branch @relation("StockTransferFromBranch", fields: [tenantId, legalEntityId, fromBranchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  toBranch Branch @relation("StockTransferToBranch", fields: [tenantId, legalEntityId, toBranchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  fromWarehouse Warehouse @relation("StockTransferFromWarehouse", fields: [tenantId, legalEntityId, fromBranchId, fromWarehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  toWarehouse Warehouse @relation("StockTransferToWarehouse", fields: [tenantId, legalEntityId, toBranchId, toWarehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  lines StockTransferLine[] @relation("StockTransferLineTransfer")
+  shipments StockTransferShipment[] @relation("StockTransferShipmentTransfer")
+  receipts StockTransferReceipt[] @relation("StockTransferReceiptTransfer")
+  stockMovements StockMovement[] @relation("StockTransferStockMovements")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, fromBranchId, fromWarehouseId, id])
+  @@unique([tenantId, legalEntityId, toBranchId, toWarehouseId, id])
+  @@unique([tenantId, legalEntityId, fromBranchId, transferCode])
+  @@unique([tenantId, fromBranchId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, fromBranchId, status])
+  @@index([tenantId, legalEntityId, toBranchId, status])
+  @@index([tenantId, fromWarehouseId, status])
+  @@index([tenantId, toWarehouseId, status])
+  @@index([tenantId, type, status])
+  @@index([tenantId, status, requestedAt])
+  @@index([tenantId, status, plannedShipAt])
+  @@index([tenantId, status, plannedReceiveAt])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, correlationId])
+  @@index([tenantId, lastSyncedAt])
+  @@index([requestedById])
+  @@index([approvedById])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([closedAt])
+}
+
+model StockTransferLine {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  stockTransferId String
+
+  productId String
+  productVariantId String
+
+  unitId String
+  unitOwnerKey String
+
+  lineKey String
+  lineNumber Int
+
+  status StockTransferLineStatus @default(DRAFT)
+
+  productCodeSnapshot String?
+  productNameSnapshot String
+  variantKeySnapshot String?
+  unitCodeSnapshot String?
+  unitNameSnapshot String?
+
+  quantityScale Int @default(6)
+  baseQuantityScale Int @default(6)
+
+  requestedQuantityScaled BigInt
+  approvedQuantityScaled BigInt?
+  allocatedQuantityScaled BigInt @default(0)
+
+  shippedQuantityScaled BigInt @default(0)
+  receivedQuantityScaled BigInt @default(0)
+  rejectedQuantityScaled BigInt @default(0)
+  damagedQuantityScaled BigInt @default(0)
+  lostQuantityScaled BigInt @default(0)
+
+  requestedBaseQuantityScaled BigInt
+  approvedBaseQuantityScaled BigInt?
+
+  shippedBaseQuantityScaled BigInt @default(0)
+  receivedBaseQuantityScaled BigInt @default(0)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  sourceLotId String?
+  requestedSerialNumberId String?
+
+  unitCostScaled BigInt?
+  unitCostScale Int?
+  estimatedTotalCostMinor BigInt?
+  costCurrencyCode String?
+
+  requiresLotTracking Boolean @default(false)
+  requiresSerialTracking Boolean @default(false)
+  requiresExpiryCheck Boolean @default(false)
+
+  description String?
+  rejectionReasonCode String?
+  internalNotes String?
+
+  sourceEventId String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  approvedAt DateTime?
+  allocatedAt DateTime?
+  firstShippedAt DateTime?
+  lastShippedAt DateTime?
+  firstReceivedAt DateTime?
+  lastReceivedAt DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transfer StockTransfer @relation("StockTransferLineTransfer", fields: [tenantId, legalEntityId, stockTransferId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  product Product @relation("StockTransferLineProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  variant ProductVariant @relation("StockTransferLineVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit @relation("StockTransferLineUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
+
+  shipments StockTransferShipment[] @relation("StockTransferShipmentLine")
+  receipts StockTransferReceipt[] @relation("StockTransferReceiptLine")
+  allocations StockAllocation[] @relation("StockAllocationTransferLine")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, stockTransferId, id])
+  @@unique([tenantId, stockTransferId, lineKey])
+  @@unique([tenantId, stockTransferId, lineNumber])
+
+  @@index([tenantId, legalEntityId, stockTransferId, status])
+  @@index([tenantId, productId, productVariantId])
+  @@index([tenantId, productId, status])
+  @@index([tenantId, unitId])
+  @@index([tenantId, sourceLotId])
+  @@index([tenantId, requestedSerialNumberId])
+  @@index([tenantId, stockTransferId, approvedAt])
+  @@index([tenantId, stockTransferId, lastShippedAt])
+  @@index([tenantId, stockTransferId, lastReceivedAt])
+  @@index([tenantId, sourceEventId])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+}
+
+model StockTransferShipment {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String
+  warehouseId String
+
+  stockTransferId String
+  stockTransferLineId String
+
+  shipmentGroupKey String
+  shipmentLineKey String
+
+  shipmentNumber String?
+  shipmentReference String?
+
+  status StockTransferShipmentStatus @default(DRAFT)
+
+  quantityScaled BigInt
+  quantityScale Int @default(6)
+
+  baseQuantityScaled BigInt
+  baseQuantityScale Int @default(6)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  lotId String?
+  lotNumberSnapshot String?
+  serialNumberId String?
+  serialNumberSnapshot String?
+
+  sourceStockMovementId String?
+  sourceStockMovementEventId String?
+
+  carrierName String?
+  carrierReference String?
+  vehicleReference String?
+  driverName String?
+  trackingNumber String?
+
+  sealNumber String?
+  packageCount Int?
+  grossWeightGrams BigInt?
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  originDeviceId String?
+  shippedById String?
+  createdById String?
+  updatedById String?
+
+  description String?
+  cancellationReasonCode String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  preparedAt DateTime?
+  postedAt DateTime?
+  shippedAt DateTime?
+  expectedArrivalAt DateTime?
+  deliveredAt DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transfer StockTransfer @relation("StockTransferShipmentTransfer", fields: [tenantId, legalEntityId, branchId, warehouseId, stockTransferId], references: [tenantId, legalEntityId, fromBranchId, fromWarehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+  transferLine StockTransferLine @relation("StockTransferShipmentLine", fields: [tenantId, legalEntityId, stockTransferId, stockTransferLineId], references: [tenantId, legalEntityId, stockTransferId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch @relation("StockTransferShipmentBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse Warehouse @relation("StockTransferShipmentWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, stockTransferId, stockTransferLineId, id])
+  @@unique([tenantId, stockTransferId, shipmentGroupKey, stockTransferLineId, shipmentLineKey])
+  @@unique([tenantId, branchId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, warehouseId, status])
+  @@index([tenantId, stockTransferId, status])
+  @@index([tenantId, stockTransferId, stockTransferLineId])
+  @@index([tenantId, shipmentGroupKey, status])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, sourceStockMovementId])
+  @@index([tenantId, sourceStockMovementEventId])
+  @@index([tenantId, lotId])
+  @@index([tenantId, serialNumberId])
+  @@index([tenantId, trackingNumber])
+  @@index([tenantId, status, shippedAt])
+  @@index([tenantId, status, expectedArrivalAt])
+  @@index([tenantId, status, deliveredAt])
+  @@index([originDeviceId])
+  @@index([shippedById])
+  @@index([createdById])
+  @@index([updatedById])
+}
+
+model StockTransferReceipt {
+  id String @id @default(uuid())
+  eventId String @unique @default(uuid())
+
+  tenantId String
+  legalEntityId String
+  branchId String
+  warehouseId String
+
+  stockTransferId String
+  stockTransferLineId String
+
+  sourceShipmentId String
+  sourceShipmentEventId String?
+
+  receiptGroupKey String
+  receiptLineKey String
+
+  receiptNumber String?
+  receiptReference String?
+
+  status StockTransferReceiptStatus @default(DRAFT)
+  condition StockTransferReceiptCondition @default(GOOD)
+
+  quantityScale Int @default(6)
+  baseQuantityScale Int @default(6)
+
+  expectedQuantityScaled BigInt
+  physicallyReceivedQuantityScaled BigInt
+
+  acceptedQuantityScaled BigInt @default(0)
+  damagedQuantityScaled BigInt @default(0)
+  rejectedQuantityScaled BigInt @default(0)
+
+  acceptedBaseQuantityScaled BigInt @default(0)
+  damagedBaseQuantityScaled BigInt @default(0)
+  rejectedBaseQuantityScaled BigInt @default(0)
+
+  conversionNumerator BigInt @default(1)
+  conversionDenominator BigInt @default(1)
+
+  lotId String?
+  lotNumberSnapshot String?
+  serialNumberId String?
+  serialNumberSnapshot String?
+
+  destinationStockMovementId String?
+  destinationStockMovementEventId String?
+
+  qualityInspectionRequired Boolean @default(false)
+  qualityInspectionPassed Boolean?
+  qualityInspectionReference String?
+
+  discrepancyReasonCode String?
+  rejectionReasonCode String?
+  damageReasonCode String?
+
+  sourceEventId String?
+  idempotencyKey String?
+
+  originDeviceId String?
+  receivedById String?
+  inspectedById String?
+  approvedById String?
+  postedById String?
+
+  createdById String?
+  updatedById String?
+
+  description String?
+  internalNotes String?
+
+  version Int @default(1)
+  schemaVersion Int @default(1)
+
+  physicallyReceivedAt DateTime?
+  inspectedAt DateTime?
+  approvedAt DateTime?
+  postedAt DateTime?
+  rejectedAt DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transfer StockTransfer @relation("StockTransferReceiptTransfer", fields: [tenantId, legalEntityId, branchId, warehouseId, stockTransferId], references: [tenantId, legalEntityId, toBranchId, toWarehouseId, id], onDelete: Restrict, onUpdate: Restrict)
+  transferLine StockTransferLine @relation("StockTransferReceiptLine", fields: [tenantId, legalEntityId, stockTransferId, stockTransferLineId], references: [tenantId, legalEntityId, stockTransferId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  branch Branch @relation("StockTransferReceiptBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse Warehouse @relation("StockTransferReceiptWarehouse", fields: [tenantId, legalEntityId, branchId, warehouseId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, stockTransferId, receiptGroupKey, stockTransferLineId, receiptLineKey])
+  @@unique([tenantId, branchId, idempotencyKey])
+
+  @@index([tenantId, legalEntityId, branchId, warehouseId, status])
+  @@index([tenantId, stockTransferId, status])
+  @@index([tenantId, stockTransferId, stockTransferLineId])
+  @@index([tenantId, sourceShipmentId])
+  @@index([tenantId, sourceShipmentEventId])
+  @@index([tenantId, receiptGroupKey, status])
+  @@index([tenantId, sourceEventId])
+  @@index([tenantId, destinationStockMovementId])
+  @@index([tenantId, destinationStockMovementEventId])
+  @@index([tenantId, lotId])
+  @@index([tenantId, serialNumberId])
+  @@index([tenantId, status, physicallyReceivedAt])
+  @@index([tenantId, status, postedAt])
+  @@index([tenantId, qualityInspectionRequired, qualityInspectionPassed])
+  @@index([originDeviceId])
+  @@index([receivedById])
+  @@index([approvedById])
+  @@index([postedById])
+  @@index([createdById])
+  @@index([updatedById])
+}

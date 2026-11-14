@@ -1,0 +1,271 @@
+
+ // prisma/models/preferences.prisma
+
+enum UserInterfaceLanguage {
+  DARI
+  PASHTO
+  ENGLISH
+}
+
+enum UserTheme {
+  SYSTEM
+  LIGHT
+  DARK
+}
+
+enum UserTextDirection {
+  AUTO
+  LTR
+  RTL
+}
+
+enum UserCalendarType {
+  GREGORIAN
+  JALALI
+}
+
+enum UserDateFormat {
+  SHORT
+  MEDIUM
+  LONG
+  ISO
+}
+
+enum UserTimeFormat {
+  HOUR_12
+  HOUR_24
+}
+
+enum UserNumberingSystem {
+  LATIN
+  ARABIC
+  ARABIC_EXTENDED
+}
+
+enum UserDashboardDeviceClass {
+  DESKTOP
+  TABLET
+  MOBILE
+}
+
+enum UserDashboardLayoutStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum UserSavedViewStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum UserSavedViewVisibility {
+  PRIVATE
+  TENANT
+}
+
+enum ProfilePrivacyStatus {
+  ACTIVE
+  RESTRICTED
+}
+
+model UserPreference {
+  id String @id @default(uuid())
+  userId String @unique
+
+  language UserInterfaceLanguage @default(DARI)
+  locale String @default("fa-AF")
+  textDirection UserTextDirection @default(AUTO)
+
+  theme UserTheme @default(SYSTEM)
+  accentColorKey String?
+  highContrastEnabled Boolean @default(false)
+  reducedMotionEnabled Boolean @default(false)
+  compactModeEnabled Boolean @default(false)
+
+  fontScalePercent Int @default(100)
+  interfaceDensity String @default("comfortable")
+
+  timeZone String @default("Asia/Kabul")
+  calendarType UserCalendarType @default(GREGORIAN)
+  dateFormat UserDateFormat @default(MEDIUM)
+  timeFormat UserTimeFormat @default(HOUR_12)
+  numberingSystem UserNumberingSystem @default(LATIN)
+
+  firstDayOfWeek Int @default(6)
+
+  defaultPageSize Int @default(25)
+  autoRefreshEnabled Boolean @default(true)
+  autoRefreshIntervalSeconds Int @default(60)
+
+  confirmDestructiveActions Boolean @default(true)
+  confirmFinancialPosting Boolean @default(true)
+
+  showHelpfulTips Boolean @default(true)
+  showKeyboardShortcuts Boolean @default(true)
+
+  notificationSoundEnabled Boolean @default(true)
+  desktopNotificationEnabled Boolean @default(true)
+
+  lastSelectedWorkspaceKey String?
+  lastOpenedModule String?
+
+  customSettings Json?
+  settingsSchemaVersion Int @default(1)
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation("UserPreferenceUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([language, theme])
+  @@index([locale])
+  @@index([updatedAt])
+}
+
+model UserDashboardLayout {
+  id String @id @default(uuid())
+  userId String
+
+  workspaceKey String @default("PERSONAL")
+  dashboardKey String
+  layoutKey String @default("default")
+
+  name String
+  description String?
+
+  deviceClass UserDashboardDeviceClass @default(DESKTOP)
+  status UserDashboardLayoutStatus @default(ACTIVE)
+
+  layout Json
+  widgetSettings Json?
+  filterSettings Json?
+  displaySettings Json?
+
+  layoutSchemaVersion Int @default(1)
+  widgetSchemaVersion Int @default(1)
+
+  isDefault Boolean @default(false)
+  isPinned Boolean @default(false)
+  isSystemGenerated Boolean @default(false)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  lastOpenedAt DateTime?
+  lastModifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  user User @relation("UserDashboardLayoutUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, workspaceKey, dashboardKey, layoutKey, deviceClass])
+  @@index([userId, status])
+  @@index([userId, workspaceKey, dashboardKey])
+  @@index([userId, deviceClass, status])
+  @@index([userId, isDefault])
+  @@index([userId, isPinned, sortOrder])
+  @@index([userId, lastOpenedAt])
+  @@index([status, archivedAt])
+}
+
+model UserSavedView {
+  id String @id @default(uuid())
+  tenantId String
+  userId String
+
+  moduleKey String
+  resourceKey String
+  viewKey String
+
+  name String
+  description String?
+
+  status UserSavedViewStatus @default(ACTIVE)
+  visibility UserSavedViewVisibility @default(PRIVATE)
+
+  filters Json
+  sorting Json?
+  columns Json?
+  grouping Json?
+  searchSettings Json?
+  displaySettings Json?
+
+  filterSchemaVersion Int @default(1)
+  viewSchemaVersion Int @default(1)
+
+  isDefault Boolean @default(false)
+  isPinned Boolean @default(false)
+  isSystemGenerated Boolean @default(false)
+
+  sortOrder Int @default(0)
+  version Int @default(1)
+
+  lastUsedAt DateTime?
+  lastModifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  archivedAt DateTime?
+
+  tenant Tenant @relation("UserSavedViewTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user User @relation("UserSavedViewUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId, moduleKey, resourceKey, viewKey])
+  @@index([tenantId, userId, status])
+  @@index([tenantId, moduleKey, resourceKey])
+  @@index([tenantId, visibility, status])
+  @@index([userId, isDefault])
+  @@index([userId, isPinned, sortOrder])
+  @@index([userId, lastUsedAt])
+  @@index([status, archivedAt])
+}
+
+model ProfilePrivacySetting {
+  id String @id @default(uuid())
+  userId String @unique
+
+  status ProfilePrivacyStatus @default(ACTIVE)
+
+  defaultVisibility ProfileVisibility @default(PRIVATE)
+
+  allowDirectoryListing Boolean @default(false)
+  allowProfileSearch Boolean @default(false)
+  allowContactRequests Boolean @default(false)
+
+  allowProfilePhotoHistoryViewing Boolean @default(false)
+  allowManagerViewPersonalContacts Boolean @default(false)
+
+  displayNameVisibility ProfileVisibility @default(AUTHORIZED)
+  avatarVisibility ProfileVisibility @default(PRIVATE)
+  bioVisibility ProfileVisibility @default(PRIVATE)
+  occupationVisibility ProfileVisibility @default(PRIVATE)
+  locationVisibility ProfileVisibility @default(PRIVATE)
+
+  addressVisibility ProfileVisibility @default(PRIVATE)
+  contactVisibility ProfileVisibility @default(PRIVATE)
+  socialLinksVisibility ProfileVisibility @default(PRIVATE)
+
+  fieldVisibility Json?
+  audienceRules Json?
+  restrictedFieldKeys Json?
+
+  privacySchemaVersion Int @default(1)
+  version Int @default(1)
+
+  lastReviewedAt DateTime?
+  restrictedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation("ProfilePrivacySettingUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([status, updatedAt])
+  @@index([defaultVisibility])
+  @@index([allowDirectoryListing, allowProfileSearch])
+}

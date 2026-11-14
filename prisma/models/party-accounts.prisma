@@ -1,0 +1,327 @@
+
+ // prisma/models/party-accounts.prisma
+
+enum PartyAccountType {
+  RECEIVABLE
+  PAYABLE
+}
+
+enum PartyAccountStatus {
+  ACTIVE
+  ON_HOLD
+  SUSPENDED
+  CLOSED
+  ARCHIVED
+}
+
+enum PartyCreditTermStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+  REVOKED
+  ARCHIVED
+}
+
+enum PartyCreditDueRule {
+  INVOICE_DATE
+  END_OF_MONTH
+  FIXED_DAY_OF_MONTH
+}
+
+enum PartySnapshotStatus {
+  BUILDING
+  READY
+  STALE
+  FAILED
+}
+
+model PartyAccount {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  partyId String
+  currencyCode String
+  ledgerAccountId String?
+
+  accountCode String
+  accountType PartyAccountType
+  status PartyAccountStatus @default(ACTIVE)
+
+  name String?
+  description String?
+  internalNotes String?
+
+  allowPartialSettlement Boolean @default(true)
+  allowOverpayment Boolean @default(false)
+  requireCreditApproval Boolean @default(false)
+  isSystemProtected Boolean @default(false)
+
+  openingBalanceMinor BigInt @default(0)
+  openingBalanceDate DateTime?
+  openingBalanceReference String?
+
+  lastActivityAt DateTime?
+  lastReconciledAt DateTime?
+  lastReconciliationReference String?
+
+  statusReasonCode String?
+  holdReasonCode String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  openedAt DateTime @default(now())
+  closedAt DateTime?
+  suspendedAt DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PartyAccountTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("PartyAccountLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  party Party @relation("PartyAccountParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PartyAccountCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  ledgerAccount LedgerAccount? @relation("PartyAccountLedgerAccount", fields: [tenantId, legalEntityId, ledgerAccountId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  creditTerms PartyCreditTerm[] @relation("PartyCreditTermAccount")
+  balanceSnapshots PartyBalanceSnapshot[] @relation("PartyBalanceSnapshotAccount")
+  statementSnapshots PartyStatementSnapshot[] @relation("PartyStatementSnapshotAccount")
+
+  payments Payment[] @relation("PaymentPartyAccount")
+  paymentAllocations PaymentAllocation[] @relation("PaymentAllocationPartyAccount")
+  refunds Refund[] @relation("RefundPartyAccount")
+  journalLines JournalLine[] @relation("JournalLinePartyAccount")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, accountCode])
+  @@unique([tenantId, legalEntityId, partyId, currencyCode, accountType])
+  @@unique([tenantId, legalEntityId, partyId, currencyCode, accountType, id])
+  @@index([tenantId, legalEntityId, status])
+  @@index([tenantId, legalEntityId, partyId, status])
+  @@index([tenantId, partyId, accountType])
+  @@index([tenantId, legalEntityId, currencyCode, accountType])
+  @@index([tenantId, legalEntityId, ledgerAccountId])
+  @@index([tenantId, status, lastActivityAt])
+  @@index([tenantId, status, lastReconciledAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model PartyCreditTerm {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  partyId String
+  partyAccountId String
+  currencyCode String
+  accountType PartyAccountType
+
+  termCode String
+  name String?
+  description String?
+
+  status PartyCreditTermStatus @default(DRAFT)
+  dueRule PartyCreditDueRule @default(INVOICE_DATE)
+
+  paymentDueDays Int @default(0)
+  gracePeriodDays Int @default(0)
+  fixedDueDayOfMonth Int?
+
+  creditLimitMinor BigInt?
+  maximumOverdueMinor BigInt?
+  maximumOverdueDays Int?
+
+  allowPartialPayment Boolean @default(true)
+  allowEarlyPayment Boolean @default(true)
+  allowOverLimitWithApproval Boolean @default(false)
+  requireApprovalForNewCredit Boolean @default(false)
+
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+
+  approvedById String?
+  approvedAt DateTime?
+  activatedAt DateTime?
+  suspendedAt DateTime?
+  expiredAt DateTime?
+  revokedAt DateTime?
+  archivedAt DateTime?
+
+  approvalReference String?
+  statusReasonCode String?
+  internalNotes String?
+
+  createdById String?
+  updatedById String?
+  originDeviceId String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation("PartyCreditTermTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("PartyCreditTermLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  party Party @relation("PartyCreditTermParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PartyCreditTermCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  partyAccount PartyAccount @relation("PartyCreditTermAccount", fields: [tenantId, legalEntityId, partyId, currencyCode, accountType, partyAccountId], references: [tenantId, legalEntityId, partyId, currencyCode, accountType, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, partyAccountId, termCode])
+  @@index([tenantId, legalEntityId, partyId, status])
+  @@index([tenantId, legalEntityId, partyAccountId, status])
+  @@index([tenantId, legalEntityId, currencyCode, accountType])
+  @@index([tenantId, status, effectiveFrom])
+  @@index([tenantId, status, effectiveUntil])
+  @@index([tenantId, approvedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([originDeviceId])
+  @@index([archivedAt])
+}
+
+model PartyBalanceSnapshot {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  partyId String
+  partyAccountId String
+  currencyCode String
+  accountType PartyAccountType
+
+  status PartySnapshotStatus @default(BUILDING)
+
+  asOfAt DateTime
+  calculationVersion Int @default(1)
+
+  openingDebitMinor BigInt @default(0)
+  openingCreditMinor BigInt @default(0)
+
+  periodDebitMinor BigInt @default(0)
+  periodCreditMinor BigInt @default(0)
+
+  closingDebitMinor BigInt @default(0)
+  closingCreditMinor BigInt @default(0)
+  closingNetBalanceMinor BigInt @default(0)
+
+  outstandingMinor BigInt @default(0)
+  overdueMinor BigInt @default(0)
+  notYetDueMinor BigInt @default(0)
+  unappliedPaymentMinor BigInt @default(0)
+
+  openDocumentCount Int @default(0)
+  overdueDocumentCount Int @default(0)
+
+  sourceLedgerWatermark String?
+  sourceAllocationWatermark String?
+  sourceEventWatermark String?
+
+  sourceDocumentCount Int @default(0)
+  sourceJournalLineCount Int @default(0)
+  sourceAllocationCount Int @default(0)
+
+  sourceCutoffAt DateTime?
+  calculatedAt DateTime?
+  lastValidatedAt DateTime?
+  invalidatedAt DateTime?
+
+  failureReasonCode String?
+  calculationHash String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  partyAccount PartyAccount @relation("PartyBalanceSnapshotAccount", fields: [tenantId, legalEntityId, partyId, currencyCode, accountType, partyAccountId], references: [tenantId, legalEntityId, partyId, currencyCode, accountType, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PartyBalanceSnapshotCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, partyAccountId, asOfAt, calculationVersion])
+  @@index([tenantId, legalEntityId, partyId, asOfAt])
+  @@index([tenantId, legalEntityId, partyAccountId, status])
+  @@index([tenantId, legalEntityId, currencyCode, accountType])
+  @@index([tenantId, status, asOfAt])
+  @@index([tenantId, status, calculatedAt])
+  @@index([status, invalidatedAt])
+  @@index([sourceCutoffAt])
+  @@index([createdAt])
+}
+
+model PartyStatementSnapshot {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  partyId String
+  partyAccountId String
+  currencyCode String
+  accountType PartyAccountType
+
+  status PartySnapshotStatus @default(BUILDING)
+
+  periodStartAt DateTime
+  periodEndAt DateTime
+  calculationVersion Int @default(1)
+
+  openingDebitMinor BigInt @default(0)
+  openingCreditMinor BigInt @default(0)
+  openingNetBalanceMinor BigInt @default(0)
+
+  periodDebitMinor BigInt @default(0)
+  periodCreditMinor BigInt @default(0)
+
+  closingDebitMinor BigInt @default(0)
+  closingCreditMinor BigInt @default(0)
+  closingNetBalanceMinor BigInt @default(0)
+
+  outstandingMinor BigInt @default(0)
+  overdueMinor BigInt @default(0)
+  unappliedPaymentMinor BigInt @default(0)
+
+  transactionCount Int @default(0)
+  documentCount Int @default(0)
+  paymentCount Int @default(0)
+  allocationCount Int @default(0)
+
+  earliestTransactionAt DateTime?
+  latestTransactionAt DateTime?
+
+  sourceLedgerWatermark String?
+  sourceAllocationWatermark String?
+  sourceEventWatermark String?
+
+  sourceCutoffAt DateTime?
+  calculatedAt DateTime?
+  lastValidatedAt DateTime?
+  invalidatedAt DateTime?
+
+  calculationHash String?
+  failureReasonCode String?
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  partyAccount PartyAccount @relation("PartyStatementSnapshotAccount", fields: [tenantId, legalEntityId, partyId, currencyCode, accountType, partyAccountId], references: [tenantId, legalEntityId, partyId, currencyCode, accountType, id], onDelete: Restrict, onUpdate: Restrict)
+  currency Currency @relation("PartyStatementSnapshotCurrency", fields: [currencyCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, partyAccountId, periodStartAt, periodEndAt, calculationVersion])
+  @@index([tenantId, legalEntityId, partyId, periodStartAt])
+  @@index([tenantId, legalEntityId, partyAccountId, status])
+  @@index([tenantId, legalEntityId, currencyCode, accountType])
+  @@index([tenantId, status, periodEndAt])
+  @@index([tenantId, status, calculatedAt])
+  @@index([status, invalidatedAt])
+  @@index([sourceCutoffAt])
+  @@index([createdAt])
+}
