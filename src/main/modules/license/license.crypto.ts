@@ -4,33 +4,51 @@ import {
   createPublicKey,
   verify
 } from 'node:crypto'
+
 import {
   LICENSE_PREFIX,
   isLicenseActivationRequest,
   isLicenseClaimsV1
 } from '../../../shared/contracts/license'
+
 import type {
   LicenseClaimsV1,
   LicenseStatus
 } from '../../../shared/contracts/license'
 
-type LicenseFailureState = Exclude<LicenseStatus, 'ACTIVE'>
+type LicenseFailureState = Exclude<
+  LicenseStatus,
+  'ACTIVE'
+>
 
 export class LicenseSignatureError extends Error {
-  constructor(public readonly state: LicenseFailureState) {
+  constructor(
+    public readonly state: LicenseFailureState
+  ) {
     super(state)
     this.name = 'LicenseSignatureError'
   }
 }
 
-const SIGNING_DOMAIN = Buffer.from('MetaBase-License-V1\0', 'utf8')
+const SIGNING_DOMAIN = Buffer.from(
+  'MetaBase-License-V1\0',
+  'utf8'
+)
 
-const TRUSTED_ISSUER_PUBLIC_KEYS: Readonly<Record<string, string>> =
-  Object.freeze({
-    // Insert only the issuer's trusted Ed25519 public keys before release.
-  })
+const TRUSTED_ISSUER_PUBLIC_KEYS: Readonly<
+  Record<string, string>
+> = Object.freeze({
+  'metabase-owner-p256-2026': [
+    '-----BEGIN PUBLIC KEY-----',
+    'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmCVYK6mVKyZ2f3c+f+hVUsOdw8WE',
+    'AHOtOPV910mMa0i+eiC7Z6b8mkVy+Vdhrq/LLpXM17/FZzDybeP1vjItjQ==',
+    '-----END PUBLIC KEY-----',
+    ''
+  ].join('\n')
+})
 
-const REVOKED_LICENSE_IDS: ReadonlySet<string> = new Set()
+const REVOKED_LICENSE_IDS: ReadonlySet<string> =
+  new Set()
 
 function decodeBase64Url(
   value: string,
@@ -44,7 +62,10 @@ function decodeBase64Url(
     throw new LicenseSignatureError('INVALID')
   }
 
-  const decoded = Buffer.from(value, 'base64url')
+  const decoded = Buffer.from(
+    value,
+    'base64url'
+  )
 
   if (
     decoded.length === 0 ||
@@ -81,7 +102,11 @@ export function canonicalLicenseClaims(
 export function verifyLicenseSignature(
   licenseKey: string
 ): LicenseClaimsV1 {
-  if (!isLicenseActivationRequest({ licenseKey })) {
+  if (
+    !isLicenseActivationRequest({
+      licenseKey
+    })
+  ) {
     throw new LicenseSignatureError('INVALID')
   }
 
@@ -94,8 +119,15 @@ export function verifyLicenseSignature(
     throw new LicenseSignatureError('INVALID')
   }
 
-  const payloadBytes = decodeBase64Url(parts[1], 6144)
-  const signature = decodeBase64Url(parts[2], 64)
+  const payloadBytes = decodeBase64Url(
+    parts[1],
+    6144
+  )
+
+  const signature = decodeBase64Url(
+    parts[2],
+    64
+  )
 
   if (signature.length !== 64) {
     throw new LicenseSignatureError('INVALID')
@@ -105,9 +137,10 @@ export function verifyLicenseSignature(
   let payload: unknown
 
   try {
-    payloadText = new TextDecoder('utf-8', {
-      fatal: true
-    }).decode(payloadBytes)
+    payloadText = new TextDecoder(
+      'utf-8',
+      { fatal: true }
+    ).decode(payloadBytes)
 
     payload = JSON.parse(payloadText)
   } catch {
@@ -118,33 +151,55 @@ export function verifyLicenseSignature(
     throw new LicenseSignatureError('INVALID')
   }
 
-  if (canonicalLicenseClaims(payload) !== payloadText) {
+  if (
+    canonicalLicenseClaims(payload) !== payloadText
+  ) {
     throw new LicenseSignatureError('INVALID')
   }
 
-  const pem = TRUSTED_ISSUER_PUBLIC_KEYS[payload.keyId]
-
-  if (!pem) {
+  if (
+    !Object.hasOwn(
+      TRUSTED_ISSUER_PUBLIC_KEYS,
+      payload.keyId
+    )
+  ) {
     throw new LicenseSignatureError('BLOCKED')
   }
+
+  const pem =
+    TRUSTED_ISSUER_PUBLIC_KEYS[payload.keyId]
 
   let valid = false
 
   try {
     const publicKey = createPublicKey(pem)
 
-    if (publicKey.asymmetricKeyType !== 'ed25519') {
+    if (
+      publicKey.asymmetricKeyType !== 'ec' ||
+      publicKey.asymmetricKeyDetails?.namedCurve !==
+        'prime256v1'
+    ) {
       throw new LicenseSignatureError('BLOCKED')
     }
 
+    const signedMessage = Buffer.concat([
+      SIGNING_DOMAIN,
+      payloadBytes
+    ])
+
     valid = verify(
-      null,
-      Buffer.concat([SIGNING_DOMAIN, payloadBytes]),
-      publicKey,
+      'sha256',
+      signedMessage,
+      {
+        key: publicKey,
+        dsaEncoding: 'ieee-p1363'
+      },
       signature
     )
   } catch (error: unknown) {
-    if (error instanceof LicenseSignatureError) {
+    if (
+      error instanceof LicenseSignatureError
+    ) {
       throw error
     }
 
@@ -155,7 +210,11 @@ export function verifyLicenseSignature(
     throw new LicenseSignatureError('INVALID')
   }
 
-  if (REVOKED_LICENSE_IDS.has(payload.licenseId)) {
+  if (
+    REVOKED_LICENSE_IDS.has(
+      payload.licenseId
+    )
+  ) {
     throw new LicenseSignatureError('REVOKED')
   }
 

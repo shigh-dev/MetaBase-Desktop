@@ -11,10 +11,15 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
+  REGISTRATION_LIMITS,
   REGISTRATION_METHODS,
   isRegistrationPassword,
   isRegistrationRequest
 } from '../../../../shared/contracts/registration'
+
+import {
+  getPasswordStrength
+} from '../../../../shared/contracts/auth'
 import type {
   RegistrationAvailability,
   RegistrationRequest,
@@ -26,6 +31,7 @@ import {
 } from '../../i18n'
 import type { TranslationDictionary } from '../../i18n'
 import { useTheme } from '../../theme/theme-provider'
+import BrandLogo from '@renderer/components/BrandLogo'
 
 const dictionaries = import.meta.glob<TranslationDictionary>(
   '../../i18n/registration/{fa,ps,en}.ts',
@@ -104,7 +110,39 @@ export default function RegistrationPage(): React.JSX.Element {
       ? i18n.language
       : 'fa'
   ) as 'fa' | 'ps' | 'en'
+    const passwordStrength = getPasswordStrength(
+    form.administrator.password
+  )
 
+  const passwordMeter = passwordStrength === 'empty'
+    ? null
+    : {
+        weak: { width: '33%', color: 'bg-rose-500', value: 33 },
+        medium: { width: '66%', color: 'bg-amber-500', value: 66 },
+        strong: { width: '100%', color: 'bg-emerald-500', value: 100 }
+      }[passwordStrength]
+
+  const strengthNames = {
+    fa: { weak: 'ضعیف', medium: 'متوسط', strong: 'قوی' },
+    ps: { weak: 'کمزوری', medium: 'منځنی', strong: 'پیاوړی' },
+    en: { weak: 'Weak', medium: 'Medium', strong: 'Strong' }
+  } as const
+
+  const passwordStrengthLabel = passwordStrength === 'empty'
+    ? ''
+    : text(
+        `strength.${passwordStrength}`,
+        strengthNames[language][passwordStrength]
+      )
+
+  const passwordStrengthTitle = text(
+    'strength.title',
+    language === 'fa'
+      ? 'قدرت رمز عبور'
+      : language === 'ps'
+        ? 'د پټنوم ځواک'
+        : 'Password strength'
+  )
   const checkAvailability = useCallback(async (): Promise<void> => {
     setAvailability('unknown')
     setError(null)
@@ -155,12 +193,10 @@ export default function RegistrationPage(): React.JSX.Element {
     form.branch.name.trim().length >= 2 &&
     /^[A-Z0-9][A-Z0-9_-]{1,31}$/.test(form.branch.code)
 
-  const administratorValid =
+    const administratorValid =
     /^[a-z][a-z0-9._-]{2,31}$/.test(form.administrator.username) &&
     isRegistrationPassword(form.administrator.password) &&
-    form.administrator.password === confirmPassword &&
-    !form.administrator.password.toLowerCase()
-      .includes(form.administrator.username)
+    form.administrator.password === confirmPassword
 
   const deviceValid = form.device.displayName.trim().length >= 2
 
@@ -272,9 +308,7 @@ export default function RegistrationPage(): React.JSX.Element {
       <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 py-6 sm:px-8 lg:px-12">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-brand text-on-brand">
-              <ShieldCheck size={21} aria-hidden="true" />
-            </div>
+            <BrandLogo size="md" decorative />
             <div>
               <div className="text-lg font-bold tracking-tight">MetaBase</div>
               <div className="text-[11px] text-content-muted">
@@ -510,8 +544,8 @@ export default function RegistrationPage(): React.JSX.Element {
                           label={text('fields.password', 'Password')}
                           type={showPassword ? 'text' : 'password'}
                           value={form.administrator.password}
-                          minLength={12}
-                          maxLength={128}
+                          minLength={REGISTRATION_LIMITS.passwordMin}
+                          maxLength={REGISTRATION_LIMITS.passwordMax}
                           autoComplete="new-password"
                           required
                           onChange={(e) =>
@@ -539,16 +573,54 @@ export default function RegistrationPage(): React.JSX.Element {
                         label={text('fields.confirmPassword', 'Confirm password')}
                         type="password"
                         value={confirmPassword}
-                        minLength={12}
-                        maxLength={128}
+                        minLength={REGISTRATION_LIMITS.passwordMin}
+                        maxLength={REGISTRATION_LIMITS.passwordMax}
                         autoComplete="new-password"
                         required
                         onChange={(e) => setConfirmPassword(e.target.value)}
                       />
                     </div>
 
+                                       {passwordMeter && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-3 text-xs">
+                          <span className="text-content-muted">
+                            {passwordStrengthTitle}
+                          </span>
+
+                          <span
+                            className="font-semibold text-content-secondary"
+                            aria-live="polite"
+                          >
+                            {passwordStrengthLabel}
+                          </span>
+                        </div>
+
+                        <div
+                          role="progressbar"
+                          aria-label={passwordStrengthTitle}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={passwordMeter.value}
+                          className="h-2 overflow-hidden rounded-full bg-line"
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${passwordMeter.color}`}
+                            style={{ width: passwordMeter.width }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     <p className="text-xs text-content-muted">
-                      {text('hints.password', 'At least 12 characters. Avoid common passwords.')}
+                      {text(
+                        'hints.passwordEight',
+                        language === 'fa'
+                          ? 'حداقل ۸ کاراکتر؛ قدرت رمز فقط یک راهنماست.'
+                          : language === 'ps'
+                            ? 'لږ تر لږه ۸ توري؛ د پټنوم ځواک یوازې لارښود دی.'
+                            : 'At least 8 characters. Password strength is advisory.'
+                      )}
                     </p>
                   </div>
                 )}

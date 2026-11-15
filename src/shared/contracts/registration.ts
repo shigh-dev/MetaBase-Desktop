@@ -9,7 +9,7 @@ export const REGISTRATION_LIMITS = {
   code: 32,
   name: 120,
   username: 32,
-  passwordMin: 12,
+  passwordMin: 8,
   passwordMax: 128,
   passwordMaxBytes: 512
 } as const

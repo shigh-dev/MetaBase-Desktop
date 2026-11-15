@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ShieldCheck
 } from 'lucide-react'
+import BrandLogo from '@renderer/components/BrandLogo'
 
 interface StartupDecision {
   state:
@@ -132,11 +133,7 @@ export default function SplashPage(): React.JSX.Element {
 
       <main className="flex flex-1 flex-col items-center justify-center px-6 text-center">
         <div className="flex size-[76px] items-center justify-center rounded-[22px] bg-brand text-on-brand shadow-app-md">
-          <ShieldCheck
-            size={38}
-            strokeWidth={1.7}
-            aria-hidden="true"
-          />
+          <BrandLogo size="md" decorative />
         </div>
 
         <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">

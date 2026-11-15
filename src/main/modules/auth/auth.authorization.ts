@@ -1,0 +1,433 @@
+// src/main/modules/auth/auth.authorization.ts
+
+import type { RpcAuthorizers } from '../../platform/ipc/rpc-router'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import { connectDatabase } from '../../database/client'
+import { requireActiveLicense } from '../license/license.service'
+import {
+  authSessionService
+} from './auth.session'
+import type {
+  AuthenticatedContext
+} from './auth.session'
+
+export type AuthorizationTarget =
+  | {
+      scope: 'TENANT'
+      tenantId: string
+    }
+  | {
+      scope: 'LEGAL_ENTITY'
+      tenantId: string
+      legalEntityId: string
+    }
+  | {
+      scope: 'BRANCH'
+      tenantId: string
+      legalEntityId: string
+      branchId: string
+    }
+
+const PERMISSION_CODE =
+  /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*){1,3}$/
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+const CORE_MODULES = new Set([
+  'organization',
+  'branches',
+  'users',
+  'roles',
+  'settings',
+  'license'
+])
+
+const SCOPE_LEVEL = {
+  BRANCH: 1,
+  LEGAL_ENTITY: 2,
+  TENANT: 3,
+  ANY: 3
+} as const
+
+function deny(): never {
+  throw new RpcFault('ACCESS_DENIED')
+}
+
+function validateTarget(
+  target: AuthorizationTarget
+): void {
+  if (
+    !target ||
+    typeof target !== 'object' ||
+    !UUID.test(target.tenantId)
+  ) {
+    deny()
+  }
+
+  switch (target.scope) {
+    case 'TENANT':
+      if (
+        Object.keys(target).length !== 2
+      ) {
+        deny()
+      }
+      return
+
+    case 'LEGAL_ENTITY':
+      if (
+        Object.keys(target).length !== 3 ||
+        !UUID.test(target.legalEntityId)
+      ) {
+        deny()
+      }
+      return
+
+    case 'BRANCH':
+      if (
+        Object.keys(target).length !== 4 ||
+        !UUID.test(target.legalEntityId) ||
+        !UUID.test(target.branchId)
+      ) {
+        deny()
+      }
+      return
+
+    default:
+      deny()
+  }
+}
+
+function targetAssignments(
+  target: AuthorizationTarget
+): Array<Record<string, unknown>> {
+  const scopes: Array<Record<string, unknown>> = [
+    {
+      scope: 'TENANT',
+      targetKey: `TENANT:${target.tenantId}`,
+      legalEntityId: null,
+      branchId: null
+    }
+  ]
+
+  if (target.scope !== 'TENANT') {
+    scopes.push({
+      scope: 'LEGAL_ENTITY',
+      targetKey: `LEGAL_ENTITY:${target.legalEntityId}`,
+      legalEntityId: target.legalEntityId,
+      branchId: null
+    })
+  }
+
+  if (target.scope === 'BRANCH') {
+    scopes.push({
+      scope: 'BRANCH',
+      targetKey: `BRANCH:${target.branchId}`,
+      legalEntityId: target.legalEntityId,
+      branchId: target.branchId
+    })
+  }
+
+  return scopes
+}
+
+async function validateResource(
+  target: AuthorizationTarget
+): Promise<void> {
+  const prisma = await connectDatabase()
+
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: target.tenantId },
+    select: {
+      status: true,
+      archivedAt: true
+    }
+  })
+
+  if (
+    !tenant ||
+    tenant.status !== 'ACTIVE' ||
+    tenant.archivedAt !== null
+  ) {
+    deny()
+  }
+
+  if (target.scope === 'TENANT') {
+    return
+  }
+
+  const legalEntity = await prisma.legalEntity.findFirst({
+    where: {
+      id: target.legalEntityId,
+      tenantId: target.tenantId,
+      status: 'ACTIVE',
+      archivedAt: null
+    },
+    select: { id: true }
+  })
+
+  if (!legalEntity) {
+    deny()
+  }
+
+  if (target.scope === 'LEGAL_ENTITY') {
+    return
+  }
+
+  const branch = await prisma.branch.findFirst({
+    where: {
+      id: target.branchId,
+      tenantId: target.tenantId,
+      legalEntityId: target.legalEntityId,
+      status: 'ACTIVE',
+      archivedAt: null
+    },
+    select: { id: true }
+  })
+
+  if (!branch) {
+    deny()
+  }
+}
+
+async function authorizePermission(
+  context: AuthenticatedContext,
+  permissionCode: string,
+  target: AuthorizationTarget
+): Promise<void> {
+  if (
+    !PERMISSION_CODE.test(permissionCode) ||
+    permissionCode.length > 96 ||
+    target.tenantId !== context.tenantId
+  ) {
+    deny()
+  }
+
+  validateTarget(target)
+
+  const claims = await requireActiveLicense()
+
+  if (claims.tenantId !== context.tenantId) {
+    deny()
+  }
+
+  await validateResource(target)
+
+  const prisma = await connectDatabase()
+  const now = new Date()
+
+  const settings = await prisma.tenantSettings.findUnique({
+    where: { tenantId: context.tenantId },
+    select: {
+      requireMfaForAdministrators: true
+    }
+  })
+
+  if (!settings) {
+    deny()
+  }
+
+  if (
+    settings.requireMfaForAdministrators &&
+    !context.mfaSatisfied
+  ) {
+    deny()
+  }
+
+  const permission = await prisma.permission.findUnique({
+    where: { code: permissionCode },
+    select: {
+      id: true,
+      module: true,
+      status: true,
+      allowedScope: true,
+      canUseOffline: true,
+      requiresFreshAuthentication: true,
+      requiresOnlineApproval: true,
+      deprecatedAt: true,
+      disabledAt: true
+    }
+  })
+
+  if (
+    !permission ||
+    permission.status !== 'ACTIVE' ||
+    permission.deprecatedAt !== null ||
+    permission.disabledAt !== null ||
+    !permission.canUseOffline ||
+    permission.requiresOnlineApproval ||
+    permission.requiresFreshAuthentication
+  ) {
+    deny()
+  }
+
+  const allowedLevel =
+    SCOPE_LEVEL[permission.allowedScope]
+
+  const requestedLevel =
+    SCOPE_LEVEL[target.scope]
+
+  if (
+    allowedLevel === undefined ||
+    allowedLevel < requestedLevel
+  ) {
+    deny()
+  }
+
+  if (
+    !CORE_MODULES.has(permission.module) &&
+    !claims.features.includes(permission.module)
+  ) {
+    deny()
+  }
+
+  const assignments = await prisma.roleAssignment.findMany({
+    where: {
+      tenantId: context.tenantId,
+      membershipId: context.membershipId,
+      status: 'ACTIVE',
+      revokedAt: null,
+      validFrom: { lte: now },
+      OR: [
+        { validUntil: null },
+        { validUntil: { gt: now } }
+      ],
+      AND: [
+        {
+          OR: targetAssignments(target)
+        }
+      ]
+    },
+    select: {
+      roleId: true
+    }
+  })
+
+  if (assignments.length === 0) {
+    deny()
+  }
+
+  const assignedRoleIds = [
+    ...new Set(assignments.map((item) => item.roleId))
+  ]
+
+  const roles = await prisma.role.findMany({
+    where: {
+      id: { in: assignedRoleIds },
+      tenantId: context.tenantId,
+      ownerKey: context.tenantId,
+      kind: 'TENANT',
+      status: 'ACTIVE',
+      archivedAt: null
+    },
+    select: {
+      id: true
+    }
+  })
+
+  if (roles.length === 0) {
+    deny()
+  }
+
+  const rolePermission = await prisma.rolePermission.findFirst({
+    where: {
+      roleOwnerKey: context.tenantId,
+      roleId: {
+        in: roles.map((role) => role.id)
+      },
+      permissionId: permission.id,
+      status: 'ACTIVE',
+      revokedAt: null,
+      validFrom: { lte: now },
+      OR: [
+        { validUntil: null },
+        { validUntil: { gt: now } }
+      ]
+    },
+    select: { id: true }
+  })
+
+  if (!rolePermission) {
+    deny()
+  }
+}
+
+export async function requireScopedPermission(
+  senderId: number,
+  permissionCode: string,
+  target: AuthorizationTarget
+): Promise<AuthenticatedContext> {
+  if (
+    !Number.isSafeInteger(senderId) ||
+    senderId <= 0
+  ) {
+    deny()
+  }
+
+  const context =
+    await authSessionService.requireAuthenticated(senderId)
+
+  await authorizePermission(
+    context,
+    permissionCode,
+    target
+  )
+
+  // Recheck after asynchronous database authorization.
+  const current =
+    await authSessionService.requireAuthenticated(senderId)
+
+  if (
+    current.sessionId !== context.sessionId ||
+    current.userId !== context.userId ||
+    current.tenantId !== context.tenantId ||
+    current.deviceId !== context.deviceId ||
+    current.membershipId !== context.membershipId
+  ) {
+    deny()
+  }
+
+  return current
+}
+
+const authorizers: RpcAuthorizers = {
+  verifySession: async (event, _method, policy) => {
+    try {
+      const context =
+        await authSessionService.requireAuthenticated(
+          event.sender.id
+        )
+
+      await authorizePermission(context, policy, {
+        scope: 'TENANT',
+        tenantId: context.tenantId
+      })
+
+      const current =
+        await authSessionService.requireAuthenticated(
+          event.sender.id
+        )
+
+      if (
+        current.sessionId !== context.sessionId ||
+        current.userId !== context.userId ||
+        current.tenantId !== context.tenantId ||
+        current.deviceId !== context.deviceId
+      ) {
+        return null
+      }
+
+      return {
+        kind: 'session',
+        userId: current.userId,
+        tenantId: current.tenantId,
+        deviceId: current.deviceId,
+        sessionId: current.sessionId
+      }
+    } catch {
+      return null
+    }
+  }
+}
+
+export default authorizers

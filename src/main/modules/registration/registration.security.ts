@@ -371,16 +371,9 @@ export function enforceRegistrationRateLimit(): void {
 
 export async function hashAdministratorPassword(
   password: string,
-  username: string
+  _username: string
 ): Promise<string> {
-  const normalized = password.toLowerCase()
-
-  if (
-    !isRegistrationPassword(password) ||
-    normalized.includes(username) ||
-    /^(.)\1{11,}$/u.test(password) ||
-    /^(?:password|123456|qwerty|admin|metabase)/i.test(password)
-  ) {
+  if (!isRegistrationPassword(password)) {
     throw new RegistrationFailure('INVALID_PASSWORD')
   }
 
