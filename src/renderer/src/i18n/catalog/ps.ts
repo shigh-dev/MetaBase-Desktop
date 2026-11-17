@@ -1,0 +1,189 @@
+// src/renderer/src/i18n/catalog/ps.ts
+
+const ps = {
+  title: 'د توکو مدیریت',
+  subtitle: 'د کټګوریو، برانډونو او د اندازه کولو واحدونو مدیریت',
+
+  navigation: 'د توکو مدیریت',
+  foundations: 'د توکو بنسټیز معلومات',
+
+  categories: 'کټګورۍ',
+  brands: 'برانډونه',
+  units: 'د اندازه کولو واحدونه',
+
+  categoriesDescription:
+    'د شرکت د محصولاتو کټګورۍ او فرعي کټګورۍ اداره کړئ.',
+  brandsDescription:
+    'د محصولاتو برانډونه او د تولیدوونکو معلومات اداره کړئ.',
+  unitsDescription:
+    'د توکو د اندازه کولو واحدونه او د مقدار ځانګړنې اداره کړئ.',
+
+  search: 'لټون',
+  searchPlaceholder: 'د نوم یا کوډ له مخې لټون...',
+  clearSearch: 'لټون پاکول',
+  filter: 'چاڼ',
+  refresh: 'بیا ترلاسه کول',
+
+  status: 'حالت',
+  allStatuses: 'ټول حالتونه',
+  active: 'فعال',
+  inactive: 'غیرفعال',
+  archived: 'آرشیف شوی',
+
+  allDimensions: 'د اندازې ټول ډولونه',
+  allSystems: 'ټول سیستمونه',
+
+  code: 'کوډ',
+  name: 'نوم',
+  description: 'تشریح',
+  slug: 'د پته پېژندونکی',
+  parentCategory: 'اصلي کټګوري',
+  rootCategory: 'بنسټیزه کټګوري',
+  hierarchy: 'د کټګوریو جوړښت',
+  depth: 'کچه',
+  sortOrder: 'د ښودلو ترتیب',
+  featured: 'ځانګړی',
+  iconKey: 'د آیکون کیلي',
+
+  manufacturerName: 'د تولیدوونکي نوم',
+  websiteUrl: 'وېب‌پاڼه',
+  countryCode: 'د هېواد کوډ',
+
+  pluralName: 'جمع نوم',
+  shortName: 'لنډ نوم',
+  symbol: 'د واحد نښه',
+  dimension: 'د اندازې ډول',
+  unitSystem: 'د اندازه کولو سیستم',
+  allowsFractionalQuantity: 'اعشاري مقدار ته اجازه',
+  quantityScale: 'اعشاري دقت',
+  isStandard: 'معیاري واحد',
+  isSystemProtected: 'خوندي شوی',
+  readOnly: 'یوازې لوستل',
+
+  count: 'شمېر',
+  mass: 'کتله / وزن',
+  length: 'اوږدوالی',
+  area: 'مساحت',
+  volume: 'حجم',
+  time: 'وخت',
+  other: 'نور',
+
+  metric: 'متریک',
+  imperial: 'امپریال',
+  custom: 'ځانګړی',
+
+  childCount: 'د فرعي کټګوریو شمېر',
+  productCount: 'د محصولاتو شمېر',
+  createdAt: 'د جوړېدو نېټه',
+  updatedAt: 'وروستی بدلون',
+  version: 'نسخه',
+
+  add: 'نوی جوړول',
+  addCategory: 'کټګوري جوړول',
+  addBrand: 'برانډ جوړول',
+  addUnit: 'واحد جوړول',
+  editCategory: 'د کټګورۍ سمون',
+  editBrand: 'د برانډ سمون',
+  editUnit: 'د واحد سمون',
+
+  actions: 'عملیات',
+  edit: 'سمون',
+  view: 'کتل',
+  save: 'خوندي کول',
+  saving: 'خوندي کېږي...',
+  cancel: 'لغوه کول',
+  close: 'بندول',
+  confirm: 'تایید',
+
+  activate: 'فعالول',
+  deactivate: 'غیرفعالول',
+  archive: 'آرشیف کول',
+  changeStatus: 'حالت بدلول',
+
+  confirmActivate:
+    'ایا غواړئ دا مورد فعال کړئ؟',
+  confirmDeactivate:
+    'ایا غواړئ دا مورد غیرفعال کړئ؟',
+  confirmArchive:
+    'دا مورد به آرشیف شي. ایا دوام ورکوئ؟',
+
+  archivedCannotEdit:
+    'آرشیف شوي معلومات نه شي بدلېدای.',
+  protectedCannotEdit:
+    'دا مورد د سیستم له خوا خوندي شوی دی.',
+  globalUnitInfo:
+    'ګډ معیاري واحدونه یوازې کتل کېدای شي او سمون یې نشته.',
+  productUnitInfo:
+    'د هر محصول ځانګړي واحدونه او د واحدونو بدلون د محصولاتو په برخه کې تنظیمېږي.',
+
+  required: 'دا برخه اړینه ده.',
+  invalidCode:
+    'کوډ باید په لوی لاتین توري پیل شي او یوازې لوی توري، شمېرې، کرښه یا لاندې کرښه ولري.',
+  invalidName:
+    'نوم باید لږ تر لږه دوه توري ولري.',
+  invalidSlug:
+    'د پته پېژندونکی باید له کوچنیو لاتین تورو، شمېرو او کرښو جوړ وي.',
+  invalidWebsite:
+    'معتبر HTTPS پته ولیکئ.',
+  invalidQuantityScale:
+    'اعشاري دقت باید له صفره تر دولسو وي.',
+  invalidParent:
+    'معتبره اصلي کټګوري وټاکئ.',
+
+  loading: 'معلومات ترلاسه کېږي...',
+  empty: 'معلومات ونه موندل شول.',
+  emptyDescription:
+    'نوی مورد جوړ کړئ یا د لټون شرطونه بدل کړئ.',
+  loadingError: 'معلومات ترلاسه نه شول.',
+  saveError: 'معلومات خوندي نه شول.',
+  saved: 'معلومات په بریالیتوب خوندي شول.',
+  statusChanged: 'حالت په بریالیتوب بدل شو.',
+  retry: 'بیا هڅه',
+  noPermission: 'د دې عملیاتو اجازه نه لرئ.',
+
+  previousPage: 'مخکینۍ پاڼه',
+  nextPage: 'راتلونکې پاڼه',
+  pageOf: 'پاڼه {{page}} له {{pages}} څخه',
+  showing:
+    'له {{from}} تر {{to}} پورې، له {{total}} مواردو څخه',
+
+  yes: 'هو',
+  no: 'نه',
+
+  errors: {
+    invalidRequest: 'لېږل شوي معلومات سم نه دي.',
+    duplicate: 'دا کوډ یا پېژندونکی مخکې ثبت شوی دی.',
+    conflict:
+      'دا معلومات په بل عملیات کې بدل شوي دي. بیا یې ترلاسه کړئ.',
+    accessDenied: 'د دې عملیاتو اجازه نشته.',
+    categoryNotFound: 'کټګوري ونه موندل شوه.',
+    categoryLocked:
+      'دا کټګوري خوندي یا آرشیف شوې ده، یا یې نسخه بدله شوې ده.',
+    parentInactive:
+      'اصلي کټګوري باید فعاله وي.',
+    categoryCycle:
+      'د کټګورۍ لېږد د جوړښت کړۍ جوړوي یا له ټاکلې کچې اوړي.',
+    categoryDepth:
+      'د کټګورۍ ژوروالی له مجاز حد څخه زیات دی.',
+    categoryTreeConflict:
+      'د فرعي کټګوریو جوړښت سم نه دی یا هم‌مهاله بدل شوی دی.',
+    categoryInUse:
+      'دا کټګوري فرعي کټګورۍ یا اړوند محصولات لري.',
+    brandNotFound: 'برانډ ونه موندل شو.',
+    brandLocked:
+      'برانډ خوندي یا آرشیف شوی دی، یا یې نسخه بدله شوې ده.',
+    brandInUse:
+      'دا برانډ په محصولاتو کې کارول کېږي.',
+    unitNotFound: 'واحد ونه موندل شو.',
+    unitReadOnly:
+      'دا واحد سیستمي، معیاري، آرشیف شوی یا د شرکت له مالکیت بهر دی.',
+    unitInUse:
+      'دا واحد د محصولاتو یا اسنادو په معلوماتو کې کارول کېږي.',
+    globalCodeReserved:
+      'دا کوډ د ګډ معیاري واحد لپاره ځانګړی شوی دی.',
+    unknown:
+      'عملیات ترسره نه شول. معلومات بیا ترلاسه او هڅه تکرار کړئ.'
+  }
+}
+
+export default ps

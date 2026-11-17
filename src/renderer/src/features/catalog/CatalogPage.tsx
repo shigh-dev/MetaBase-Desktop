@@ -1,0 +1,256 @@
+// src/renderer/src/features/catalog/CatalogPage.tsx
+
+import {
+  useEffect,
+  useState
+} from 'react'
+
+import {
+  NavLink,
+  useLocation
+} from 'react-router'
+
+import {
+  Boxes,
+  FolderTree,
+  Ruler,
+  Tags
+} from 'lucide-react'
+
+import {
+  useTranslation
+} from 'react-i18next'
+
+import {
+  CATALOG_PERMISSIONS
+} from '../../../../shared/contracts/catalog'
+
+import type {
+  AuthLoginResult
+} from '../../../../shared/contracts/auth'
+
+import type {
+  WorkspaceContextResult
+} from '../../../../shared/contracts/workspace'
+
+import {
+  hasNavigationPermission
+} from '../../app/navigation/registry'
+
+import WorkspaceLayout from '../workspace/WorkspaceLayout'
+
+import {
+  useSettings
+} from '../settings/SettingsProvider'
+
+import CategoryManager from './components/CategoryManager'
+import BrandManager from './components/BrandManager'
+import UnitManager from './components/UnitManager'
+
+import {
+  ensureCatalogTranslations
+} from './routes'
+
+interface CatalogContentProps {
+  auth: AuthLoginResult
+  workspace: WorkspaceContextResult
+}
+
+type CatalogSection =
+  | 'categories'
+  | 'brands'
+  | 'units'
+
+function getSection(
+  pathname: string
+): CatalogSection {
+  if (pathname === '/catalog/brands') {
+    return 'brands'
+  }
+
+  if (pathname === '/catalog/units') {
+    return 'units'
+  }
+
+  return 'categories'
+}
+
+function CatalogContent({
+  auth,
+  workspace
+}: CatalogContentProps): React.JSX.Element {
+  const { t } = useTranslation('catalog')
+  const location = useLocation()
+
+  const { snapshot } = useSettings()
+
+  const section = getSection(
+    location.pathname
+  )
+
+  const identityKey =
+    `${auth.identity.tenantId}:${auth.identity.userId}`
+
+  const pageSize =
+    snapshot?.preferences.defaultPageSize ?? 25
+
+  const canManageCategories =
+    hasNavigationPermission(
+      workspace,
+      {
+        code: CATALOG_PERMISSIONS.CATEGORIES_MANAGE,
+        scope: 'TENANT'
+      }
+    )
+
+  const canManageBrands =
+    hasNavigationPermission(
+      workspace,
+      {
+        code: CATALOG_PERMISSIONS.BRANDS_MANAGE,
+        scope: 'TENANT'
+      }
+    )
+
+  const canManageUnits =
+    hasNavigationPermission(
+      workspace,
+      {
+        code: CATALOG_PERMISSIONS.UNITS_MANAGE,
+        scope: 'TENANT'
+      }
+    )
+
+  const sections = [
+    {
+      id: 'categories',
+      path: '/catalog/categories',
+      label: t('categories'),
+      icon: FolderTree
+    },
+    {
+      id: 'brands',
+      path: '/catalog/brands',
+      label: t('brands'),
+      icon: Tags
+    },
+    {
+      id: 'units',
+      path: '/catalog/units',
+      label: t('units'),
+      icon: Ruler
+    }
+  ] as const
+
+  return (
+    <div className="space-y-7">
+      <header className="flex items-start gap-4">
+        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+          <Boxes
+            size={24}
+            aria-hidden="true"
+          />
+        </div>
+
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-content">
+            {t('title')}
+          </h1>
+
+          <p className="mt-2 text-sm leading-7 text-content-secondary">
+            {t('subtitle')}
+          </p>
+        </div>
+      </header>
+
+      <nav
+        aria-label={t('foundations')}
+        className="flex flex-wrap gap-2 border-b border-line pb-4"
+      >
+        {sections.map((item) => {
+          const Icon = item.icon
+          const active = section === item.id
+
+          return (
+            <NavLink
+              key={item.id}
+              to={item.path}
+              aria-current={
+                active ? 'page' : undefined
+              }
+              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-brand ${
+                active
+                  ? 'bg-brand-soft text-brand'
+                  : 'border border-line bg-surface text-content-secondary hover:bg-surface-secondary'
+              }`}
+            >
+              <Icon
+                size={17}
+                aria-hidden="true"
+              />
+
+              {item.label}
+            </NavLink>
+          )
+        })}
+      </nav>
+
+      {section === 'categories' && (
+        <CategoryManager
+          key={`${identityKey}:categories`}
+          identityKey={identityKey}
+          pageSize={pageSize}
+          canManage={canManageCategories}
+        />
+      )}
+
+      {section === 'brands' && (
+        <BrandManager
+          key={`${identityKey}:brands`}
+          identityKey={identityKey}
+          pageSize={pageSize}
+          canManage={canManageBrands}
+        />
+      )}
+
+      {section === 'units' && (
+        <UnitManager
+          key={`${identityKey}:units`}
+          identityKey={identityKey}
+          pageSize={pageSize}
+          canManage={canManageUnits}
+        />
+      )}
+    </div>
+  )
+}
+
+export default function CatalogPage(): React.JSX.Element | null {
+  const [translationsReady, setTranslationsReady] =
+    useState(false)
+
+  useEffect(() => {
+    ensureCatalogTranslations()
+    setTranslationsReady(true)
+  }, [])
+
+  if (!translationsReady) {
+    return null
+  }
+
+  return (
+    <WorkspaceLayout
+      requiredPermission={{
+        code: CATALOG_PERMISSIONS.VIEW,
+        scope: 'TENANT'
+      }}
+    >
+      {({ auth, workspace }) => (
+        <CatalogContent
+          auth={auth}
+          workspace={workspace}
+        />
+      )}
+    </WorkspaceLayout>
+  )
+}

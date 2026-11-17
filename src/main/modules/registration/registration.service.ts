@@ -3,12 +3,17 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
+
 import type {
   RegistrationAvailability,
   RegistrationRequest,
   RegistrationResult
 } from '../../../shared/contracts/registration'
-import { isRegistrationRequest } from '../../../shared/contracts/registration'
+
+import {
+  isRegistrationRequest
+} from '../../../shared/contracts/registration'
+
 import {
   RegistrationFailure,
   enforceRegistrationRateLimit,
@@ -17,6 +22,10 @@ import {
   isRegistrationSealed,
   sealRegistration
 } from './registration.security'
+
+import {
+  grantCatalogOwnerPermissions
+} from '../catalog/catalog.permissions.bootstrap'
 
 type Db = Prisma.TransactionClient
 
@@ -32,13 +41,17 @@ const OWNER_PERMISSIONS = [
   ['license.view', 'license', 'view', 'LOW']
 ] as const
 
-function eventHash(value: Record<string, unknown>): string {
+function eventHash(
+  value: Record<string, unknown>
+): string {
   return createHash('sha256')
     .update(JSON.stringify(value), 'utf8')
     .digest('hex')
 }
 
-async function isEmptyInstallation(db: Db): Promise<boolean> {
+async function isEmptyInstallation(
+  db: Db
+): Promise<boolean> {
   if (await db.tenant.count() !== 0) return false
   if (await db.legalEntity.count() !== 0) return false
   if (await db.branch.count() !== 0) return false
@@ -116,10 +129,11 @@ export class RegistrationService {
 
       const identity = await ensureInstallationIdentity()
 
-      const passwordHash = await hashAdministratorPassword(
-        payload.administrator.password,
-        payload.administrator.username
-      )
+      const passwordHash =
+        await hashAdministratorPassword(
+          payload.administrator.password,
+          payload.administrator.username
+        )
 
       const now = new Date()
 
@@ -133,7 +147,10 @@ export class RegistrationService {
             where: { code: 'AFN' }
           })
 
-          if (currency && currency.status !== 'ACTIVE') {
+          if (
+            currency &&
+            currency.status !== 'ACTIVE'
+          ) {
             throw new RegistrationFailure('BLOCKED')
           }
 
@@ -154,8 +171,10 @@ export class RegistrationService {
 
           const administrator = await tx.user.create({
             data: {
-              username: payload.administrator.username,
-              usernameNormalized: payload.administrator.username,
+              username:
+                payload.administrator.username,
+              usernameNormalized:
+                payload.administrator.username,
               status: 'ACTIVE',
               activatedAt: now
             }
@@ -188,20 +207,21 @@ export class RegistrationService {
             }
           })
 
-          const legalEntity = await tx.legalEntity.create({
-            data: {
-              tenantId: tenant.id,
-              code: payload.organization.code,
-              name: payload.organization.name,
-              legalName:
-                payload.organization.legalName ??
-                payload.organization.name,
-              countryCode: 'AF',
-              status: 'ACTIVE',
-              createdById: administrator.id,
-              updatedById: administrator.id
-            }
-          })
+          const legalEntity =
+            await tx.legalEntity.create({
+              data: {
+                tenantId: tenant.id,
+                code: payload.organization.code,
+                name: payload.organization.name,
+                legalName:
+                  payload.organization.legalName ??
+                  payload.organization.name,
+                countryCode: 'AF',
+                status: 'ACTIVE',
+                createdById: administrator.id,
+                updatedById: administrator.id
+              }
+            })
 
           const branch = await tx.branch.create({
             data: {
@@ -218,17 +238,18 @@ export class RegistrationService {
             }
           })
 
-          const membership = await tx.userMembership.create({
-            data: {
-              tenantId: tenant.id,
-              userId: administrator.id,
-              status: 'ACTIVE',
-              approvedById: administrator.id,
-              createdById: administrator.id,
-              approvedAt: now,
-              activatedAt: now
-            }
-          })
+          const membership =
+            await tx.userMembership.create({
+              data: {
+                tenantId: tenant.id,
+                userId: administrator.id,
+                status: 'ACTIVE',
+                approvedById: administrator.id,
+                createdById: administrator.id,
+                approvedAt: now,
+                activatedAt: now
+              }
+            })
 
           const ownerRole = await tx.role.create({
             data: {
@@ -251,9 +272,10 @@ export class RegistrationService {
             action,
             riskLevel
           ] of OWNER_PERMISSIONS) {
-            let permission = await tx.permission.findUnique({
-              where: { code }
-            })
+            let permission =
+              await tx.permission.findUnique({
+                where: { code }
+              })
 
             if (permission) {
               if (
@@ -293,6 +315,12 @@ export class RegistrationService {
               }
             })
           }
+
+          await grantCatalogOwnerPermissions(
+            tx,
+            tenant.id,
+            ownerRole.id
+          )
 
           await tx.roleAssignment.create({
             data: {
@@ -355,7 +383,8 @@ export class RegistrationService {
               kind: 'DESKTOP_WORKSTATION',
               status: 'ACTIVE',
               trustStatus: 'VERIFIED',
-              installationIdHash: identity.installationIdHash,
+              installationIdHash:
+                identity.installationIdHash,
               publicKeyFingerprint:
                 identity.publicKeyFingerprint,
               activeCredentialVersion: 1,
@@ -388,17 +417,23 @@ export class RegistrationService {
 
           await tx.tenant.update({
             where: { id: tenant.id },
-            data: { originDeviceId: device.id }
+            data: {
+              originDeviceId: device.id
+            }
           })
 
           await tx.legalEntity.update({
             where: { id: legalEntity.id },
-            data: { originDeviceId: device.id }
+            data: {
+              originDeviceId: device.id
+            }
           })
 
           await tx.branch.update({
             where: { id: branch.id },
-            data: { originDeviceId: device.id }
+            data: {
+              originDeviceId: device.id
+            }
           })
 
           const originNodeKey = `DEVICE:${device.id}`
@@ -480,7 +515,8 @@ export class RegistrationService {
             branchId: branch.id,
             administratorUserId: administrator.id,
             deviceId: device.id,
-            installationIdHash: identity.installationIdHash,
+            installationIdHash:
+              identity.installationIdHash,
             devicePublicKeyFingerprint:
               identity.publicKeyFingerprint
           }
@@ -493,7 +529,10 @@ export class RegistrationService {
         }
       )
 
-      await sealRegistration(result.tenantId, result.deviceId)
+      await sealRegistration(
+        result.tenantId,
+        result.deviceId
+      )
 
       return result
     } catch (error: unknown) {
@@ -515,10 +554,15 @@ export class RegistrationService {
         }
       }
 
-      console.error('[MetaBase] Registration failed:', {
-        errorName:
-          error instanceof Error ? error.name : 'Unknown'
-      })
+      console.error(
+        '[MetaBase] Registration failed:',
+        {
+          errorName:
+            error instanceof Error
+              ? error.name
+              : 'Unknown'
+        }
+      )
 
       throw new RegistrationFailure('UNAVAILABLE')
     } finally {
