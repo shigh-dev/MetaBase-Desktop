@@ -1,37 +1,32 @@
 // src/main/modules/auth/auth.authorization.ts
-
 import type {
   RpcAuthorizers
 } from '../../platform/ipc/rpc-router'
-
 import {
   RpcFault
 } from '../../platform/ipc/rpc-router'
-
 import {
   connectDatabase
 } from '../../database/client'
-
 import {
   requireActiveLicense
 } from '../license/license.service'
-
 import {
   WORKSPACE_METHODS
 } from '../../../shared/contracts/workspace'
-
 import {
   SETTINGS_METHODS
 } from '../../../shared/contracts/settings'
-
 import {
   authSessionService
 } from './auth.session'
-
 import type {
   AuthenticatedContext
 } from './auth.session'
-
+import {
+  ensureFeatureOwnerPermissions,
+  isFeatureModuleLicensed
+} from '../../platform/authorization/feature.authorization'
 export type AuthorizationTarget =
   | {
       scope: 'TENANT'
@@ -48,34 +43,19 @@ export type AuthorizationTarget =
       legalEntityId: string
       branchId: string
     }
-
 const PERMISSION_CODE =
   /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*){1,3}$/
-
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-const CORE_MODULES = new Set([
-  'organization',
-  'branches',
-  'users',
-  'roles',
-  'settings',
-  'license',
-  'catalog'
-])
-
 const SCOPE_LEVEL = {
   BRANCH: 1,
   LEGAL_ENTITY: 2,
   TENANT: 3,
   ANY: 3
 } as const
-
 function deny(): never {
   throw new RpcFault('ACCESS_DENIED')
 }
-
 function validateTarget(
   target: AuthorizationTarget
 ): void {
@@ -86,14 +66,12 @@ function validateTarget(
   ) {
     deny()
   }
-
   switch (target.scope) {
     case 'TENANT':
       if (Object.keys(target).length !== 2) {
         deny()
       }
       return
-
     case 'LEGAL_ENTITY':
       if (
         Object.keys(target).length !== 3 ||
@@ -102,7 +80,6 @@ function validateTarget(
         deny()
       }
       return
-
     case 'BRANCH':
       if (
         Object.keys(target).length !== 4 ||
@@ -112,12 +89,10 @@ function validateTarget(
         deny()
       }
       return
-
     default:
       deny()
   }
 }
-
 function targetAssignments(
   target: AuthorizationTarget
 ): Array<Record<string, unknown>> {
@@ -129,7 +104,6 @@ function targetAssignments(
       branchId: null
     }
   ]
-
   if (target.scope !== 'TENANT') {
     scopes.push({
       scope: 'LEGAL_ENTITY',
@@ -138,7 +112,6 @@ function targetAssignments(
       branchId: null
     })
   }
-
   if (target.scope === 'BRANCH') {
     scopes.push({
       scope: 'BRANCH',
@@ -147,15 +120,12 @@ function targetAssignments(
       branchId: target.branchId
     })
   }
-
   return scopes
 }
-
 async function validateResource(
   target: AuthorizationTarget
 ): Promise<void> {
   const prisma = await connectDatabase()
-
   const tenant = await prisma.tenant.findUnique({
     where: {
       id: target.tenantId
@@ -165,7 +135,6 @@ async function validateResource(
       archivedAt: true
     }
   })
-
   if (
     !tenant ||
     tenant.status !== 'ACTIVE' ||
@@ -173,11 +142,9 @@ async function validateResource(
   ) {
     deny()
   }
-
   if (target.scope === 'TENANT') {
     return
   }
-
   const entity = await prisma.legalEntity.findFirst({
     where: {
       id: target.legalEntityId,
@@ -189,15 +156,12 @@ async function validateResource(
       id: true
     }
   })
-
   if (!entity) {
     deny()
   }
-
   if (target.scope === 'LEGAL_ENTITY') {
     return
   }
-
   const branch = await prisma.branch.findFirst({
     where: {
       id: target.branchId,
@@ -210,28 +174,22 @@ async function validateResource(
       id: true
     }
   })
-
   if (!branch) {
     deny()
   }
 }
-
 async function authorizeWorkspaceContext(
   context: AuthenticatedContext
 ): Promise<void> {
   const license = await requireActiveLicense()
-
   if (license.tenantId !== context.tenantId) {
     deny()
   }
-
   await validateResource({
     scope: 'TENANT',
     tenantId: context.tenantId
   })
-
   const prisma = await connectDatabase()
-
   const settings =
     await prisma.tenantSettings.findUnique({
       where: {
@@ -241,7 +199,6 @@ async function authorizeWorkspaceContext(
         requireMfaForAdministrators: true
       }
     })
-
   if (
     !settings ||
     (
@@ -252,7 +209,6 @@ async function authorizeWorkspaceContext(
     deny()
   }
 }
-
 async function authorizePermission(
   context: AuthenticatedContext,
   permissionCode: string,
@@ -265,20 +221,14 @@ async function authorizePermission(
   ) {
     deny()
   }
-
   validateTarget(target)
-
   const claims = await requireActiveLicense()
-
   if (claims.tenantId !== context.tenantId) {
     deny()
   }
-
   await validateResource(target)
-
   const prisma = await connectDatabase()
   const now = new Date()
-
   const settings =
     await prisma.tenantSettings.findUnique({
       where: {
@@ -288,7 +238,6 @@ async function authorizePermission(
         requireMfaForAdministrators: true
       }
     })
-
   if (
     !settings ||
     (
@@ -298,7 +247,6 @@ async function authorizePermission(
   ) {
     deny()
   }
-
   const permission = await prisma.permission.findUnique({
     where: {
       code: permissionCode
@@ -315,7 +263,6 @@ async function authorizePermission(
       disabledAt: true
     }
   })
-
   if (
     !permission ||
     permission.status !== 'ACTIVE' ||
@@ -327,27 +274,23 @@ async function authorizePermission(
   ) {
     deny()
   }
-
   const allowedLevel =
     SCOPE_LEVEL[permission.allowedScope]
-
   const requestedLevel =
     SCOPE_LEVEL[target.scope]
-
   if (
     allowedLevel === undefined ||
     allowedLevel < requestedLevel
   ) {
     deny()
   }
-
   if (
-    !CORE_MODULES.has(permission.module) &&
-    !claims.features.includes(permission.module)
+    !isFeatureModuleLicensed(
+      permission.module, permissionCode, claims.features
+    )
   ) {
     deny()
   }
-
   const assignments =
     await prisma.roleAssignment.findMany({
       where: {
@@ -378,17 +321,14 @@ async function authorizePermission(
         roleId: true
       }
     })
-
   if (assignments.length === 0) {
     deny()
   }
-
   const assignedRoleIds = [
     ...new Set(
       assignments.map((item) => item.roleId)
     )
   ]
-
   const roles = await prisma.role.findMany({
     where: {
       id: {
@@ -404,11 +344,9 @@ async function authorizePermission(
       id: true
     }
   })
-
   if (roles.length === 0) {
     deny()
   }
-
   const rolePermission =
     await prisma.rolePermission.findFirst({
       where: {
@@ -437,12 +375,10 @@ async function authorizePermission(
         id: true
       }
     })
-
   if (!rolePermission) {
     deny()
   }
 }
-
 export async function requireScopedPermission(
   senderId: number,
   permissionCode: string,
@@ -454,23 +390,19 @@ export async function requireScopedPermission(
   ) {
     deny()
   }
-
   const context =
     await authSessionService.requireAuthenticated(
       senderId
     )
-
   await authorizePermission(
     context,
     permissionCode,
     target
   )
-
   const current =
     await authSessionService.requireAuthenticated(
       senderId
     )
-
   if (
     current.sessionId !== context.sessionId ||
     current.userId !== context.userId ||
@@ -480,10 +412,8 @@ export async function requireScopedPermission(
   ) {
     deny()
   }
-
   return current
 }
-
 function isSelfServiceOperation(
   method: string,
   policy: string
@@ -491,24 +421,19 @@ function isSelfServiceOperation(
   if (policy !== 'settings.self') {
     return false
   }
-
   return (
     method === SETTINGS_METHODS.SNAPSHOT ||
     method === SETTINGS_METHODS.UPDATE_PREFERENCES
   )
 }
-
 let catalogBootstrapCompleted = false
-
 let catalogBootstrapInFlight:
   Promise<void> | null = null
-
 async function ensureCatalogOwnerPermissions():
   Promise<void> {
   if (catalogBootstrapCompleted) {
     return
   }
-
   if (catalogBootstrapInFlight === null) {
     catalogBootstrapInFlight =
       (async (): Promise<void> => {
@@ -517,22 +442,17 @@ async function ensureCatalogOwnerPermissions():
         } = await import(
           '../catalog/catalog.permissions.bootstrap'
         )
-
         const completed =
           await bootstrapCatalogOwnerPermissions()
-
         if (!completed) {
           throw new Error(
             'CATALOG_OWNER_PROVISIONING_UNAVAILABLE'
           )
         }
-
         catalogBootstrapCompleted = true
       })()
   }
-
   const pending = catalogBootstrapInFlight
-
   try {
     await pending
   } finally {
@@ -541,7 +461,6 @@ async function ensureCatalogOwnerPermissions():
     }
   }
 }
-
 const authorizers: RpcAuthorizers = {
   verifySession: async (
     event,
@@ -553,18 +472,19 @@ const authorizers: RpcAuthorizers = {
         await authSessionService.requireAuthenticated(
           event.sender.id
         )
-
       if (
         method === WORKSPACE_METHODS.CONTEXT &&
         policy === WORKSPACE_METHODS.CONTEXT
       ) {
         await authorizeWorkspaceContext(context)
         await ensureCatalogOwnerPermissions()
+        await ensureFeatureOwnerPermissions(context.tenantId)
       } else if (
         isSelfServiceOperation(method, policy)
       ) {
         await authorizeWorkspaceContext(context)
       } else {
+        await ensureFeatureOwnerPermissions(context.tenantId, policy)
         await authorizePermission(
           context,
           policy,
@@ -574,12 +494,10 @@ const authorizers: RpcAuthorizers = {
           }
         )
       }
-
       const current =
         await authSessionService.requireAuthenticated(
           event.sender.id
         )
-
       if (
         current.sessionId !== context.sessionId ||
         current.userId !== context.userId ||
@@ -589,7 +507,6 @@ const authorizers: RpcAuthorizers = {
       ) {
         return null
       }
-
       return {
         kind: 'session',
         userId: current.userId,
@@ -602,5 +519,4 @@ const authorizers: RpcAuthorizers = {
     }
   }
 }
-
 export default authorizers

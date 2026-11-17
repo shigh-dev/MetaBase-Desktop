@@ -1,0 +1,435 @@
+// src/main/modules/pricing/pricing.lists.service.ts
+import { Prisma } from '../../../../generated/prisma/client'
+import { connectDatabase } from '../../database/client'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import type { RpcContext } from '../../platform/ipc/rpc-router'
+import {
+  isChangePriceListStatusRequest,
+  isCreatePriceListRequest,
+  isPriceListIdRequest,
+  isPriceListListRequest,
+  isUpdatePriceListRequest
+} from '../../../shared/contracts/pricing'
+import type {
+  ChangePriceListStatusRequest,
+  CreatePriceListRequest,
+  PriceListIdRequest,
+  PriceListListRequest,
+  PriceListListResult,
+  PriceListRecord,
+  PriceListStatus,
+  PriceListValues,
+  UpdatePriceListRequest
+} from '../../../shared/contracts/pricing'
+import { authorizePricingOperation, PRICING_PERMISSIONS } from './pricing.permissions'
+
+type Tx = Prisma.TransactionClient
+
+const detailInclude = {
+  _count: { select: { items: true } }
+} as const satisfies Prisma.PriceListInclude
+
+type ListRow = Prisma.PriceListGetPayload<{ include: typeof detailInclude }>
+
+function invalid(): never {
+  throw new RpcFault('INVALID_PAYLOAD')
+}
+
+function notFound(): never {
+  throw new RpcFault('INVALID_REQUEST')
+}
+
+function conflict(): never {
+  // The current RPC protocol has no domain-level VERSION_CONFLICT code.
+  // INVALID_REQUEST is used rather than leaking a raw Prisma exception.
+  throw new RpcFault('INVALID_REQUEST')
+}
+
+function textOrNull(value: string | null): string | null {
+  return value === null ? null : value.trim() || null
+}
+
+function asIso(value: Date | null): string | null {
+  return value ? value.toISOString() : null
+}
+
+function asDate(value: string | null): Date | null {
+  return value ? new Date(value) : null
+}
+
+function toRecord(row: ListRow): PriceListRecord {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    legalEntityId: row.legalEntityId,
+    currencyCode: row.currencyCode,
+    code: row.code,
+    name: row.name,
+    description: row.description,
+    type: row.type,
+    status: row.status,
+    customerGroupKey: row.customerGroupKey,
+    contractReference: row.contractReference,
+    isDefault: row.isDefault,
+    isSystemProtected: row.isSystemProtected,
+    taxIncluded: row.taxIncluded,
+    priority: row.priority,
+    unitPriceScale: row.unitPriceScale,
+    roundingMode: row.roundingMode,
+    effectiveFrom: asIso(row.effectiveFrom),
+    effectiveUntil: asIso(row.effectiveUntil),
+    activatedAt: asIso(row.activatedAt),
+    suspendedAt: asIso(row.suspendedAt),
+    expiredAt: asIso(row.expiredAt),
+    archivedAt: asIso(row.archivedAt),
+    itemCount: row._count.items,
+    version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
+  }
+}
+
+function normalized(values: PriceListValues): PriceListValues {
+  return {
+    ...values,
+    code: values.code.trim(),
+    name: values.name.trim(),
+    description: textOrNull(values.description),
+    customerGroupKey: textOrNull(values.customerGroupKey),
+    contractReference: textOrNull(values.contractReference)
+  }
+}
+
+function writeValues(values: PriceListValues) {
+  return {
+    code: values.code,
+    name: values.name,
+    description: values.description,
+    legalEntityId: values.legalEntityId,
+    currencyCode: values.currencyCode,
+    type: values.type,
+    customerGroupKey: values.customerGroupKey,
+    contractReference: values.contractReference,
+    isDefault: values.isDefault,
+    taxIncluded: values.taxIncluded,
+    priority: values.priority,
+    unitPriceScale: values.unitPriceScale,
+    roundingMode: values.roundingMode,
+    effectiveFrom: asDate(values.effectiveFrom),
+    effectiveUntil: asDate(values.effectiveUntil)
+  }
+}
+
+function overlaps(
+  firstStart: Date | null,
+  firstEnd: Date | null,
+  secondStart: Date | null,
+  secondEnd: Date | null
+): boolean {
+  const a = firstStart?.getTime() ?? -Infinity
+  const b = firstEnd?.getTime() ?? Infinity
+  const c = secondStart?.getTime() ?? -Infinity
+  const d = secondEnd?.getTime() ?? Infinity
+  return a < d && c < b
+}
+
+async function validateReferences(
+  tx: Tx, tenantId: string,
+  values: Pick<PriceListValues, 'currencyCode' | 'legalEntityId'>
+): Promise<void> {
+  const currency = await tx.currency.findUnique({
+    where: { code: values.currencyCode },
+    select: { status: true, minorUnits: true }
+  })
+  if (!currency || currency.status !== 'ACTIVE' || currency.minorUnits < 0) invalid()
+
+  if (values.legalEntityId !== null) {
+    const legalEntity = await tx.legalEntity.findFirst({
+      where: {
+        id: values.legalEntityId,
+        tenantId,
+        status: 'ACTIVE',
+        archivedAt: null
+      },
+      select: { id: true }
+    })
+    if (!legalEntity) invalid()
+  }
+}
+
+async function ensureAvailableDefault(
+  tx: Tx,
+  tenantId: string,
+  values: Pick<PriceListValues, 'isDefault' | 'legalEntityId' | 'currencyCode' | 'type'> & {
+    readonly effectiveFrom: string | Date | null
+    readonly effectiveUntil: string | Date | null
+  },
+  excludeId?: string
+): Promise<void> {
+  if (!values.isDefault) return
+
+  const others = await tx.priceList.findMany({
+    where: {
+      tenantId,
+      legalEntityId: values.legalEntityId,
+      currencyCode: values.currencyCode,
+      type: values.type,
+      isDefault: true,
+      status: 'ACTIVE',
+      ...(excludeId ? { id: { not: excludeId } } : {})
+    },
+    select: { effectiveFrom: true, effectiveUntil: true }
+  })
+
+  const from = values.effectiveFrom instanceof Date ? values.effectiveFrom : asDate(values.effectiveFrom)
+  const until = values.effectiveUntil instanceof Date ? values.effectiveUntil : asDate(values.effectiveUntil)
+  if (others.some((other) => overlaps(
+    from, until, other.effectiveFrom, other.effectiveUntil
+  ))) invalid()
+}
+
+function identityChanged(current: ListRow, next: PriceListValues): boolean {
+  return current.code !== next.code ||
+    current.legalEntityId !== next.legalEntityId ||
+    current.currencyCode !== next.currencyCode ||
+    current.type !== next.type ||
+    current.customerGroupKey !== next.customerGroupKey ||
+    current.contractReference !== next.contractReference ||
+    current.taxIncluded !== next.taxIncluded ||
+    current.unitPriceScale !== next.unitPriceScale ||
+    current.roundingMode !== next.roundingMode ||
+    asIso(current.effectiveFrom) !== next.effectiveFrom
+}
+
+function guardLivePeriod(status: PriceListStatus, until: string | null): void {
+  if (status === 'ACTIVE' && until !== null && Date.parse(until) <= Date.now()) {
+    invalid()
+  }
+}
+
+const ALLOWED: Record<PriceListStatus, readonly PriceListStatus[]> = {
+  DRAFT: ['ACTIVE', 'ARCHIVED'],
+  ACTIVE: ['SUSPENDED', 'EXPIRED'],
+  SUSPENDED: ['ACTIVE', 'EXPIRED', 'ARCHIVED'],
+  EXPIRED: ['ARCHIVED'],
+  ARCHIVED: []
+}
+
+function mapWriteFailure(error: unknown): never {
+  if (error instanceof RpcFault) throw error
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2002' || error.code === 'P2003') invalid()
+    if (error.code === 'P2025') notFound()
+    if (error.code === 'P2034') throw new RpcFault('BUSY')
+  }
+  throw error
+}
+
+export class PricingListsService {
+  async list(context: RpcContext, request: PriceListListRequest): Promise<PriceListListResult> {
+    if (!isPriceListListRequest(request)) invalid()
+    const actor = await authorizePricingOperation(context, PRICING_PERMISSIONS.VIEW)
+    const search = request.search?.trim() ?? ''
+
+    const where: Prisma.PriceListWhereInput = {
+      tenantId: actor.tenantId,
+      ...(request.status && request.status !== 'ALL' ? { status: request.status } : {}),
+      ...(request.type && request.type !== 'ALL' ? { type: request.type } : {}),
+      ...(request.currencyCode ? { currencyCode: request.currencyCode } : {}),
+      ...(request.legalEntityId !== undefined ? { legalEntityId: request.legalEntityId } : {}),
+      ...(search ? {
+        OR: [
+          { code: { contains: search } },
+          { name: { contains: search } },
+          { description: { contains: search } },
+          { customerGroupKey: { contains: search } },
+          { contractReference: { contains: search } }
+        ]
+      } : {})
+    }
+
+    const db = await connectDatabase()
+    const [items, total] = await Promise.all([
+      db.priceList.findMany({
+        where, include: detailInclude,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        skip: (request.page - 1) * request.pageSize,
+        take: request.pageSize
+      }),
+      db.priceList.count({ where })
+    ])
+    return { items: items.map(toRecord), total, page: request.page, pageSize: request.pageSize }
+  }
+
+  async get(context: RpcContext, request: PriceListIdRequest): Promise<PriceListRecord | null> {
+    if (!isPriceListIdRequest(request)) invalid()
+    const actor = await authorizePricingOperation(context, PRICING_PERMISSIONS.VIEW)
+    const db = await connectDatabase()
+    const record = await db.priceList.findFirst({
+      where: { id: request.priceListId, tenantId: actor.tenantId },
+      include: detailInclude
+    })
+    return record ? toRecord(record) : null
+  }
+
+  async create(context: RpcContext, request: CreatePriceListRequest): Promise<PriceListRecord> {
+    if (!isCreatePriceListRequest(request)) invalid()
+    const actor = await authorizePricingOperation(
+      context, PRICING_PERMISSIONS.LISTS_MANAGE, request.legalEntityId
+    )
+    const values = normalized(request)
+    const db = await connectDatabase()
+    try {
+      return await db.$transaction(async (tx: Tx) => {
+        await validateReferences(tx, actor.tenantId, values)
+        const record = await tx.priceList.create({
+          data: {
+            ...writeValues(values),
+            tenantId: actor.tenantId,
+            status: 'DRAFT',
+            createdById: actor.userId,
+            updatedById: actor.userId,
+            originDeviceId: actor.deviceId
+          },
+          include: detailInclude
+        })
+        return toRecord(record)
+      })
+    } catch (error: unknown) {
+      return mapWriteFailure(error)
+    }
+  }
+
+  async update(context: RpcContext, request: UpdatePriceListRequest): Promise<PriceListRecord> {
+    if (!isUpdatePriceListRequest(request)) invalid()
+    const principal = context.principal
+    if (principal.kind !== 'session') throw new RpcFault('ACCESS_DENIED')
+    const db = await connectDatabase()
+    const existing = await db.priceList.findFirst({
+      where: { id: request.priceListId, tenantId: principal.tenantId },
+      select: { legalEntityId: true, version: true }
+    })
+    if (!existing) notFound()
+
+    const actor = await authorizePricingOperation(
+      context, PRICING_PERMISSIONS.LISTS_MANAGE, existing.legalEntityId
+    )
+    if (existing.legalEntityId !== request.legalEntityId) {
+      await authorizePricingOperation(
+        context, PRICING_PERMISSIONS.LISTS_MANAGE, request.legalEntityId
+      )
+    }
+    const values = normalized(request)
+
+    try {
+      return await db.$transaction(async (tx: Tx) => {
+        const current = await tx.priceList.findFirst({
+          where: { id: request.priceListId, tenantId: actor.tenantId },
+          include: detailInclude
+        })
+        if (!current) notFound()
+        if (current.version !== request.version) conflict()
+        if (current.isSystemProtected || current.status === 'ARCHIVED' || current.status === 'EXPIRED') invalid()
+        if ((current.status !== 'DRAFT' || current._count.items > 0) &&
+            identityChanged(current, values)) invalid()
+        guardLivePeriod(current.status, values.effectiveUntil)
+        await validateReferences(tx, actor.tenantId, values)
+        if (current.status === 'ACTIVE') {
+          await ensureAvailableDefault(tx, actor.tenantId, values, current.id)
+        }
+
+        const result = await tx.priceList.updateMany({
+          where: { tenantId: actor.tenantId, id: current.id, version: current.version },
+          data: {
+            ...writeValues(values),
+            updatedById: actor.userId,
+            version: { increment: 1 }
+          }
+        })
+        if (result.count !== 1) conflict()
+
+        const updated = await tx.priceList.findFirst({
+          where: { tenantId: actor.tenantId, id: current.id },
+          include: detailInclude
+        })
+        if (!updated) notFound()
+        return toRecord(updated)
+      })
+    } catch (error: unknown) {
+      return mapWriteFailure(error)
+    }
+  }
+
+  async changeStatus(
+    context: RpcContext, request: ChangePriceListStatusRequest
+  ): Promise<PriceListRecord> {
+    if (!isChangePriceListStatusRequest(request)) invalid()
+    const principal = context.principal
+    if (principal.kind !== 'session') throw new RpcFault('ACCESS_DENIED')
+    const db = await connectDatabase()
+    const existing = await db.priceList.findFirst({
+      where: { id: request.priceListId, tenantId: principal.tenantId },
+      select: { legalEntityId: true }
+    })
+    if (!existing) notFound()
+
+    const actor = await authorizePricingOperation(
+      context, PRICING_PERMISSIONS.LISTS_MANAGE, existing.legalEntityId
+    )
+
+    try {
+      return await db.$transaction(async (tx: Tx) => {
+        const current = await tx.priceList.findFirst({
+          where: { id: request.priceListId, tenantId: actor.tenantId },
+          include: detailInclude
+        })
+        if (!current) notFound()
+        if (current.version !== request.version) conflict()
+        if (current.isSystemProtected ||
+            !ALLOWED[current.status].includes(request.status)) invalid()
+
+        const now = new Date()
+        if (request.status === 'ACTIVE') {
+          await validateReferences(tx, actor.tenantId, current)
+          guardLivePeriod('ACTIVE', asIso(current.effectiveUntil))
+          await ensureAvailableDefault(tx, actor.tenantId, current, current.id)
+        }
+        if (request.status === 'ARCHIVED') {
+          const openItems = await tx.priceListItem.count({
+            where: {
+              tenantId: actor.tenantId,
+              priceListId: current.id,
+              status: { not: 'ARCHIVED' }
+            }
+          })
+          if (openItems > 0) invalid()
+        }
+
+        const changed = await tx.priceList.updateMany({
+          where: { tenantId: actor.tenantId, id: current.id, version: current.version },
+          data: {
+            status: request.status,
+            statusReasonCode: textOrNull(request.reasonCode ?? null),
+            ...(request.status === 'ACTIVE' ? { activatedAt: now } : {}),
+            ...(request.status === 'SUSPENDED' ? { suspendedAt: now } : {}),
+            ...(request.status === 'EXPIRED' ? { expiredAt: now } : {}),
+            ...(request.status === 'ARCHIVED' ? { archivedAt: now } : {}),
+            updatedById: actor.userId,
+            version: { increment: 1 }
+          }
+        })
+        if (changed.count !== 1) conflict()
+        const updated = await tx.priceList.findFirst({
+          where: { tenantId: actor.tenantId, id: current.id },
+          include: detailInclude
+        })
+        if (!updated) notFound()
+        return toRecord(updated)
+      })
+    } catch (error: unknown) {
+      return mapWriteFailure(error)
+    }
+  }
+}
+
+export const pricingListsService = new PricingListsService()
