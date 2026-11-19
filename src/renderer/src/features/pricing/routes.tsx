@@ -1,3 +1,4 @@
+// src\renderer\src\features\pricing\routes.tsx
 import { defineRendererFeature } from '../../app/router'
 import { registerFeatureTranslations } from '../../i18n'
 import fa from '../../i18n/pricing/fa'

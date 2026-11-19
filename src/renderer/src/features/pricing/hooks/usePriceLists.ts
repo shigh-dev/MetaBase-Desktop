@@ -1,6 +1,4 @@
 // src/renderer/src/features/pricing/hooks/usePriceLists.ts
-// Typed PriceList RPC client; query and mutations remain tenant/session scoped.
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { PRICING_METHODS } from '../../../../../shared/contracts/pricing'
