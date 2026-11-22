@@ -1,0 +1,67 @@
+// src\renderer\src\features\sales\components\SalesOrdersWorkspace.tsx
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { SalesOrderSummary, SalesOrderRecord } from
+  '../../../../../shared/contracts/sales/sales-orders'
+import { salesUiButton, salesUiCard, useSalesOrderRecord } from
+  '../hooks/useSalesOrderResources'
+import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
+import SalesOrderListPanel from './SalesOrderListPanel'
+import SalesOrderDetailPanel from './SalesOrderDetailPanel'
+import SalesOrderDraftForm from './SalesOrderDraftForm'
+import SalesIntegrityPanel from './SalesIntegrityPanel'
+
+export interface SalesOrdersWorkspaceProps {
+  readonly identityKey: string
+  readonly scope: SalesBranchScope
+  readonly canView: boolean
+  readonly canManage: boolean
+  readonly canCheckStock: boolean
+  readonly canCheckIntegrity: boolean
+}
+
+export default function SalesOrdersWorkspace({identityKey, scope, canView, canManage,
+  canCheckStock, canCheckIntegrity}: SalesOrdersWorkspaceProps): React.JSX.Element {
+  const {t} = useTranslation('sales')
+  const [selected, setSelected] = useState<SalesOrderSummary | null>(null)
+  const [editor, setEditor] = useState<'create' | 'edit' | null>(null)
+  const [revision, setRevision] = useState(0)
+  const editResult = useSalesOrderRecord(identityKey, editor === 'edit' && selected?.status === 'DRAFT' ?
+    {...scope, orderId: selected.id} : null, revision)
+  const initial = editResult.record && editResult.record.version === selected?.version ?
+    editResult.record : null
+  const saved = (record: SalesOrderRecord): void => {
+    if (record.legalEntityId !== scope.legalEntityId || record.branchId !== scope.branchId) return
+    setSelected(record)
+    setEditor(null)
+    setRevision((v) => v + 1)
+  }
+  return <div className="grid gap-4 xl:grid-cols-[minmax(310px,1fr)_minmax(0,1.6fr)]">
+    <SalesOrderListPanel identityKey={identityKey} scope={scope} canView={canView}
+      canManage={canManage} selectedId={selected?.id ?? null} revision={revision}
+      onSelect={(item) => {setSelected(item); setEditor(null)}}
+      onCreate={() => {setSelected(null); setEditor('create')}}/>
+    <div className="space-y-4">
+      {editor === 'create' && <SalesOrderDraftForm key={`${identityKey}:new`} identityKey={identityKey}
+        scope={scope} initial={null} canManage={canManage} onSaved={saved}
+        onCancel={() => setEditor(null)}/>}
+      {editor === 'edit' && (!initial ? <section className={salesUiCard}>
+        <p className="text-sm">{t('messages.staleRecord', {defaultValue: 'Order details changed. Refresh to continue.'})}</p>
+        <button className={salesUiButton} onClick={() => setEditor(null)} type="button">{t('actions.close')}</button>
+      </section> : <SalesOrderDraftForm key={`${identityKey}:${initial.id}:${initial.version}`}
+        identityKey={identityKey} scope={scope} initial={initial} canManage={canManage}
+        onSaved={saved} onCancel={() => setEditor(null)}/>)}
+      {!editor && selected && <>
+        <SalesOrderDetailPanel key={`${identityKey}:${selected.id}:${selected.version}`} identityKey={identityKey}
+          scope={scope} summary={selected} canManage={canManage} canInspectStock={canCheckStock}
+          revision={revision} onEdit={() => setEditor('edit')}
+          onUpdated={() => {setSelected(null); setRevision((v) => v + 1)}}/>
+        {canCheckIntegrity && <SalesIntegrityPanel key={`${identityKey}:${selected.id}:integrity`}
+          identityKey={identityKey} scope={scope} orderId={selected.id} canInspect={canCheckIntegrity}/>}
+      </>}
+      {!editor && !selected && <section className={salesUiCard}>
+        <p className="text-sm text-content-secondary">{t('messages.chooseOrder', {
+          defaultValue: 'Select an order or create a new draft.'})}</p></section>}
+    </div>
+  </div>
+}
