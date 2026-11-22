@@ -1,0 +1,98 @@
+// src\renderer\src\features\purchase-returns\components\PurchaseReturnLifecyclePanel.tsx
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { isPurchaseReturnLifecycleRequest } from
+  '../../../../../shared/contracts/purchase-return-lifecycle-requests'
+import type { PurchaseReturnLifecycleAction, PurchaseReturnLifecycleRequest } from
+  '../../../../../shared/contracts/purchase-return-lifecycle-requests'
+import type { PurchaseReturnRecord } from '../../../../../shared/contracts/purchase-returns'
+import { purchaseReturnApi, usePurchaseReturnMutation, purchaseReturnUiButton,
+  purchaseReturnUiCard, purchaseReturnUiControl } from '../hooks/usePurchaseReturnResources'
+import type { PurchaseReturnScope } from '../hooks/usePurchaseReturnResources'
+import PurchaseReturnWorkflowFeedback from './PurchaseReturnWorkflowFeedback'
+
+export interface PurchaseReturnLifecyclePanelProps {
+  readonly scope: PurchaseReturnScope
+  readonly record: PurchaseReturnRecord
+  readonly canManage: boolean
+  readonly canApprove: boolean
+  readonly canPost: boolean
+  readonly onUpdated: () => void
+}
+
+export default function PurchaseReturnLifecyclePanel({ scope, record, canManage,
+  canApprove, canPost, onUpdated }: PurchaseReturnLifecyclePanelProps): React.JSX.Element {
+  const { t } = useTranslation('purchaseReturns')
+  const [reasonCode, setReasonCode] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [validationError, setValidationError] = useState<string | null>(null)
+  const mutation = usePurchaseReturnMutation()
+  const sameScope = record.legalEntityId === scope.legalEntityId && record.branchId === scope.branchId
+  const actions: readonly { readonly value: PurchaseReturnLifecycleAction; readonly enabled: boolean }[] = [
+    { value: 'SUBMIT', enabled: canManage && record.status === 'DRAFT' },
+    { value: 'APPLY_APPROVAL', enabled: canApprove && record.status === 'PENDING_APPROVAL' },
+    { value: 'CANCEL_DRAFT', enabled: canManage && record.status === 'DRAFT' }
+  ]
+  const submit = async (action: PurchaseReturnLifecycleAction): Promise<void> => {
+    if (!sameScope || mutation.saving || (action === 'APPLY_APPROVAL' ? !canApprove : !canManage)) return
+    const request: PurchaseReturnLifecycleRequest = { ...scope, returnId: record.id,
+      version: record.version, action,
+      ...(action === 'CANCEL_DRAFT' ? { reasonCode: reasonCode.trim().toUpperCase() } : {}) }
+    if (!isPurchaseReturnLifecycleRequest(request)) { setValidationError('errors.invalidForm'); return }
+    setValidationError(null)
+    try {
+      const result = await mutation.execute(() => purchaseReturnApi.transition(request))
+      if (result.id !== record.id || result.legalEntityId !== scope.legalEntityId ||
+        result.branchId !== scope.branchId || result.version !== record.version + 1) {
+        setValidationError('errors.invalidResponse')
+        return
+      }
+      setReasonCode('')
+      onUpdated()
+    } catch { return }
+  }
+  const post = async (): Promise<void> => {
+    if (!canPost || !confirmed || !sameScope || record.status !== 'APPROVED' || mutation.saving) return
+    setValidationError(null)
+    try {
+      const result = await mutation.execute(() => purchaseReturnApi.post({
+        ...scope, returnId: record.id, version: record.version
+      }))
+      if (result.returnId !== record.id || result.status !== 'POSTED' ||
+        result.version !== record.version + 1 ||
+        result.postedLineCount !== record.expectedLineCount) {
+        setValidationError('errors.invalidResponse')
+        return
+      }
+      setConfirmed(false)
+      onUpdated()
+    } catch { return }
+  }
+  return <section className={`${purchaseReturnUiCard} space-y-3`}>
+    <h3 className="font-semibold">{t('sections.lifecycle', { defaultValue: 'Return workflow' })}</h3>
+    <p className="text-xs text-content-secondary">{t('messages.approvalRequired', {
+      defaultValue: 'Approval and stock posting require verified server-side permissions and an applied online approval.'
+    })}</p>
+    {canManage && record.status === 'DRAFT' && <label className="block max-w-sm text-sm">
+      {t('fields.cancellationReason', { defaultValue: 'Cancellation reason code' })}
+      <input className={purchaseReturnUiControl} dir="ltr" maxLength={64} value={reasonCode}
+        onChange={(event) => setReasonCode(event.target.value.toUpperCase())}/></label>}
+    <div className="flex flex-wrap gap-2">{actions.filter((item) => item.enabled).map((item) =>
+      <button key={item.value} type="button" className={purchaseReturnUiButton}
+        disabled={mutation.saving || !sameScope || item.value === 'CANCEL_DRAFT' && !reasonCode.trim()}
+        onClick={() => void submit(item.value)}>
+        {t(`actions.${item.value}`, { defaultValue: item.value.replaceAll('_', ' ') })}
+      </button>)}</div>
+    {canPost && record.status === 'APPROVED' && <div className="space-y-2">
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed}
+        onChange={(event) => setConfirmed(event.target.checked)}/>
+        {t('messages.confirmStockIssue', {
+          defaultValue: 'I confirm that this operation issues returned goods from stock.'
+        })}</label>
+      <button type="button" className={purchaseReturnUiButton}
+        disabled={!confirmed || mutation.saving || !sameScope} onClick={() => void post()}>
+        {t('actions.post', { defaultValue: 'Post stock issue' })}</button>
+    </div>}
+    <PurchaseReturnWorkflowFeedback saving={mutation.saving} error={validationError ?? mutation.error}/>
+  </section>
+}

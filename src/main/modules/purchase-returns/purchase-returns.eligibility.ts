@@ -1,0 +1,250 @@
+// src\main\modules\purchase-returns\purchase-returns.eligibility.ts
+import type { Prisma } from '../../../../generated/prisma/client'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import { isPurchaseCurrency, convertInventoryQuantityExact } from
+  '../../../shared/contracts/purchasing-validation'
+import type { PurchaseReturnLineDraft } from '../../../shared/contracts/purchase-returns'
+import { exactReturnBaseQuantity, exactReturnAmountMinor,
+  availableReturnQuantity } from '../../../shared/contracts/purchase-return-calculations'
+import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
+import type { ResolvedPurchaseReturnLine } from './purchase-returns.policies'
+import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from
+  '../purchasing/purchasing.orders.eligibility'
+import { invoiceCurrencyTotals } from '../purchasing/purchasing.invoices.data'
+
+type Tx = Prisma.TransactionClient
+type Invoice = Prisma.PurchaseInvoiceGetPayload<{ include: { lines: true } }>
+type InvoiceLine = Invoice['lines'][number]
+
+export interface EligiblePurchaseReturnSource {
+  readonly invoice: Invoice
+  readonly supplierName: string
+}
+
+export async function verifyPurchaseReturnSource(
+  tx: Tx, actor: PurchaseReturnActor, legalEntityId: string,
+  branchId: string, invoiceId: string, sensitiveRead: boolean
+): Promise<EligiblePurchaseReturnSource> {
+  await verifyPurchaseOrderScope(tx, actor, legalEntityId, branchId)
+  const invoice = await tx.purchaseInvoice.findFirst({ where: {
+    tenantId: actor.tenantId, legalEntityId, branchId, id: invoiceId
+  }, include: { lines: true } })
+  if (!invoice || invoice.status !== 'POSTED' || !invoice.postedAt ||
+    !invoice.postedById || invoice.voidedAt || invoice.cancelledAt ||
+    invoice.source !== 'GOODS_RECEIPT' || !invoice.purchaseOrderId ||
+    !invoice.supplierPartyId || !invoice.requiresApproval ||
+    !invoice.approvedAt || !invoice.approvedById || !invoice.approvalReference ||
+    invoice.approvedAt > invoice.postedAt || invoice.postedAt > new Date() ||
+    invoice.expectedLineCount !== invoice.lines.length ||
+    invoice.lines.length < 1 || invoice.lines.length > 100 ||
+    invoice.postedLineCount !== invoice.lines.length ||
+    invoice.lines.some((line) => line.status !== 'POSTED' || !line.postedAt ||
+      line.purchaseInvoiceId !== invoice.id ||
+      line.tenantId !== actor.tenantId || line.legalEntityId !== legalEntityId ||
+      line.branchId !== branchId ||
+      line.discountMinor !== 0n || line.taxMinor !== 0n || line.isTaxIncluded ||
+      line.grossAmountMinor !== line.lineTotalMinor)) {
+    throw new RpcFault('INVALID_REQUEST')
+  }
+  const applied = await tx.approvalRequest.findMany({ where: {
+    tenantId: actor.tenantId, legalEntityId, branchId,
+    resourceLegalEntityId: legalEntityId, resourceBranchId: branchId,
+    resourceType: 'PURCHASE_INVOICE', resourceId: invoice.id,
+    status: 'APPLIED', category: 'PURCHASE', source: 'WORKFLOW',
+    executionMode: 'ONLINE_REQUIRED', requiresOnlineVerification: true,
+    requiresSeparationOfDuties: true, allowRequesterApproval: false,
+    requiresFreshResourceVersion: true, requiresRevalidationBeforeApply: true
+  }, take: 2 })
+  if (applied.length !== 1 || !applied[0].policyKey ||
+    applied[0].policyVersion < 1 || !applied[0].approvedAt ||
+    !applied[0].appliedAt || !applied[0].requestedByMembershipId ||
+    applied[0].totalStepCount < 1 || applied[0].minimumApproverCount < 1 ||
+    applied[0].verifiedApprovalCount < applied[0].minimumApproverCount ||
+    applied[0].verifiedRejectionCount !== 0 ||
+    applied[0].resultDocumentType !== 'PURCHASE_INVOICE' ||
+    applied[0].resultDocumentId !== invoice.id ||
+    applied[0].approvedAt > invoice.approvedAt ||
+    applied[0].appliedAt > invoice.postedAt ||
+    (applied[0].finalApprovalReference ?? applied[0].requestKey) !==
+      invoice.approvalReference) throw new RpcFault('ACCESS_DENIED')
+  const [steps, decisions] = await Promise.all([
+    tx.approvalStep.findMany({ where: {
+      tenantId: actor.tenantId, approvalRequestId: applied[0].id
+    }, select: { status: true, requireDistinctApprovers: true,
+      requireOnlineDecision: true, allowSelfApproval: true } }),
+    tx.approvalDecision.findMany({ where: {
+      tenantId: actor.tenantId, approvalRequestId: applied[0].id
+    }, select: { type: true, origin: true, verificationStatus: true,
+      decidedByMembershipId: true, decidedByUserId: true,
+      revokesDecisionId: true } })
+  ])
+  if (steps.length !== applied[0].totalStepCount ||
+    steps.some((step) => step.status !== 'APPROVED' ||
+      !step.requireDistinctApprovers || !step.requireOnlineDecision || step.allowSelfApproval) ||
+    decisions.length !== applied[0].verifiedApprovalCount ||
+    decisions.some((decision) => decision.type !== 'APPROVE' ||
+      decision.origin !== 'INTERACTIVE' || decision.verificationStatus !== 'VERIFIED' ||
+      decision.revokesDecisionId !== null || !decision.decidedByMembershipId ||
+      !decision.decidedByUserId ||
+      decision.decidedByMembershipId === applied[0].requestedByMembershipId ||
+      decision.decidedByUserId === invoice.createdById) ||
+    new Set(decisions.map((decision) => decision.decidedByMembershipId)).size !==
+      decisions.length) throw new RpcFault('ACCESS_DENIED')
+  await verifyPurchaseSupplier(tx, actor, invoice.supplierPartyId, sensitiveRead)
+  const supplier = await tx.party.findFirst({ where: {
+    tenantId: actor.tenantId, id: invoice.supplierPartyId,
+    status: 'ACTIVE', mergedIntoPartyId: null
+  }, select: { displayName: true } })
+  if (!supplier || !supplier.displayName.trim()) throw new RpcFault('INVALID_REQUEST')
+  const totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)
+  const sums = new Map<'AFN' | 'USD', bigint>()
+  for (const line of invoice.lines) {
+    if (!isPurchaseCurrency(line.currencyCode) || line.grossAmountMinor < 0n) {
+      throw new RpcFault('INVALID_REQUEST')
+    }
+    sums.set(line.currencyCode, (sums.get(line.currencyCode) ?? 0n) + line.grossAmountMinor)
+  }
+  if (sums.size !== totals.length || totals.some((row) =>
+    sums.get(row.currencyCode)?.toString() !== row.totalMinor)) {
+    throw new RpcFault('INVALID_REQUEST')
+  }
+  return { invoice, supplierName: supplier.displayName }
+}
+
+async function ensureReturnInvoiceLine(
+  tx: Tx, actor: PurchaseReturnActor, invoice: Invoice,
+  source: InvoiceLine, input: PurchaseReturnLineDraft,
+  excludeReturnId: string | null
+): Promise<ResolvedPurchaseReturnLine> {
+  if (source.purchaseInvoiceId !== invoice.id || !source.warehouseId ||
+    !source.goodsReceiptId || !source.goodsReceiptLineId ||
+    !source.isStockItem || source.status !== 'POSTED' || !source.postedAt ||
+    !source.productId || !source.productVariantId || !source.unitId ||
+    !source.unitOwnerKey || !isPurchaseCurrency(source.currencyCode) ||
+    source.invoicedQuantityScaled <= 0n || source.invoicedBaseQuantityScaled <= 0n ||
+    source.receivedQuantityScaled < source.invoicedQuantityScaled ||
+    source.unitPriceScaled < 0n || source.taxMinor !== 0n ||
+    source.discountMinor !== 0n || source.isTaxIncluded ||
+    source.lotNumberSnapshot !== null || source.serialNumberSnapshot !== null ||
+    source.expiryDateSnapshot !== null) throw new RpcFault('INVALID_REQUEST')
+  const [currency, product, warehouse, receiptLine, existing] = await Promise.all([
+    tx.currency.findFirst({ where: { code: source.currencyCode, status: 'ACTIVE' },
+      select: { minorUnits: true } }),
+    tx.product.findFirst({ where: { tenantId: actor.tenantId, id: source.productId },
+      select: { trackInventory: true, trackLots: true, trackSerialNumbers: true,
+        requiresExpiryDate: true } }),
+    tx.warehouse.findFirst({ where: { tenantId: actor.tenantId,
+      legalEntityId: invoice.legalEntityId, branchId: invoice.branchId,
+      id: source.warehouseId, status: 'ACTIVE', archivedAt: null,
+      allowShipping: true, isVirtualWarehouse: false,
+      isQuarantineWarehouse: false, requireLocationTracking: false,
+      requireBinTracking: false }, select: { id: true } }),
+    tx.goodsReceiptLine.findFirst({ where: {
+      tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
+      branchId: invoice.branchId, goodsReceiptId: source.goodsReceiptId,
+      id: source.goodsReceiptLineId, warehouseId: source.warehouseId,
+      productId: source.productId, productVariantId: source.productVariantId,
+      unitId: source.unitId, status: 'POSTED'
+    }, select: { acceptedQuantityScaled: true, acceptedBaseQuantityScaled: true } }),
+    tx.purchaseReturnLine.findMany({ where: {
+      tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
+      branchId: invoice.branchId, originalPurchaseInvoiceId: invoice.id,
+      originalPurchaseInvoiceLineId: source.id,
+      ...(excludeReturnId ? { purchaseReturnId: { not: excludeReturnId } } : {}),
+      purchaseReturn: { is: { status: { notIn: ['CANCELLED'] } } }
+    }, select: { returnedQuantityScaled: true, returnedBaseQuantityScaled: true,
+      quantityScale: true, baseQuantityScale: true,
+      conversionNumerator: true, conversionDenominator: true } })
+  ])
+  if (!currency || !product || !warehouse || !receiptLine ||
+    !product.trackInventory || product.trackLots || product.trackSerialNumbers ||
+    product.requiresExpiryDate || currency.minorUnits < 0 || currency.minorUnits > 6 ||
+    source.invoicedQuantityScaled > receiptLine.acceptedQuantityScaled ||
+    source.invoicedBaseQuantityScaled > receiptLine.acceptedBaseQuantityScaled) {
+    throw new RpcFault('INVALID_REQUEST')
+  }
+  const conversionInput = {
+    quantityScaled: source.invoicedQuantityScaled.toString(),
+    quantityScale: source.quantityScale,
+    baseQuantityScale: source.baseQuantityScale,
+    numerator: source.conversionNumerator.toString(),
+    denominator: source.conversionDenominator.toString()
+  }
+  if (convertInventoryQuantityExact(conversionInput) !==
+    source.invoicedBaseQuantityScaled.toString()) throw new RpcFault('INVALID_REQUEST')
+  const fullAmount = exactReturnAmountMinor({
+    quantityScaled: source.invoicedQuantityScaled.toString(),
+    quantityScale: source.quantityScale,
+    unitPriceScaled: source.unitPriceScaled.toString(),
+    unitPriceScale: source.unitPriceScale, minorUnits: currency.minorUnits
+  })
+  if (fullAmount === null || fullAmount !== source.grossAmountMinor ||
+    source.taxableAmountMinor !== fullAmount) throw new RpcFault('INVALID_REQUEST')
+  if (existing.some((row) => row.quantityScale !== source.quantityScale ||
+    row.baseQuantityScale !== source.baseQuantityScale ||
+    row.conversionNumerator !== source.conversionNumerator ||
+    row.conversionDenominator !== source.conversionDenominator ||
+    convertInventoryQuantityExact({
+      quantityScaled: row.returnedQuantityScaled.toString(),
+      quantityScale: row.quantityScale, baseQuantityScale: row.baseQuantityScale,
+      numerator: row.conversionNumerator.toString(),
+      denominator: row.conversionDenominator.toString()
+    }) !== row.returnedBaseQuantityScaled.toString())) {
+    throw new RpcFault('CONFLICT')
+  }
+  const available = availableReturnQuantity({
+    invoicedQuantityScaled: source.invoicedQuantityScaled,
+    alreadyReturnedScaled: existing.map((row) => row.returnedQuantityScaled)
+  })
+  const requested = BigInt(input.returnedQuantityScaled)
+  if (available === null || requested > available) throw new RpcFault('CONFLICT')
+  const base = exactReturnBaseQuantity({
+    returnedQuantityScaled: input.returnedQuantityScaled,
+    quantityScale: source.quantityScale,
+    baseQuantityScale: source.baseQuantityScale,
+    conversionNumerator: source.conversionNumerator.toString(),
+    conversionDenominator: source.conversionDenominator.toString()
+  })
+  const amount = exactReturnAmountMinor({
+    quantityScaled: input.returnedQuantityScaled, quantityScale: source.quantityScale,
+    unitPriceScaled: source.unitPriceScaled.toString(),
+    unitPriceScale: source.unitPriceScale, minorUnits: currency.minorUnits
+  })
+  if (base === null || amount === null) throw new RpcFault('INVALID_REQUEST')
+  const usedBase = existing.reduce((sum, row) => sum + row.returnedBaseQuantityScaled, 0n)
+  if (base + usedBase > source.invoicedBaseQuantityScaled) throw new RpcFault('CONFLICT')
+  return {
+    originalPurchaseInvoiceLineId: source.id, lineKey: input.lineKey,
+    reason: input.reason, disposition: input.disposition,
+    returnedQuantityScaled: requested, returnedBaseQuantityScaled: base,
+    grossAmountMinor: amount, currencyCode: source.currencyCode,
+    warehouseId: source.warehouseId, quantityScale: source.quantityScale,
+    baseQuantityScale: source.baseQuantityScale,
+    conversionNumerator: source.conversionNumerator,
+    conversionDenominator: source.conversionDenominator,
+    unitPriceScaled: source.unitPriceScaled, unitPriceScale: source.unitPriceScale,
+    unitId: source.unitId, unitOwnerKey: source.unitOwnerKey,
+    productId: source.productId, productVariantId: source.productVariantId,
+    productCodeSnapshot: source.productCodeSnapshot,
+    productNameSnapshot: source.productNameSnapshot,
+    variantKeySnapshot: source.variantKeySnapshot,
+    variantNameSnapshot: source.variantNameSnapshot,
+    unitCodeSnapshot: source.unitCodeSnapshot,
+    unitNameSnapshot: source.unitNameSnapshot
+  }
+}
+
+export async function resolvePurchaseReturnDraftLines(
+  tx: Tx, actor: PurchaseReturnActor, invoice: Invoice,
+  inputs: readonly PurchaseReturnLineDraft[], excludeReturnId: string | null
+): Promise<readonly ResolvedPurchaseReturnLine[]> {
+  const sourceMap = new Map(invoice.lines.map((line) => [line.id, line]))
+  const resolved: ResolvedPurchaseReturnLine[] = []
+  for (const input of inputs) {
+    const source = sourceMap.get(input.originalPurchaseInvoiceLineId)
+    if (!source) throw new RpcFault('INVALID_REQUEST')
+    resolved.push(await ensureReturnInvoiceLine(tx, actor, invoice, source, input,
+      excludeReturnId))
+  }
+  return resolved
+}
