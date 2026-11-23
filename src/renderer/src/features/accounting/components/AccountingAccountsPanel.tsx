@@ -1,0 +1,105 @@
+// src\renderer\src\features\accounting\components\AccountingAccountsPanel.tsx
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ACCOUNTING_TYPES, ACCOUNTING_BALANCES } from
+  '../../../../../shared/contracts/accounting/accounting-common'
+import type { AccountingAccountType, AccountingBalance } from
+  '../../../../../shared/contracts/accounting/accounting-common'
+import { ACCOUNTING_ACCOUNT_METHODS } from
+  '../../../../../shared/contracts/accounting/ledger-accounts'
+import type { LedgerAccountRecord, LedgerAccountListResult } from
+  '../../../../../shared/contracts/accounting/ledger-accounts'
+import { ACCOUNTING_ACCOUNT_LIFECYCLE_METHODS } from
+  '../../../../../shared/contracts/accounting/ledger-account-lifecycle'
+import type { AccountingPanelProps } from '../AccountingWorkspace'
+
+const control = 'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
+const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const invoke = <T,>(method: string, input: unknown): Promise<T> =>
+  window.api.rpc.invoke<T>(method, input)
+
+export default function AccountingAccountsPanel({ scope, permitted, revision, refresh }:
+  AccountingPanelProps): React.JSX.Element {
+  const { t } = useTranslation('accounting')
+  const canView = permitted('accounting.accounts.view')
+  const canManage = permitted('accounting.accounts.manage')
+  const [items, setItems] = useState<readonly LedgerAccountRecord[]>([])
+  const [code, setCode] = useState('')
+  const [name, setName] = useState('')
+  const [type, setType] = useState<AccountingAccountType>('ASSET')
+  const [normalBalance, setNormalBalance] = useState<AccountingBalance>('DEBIT')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    setItems([]); setError(null)
+    if (!canView) return
+    let active = true
+    void invoke<LedgerAccountListResult>(ACCOUNTING_ACCOUNT_METHODS.LIST,
+      { legalEntityId: scope.legalEntityId, page: 1, pageSize: 100 })
+      .then(result => { if (active) setItems(result.items) })
+      .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'RPC_ERROR') })
+    return () => { active = false }
+  }, [scope.legalEntityId, canView, revision])
+  async function create(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (busy || !canManage) return
+    setBusy(true); setError(null)
+    try {
+      const result = await invoke<LedgerAccountRecord>(ACCOUNTING_ACCOUNT_METHODS.CREATE_DRAFT, {
+        legalEntityId: scope.legalEntityId, code: code.trim().toUpperCase(),
+        name: name.trim(), type, normalBalance, currencyPolicy: 'BASE_ONLY', isPostable: true
+      })
+      if (result.status !== 'DRAFT') throw new Error('INVALID_RESPONSE')
+      setCode(''); setName(''); refresh()
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
+    finally { setBusy(false) }
+  }
+  async function transition(item: LedgerAccountRecord): Promise<void> {
+    if (busy || !canManage || !['DRAFT','ACTIVE'].includes(item.status)) return
+    setBusy(true); setError(null)
+    try {
+      const activating = item.status === 'DRAFT'
+      const result = await invoke<{ readonly status: string; readonly id: string }>(
+        activating ? ACCOUNTING_ACCOUNT_LIFECYCLE_METHODS.ACTIVATE :
+          ACCOUNTING_ACCOUNT_LIFECYCLE_METHODS.DEACTIVATE,
+        { legalEntityId: scope.legalEntityId, accountId: item.id, expectedVersion: item.version })
+      if (result.id !== item.id || result.status !== (activating ? 'ACTIVE' : 'INACTIVE'))
+        throw new Error('INVALID_RESPONSE')
+      refresh()
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
+    finally { setBusy(false) }
+  }
+  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+    <h2 className="font-semibold">{t('accounts')}</h2>
+    {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+    {!canView ? <p>{t('permission')}</p> : <ul className="space-y-2 text-sm">
+      {items.map(item => <li key={item.id} className="rounded-xl border border-line p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span><strong>{item.code}</strong> · {item.name} · {item.status}</span>
+          {canManage && (item.status === 'DRAFT' || item.status === 'ACTIVE') &&
+            <button className={button} type="button" disabled={busy}
+              onClick={() => void transition(item)}>{t(item.status === 'DRAFT' ? 'activate' : 'deactivate')}</button>}
+        </div>
+        <p className="text-xs text-content-secondary">{item.type} · {item.normalBalance} · {item.currencyPolicy}</p>
+      </li>)}
+      {items.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
+    </ul>}
+    {canManage && <form className="grid gap-2" onSubmit={event => void create(event)}>
+      <h3 className="font-medium">{t('newDraftAccount')}</h3>
+      <label>{t('code')}<input className={control} required value={code}
+        onChange={event => setCode(event.target.value)}/></label>
+      <label>{t('name')}<input className={control} required value={name}
+        onChange={event => setName(event.target.value)}/></label>
+      <label>{t('accountType')}<select className={control} value={type}
+        onChange={event => setType(event.target.value as AccountingAccountType)}>
+        {ACCOUNTING_TYPES.map(value => <option key={value} value={value}>{value}</option>)}
+      </select></label>
+      <label>{t('normalBalance')}<select className={control} value={normalBalance}
+        onChange={event => setNormalBalance(event.target.value as AccountingBalance)}>
+        {ACCOUNTING_BALANCES.map(value => <option key={value} value={value}>{value}</option>)}
+      </select></label>
+      <p className="text-xs text-content-secondary">{t('baseCurrencyOnly')}</p>
+      <button className={button} disabled={busy} type="submit">{t('createDraft')}</button>
+    </form>}
+  </section>
+}
