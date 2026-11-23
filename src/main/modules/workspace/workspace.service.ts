@@ -1,5 +1,4 @@
-
- // src/main/modules/workspace/workspace.service.ts
+// src\main\modules\workspace\workspace.service.ts
 
  import { connectDatabase } from '../../database/client'
  import {
@@ -15,6 +14,9 @@
  import {
    requireActiveLicense
  } from '../license/license.service'
+ import {
+   isFeatureModuleLicensed
+ } from '../../platform/authorization/feature.authorization'
 
  import type {
    WorkspaceBranch,
@@ -24,15 +26,6 @@
    WorkspaceRole,
    WorkspaceScope
  } from '../../../shared/contracts/workspace'
-
- const CORE_MODULES = new Set([
-   'organization',
-   'branches',
-   'users',
-   'roles',
-   'settings',
-   'license'
- ])
 
  const SCOPE_LEVEL = {
    BRANCH: 1,
@@ -46,16 +39,14 @@
  }
 
  interface EligiblePermission {
+   code: string
    module: string
    status: string
-   canUseOffline: boolean
-   requiresOnlineApproval: boolean
-   requiresFreshAuthentication: boolean
    deprecatedAt: Date | null
    disabledAt: Date | null
  }
 
- function isPermissionAvailable(
+ function isWorkspacePermissionVisible(
    permission: EligiblePermission,
    features: readonly string[]
  ): boolean {
@@ -63,12 +54,10 @@
      permission.status === 'ACTIVE' &&
      permission.deprecatedAt === null &&
      permission.disabledAt === null &&
-     permission.canUseOffline &&
-     !permission.requiresOnlineApproval &&
-     !permission.requiresFreshAuthentication &&
-     (
-       CORE_MODULES.has(permission.module) ||
-       features.includes(permission.module)
+     isFeatureModuleLicensed(
+       permission.module,
+       permission.code,
+       features
      )
    )
  }
@@ -281,7 +270,7 @@
 
        const hasPermission = role.rolePermissions.some(
          (entry) =>
-           isPermissionAvailable(
+           isWorkspacePermissionVisible(
              entry.permission,
              license.features
            )
@@ -428,7 +417,7 @@
          const permission = entry.permission
 
          if (
-           !isPermissionAvailable(
+           !isWorkspacePermissionVisible(
              permission,
              license.features
            )

@@ -18,7 +18,6 @@ import {
   LockKeyhole,
   Monitor,
   Moon,
-  ShieldCheck,
   Sun
 } from 'lucide-react'
 

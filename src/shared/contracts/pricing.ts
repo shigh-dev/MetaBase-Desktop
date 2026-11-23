@@ -6,9 +6,7 @@ import {
   isMoneyRecord,
   isMoneyRoundingMode,
   isMoneyScale,
-  isNonNegativeScaledIntegerString,
-  isScaledIntegerString
-} from './money'
+  isNonNegativeScaledIntegerString} from './money'
 import type { MoneyRoundingMode } from './money'
 
 export const PRICING_METHODS = {
@@ -308,9 +306,6 @@ function optional<T>(
 }
 function nullableId(value: unknown): value is string | null {
   return value === null || id(value)
-}
-function nullableCurrency(value: unknown): value is string | null {
-  return value === null || isCurrencyCode(value)
 }
 function date(value: unknown): value is string {
   return typeof value === 'string' &&

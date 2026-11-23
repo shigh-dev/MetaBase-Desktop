@@ -1,3 +1,4 @@
+// src\shared\contracts\inventory-transfers.ts
 import {
   hasOnlyInventoryKeys, isInventoryCode, isInventoryInteger, isInventoryOneOf,
   isInventoryOptional, isInventoryPage, isInventoryPositiveInt64, isInventoryRecord,
@@ -17,7 +18,7 @@ export type InventoryTransferType = (typeof INVENTORY_TRANSFER_TYPES)[number]
 export const INVENTORY_TRANSFER_METHODS = {
   LIST: 'inventory.transfers.list', GET: 'inventory.transfers.get',
   LINES: 'inventory.transfers.lines', CREATE: 'inventory.transfers.create',
-  ADD_LINE: 'inventory.transfers.addLine', SUBMIT: 'inventory.transfers.submit',
+  ADD_LINE: 'inventory.transfers.add-line', SUBMIT: 'inventory.transfers.submit',
   APPROVE: 'inventory.transfers.approve', SHIP: 'inventory.transfers.ship',
   RECEIVE: 'inventory.transfers.receive'
 } as const

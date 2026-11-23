@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router'
 import {
   ArrowLeft, ArrowRight, Building2, Check, Eye, EyeOff,
   KeyRound, Languages, LockKeyhole, Monitor, Moon,
-  ShieldCheck, Sun, UserRound, AlertCircle
+  Sun, UserRound, AlertCircle
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {

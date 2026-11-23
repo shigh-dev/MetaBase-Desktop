@@ -7,7 +7,7 @@ import type { AccountingAccountType, AccountingBalance, AccountingCurrencyPolicy
   AccountingAccountStatus, AccountingPage, AccountingPageResult, AccountingScope } from './accounting-common'
 export const ACCOUNTING_ACCOUNT_METHODS = {
   LIST: 'accounting.accounts.list', GET: 'accounting.accounts.get',
-  CREATE_DRAFT: 'accounting.accounts.createDraft'
+  CREATE_DRAFT: 'accounting.accounts.create-draft'
 } as const
 export interface LedgerAccountListRequest extends AccountingPage {
   readonly status?: AccountingAccountStatus

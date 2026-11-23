@@ -24,7 +24,8 @@ build/
 *.sqlite3-*
 
 # Logs
-*.log*
+*.log
+*.log.*
 .eslintcache
 
 # Tests and caches

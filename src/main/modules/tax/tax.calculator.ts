@@ -1,5 +1,4 @@
-export const FILE_PATH = 'src/main/modules/tax/tax.calculator.ts' as const
-
+// src\main\modules\tax\tax.calculator.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -62,7 +61,7 @@ export class TaxCalculator {
     const actor = await authorizeTaxOperation(context, TAX_PERMISSIONS.CALCULATE)
     const db = await connectDatabase()
     try {
-      return await db.$transaction(async (tx: Tx) => {
+      return await db.$transaction(async (tx: Tx): Promise<TaxCalculateResult> => {
         const at = new Date(input.at)
         const product = await tx.product.findFirst({ where: {
           tenantId: actor.tenantId, id: input.productId, status: 'ACTIVE'

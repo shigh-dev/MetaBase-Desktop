@@ -15,7 +15,6 @@ import {
   Languages,
   LockKeyhole,
   Moon,
-  ShieldCheck,
   Sun,
   UserRound
 } from 'lucide-react'

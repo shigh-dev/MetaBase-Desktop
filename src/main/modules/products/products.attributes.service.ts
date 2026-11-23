@@ -19,9 +19,6 @@ import type {
   ChangeProductAttributeStatusRequest
 } from '../../../shared/contracts/product-details'
 import {
-  normalizeProductName
-} from '../../../shared/contracts/products'
-import {
   PRODUCT_PERMISSIONS,
   authorizeProductOperation
 } from './products.permissions'

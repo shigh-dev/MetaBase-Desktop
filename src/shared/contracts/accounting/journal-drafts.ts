@@ -5,7 +5,7 @@ import { accountingObject, accountingKeys, accountingId, accountingCode,
 import type { AccountingPageResult, AccountingBranchScope } from './accounting-common'
 export const ACCOUNTING_JOURNAL_METHODS = {
   LIST: 'accounting.journals.list', GET: 'accounting.journals.get',
-  CREATE_DRAFT: 'accounting.journals.createDraft'
+  CREATE_DRAFT: 'accounting.journals.create-draft'
 } as const
 export interface JournalListRequest extends AccountingBranchScope {
   readonly page: number

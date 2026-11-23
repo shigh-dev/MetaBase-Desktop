@@ -4,9 +4,9 @@ import { accountingObject, accountingKeys, accountingId, accountingCode, account
 import type { AccountingPage, AccountingPageResult, AccountingScope } from './accounting-common'
 
 export const ACCOUNTING_RULE_METHODS = {
-  LIST_DRAFTS: 'accounting.rules.listDrafts',
-  GET_DRAFT: 'accounting.rules.getDraft',
-  CREATE_DRAFT: 'accounting.rules.createDraft'
+  LIST_DRAFTS: 'accounting.rules.list-drafts',
+  GET_DRAFT: 'accounting.rules.get-draft',
+  CREATE_DRAFT: 'accounting.rules.create-draft'
 } as const
 
 export const RULE_SOURCE_TYPES = [

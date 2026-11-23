@@ -1,4 +1,5 @@
-// src/main/modules/auth/auth.authorization.ts
+// src\main\modules\auth\auth.authorization.ts
+import { net } from 'electron'
 import type {
   RpcAuthorizers
 } from '../../platform/ipc/rpc-router'
@@ -55,6 +56,13 @@ const SCOPE_LEVEL = {
 } as const
 function deny(): never {
   throw new RpcFault('ACCESS_DENIED')
+}
+function isOperationallyOnline(): boolean {
+  try {
+    return net.isOnline()
+  } catch {
+    return false
+  }
 }
 function validateTarget(
   target: AuthorizationTarget
@@ -268,7 +276,7 @@ async function authorizePermission(
     permission.status !== 'ACTIVE' ||
     permission.deprecatedAt !== null ||
     permission.disabledAt !== null ||
-    !permission.canUseOffline ||
+    (!permission.canUseOffline && !isOperationallyOnline()) ||
     permission.requiresOnlineApproval ||
     permission.requiresFreshAuthentication
   ) {

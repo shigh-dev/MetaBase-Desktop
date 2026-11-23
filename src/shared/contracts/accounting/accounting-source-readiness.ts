@@ -3,7 +3,7 @@ import { accountingObject, accountingKeys, accountingBranchScope, accountingId }
 import type { AccountingBranchScope } from './accounting-common'
 
 export const ACCOUNTING_SOURCE_METHODS = {
-  INSPECT: 'accounting.sources.inspectPostingReadiness'
+  INSPECT: 'accounting.sources.inspect-posting-readiness'
 } as const
 export const ACCOUNTING_SOURCE_TYPES = [
   'SALES_INVOICE', 'SALES_RETURN', 'PURCHASE_INVOICE', 'PURCHASE_RETURN',

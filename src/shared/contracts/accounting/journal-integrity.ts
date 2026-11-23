@@ -3,7 +3,7 @@ import { accountingObject, accountingKeys, accountingBranchScope, accountingId }
 import type { AccountingBranchScope } from './accounting-common'
 
 export const ACCOUNTING_JOURNAL_INTEGRITY_METHODS = {
-  INSPECT: 'accounting.journals.inspectIntegrity'
+  INSPECT: 'accounting.journals.inspect-integrity'
 } as const
 export interface JournalIntegrityRequest extends AccountingBranchScope {
   readonly journalEntryId: string

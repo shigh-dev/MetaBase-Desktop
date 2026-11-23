@@ -4,8 +4,8 @@ import { accountingObject, accountingKeys, accountingId, accountingScope,
 import type { AccountingScope } from './accounting-common'
 
 export const ACCOUNTING_PERIOD_LIFECYCLE_METHODS = {
-  PREVIEW_OPEN: 'accounting.periods.previewOpen',
-  OPEN_READ_ONLY: 'accounting.periods.openReadOnly'
+  PREVIEW_OPEN: 'accounting.periods.preview-open',
+  OPEN_READ_ONLY: 'accounting.periods.open-read-only'
 } as const
 
 export interface AccountingPeriodOpenRequest extends AccountingScope {

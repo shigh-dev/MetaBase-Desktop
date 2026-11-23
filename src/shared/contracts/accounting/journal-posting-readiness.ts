@@ -4,7 +4,7 @@ import { accountingObject, accountingKeys, accountingBranchScope, accountingId
 import type { AccountingBranchScope } from './accounting-common'
 
 export const ACCOUNTING_POSTING_METHODS = {
-  PREVIEW_MANUAL: 'accounting.posting.previewManual'
+  PREVIEW_MANUAL: 'accounting.posting.preview-manual'
 } as const
 
 export interface JournalPostingPreviewRequest extends AccountingBranchScope {

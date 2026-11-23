@@ -6,9 +6,7 @@ import { useNavigate } from 'react-router'
 import {
   ArrowRight,
   LockKeyhole,
-  RefreshCw,
-  ShieldCheck
-} from 'lucide-react'
+  RefreshCw} from 'lucide-react'
 import BrandLogo from '@renderer/components/BrandLogo'
 
 interface StartupDecision {

@@ -11,7 +11,6 @@ import {
   EyeOff,
   LockKeyhole,
   LogOut,
-  ShieldCheck,
   UserRound
 } from 'lucide-react'
 

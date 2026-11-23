@@ -34,7 +34,7 @@ export async function createGoodsReceiptDraft(
       existing.warehouseId !== request.warehouseId ||
       existing.receiptCode !== request.receiptCode ||
       existing.lines.length !== request.lines.length ||
-      existing.lines.some((line, index) => {
+      existing.lines.some((_line, index) => {
         const original = request.lines[index]
         return ordered[index].lineKey !== original.lineKey ||
           ordered[index].purchaseOrderLineId !== original.purchaseOrderLineId ||
