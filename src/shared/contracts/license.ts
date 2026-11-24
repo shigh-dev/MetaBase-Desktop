@@ -1,7 +1,8 @@
-// src/shared/contracts/license.ts
+// src\shared\contracts\license.ts
 
 export const LICENSE_FORMAT_VERSION = 1 as const
 export const LICENSE_PREFIX = 'MB1' as const
+export const LICENSE_FULL_SUITE_FEATURE = 'metabase-desktop-full' as const
 
 export const LICENSE_REQUEST_SIGNING_DOMAIN =
   'MetaBase-Activation-Request-V1\0' as const

@@ -1,5 +1,4 @@
 // src\main\modules\workspace\workspace.service.ts
-
  import { connectDatabase } from '../../database/client'
  import {
    RpcFault
@@ -17,6 +16,8 @@
  import {
    isFeatureModuleLicensed
  } from '../../platform/authorization/feature.authorization'
+
+ import { getFeaturePermissions } from '../../platform/permissions/feature-permissions.registry'
 
  import type {
    WorkspaceBranch,
@@ -523,6 +524,22 @@
        deny()
      }
 
+     const ownerAccess = assignments.some((assignment) =>
+       assignment.scope === 'TENANT' &&
+       assignment.role.code === 'OWNER' &&
+       assignment.role.isSystemProtected &&
+       !assignment.role.isAssignable
+     )
+
+     const registeredPermissions = ownerAccess ? getFeaturePermissions() : []
+     const moduleAccess = ownerAccess ? {
+       licensedFeatures: [...license.features].sort(),
+       registeredPermissionCodes: registeredPermissions.map((permission) => permission.code).sort(),
+       licensedPermissionCodes: registeredPermissions.filter((permission) =>
+         isFeatureModuleLicensed(permission.module, permission.code, license.features)
+       ).map((permission) => permission.code).sort()
+     } : undefined
+
      return {
        user: {
          id: user.id,
@@ -547,7 +564,8 @@
        branches,
        activeBranchId: activeBranch?.id ?? null,
        roles,
-       permissions: [...permissionMap.values()]
+       permissions: [...permissionMap.values()],
+       ...(moduleAccess === undefined ? {} : { moduleAccess })
      }
    }
  }

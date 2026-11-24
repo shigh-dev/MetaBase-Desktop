@@ -1,6 +1,4 @@
-
- // src/shared/contracts/workspace.ts
-
+// src\shared\contracts\workspace.ts
  export const WORKSPACE_METHODS = {
    CONTEXT: 'workspace.context'
  } as const
@@ -59,6 +57,12 @@
    branchId: string | null
  }
 
+ export interface WorkspaceModuleAccess {
+   readonly licensedFeatures: readonly string[]
+   readonly registeredPermissionCodes: readonly string[]
+   readonly licensedPermissionCodes: readonly string[]
+ }
+
  export interface WorkspaceContextResult {
    user: WorkspaceUser
    tenant: WorkspaceTenant
@@ -68,6 +72,7 @@
    activeBranchId: string | null
    roles: WorkspaceRole[]
    permissions: WorkspacePermission[]
+   moduleAccess?: WorkspaceModuleAccess
  }
 
  export function isWorkspaceEmptyPayload(

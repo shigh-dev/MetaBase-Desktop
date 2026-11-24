@@ -1,4 +1,4 @@
-// src/main/modules/license/license.service.ts
+// src\main\modules\license\license.service.ts
 
 import { app, safeStorage } from 'electron'
 import {
@@ -450,8 +450,14 @@ export class LicenseService {
     this.verifyClock(stored.value.lastObservedAt, now)
     this.verifyClaims(claims, context, now)
 
-    if (feature && !claims.features.includes(feature)) {
-      throw new LicenseFault('BLOCKED')
+    if (feature !== undefined) {
+      const { isLicenseFeatureEntitled } = await import(
+        '../../platform/authorization/feature.authorization'
+      )
+
+      if (!isLicenseFeatureEntitled(feature, claims.features)) {
+        throw new LicenseFault('BLOCKED')
+      }
     }
 
     await this.verifySeats(context, claims)

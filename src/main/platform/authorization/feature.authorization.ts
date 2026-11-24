@@ -1,5 +1,7 @@
-/// <reference types="vite/client" />
+// src\main\platform\authorization\feature.authorization.ts
+
 import { Prisma } from '../../../../generated/prisma/client'
+import { LICENSE_FULL_SUITE_FEATURE } from '../../../shared/contracts/license'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../ipc/rpc-router'
 import type { RpcContext } from '../ipc/rpc-router'
@@ -25,8 +27,6 @@ interface DeclaredPermission {
 interface PermissionManifest {
   readonly id: string
   readonly definitions: readonly DeclaredPermission[]
-  // Optional mapping to an entitlement actually present in signed license claims.
-  // Never interpret this field as a bypass of license verification.
   readonly licenseFeature?: string
 }
 
@@ -45,16 +45,10 @@ const RISKS = new Set<PermissionRisk>([
 const SCOPES = new Set<PermissionScope>([
   'TENANT', 'LEGAL_ENTITY', 'BRANCH', 'ANY'
 ])
-
-// Preserve the exact legacy license behavior; future features are NOT added
-// to this allowlist. They must have an appropriate signed-license entitlement.
 const LEGACY_CORE_MODULES = new Set([
   'organization', 'branches', 'users', 'roles',
   'settings', 'license', 'catalog'
 ])
-
-// These feature permissions are provisioned by their pre-existing bootstrap.
-// We do not replace, rewrite, or re-grant any of their legacy authorizations.
 const LEGACY_MANIFESTS = new Set(['catalog', 'products'])
 
 const discovered = import.meta.glob<DiscoveredModule>(
@@ -72,7 +66,7 @@ for (const [path, module] of Object.entries(discovered).sort(
   ([left], [right]) => left.localeCompare(right)
 )) {
   const manifest = module.default
-  if (manifest === undefined) continue // Legacy named-export-only permission files.
+  if (manifest === undefined) continue
 
   if (
     !isRecord(manifest) ||
@@ -91,7 +85,8 @@ for (const [path, module] of Object.entries(discovered).sort(
 
   if (
     entitlement !== null &&
-    (typeof entitlement !== 'string' || !TOKEN.test(entitlement))
+    (typeof entitlement !== 'string' || !TOKEN.test(entitlement) ||
+      entitlement === LICENSE_FULL_SUITE_FEATURE)
   ) {
     throw new Error(`INVALID_FEATURE_LICENSE_MAPPING:${id}`)
   }
@@ -104,6 +99,7 @@ for (const [path, module] of Object.entries(discovered).sort(
       entry.code.length > 96 ||
       typeof entry.module !== 'string' ||
       !TOKEN.test(entry.module) ||
+      entry.module === LICENSE_FULL_SUITE_FEATURE ||
       typeof entry.resource !== 'string' ||
       !TOKEN.test(entry.resource) ||
       typeof entry.action !== 'string' ||
@@ -154,22 +150,41 @@ function deny(): never {
   throw new RpcFault('ACCESS_DENIED')
 }
 
+const registeredLicenseEntitlements = new Set(
+  [...permissionEntries.values()].map((entry) => entry.licenseFeature)
+)
+
+export function isLicenseFeatureEntitled(
+  entitlement: string,
+  licensedFeatures: readonly string[]
+): boolean {
+  if (licensedFeatures.includes(entitlement)) return true
+
+  return (
+    registeredLicenseEntitlements.has(entitlement) &&
+    licensedFeatures.includes(LICENSE_FULL_SUITE_FEATURE)
+  )
+}
+
 export function isFeatureModuleLicensed(
   permissionModule: string,
   permissionCode: string,
   licensedFeatures: readonly string[]
 ): boolean {
-  if (LEGACY_CORE_MODULES.has(permissionModule)) return true
-
   const declared = permissionEntries.get(permissionCode)
-  const entitlement = declared?.licenseFeature ?? permissionModule
 
-  // A mismatched DB permission must not inherit some other feature's license.
   if (declared && declared.definition.module !== permissionModule) {
     return false
   }
 
-  return licensedFeatures.includes(entitlement)
+  if (LEGACY_CORE_MODULES.has(permissionModule)) return true
+
+  if (!declared) {
+    return permissionModule !== LICENSE_FULL_SUITE_FEATURE &&
+      licensedFeatures.includes(permissionModule)
+  }
+
+  return isLicenseFeatureEntitled(declared.licenseFeature, licensedFeatures)
 }
 
 const pendingByTenant = new Map<string, Promise<void>>()
@@ -203,8 +218,6 @@ async function provision(
   )
 
   if (selected.length === 0) return
-
-  // A valid signed license is mandatory for every auto-provisioned permission.
   const claims = await requireActiveLicense()
   if (claims.tenantId !== tenantId) deny()
 
@@ -281,7 +294,6 @@ async function provision(
           data: { code, ...expected, status: 'ACTIVE' }
         })
       } else {
-        // Fail closed for collisions or drift. Do NOT reset status/flags.
         if (
           permission.module !== expected.module ||
           permission.resource !== expected.resource ||
@@ -314,8 +326,6 @@ async function provision(
         },
         select: { id: true }
       })
-
-      // An existing suspended/revoked grant is NEVER reactivated.
       if (!grant) {
         await tx.rolePermission.create({
           data: {
@@ -332,9 +342,6 @@ async function provision(
   }, {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable
   })
-
-  // Cache only metadata provisioning, never access decisions.
-  // Live DB checks still run for EVERY authorized RPC.
   if (synced) {
     const completed = provisionedByTenant.get(tenantId) ?? new Set<string>()
     for (const [code] of eligible) completed.add(code)
@@ -342,10 +349,6 @@ async function provision(
   }
 }
 
-/**
- * Called once in the shared session authorization path before workspace
- * permission snapshots are built. No feature-specific auth wiring is needed.
- */
 export async function ensureFeatureOwnerPermissions(
   tenantId: string,
   permissionCode?: string
@@ -354,12 +357,6 @@ export async function ensureFeatureOwnerPermissions(
   await serialized(tenantId, () => provision(tenantId, permissionCode))
 }
 
-/**
- * One import for ALL new backend services:
- *   const actor = await authorizeFeatureOperation(context, SOME_PERMISSION)
- *   const entityActor = await authorizeFeatureOperation(context, SOME_PERMISSION,
- *     { scope: 'LEGAL_ENTITY', legalEntityId })
- */
 export async function authorizeFeatureOperation(
   context: RpcContext,
   permissionCode: string,
@@ -367,8 +364,6 @@ export async function authorizeFeatureOperation(
 ): Promise<AuthorizedFeatureActor> {
   if (context.principal.kind !== 'session') deny()
   const principal = context.principal
-
-  // Verify session identity BEFORE permission provisioning or DB activity.
   const initial = await authSessionService.requireAuthenticated(
     context.senderId
   )
@@ -395,8 +390,6 @@ export async function authorizeFeatureOperation(
           legalEntityId: scope.legalEntityId,
           branchId: scope.branchId
         }
-
-  // Dynamic import avoids a static cycle with the one-time auth adapter.
   const { requireScopedPermission } = await import(
     '../../modules/auth/auth.authorization'
   )
