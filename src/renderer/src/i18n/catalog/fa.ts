@@ -1,6 +1,24 @@
 // src/renderer/src/i18n/catalog/fa.ts
 
 const fa = {
+  automaticCode: 'کد خودکار',
+  loadingCode: 'در حال دریافت کد بعدی...',
+  automaticCodeHint: 'کد نهایی هنگام ذخیره تعیین می‌شود.',
+  brandNamePlaceholder: 'مثلاً سامسونگ',
+  categoryNamePlaceholder: 'مثلاً لوازم الکترونیکی',
+  manufacturerPlaceholder: 'مثلاً Samsung Electronics',
+  descriptionPlaceholder: 'مثلاً معلومات تکمیلی درباره این مورد',
+  iconKeyPlaceholder: 'مثلاً electronics',
+  sortOrderPlaceholder: 'مثلاً 10',
+  invalidDescription:
+    'توضیحات باید حداکثر ۴۰۰۰ نویسه و بدون نویسه‌های کنترلی نامعتبر باشد.',
+  invalidManufacturer:
+    'نام تولیدکننده باید حداکثر ۱۶۰ نویسه باشد.',
+  invalidSortOrder:
+    'یک عدد صحیح بین منفی ۱۰۰٬۰۰۰ و مثبت ۱۰۰٬۰۰۰ وارد کنید.',
+  invalidIconKey:
+    'کلید آیکون باید حداکثر ۸۰ نویسه باشد.',
+
   title: 'مدیریت کالاها',
   subtitle: 'مدیریت دسته‌بندی‌ها، برندها و واحدهای اندازه‌گیری',
 

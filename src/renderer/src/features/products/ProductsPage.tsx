@@ -1,555 +1,446 @@
 // src/renderer/src/features/products/ProductsPage.tsx
 
-import {
-  useEffect,
-  useState
-} from 'react'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router'
 
-import {
-  useNavigate
-} from 'react-router'
+import { Plus, RefreshCw, Search, X } from 'lucide-react'
 
-import {
-  Package,
-  Plus,
-  RefreshCw,
-  Search
-} from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
-import {
-  useTranslation
-} from 'react-i18next'
+import type { AuthLoginResult } from '../../../../shared/contracts/auth'
 
-import type {
-  AuthLoginResult
-} from '../../../../shared/contracts/auth'
+import type { WorkspaceContextResult } from '../../../../shared/contracts/workspace'
 
-import type {
-  WorkspaceContextResult
-} from '../../../../shared/contracts/workspace'
+import type { CatalogCategory, CatalogBrand } from '../../../../shared/contracts/catalog'
 
-import type {
-  CatalogCategory,
-  CatalogBrand
-} from '../../../../shared/contracts/catalog'
+import type { ProductKind, ProductStatus } from '../../../../shared/contracts/products'
 
-import type {
-  ProductKind,
-  ProductStatus
-} from '../../../../shared/contracts/products'
+import { PRODUCT_KINDS, PRODUCT_STATUSES } from '../../../../shared/contracts/products'
 
-import {
-  PRODUCT_KINDS,
-  PRODUCT_STATUSES
-} from '../../../../shared/contracts/products'
+import { hasNavigationPermission } from '../../app/navigation/registry'
 
-import {
-  hasNavigationPermission
-} from '../../app/navigation/registry'
-
-import {
-  useSettings
-} from '../settings/SettingsProvider'
-
+import { useSettings } from '../settings/SettingsProvider'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
+import { catalogApi } from '../catalog/hooks/useCatalog'
 
-import {
-  catalogApi
-} from '../catalog/hooks/useCatalog'
-
-import {
-  DEFAULT_PRODUCT_PAGE_SIZE,
-  useProductsList
-} from './hooks/useProducts'
+import { DEFAULT_PRODUCT_PAGE_SIZE, useProductsList } from './hooks/useProducts'
 
 import ProductTable from './components/ProductTable'
+import { PRODUCT_UI_PERMISSIONS } from './navigation'
+import { ensureProductsTranslations } from './routes'
 
-import {
-  PRODUCT_UI_PERMISSIONS
-} from './navigation'
-
-import {
-  ensureProductsTranslations
-} from './routes'
-
-interface ProductsContentProps {
-  auth: AuthLoginResult
-  workspace: WorkspaceContextResult
-}
+ensureProductsTranslations()
 
 const fieldClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
+  'min-h-10 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
-async function loadCategories(): Promise<CatalogCategory[]> {
-  const collected: CatalogCategory[] = []
-  let page = 1
+const buttonClass =
+  'inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand'
 
-  while (true) {
-    const result = await catalogApi.categories.list({
-      page,
-      pageSize: 100,
-      status: 'ACTIVE',
-      search: ''
-    })
+async function collect<T extends { id: string }>(
+  load: (page: number) => Promise<{
+    items: T[]
+    total: number
+  }>,
+  cancelled: () => boolean
+): Promise<T[]> {
+  const rows = new Map<string, T>()
 
-    collected.push(...result.items)
+  for (let page = 1; page <= 1000000; page += 1) {
+    if (cancelled()) return []
 
-    if (
-      collected.length >= result.total ||
-      result.items.length === 0
-    ) {
-      break
+    const result = await load(page)
+
+    for (const item of result.items) {
+      rows.set(item.id, item)
     }
 
-    page += 1
-  }
-
-  return collected
-}
-
-async function loadBrands(): Promise<CatalogBrand[]> {
-  const collected: CatalogBrand[] = []
-  let page = 1
-
-  while (true) {
-    const result = await catalogApi.brands.list({
-      page,
-      pageSize: 100,
-      status: 'ACTIVE',
-      search: ''
-    })
-
-    collected.push(...result.items)
-
-    if (
-      collected.length >= result.total ||
-      result.items.length === 0
-    ) {
+    if (result.items.length === 0 || page * 100 >= result.total) {
       break
     }
-
-    page += 1
   }
 
-  return collected
+  return Array.from(rows.values())
 }
 
 function ProductsContent({
   auth,
   workspace
-}: ProductsContentProps): React.JSX.Element {
+}: {
+  auth: AuthLoginResult
+  workspace: WorkspaceContextResult
+}): React.JSX.Element {
   const { t } = useTranslation('products')
   const navigate = useNavigate()
-
   const { snapshot } = useSettings()
 
-  const identityKey =
-    `${auth.identity.tenantId}:${auth.identity.userId}`
+  const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}`
 
-  const canManage = hasNavigationPermission(
-    workspace,
-    {
-      code: PRODUCT_UI_PERMISSIONS.MANAGE,
-      scope: 'TENANT'
-    }
-  )
+  const canManage = hasNavigationPermission(workspace, {
+    code: PRODUCT_UI_PERMISSIONS.MANAGE,
+    scope: 'TENANT'
+  })
 
-  const configuredPageSize =
-    snapshot?.preferences.defaultPageSize ??
-    DEFAULT_PRODUCT_PAGE_SIZE
+  const configured = snapshot?.preferences.defaultPageSize ?? DEFAULT_PRODUCT_PAGE_SIZE
 
-  const pageSize = Math.max(
-    1,
-    Math.min(
-      100,
-      Math.trunc(configuredPageSize)
+  const pageSize = Number.isFinite(configured)
+    ? Math.max(1, Math.min(100, Math.trunc(configured)))
+    : DEFAULT_PRODUCT_PAGE_SIZE
+
+  const list = useProductsList(identityKey, {
+    page: 1,
+    pageSize,
+    search: '',
+    status: 'ALL',
+    kind: 'ALL'
+  })
+
+  const { setQuery, refresh } = list
+
+  const [search, setSearch] = useState('')
+
+  const [categories, setCategories] = useState<CatalogCategory[]>([])
+
+  const [brands, setBrands] = useState<CatalogBrand[]>([])
+
+  const [referenceLoading, setReferenceLoading] = useState(true)
+
+  const [referenceError, setReferenceError] = useState(false)
+
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    setQuery((current) =>
+      current.pageSize === pageSize
+        ? current
+        : {
+            ...current,
+            page: 1,
+            pageSize
+          }
     )
-  )
+  }, [pageSize, setQuery])
 
-  const list = useProductsList(
-    identityKey,
-    {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery((current) =>
+        (current.search ?? '') === search.trim()
+          ? current
+          : {
+              ...current,
+              search: search.trim(),
+              page: 1
+            }
+      )
+    }, 250)
+
+    return () => window.clearTimeout(timer)
+  }, [search, setQuery])
+
+  useEffect(() => {
+    let cancelled = false
+
+    setReferenceLoading(true)
+    setReferenceError(false)
+
+    void Promise.all([
+      collect(
+        (page) =>
+          catalogApi.categories.list({
+            page,
+            pageSize: 100,
+            status: 'ACTIVE',
+            search: ''
+          }),
+        () => cancelled
+      ),
+
+      collect(
+        (page) =>
+          catalogApi.brands.list({
+            page,
+            pageSize: 100,
+            status: 'ACTIVE',
+            search: ''
+          }),
+        () => cancelled
+      )
+    ])
+      .then(([categoryRows, brandRows]) => {
+        if (!cancelled) {
+          setCategories(categoryRows)
+          setBrands(brandRows)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReferenceError(true)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setReferenceLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [identityKey, revision])
+
+  useEffect(() => {
+    if (list.loading || list.error) return
+
+    const lastPage = Math.max(1, Math.ceil(list.total / pageSize))
+
+    if (list.query.page > lastPage) {
+      setQuery((current) => ({
+        ...current,
+        page: lastPage
+      }))
+    }
+  }, [list.loading, list.error, list.total, list.query.page, pageSize, setQuery])
+
+  function reset(): void {
+    setSearch('')
+
+    setQuery({
       page: 1,
       pageSize,
       search: '',
       status: 'ALL',
       kind: 'ALL'
-    }
-  )
-
-  const [searchText, setSearchText] = useState('')
-
-  const [categories, setCategories] =
-    useState<CatalogCategory[]>([])
-
-  const [brands, setBrands] =
-    useState<CatalogBrand[]>([])
-
-  const [referencesLoading, setReferencesLoading] =
-    useState(true)
-
-  const [referencesError, setReferencesError] =
-    useState(false)
-
-  const [referencesRevision, setReferencesRevision] =
-    useState(0)
-
-  useEffect(() => {
-    list.setQuery((current) => {
-      if (current.pageSize === pageSize) {
-        return current
-      }
-
-      return {
-        ...current,
-        page: 1,
-        pageSize
-      }
     })
-  }, [pageSize, list.setQuery])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const normalized = searchText.trim()
-
-      list.setQuery((current) => {
-        if ((current.search ?? '') === normalized) {
-          return current
-        }
-
-        return {
-          ...current,
-          page: 1,
-          search: normalized
-        }
-      })
-    }, 300)
-
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [
-    searchText,
-    list.setQuery
-  ])
-
-  useEffect(() => {
-    let cancelled = false
-
-    setReferencesLoading(true)
-    setReferencesError(false)
-
-    void Promise.all([
-      loadCategories(),
-      loadBrands()
-    ]).then(([categoryRows, brandRows]) => {
-      if (cancelled) return
-
-      setCategories(categoryRows)
-      setBrands(brandRows)
-    }).catch(() => {
-      if (!cancelled) {
-        setReferencesError(true)
-      }
-    }).finally(() => {
-      if (!cancelled) {
-        setReferencesLoading(false)
-      }
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [
-    identityKey,
-    referencesRevision
-  ])
-
-  const resetFilters = (): void => {
-    setSearchText('')
-
-    list.setQuery((current) => ({
-      ...current,
-      page: 1,
-      search: '',
-      status: 'ALL',
-      kind: 'ALL',
-      categoryId: undefined,
-      brandId: undefined
-    }))
   }
 
+  function reload(): void {
+    refresh()
+    setRevision((value) => value + 1)
+  }
+
+  const filtered = Boolean(
+    search ||
+    list.query.categoryId ||
+    list.query.brandId ||
+    (list.query.kind && list.query.kind !== 'ALL') ||
+    (list.query.status && list.query.status !== 'ALL')
+  )
+
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-4">
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-            <Package
-              size={24}
-              aria-hidden="true"
-            />
-          </div>
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-content">{t('title')}</h1>
 
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-content">
-              {t('title')}
-            </h1>
-
-            <p className="mt-2 text-sm leading-7 text-content-secondary">
-              {t('subtitle')}
-            </p>
-          </div>
+          <p className="mt-1 text-sm text-content-secondary">{t('subtitle')}</p>
         </div>
 
         {canManage && (
           <button
             type="button"
             onClick={() => navigate('/products/new')}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand"
           >
-            <Plus
-              size={18}
-              aria-hidden="true"
-            />
-
+            <Plus size={18} aria-hidden="true" />
             {t('newProduct')}
           </button>
         )}
       </header>
 
-      <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <label className="sm:col-span-2 xl:col-span-3">
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">
-              {t('filters.search')}
-            </span>
-
-            <div className="relative">
-              <Search
-                size={18}
-                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-muted"
-                aria-hidden="true"
-              />
-
-              <input
-                type="search"
-                maxLength={100}
-                value={searchText}
-                onChange={(event) =>
-                  setSearchText(event.target.value)
-                }
-                placeholder={t('filters.searchPlaceholder')}
-                className={`${fieldClass} ps-10`}
-              />
-            </div>
-          </label>
-
-          <label>
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">
-              {t('filters.status')}
-            </span>
-
-            <select
-              value={list.query.status ?? 'ALL'}
-              onChange={(event) =>
-                list.setQuery((current) => ({
-                  ...current,
-                  page: 1,
-                  status: event.target.value as
-                    ProductStatus | 'ALL'
-                }))
-              }
-              className={fieldClass}
-            >
-              <option value="ALL">
-                {t('filters.allStatuses')}
-              </option>
-
-              {PRODUCT_STATUSES.map((status) => (
-                <option
-                  key={status}
-                  value={status}
-                >
-                  {t(`statuses.${status}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">
-              {t('filters.kind')}
-            </span>
-
-            <select
-              value={list.query.kind ?? 'ALL'}
-              onChange={(event) =>
-                list.setQuery((current) => ({
-                  ...current,
-                  page: 1,
-                  kind: event.target.value as
-                    ProductKind | 'ALL'
-                }))
-              }
-              className={fieldClass}
-            >
-              <option value="ALL">
-                {t('filters.allKinds')}
-              </option>
-
-              {PRODUCT_KINDS.map((kind) => (
-                <option
-                  key={kind}
-                  value={kind}
-                >
-                  {t(`kinds.${kind}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">
-              {t('filters.category')}
-            </span>
-
-            <select
-              value={list.query.categoryId ?? ''}
-              disabled={referencesLoading || referencesError}
-              onChange={(event) =>
-                list.setQuery((current) => ({
-                  ...current,
-                  page: 1,
-                  categoryId:
-                    event.target.value || undefined
-                }))
-              }
-              className={fieldClass}
-            >
-              <option value="">
-                {t('filters.allCategories')}
-              </option>
-
-              {categories.map((category) => (
-                <option
-                  key={category.id}
-                  value={category.id}
-                >
-                  {category.name} ({category.code})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">
-              {t('filters.brand')}
-            </span>
-
-            <select
-              value={list.query.brandId ?? ''}
-              disabled={referencesLoading || referencesError}
-              onChange={(event) =>
-                list.setQuery((current) => ({
-                  ...current,
-                  page: 1,
-                  brandId:
-                    event.target.value || undefined
-                }))
-              }
-              className={fieldClass}
-            >
-              <option value="">
-                {t('filters.allBrands')}
-              </option>
-
-              {brands.map((brand) => (
-                <option
-                  key={brand.id}
-                  value={brand.id}
-                >
-                  {brand.name} ({brand.code})
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="min-h-10 rounded-xl border border-line px-4 text-xs font-semibold text-content hover:bg-surface-secondary"
-          >
-            {t('actions.clear')}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              list.refresh()
-              setReferencesRevision((current) => current + 1)
-            }}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line px-4 text-xs font-semibold text-content hover:bg-surface-secondary"
-          >
-            <RefreshCw
-              size={15}
+      <section className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-48 flex-1">
+            <Search
+              size={17}
+              className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-muted"
               aria-hidden="true"
             />
 
-            {t('actions.refresh')}
+            <input
+              type="search"
+              aria-label={t('filters.search')}
+              maxLength={100}
+              value={search}
+              placeholder={`${t('fields.name')} / ${t('fields.code')}`}
+              onChange={(event) => setSearch(event.target.value)}
+              className={`${fieldClass} ps-10`}
+            />
+          </div>
+
+          {filtered && (
+            <button type="button" className={buttonClass} onClick={reset}>
+              <X size={15} />
+              {t('actions.clear')}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={reload}
+            title={t('actions.refresh')}
+            aria-label={t('actions.refresh')}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
           </button>
         </div>
 
-        {referencesError && (
-          <p
-            role="alert"
-            className="mt-4 text-xs text-danger"
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <select
+            aria-label={t('filters.status')}
+            className={fieldClass}
+            value={list.query.status ?? 'ALL'}
+            onChange={(event) =>
+              setQuery((current) => ({
+                ...current,
+                status: event.target.value as ProductStatus | 'ALL',
+                page: 1
+              }))
+            }
           >
-            {t('errors.unknown')}
+            <option value="ALL">{t('filters.allStatuses')}</option>
+
+            {PRODUCT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {t(`statuses.${status}`)}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t('filters.category')}
+            className={fieldClass}
+            disabled={referenceLoading || referenceError}
+            value={list.query.categoryId ?? ''}
+            onChange={(event) => {
+              const value = event.target.value
+
+              setQuery((current) => {
+                const next = {
+                  ...current,
+                  page: 1
+                }
+
+                if (value) {
+                  next.categoryId = value
+                } else {
+                  delete next.categoryId
+                }
+
+                return next
+              })
+            }}
+          >
+            <option value="">{t('filters.allCategories')}</option>
+
+            {list.query.categoryId &&
+              !categories.some((row) => row.id === list.query.categoryId) && (
+                <option value={list.query.categoryId}>{list.query.categoryId}</option>
+              )}
+
+            {categories.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t('filters.brand')}
+            className={fieldClass}
+            disabled={referenceLoading || referenceError}
+            value={list.query.brandId ?? ''}
+            onChange={(event) => {
+              const value = event.target.value
+
+              setQuery((current) => {
+                const next = {
+                  ...current,
+                  page: 1
+                }
+
+                if (value) {
+                  next.brandId = value
+                } else {
+                  delete next.brandId
+                }
+
+                return next
+              })
+            }}
+          >
+            <option value="">{t('filters.allBrands')}</option>
+
+            {list.query.brandId && !brands.some((row) => row.id === list.query.brandId) && (
+              <option value={list.query.brandId}>{list.query.brandId}</option>
+            )}
+
+            {brands.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t('filters.kind')}
+            className={fieldClass}
+            value={list.query.kind ?? 'ALL'}
+            onChange={(event) =>
+              setQuery((current) => ({
+                ...current,
+                kind: event.target.value as ProductKind | 'ALL',
+                page: 1
+              }))
+            }
+          >
+            <option value="ALL">{t('filters.allKinds')}</option>
+
+            {PRODUCT_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {t(`kinds.${kind}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {referenceError && (
+          <p role="alert" className="text-xs text-danger">
+            {t('errors.unknown')}{' '}
+            <button
+              type="button"
+              className="underline"
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              {t('actions.retry')}
+            </button>
           </p>
         )}
       </section>
 
       <ProductTable
         items={list.items}
-        loading={list.loading}
-        error={list.error}
+        total={list.total}
         page={list.query.page}
         pageSize={list.query.pageSize}
-        total={list.total}
+        loading={list.loading}
+        error={list.error}
         canEdit={canManage}
-        onRetry={list.refresh}
+        onRetry={refresh}
         onPageChange={(page) =>
-          list.setQuery((current) => ({
+          setQuery((current) => ({
             ...current,
             page
           }))
         }
-        onOpen={(product) =>
-          navigate(`/products/${product.id}`)
-        }
-        onEdit={(product) =>
-          navigate(`/products/${product.id}/edit`)
-        }
+        onOpen={(product) => navigate(`/products/${product.id}`)}
+        onEdit={(product) => navigate(`/products/${product.id}/edit`)}
       />
     </div>
   )
 }
 
-export default function ProductsPage(): React.JSX.Element | null {
-  const [translationsReady, setTranslationsReady] =
-    useState(false)
-
-  useEffect(() => {
-    ensureProductsTranslations()
-    setTranslationsReady(true)
-  }, [])
-
-  if (!translationsReady) {
-    return null
-  }
-
+export default function ProductsPage(): React.JSX.Element {
   return (
     <WorkspaceLayout
       requiredPermission={{

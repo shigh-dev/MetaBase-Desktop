@@ -10,7 +10,108 @@ export const RPC_LIMITS = {
   maxNodes: 10_000
 } as const
 
+export const CATALOG_RPC_ERROR_CODES = [
+  'CATALOG_BRAND_IN_USE',
+  'CATALOG_BRAND_LOCKED_OR_CONFLICT',
+  'CATALOG_BRAND_NOT_FOUND',
+  'CATALOG_CATEGORY_CYCLE_OR_DEPTH',
+  'CATALOG_CATEGORY_DEPTH_EXCEEDED',
+  'CATALOG_CATEGORY_IN_USE',
+  'CATALOG_CATEGORY_LOCKED_OR_CONFLICT',
+  'CATALOG_CATEGORY_NOT_FOUND',
+  'CATALOG_CATEGORY_PARENT_INACTIVE',
+  'CATALOG_CATEGORY_TREE_CONFLICT',
+  'CATALOG_CONCURRENT_MODIFICATION',
+  'CATALOG_DUPLICATE_VALUE',
+  'CATALOG_GLOBAL_UNIT_CODE_RESERVED',
+  'CATALOG_INVALID_REQUEST',
+  'CATALOG_UNIT_IN_USE',
+  'CATALOG_UNIT_NOT_FOUND',
+  'CATALOG_UNIT_READ_ONLY',
+  'CATALOG_VERSION_CONFLICT'
+] as const
+
+export type CatalogRpcErrorCode =
+  (typeof CATALOG_RPC_ERROR_CODES)[number]
+
+export const PRODUCT_RPC_ERROR_CODES = [
+  'PRODUCT_ATTRIBUTE_DATE_INVALID',
+  'PRODUCT_ATTRIBUTE_DECIMAL_PRECISION',
+  'PRODUCT_ATTRIBUTE_IN_USE',
+  'PRODUCT_ATTRIBUTE_NOT_ACTIVE',
+  'PRODUCT_ATTRIBUTE_NOT_FOUND',
+  'PRODUCT_ATTRIBUTE_OPTION_INVALID',
+  'PRODUCT_ATTRIBUTE_SCHEMA_IN_USE',
+  'PRODUCT_ATTRIBUTE_SCOPE_INVALID',
+  'PRODUCT_ATTRIBUTE_TYPE_MISMATCH',
+  'PRODUCT_ATTRIBUTE_VALUE_NOT_FOUND',
+  'PRODUCT_ATTRIBUTE_VALUE_OUT_OF_RANGE',
+  'PRODUCT_BARCODE_NOT_FOUND',
+  'PRODUCT_BASE_CONFIGURATION_REQUIRED',
+  'PRODUCT_BASE_FRACTION_MISMATCH',
+  'PRODUCT_BASE_UNIT_INVALID',
+  'PRODUCT_BASE_UNIT_REQUIRED',
+  'PRODUCT_BRAND_INVALID',
+  'PRODUCT_CATEGORY_INVALID',
+  'PRODUCT_CONCURRENT_MODIFICATION',
+  'PRODUCT_CONVERSION_LOCKED',
+  'PRODUCT_CONVERSION_NOT_FOUND',
+  'PRODUCT_CONVERSION_PERIOD_OVERLAP',
+  'PRODUCT_CONVERSION_UNIT_INCOMPATIBLE',
+  'PRODUCT_CONVERSION_UNIT_NOT_ASSIGNED',
+  'PRODUCT_DEFAULT_VARIANT_REQUIRED',
+  'PRODUCT_DEPENDENCIES_EXIST',
+  'PRODUCT_DUPLICATE_VALUE',
+  'PRODUCT_EXPIRY_REQUIRES_LOTS',
+  'PRODUCT_FRACTIONAL_UNIT_INVALID',
+  'PRODUCT_INVALID_REQUEST',
+  'PRODUCT_INVENTORY_FLAGS_INVALID',
+  'PRODUCT_MEDIA_DECODE_FAILED',
+  'PRODUCT_MEDIA_DIMENSIONS_INVALID',
+  'PRODUCT_MEDIA_FILE_MISSING',
+  'PRODUCT_MEDIA_FILE_UNAVAILABLE',
+  'PRODUCT_MEDIA_FORMAT_UNSUPPORTED',
+  'PRODUCT_MEDIA_INPUT_INVALID',
+  'PRODUCT_MEDIA_INTEGRITY_FAILED',
+  'PRODUCT_MEDIA_LOCAL_COPY_UNAVAILABLE',
+  'PRODUCT_MEDIA_NOT_FOUND',
+  'PRODUCT_MEDIA_PROCESSING_FAILED',
+  'PRODUCT_MEDIA_SELECTION_CANCELLED',
+  'PRODUCT_MEDIA_SESSION_CHANGED',
+  'PRODUCT_MEDIA_TARGET_INVALID',
+  'PRODUCT_MEDIA_TOO_LARGE',
+  'PRODUCT_MEDIA_VARIANT_INVALID',
+  'PRODUCT_MEDIA_VARIANT_NOT_FOUND',
+  'PRODUCT_MEDIA_VERSION_CONFLICT',
+  'PRODUCT_MEDIA_WINDOW_INVALID',
+  'PRODUCT_NOT_FOUND',
+  'PRODUCT_PURCHASE_UNIT_REQUIRED',
+  'PRODUCT_READ_ONLY',
+  'PRODUCT_REFERENCE_CONFLICT',
+  'PRODUCT_REQUIRED_FIELDS_MISSING',
+  'PRODUCT_SALES_UNIT_REQUIRED',
+  'PRODUCT_STATUS_TRANSITION_INVALID',
+  'PRODUCT_STOCK_UNIT_NOT_ALLOWED',
+  'PRODUCT_STOCK_UNIT_REQUIRED',
+  'PRODUCT_UNIT_IDENTITY_LOCKED',
+  'PRODUCT_UNIT_INVALID',
+  'PRODUCT_UNIT_IN_USE',
+  'PRODUCT_UNIT_NOT_FOUND',
+  'PRODUCT_UNIT_RANGE_INVALID',
+  'PRODUCT_UNIT_SCALE_INVALID',
+  'PRODUCT_VARIANTS_NOT_ALLOWED',
+  'PRODUCT_VARIANT_IDENTITY_LOCKED',
+  'PRODUCT_VARIANT_IN_USE',
+  'PRODUCT_VARIANT_NOT_FOUND',
+  'PRODUCT_VERSION_CONFLICT'
+] as const
+
+export type ProductRpcErrorCode =
+  (typeof PRODUCT_RPC_ERROR_CODES)[number]
+
 export type RpcErrorCode =
+  | ProductRpcErrorCode
+  | CatalogRpcErrorCode
   | 'INVALID_REQUEST'
   | 'METHOD_NOT_FOUND'
   | 'INVALID_PAYLOAD'
@@ -64,10 +165,23 @@ const ERROR_CODES = new Set<RpcErrorCode>([
   'RATE_LIMITED',
   'BUSY',
   'UNAVAILABLE',
-  'INTERNAL_ERROR'
+  'INTERNAL_ERROR',
+  ...CATALOG_RPC_ERROR_CODES,
+  ...PRODUCT_RPC_ERROR_CODES
 ])
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRpcErrorCode(
+  value: unknown
+): value is RpcErrorCode {
+  return (
+    typeof value === 'string' &&
+    ERROR_CODES.has(value as RpcErrorCode)
+  )
+}
+
+function isRecord(
+  value: unknown
+): value is Record<string, unknown> {
   if (
     typeof value !== 'object' ||
     value === null ||
@@ -78,10 +192,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
   const prototype: unknown = Object.getPrototypeOf(value)
 
-  return prototype === Object.prototype || prototype === null
+  return (
+    prototype === Object.prototype ||
+    prototype === null
+  )
 }
 
-export function isRpcMethod(value: unknown): value is string {
+export function isRpcMethod(
+  value: unknown
+): value is string {
   return (
     typeof value === 'string' &&
     value.length <= 96 &&
@@ -89,7 +208,9 @@ export function isRpcMethod(value: unknown): value is string {
   )
 }
 
-export function isRpcRequestId(value: unknown): value is string {
+export function isRpcRequestId(
+  value: unknown
+): value is string {
   return (
     typeof value === 'string' &&
     REQUEST_ID_PATTERN.test(value)
@@ -103,7 +224,10 @@ export function isBoundedRpcValue(
   const visited = new Set<object>()
   let nodes = 0
 
-  function inspect(current: unknown, depth: number): boolean {
+  function inspect(
+    current: unknown,
+    depth: number
+  ): boolean {
     nodes += 1
 
     if (
@@ -140,7 +264,9 @@ export function isBoundedRpcValue(
         return false
       }
 
-      return current.every((item) => inspect(item, depth + 1))
+      return current.every(
+        (item) => inspect(item, depth + 1)
+      )
     }
 
     if (!isRecord(current)) {
@@ -151,17 +277,19 @@ export function isBoundedRpcValue(
       return false
     }
 
-    return Object.entries(current).every(([key, item]) => {
-      if (
-        key === '__proto__' ||
-        key === 'constructor' ||
-        key === 'prototype'
-      ) {
-        return false
-      }
+    return Object.entries(current).every(
+      ([key, item]) => {
+        if (
+          key === '__proto__' ||
+          key === 'constructor' ||
+          key === 'prototype'
+        ) {
+          return false
+        }
 
-      return inspect(item, depth + 1)
-    })
+        return inspect(item, depth + 1)
+      }
+    )
   }
 
   try {
@@ -180,7 +308,9 @@ export function isBoundedRpcValue(
   }
 }
 
-export function isRpcRequest(value: unknown): value is RpcRequest {
+export function isRpcRequest(
+  value: unknown
+): value is RpcRequest {
   if (!isRecord(value)) {
     return false
   }
@@ -198,10 +328,15 @@ export function isRpcRequest(value: unknown): value is RpcRequest {
     return false
   }
 
-  return isBoundedRpcValue(value, RPC_LIMITS.requestBytes)
+  return isBoundedRpcValue(
+    value,
+    RPC_LIMITS.requestBytes
+  )
 }
 
-export function isRpcResponse(value: unknown): value is RpcResponse {
+export function isRpcResponse(
+  value: unknown
+): value is RpcResponse {
   if (
     !isRecord(value) ||
     value.version !== RPC_PROTOCOL_VERSION ||
@@ -223,7 +358,7 @@ export function isRpcResponse(value: unknown): value is RpcResponse {
       Object.keys(value).length === 4 &&
       isRecord(value.error) &&
       Object.keys(value.error).length === 1 &&
-      ERROR_CODES.has(value.error.code as RpcErrorCode)
+      isRpcErrorCode(value.error.code)
     )
   }
 

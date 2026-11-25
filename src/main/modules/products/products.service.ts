@@ -1,16 +1,13 @@
 // src/main/modules/products/products.service.ts
 
-import {
-  Prisma
-} from '../../../../generated/prisma/client'
+import { Prisma } from '../../../../generated/prisma/client'
 
-import {
-  connectDatabase
-} from '../../database/client'
+import { connectDatabase } from '../../database/client'
 
-import type {
-  RpcContext
-} from '../../platform/ipc/rpc-router'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+
+import type { RpcContext } from '../../platform/ipc/rpc-router'
+import type { ProductRpcErrorCode } from '../../../shared/contracts/rpc'
 
 import {
   isCreateProductRequest,
@@ -34,6 +31,12 @@ import {
   PRODUCT_PERMISSIONS,
   authorizeProductOperation
 } from './products.permissions'
+
+import {
+  allocateProductCode,
+  resolvePresetUnit,
+  createDefaultProductUnit
+} from './products.presets.service'
 
 type Transaction = Prisma.TransactionClient
 
@@ -75,8 +78,10 @@ type ProductRow = Prisma.ProductGetPayload<{
   include: typeof productInclude
 }>
 
-export function productError(code: string): never {
-  throw new Error(code)
+export function productError(
+  code: ProductRpcErrorCode
+): never {
+  throw new RpcFault(code)
 }
 
 export function handleProductWriteError(
@@ -150,6 +155,7 @@ export function toProductRecord(
     trackLots: product.trackLots,
     trackSerialNumbers: product.trackSerialNumbers,
     requiresExpiryDate: product.requiresExpiryDate,
+
     allowFractionalQuantity:
       product.allowFractionalQuantity,
 
@@ -159,11 +165,13 @@ export function toProductRecord(
     manufacturerName: product.manufacturerName,
     manufacturerProductCode:
       product.manufacturerProductCode,
+
     modelName: product.modelName,
     countryOfOriginCode: product.countryOfOriginCode,
 
     defaultLocale: product.defaultLocale,
     searchKeywords: product.searchKeywords,
+
     tags,
 
     sortOrder: product.sortOrder,
@@ -175,10 +183,13 @@ export function toProductRecord(
 
     activatedAt:
       product.activatedAt?.toISOString() ?? null,
+
     suspendedAt:
       product.suspendedAt?.toISOString() ?? null,
+
     discontinuedAt:
       product.discontinuedAt?.toISOString() ?? null,
+
     archivedAt:
       product.archivedAt?.toISOString() ?? null,
 
@@ -332,8 +343,7 @@ function changesProtectedFields(
     current.trackInventory !== request.trackInventory ||
     current.trackLots !== request.trackLots ||
     current.trackSerialNumbers !== request.trackSerialNumbers ||
-    current.requiresExpiryDate !==
-      request.requiresExpiryDate ||
+    current.requiresExpiryDate !== request.requiresExpiryDate ||
     current.allowFractionalQuantity !==
       request.allowFractionalQuantity
   )
@@ -390,17 +400,16 @@ async function hasProtectedDependencies(
   )
 }
 
-function productData(
-  values: ProductValues
-) {
+function productData(values: ProductValues) {
   return {
     code: values.code,
+
     name: values.name.trim().replace(/\s+/g, ' '),
     normalizedName: normalizeProductName(values.name),
 
     shortName: cleanNullable(values.shortName),
-    description: cleanNullable(values.description),
-    internalNotes: cleanNullable(values.internalNotes),
+    description: values.description?.trim() || null,
+    internalNotes: values.internalNotes?.trim() || null,
 
     kind: values.kind,
     categoryId: values.categoryId,
@@ -416,6 +425,7 @@ function productData(
     trackLots: values.trackLots,
     trackSerialNumbers: values.trackSerialNumbers,
     requiresExpiryDate: values.requiresExpiryDate,
+
     allowFractionalQuantity:
       values.allowFractionalQuantity,
 
@@ -423,15 +433,21 @@ function productData(
 
     manufacturerName:
       cleanNullable(values.manufacturerName),
+
     manufacturerProductCode:
       cleanNullable(values.manufacturerProductCode),
-    modelName: cleanNullable(values.modelName),
+
+    modelName:
+      cleanNullable(values.modelName),
+
     countryOfOriginCode:
       values.countryOfOriginCode,
 
     defaultLocale: values.defaultLocale,
+
     searchKeywords:
       cleanNullable(values.searchKeywords),
+
     tags: values.tags.map((tag) => tag.trim()),
 
     sortOrder: values.sortOrder
@@ -439,6 +455,20 @@ function productData(
 }
 
 export class ProductsService {
+  async nextCode(
+    context: RpcContext
+  ): Promise<string> {
+    const actor = await authorizeProductOperation(
+      context,
+      PRODUCT_PERMISSIONS.MANAGE
+    )
+
+    return allocateProductCode(
+      await connectDatabase(),
+      actor.tenantId
+    )
+  }
+
   async list(
     context: RpcContext,
     request: ProductListRequest
@@ -458,94 +488,72 @@ export class ProductsService {
     const where: Prisma.ProductWhereInput = {
       tenantId: actor.tenantId,
 
-      ...(
-        request.status &&
-        request.status !== 'ALL'
-          ? {
-              status: request.status
-            }
-          : {}
-      ),
+      ...(request.status && request.status !== 'ALL'
+        ? { status: request.status }
+        : {}),
 
-      ...(
-        request.kind &&
-        request.kind !== 'ALL'
-          ? {
-              kind: request.kind
-            }
-          : {}
-      ),
+      ...(request.kind && request.kind !== 'ALL'
+        ? { kind: request.kind }
+        : {}),
 
-      ...(
-        request.categoryId !== undefined
-          ? {
-              categoryId: request.categoryId
-            }
-          : {}
-      ),
+      ...(request.categoryId !== undefined
+        ? { categoryId: request.categoryId }
+        : {}),
 
-      ...(
-        request.brandId !== undefined
-          ? {
-              brandId: request.brandId
-            }
-          : {}
-      ),
+      ...(request.brandId !== undefined
+        ? { brandId: request.brandId }
+        : {}),
 
-      ...(
-        search
-          ? {
-              OR: [
-                {
-                  code: {
-                    contains: search.toUpperCase()
-                  }
-                },
-                {
-                  normalizedName: {
-                    contains: normalizeProductName(search)
-                  }
-                },
-                {
-                  variants: {
-                    some: {
-                      skuNormalized: {
-                        contains: search.toUpperCase()
-                      }
-                    }
-                  }
-                },
-                {
-                  barcodes: {
-                    some: {
-                      normalizedValue: {
-                        contains: search.toUpperCase()
-                      }
+      ...(search
+        ? {
+            OR: [
+              {
+                code: {
+                  contains: search.toUpperCase()
+                }
+              },
+              {
+                normalizedName: {
+                  contains: normalizeProductName(search)
+                }
+              },
+              {
+                variants: {
+                  some: {
+                    skuNormalized: {
+                      contains: search.toUpperCase()
                     }
                   }
                 }
-              ]
-            }
-          : {}
-      )
+              },
+              {
+                barcodes: {
+                  some: {
+                    normalizedValue: {
+                      contains: search.toUpperCase()
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        : {})
     }
 
     const [items, total] = await Promise.all([
       prisma.product.findMany({
         where,
         include: productInclude,
+
         orderBy: [
-          {
-            sortOrder: 'asc'
-          },
-          {
-            name: 'asc'
-          },
-          {
-            id: 'asc'
-          }
+          { sortOrder: 'asc' },
+          { name: 'asc' },
+          { id: 'asc' }
         ],
-        skip: (request.page - 1) * request.pageSize,
+
+        skip:
+          (request.page - 1) * request.pageSize,
+
         take: request.pageSize
       }),
 
@@ -597,18 +605,39 @@ export class ProductsService {
     const prisma = await connectDatabase()
 
     try {
-      const productId = await prisma.$transaction(
+      return await prisma.$transaction(
         async (tx) => {
+          const unit = await resolvePresetUnit(
+            tx,
+            request.presetUnitCode
+          )
+
+          const code = await allocateProductCode(
+            tx,
+            actor.tenantId
+          )
+
+          const values: ProductValues = {
+            ...request,
+            code,
+            baseUnitId: unit.id,
+            allowFractionalQuantity:
+              unit.allowsFractionalQuantity
+          }
+
           await validateProductReferences(
             tx,
             actor.tenantId,
-            request
+            values
           )
+
+          const ready = !values.hasVariants
 
           const created = await tx.product.create({
             data: {
               tenantId: actor.tenantId,
-              ...productData(request),
+
+              ...productData(values),
 
               status: 'DRAFT',
               isSystemProtected: false,
@@ -622,7 +651,39 @@ export class ProductsService {
             }
           })
 
-          return created.id
+          await createDefaultProductUnit(
+            tx,
+            actor,
+            created.id,
+            unit,
+            values
+          )
+
+          if (ready) {
+            await tx.product.update({
+              where: {
+                id: created.id
+              },
+              data: {
+                status: 'ACTIVE',
+                activatedAt: new Date()
+              }
+            })
+          }
+
+          const record = await tx.product.findFirst({
+            where: {
+              id: created.id,
+              tenantId: actor.tenantId
+            },
+            include: productInclude
+          })
+
+          if (!record) {
+            productError('PRODUCT_NOT_FOUND')
+          }
+
+          return toProductRecord(record)
         },
         {
           isolationLevel:
@@ -630,11 +691,6 @@ export class ProductsService {
           maxWait: 5_000,
           timeout: 15_000
         }
-      )
-
-      return readProductRecord(
-        actor.tenantId,
-        productId
       )
     } catch (error: unknown) {
       handleProductWriteError(error)
@@ -670,9 +726,7 @@ export class ProductsService {
             productError('PRODUCT_NOT_FOUND')
           }
 
-          if (
-            current.version !== request.version
-          ) {
+          if (current.version !== request.version) {
             productError('PRODUCT_VERSION_CONFLICT')
           }
 
@@ -683,12 +737,57 @@ export class ProductsService {
             productError('PRODUCT_READ_ONLY')
           }
 
+          if (request.code !== current.code) {
+            productError('PRODUCT_READ_ONLY')
+          }
+
           await validateProductReferences(
             tx,
             actor.tenantId,
             request,
             current
           )
+
+          if (current.status === 'ACTIVE') {
+            if (request.isSellable && !current.isSellable) {
+              const count = await tx.productUnit.count({
+                where: {
+                  tenantId: actor.tenantId,
+                  productId: current.id,
+                  productVariantId: null,
+                  status: 'ACTIVE',
+                  archivedAt: null,
+                  isSalesUnit: true,
+                  isDefaultSalesUnit: true
+                }
+              })
+
+              if (count !== 1) {
+                productError('PRODUCT_SALES_UNIT_REQUIRED')
+              }
+            }
+
+            if (
+              request.isPurchasable &&
+              !current.isPurchasable
+            ) {
+              const count = await tx.productUnit.count({
+                where: {
+                  tenantId: actor.tenantId,
+                  productId: current.id,
+                  productVariantId: null,
+                  status: 'ACTIVE',
+                  archivedAt: null,
+                  isPurchaseUnit: true,
+                  isDefaultPurchaseUnit: true
+                }
+              })
+
+              if (count !== 1) {
+                productError('PRODUCT_PURCHASE_UNIT_REQUIRED')
+              }
+            }
+          }
 
           if (
             changesProtectedFields(current, request) &&
@@ -711,9 +810,12 @@ export class ProductsService {
                 not: 'ARCHIVED'
               }
             },
+
             data: {
               ...productData(request),
+
               updatedById: actor.userId,
+
               version: {
                 increment: 1
               }
@@ -742,5 +844,4 @@ export class ProductsService {
   }
 }
 
-export const productsService =
-  new ProductsService()
+export const productsService = new ProductsService()

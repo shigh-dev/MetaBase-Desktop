@@ -1,14 +1,10 @@
 // src/main/modules/catalog/catalog.units.service.ts
 
-import {
-  Prisma
-} from '../../../../generated/prisma/client'
-
+import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
-
-import type {
-  RpcContext
-} from '../../platform/ipc/rpc-router'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import type { RpcContext } from '../../platform/ipc/rpc-router'
+import type { CatalogRpcErrorCode } from '../../../shared/contracts/rpc'
 
 import {
   CATALOG_PERMISSIONS,
@@ -36,8 +32,8 @@ import {
 
 type Transaction = Prisma.TransactionClient
 
-function fail(code: string): never {
-  throw new Error(code)
+function fail(code: CatalogRpcErrorCode): never {
+  throw new RpcFault(code)
 }
 
 function handleWriteError(error: unknown): never {

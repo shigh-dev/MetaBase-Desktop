@@ -1,20 +1,19 @@
 // src/main/platform/ipc/rpc-router.ts
 
 import type { IpcMainInvokeEvent } from 'electron'
+
 import {
   RPC_CHANNEL,
-  RPC_LIMITS,
   RPC_PROTOCOL_VERSION,
-  isBoundedRpcValue,
+  isRpcErrorCode,
+  isRpcResponse,
   isRpcMethod,
   isRpcRequest,
   isRpcRequestId
 } from '../../../shared/contracts/rpc'
-import type {
-  RpcAccess,
-  RpcErrorCode,
-  RpcResponse
-} from '../../../shared/contracts/rpc'
+
+import type { RpcAccess, RpcErrorCode, RpcResponse } from '../../../shared/contracts/rpc'
+
 import { registerProtectedIpcHandler } from '../../security/ipc-guard'
 
 export type RpcPrincipal =
@@ -45,10 +44,7 @@ export interface RpcOperation {
   readonly access: RpcAccess
   readonly policy?: string
   readonly validate: (value: unknown) => boolean
-  readonly handle: (
-    context: RpcContext,
-    payload: unknown
-  ) => unknown | Promise<unknown>
+  readonly handle: (context: RpcContext, payload: unknown) => unknown | Promise<unknown>
 }
 
 export interface RpcAuthorizers {
@@ -81,18 +77,13 @@ export class RpcFault extends Error {
   }
 }
 
-export function defineRpcOperation<Input>(
-  definition: {
-    readonly method: string
-    readonly access: RpcAccess
-    readonly policy?: string
-    readonly validate: (value: unknown) => value is Input
-    readonly handle: (
-      context: RpcContext,
-      payload: Input
-    ) => unknown | Promise<unknown>
-  }
-): RpcOperation {
+export function defineRpcOperation<Input>(definition: {
+  readonly method: string
+  readonly access: RpcAccess
+  readonly policy?: string
+  readonly validate: (value: unknown) => value is Input
+  readonly handle: (context: RpcContext, payload: Input) => unknown | Promise<unknown>
+}): RpcOperation {
   return {
     method: definition.method,
     access: definition.access,
@@ -104,10 +95,7 @@ export function defineRpcOperation<Input>(
   }
 }
 
-function failure(
-  requestId: string,
-  code: RpcErrorCode
-): RpcResponse {
+function failure(requestId: string, code: RpcErrorCode): RpcResponse {
   return {
     version: RPC_PROTOCOL_VERSION,
     requestId,
@@ -118,7 +106,9 @@ function failure(
 
 export class RpcRouter {
   private readonly operations = new Map<string, RpcOperation>()
+
   private readonly buckets = new Map<number, RequestBucket>()
+
   private installed = false
 
   constructor(private readonly authorizers: RpcAuthorizers = {}) {}
@@ -140,27 +130,18 @@ export class RpcRouter {
       throw new Error('INVALID_RPC_ACCESS')
     }
 
-    if (
-      typeof operation.validate !== 'function' ||
-      typeof operation.handle !== 'function'
-    ) {
+    if (typeof operation.validate !== 'function' || typeof operation.handle !== 'function') {
       throw new Error('INVALID_RPC_OPERATION')
     }
 
     if (
       operation.access === 'session' &&
-      (
-        typeof operation.policy !== 'string' ||
-        operation.policy.trim().length === 0
-      )
+      (typeof operation.policy !== 'string' || operation.policy.trim().length === 0)
     ) {
       throw new Error('RPC_POLICY_REQUIRED')
     }
 
-    if (
-      operation.access !== 'session' &&
-      operation.policy !== undefined
-    ) {
+    if (operation.access !== 'session' && operation.policy !== undefined) {
       throw new Error('RPC_UNEXPECTED_POLICY')
     }
 
@@ -176,9 +157,8 @@ export class RpcRouter {
       throw new Error('RPC_ROUTER_ALREADY_INSTALLED')
     }
 
-    registerProtectedIpcHandler(
-      RPC_CHANNEL,
-      (event, ...args: unknown[]) => this.dispatch(event, args)
+    registerProtectedIpcHandler(RPC_CHANNEL, (event, ...args: unknown[]) =>
+      this.dispatch(event, args)
     )
 
     this.installed = true
@@ -189,10 +169,7 @@ export class RpcRouter {
 
     if (this.buckets.size > 128) {
       for (const [id, bucket] of this.buckets) {
-        if (
-          bucket.active === 0 &&
-          now - bucket.startedAt >= WINDOW_MS
-        ) {
+        if (bucket.active === 0 && now - bucket.startedAt >= WINDOW_MS) {
           this.buckets.delete(id)
         }
       }
@@ -247,10 +224,7 @@ export class RpcRouter {
     }
 
     if (operation.access === 'setup') {
-      const principal = await this.authorizers.verifySetup?.(
-        event,
-        operation.method
-      )
+      const principal = await this.authorizers.verifySetup?.(event, operation.method)
 
       if (
         !principal ||
@@ -288,17 +262,11 @@ export class RpcRouter {
     return principal
   }
 
-  private async dispatch(
-    event: IpcMainInvokeEvent,
-    args: unknown[]
-  ): Promise<RpcResponse> {
+  private async dispatch(event: IpcMainInvokeEvent, args: unknown[]): Promise<RpcResponse> {
     const raw: unknown = args[0]
 
     const requestId =
-      typeof raw === 'object' &&
-      raw !== null &&
-      'requestId' in raw &&
-      isRpcRequestId(raw.requestId)
+      typeof raw === 'object' && raw !== null && 'requestId' in raw && isRpcRequestId(raw.requestId)
         ? raw.requestId
         : 'invalid_request'
 
@@ -341,36 +309,50 @@ export class RpcRouter {
         principal: Object.freeze(principal)
       })
 
-      const result = await operation.handle(
-        context,
-        raw.payload
-      )
+      const result = await operation.handle(context, raw.payload)
 
       const data = result === undefined ? null : result
 
-      if (
-        !isBoundedRpcValue(
-          data,
-          RPC_LIMITS.responseBytes
-        )
-      ) {
-        throw new RpcFault('INTERNAL_ERROR')
-      }
-
-      return {
+      const response: RpcResponse = {
         version: RPC_PROTOCOL_VERSION,
         requestId: raw.requestId,
         ok: true,
         data
       }
+
+      // Validate the complete envelope using
+      // the same limits as the preload layer.
+      if (!isRpcResponse(response)) {
+        console.error('[MetaBase] RPC response rejected:', {
+          requestId,
+          method: operation.method
+        })
+
+        throw new RpcFault('INTERNAL_ERROR')
+      }
+
+      return response
     } catch (error: unknown) {
-      if (error instanceof RpcFault) {
+      if (error instanceof RpcFault && isRpcErrorCode(error.code)) {
         return failure(requestId, error.code)
       }
 
       console.error('[MetaBase] RPC operation failed:', {
         requestId,
-        error
+        method: isRpcRequest(raw) ? raw.method : undefined,
+
+        errorName: error instanceof Error ? error.name : 'Unknown',
+
+        // Never expose request payloads, SQL,
+        // credentials or raw exception messages.
+        prismaCode:
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          typeof error.code === 'string' &&
+          /^P[0-9]{4}$/.test(error.code)
+            ? error.code
+            : undefined
       })
 
       return failure(requestId, 'INTERNAL_ERROR')

@@ -1,6 +1,26 @@
 // src/renderer/src/i18n/catalog/en.ts
 
 const en = {
+  automaticCode: 'Automatic code',
+  loadingCode: 'Loading next code...',
+  automaticCodeHint:
+    'The final code is assigned when you save.',
+  brandNamePlaceholder: 'e.g. Samsung',
+  categoryNamePlaceholder: 'e.g. Electronics',
+  manufacturerPlaceholder: 'e.g. Samsung Electronics',
+  descriptionPlaceholder:
+    'e.g. Additional information about this record',
+  iconKeyPlaceholder: 'e.g. electronics',
+  sortOrderPlaceholder: 'e.g. 10',
+  invalidDescription:
+    'Enter at most 4,000 characters without unsupported control characters.',
+  invalidManufacturer:
+    'Enter a manufacturer name of at most 160 characters.',
+  invalidSortOrder:
+    'Enter an integer between -100,000 and 100,000.',
+  invalidIconKey:
+    'Enter an icon key of at most 80 characters.',
+
   title: 'Catalog management',
   subtitle: 'Manage categories, brands and units of measure',
 

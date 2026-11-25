@@ -1,18 +1,15 @@
 // src/main/modules/catalog/catalog.brands.service.ts
 
-import {
-  Prisma
-} from '../../../../generated/prisma/client'
-
+import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
-
-import type {
-  RpcContext
-} from '../../platform/ipc/rpc-router'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import type { RpcContext } from '../../platform/ipc/rpc-router'
+import type { CatalogRpcErrorCode } from '../../../shared/contracts/rpc'
 
 import {
   CATALOG_PERMISSIONS,
   normalizeCatalogName,
+  nextCatalogCode,
   isCatalogListRequest,
   isCatalogIdRequest,
   isCatalogBrandCreateRequest,
@@ -30,9 +27,7 @@ import type {
   CatalogStatusRequest
 } from '../../../shared/contracts/catalog'
 
-import {
-  authorizeCatalogOperation
-} from './catalog.permissions'
+import { authorizeCatalogOperation } from './catalog.permissions'
 
 const brandInclude = {
   _count: {
@@ -46,14 +41,12 @@ type BrandRow = Prisma.BrandGetPayload<{
   include: typeof brandInclude
 }>
 
-function fail(code: string): never {
-  throw new Error(code)
+function fail(code: CatalogRpcErrorCode): never {
+  throw new RpcFault(code)
 }
 
 function handleWriteError(error: unknown): never {
-  if (
-    error instanceof Prisma.PrismaClientKnownRequestError
-  ) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002') {
       fail('CATALOG_DUPLICATE_VALUE')
     }
@@ -88,17 +81,11 @@ function toBrand(value: BrandRow): CatalogBrand {
   }
 }
 
-async function findBrand(
-  tenantId: string,
-  id: string
-): Promise<CatalogBrand> {
+async function findBrand(tenantId: string, id: string): Promise<CatalogBrand> {
   const db = await connectDatabase()
 
   const brand = await db.brand.findFirst({
-    where: {
-      tenantId,
-      id
-    },
+    where: { tenantId, id },
     include: brandInclude
   })
 
@@ -109,7 +96,37 @@ async function findBrand(
   return toBrand(brand)
 }
 
+async function allocateCode(
+  db: Prisma.TransactionClient,
+  tenantId: string
+): Promise<string> {
+  const rows = await db.brand.findMany({
+    where: {
+      tenantId,
+      code: { startsWith: 'BRD-' }
+    },
+    select: { code: true }
+  })
+
+  const code = nextCatalogCode(rows.map((row) => row.code), 'BRD')
+
+  if (code === null) {
+    throw new RpcFault('CONFLICT')
+  }
+
+  return code
+}
+
 export class CatalogBrandsService {
+  async nextCode(context: RpcContext): Promise<string> {
+    const actor = await authorizeCatalogOperation(
+      context,
+      CATALOG_PERMISSIONS.BRANDS_MANAGE
+    )
+
+    return allocateCode(await connectDatabase(), actor.tenantId)
+  }
+
   async list(
     context: RpcContext,
     request: CatalogListRequest
@@ -128,11 +145,8 @@ export class CatalogBrandsService {
 
     const where: Prisma.BrandWhereInput = {
       tenantId: actor.tenantId,
-      ...(request.status &&
-      request.status !== 'ALL'
-        ? {
-            status: request.status
-          }
+      ...(request.status && request.status !== 'ALL'
+        ? { status: request.status }
         : {}),
       ...(search
         ? {
@@ -161,14 +175,11 @@ export class CatalogBrandsService {
           { name: 'asc' },
           { id: 'asc' }
         ],
-        skip:
-          (request.page - 1) * request.pageSize,
+        skip: (request.page - 1) * request.pageSize,
         take: request.pageSize
       }),
 
-      db.brand.count({
-        where
-      })
+      db.brand.count({ where })
     ])
 
     return {
@@ -179,10 +190,7 @@ export class CatalogBrandsService {
     }
   }
 
-  async get(
-    context: RpcContext,
-    request: CatalogIdRequest
-  ): Promise<CatalogBrand> {
+  async get(context: RpcContext, request: CatalogIdRequest): Promise<CatalogBrand> {
     if (!isCatalogIdRequest(request)) {
       fail('CATALOG_INVALID_REQUEST')
     }
@@ -192,10 +200,7 @@ export class CatalogBrandsService {
       CATALOG_PERMISSIONS.VIEW
     )
 
-    return findBrand(
-      actor.tenantId,
-      request.id
-    )
+    return findBrand(actor.tenantId, request.id)
   }
 
   async create(
@@ -214,34 +219,37 @@ export class CatalogBrandsService {
     const db = await connectDatabase()
 
     try {
-      const brand = await db.brand.create({
-        data: {
-          tenantId: actor.tenantId,
-          code: request.code,
-          name: request.name.trim(),
-          normalizedName:
-            normalizeCatalogName(request.name),
-          slug: request.slug,
-          description:
-            request.description?.trim() ?? null,
-          manufacturerName:
-            request.manufacturerName?.trim() ?? null,
-          websiteUrl: request.websiteUrl,
-          countryCode: request.countryCode,
-          sortOrder: request.sortOrder,
-          isFeatured: request.isFeatured,
-          isSystemProtected: false,
-          status: 'ACTIVE',
-          activatedAt: new Date(),
-          createdById: actor.userId,
-          updatedById: actor.userId
-        }
-      })
+      const brand = await db.$transaction(
+        async (tx) => {
+          const code = await allocateCode(tx, actor.tenantId)
 
-      return findBrand(
-        actor.tenantId,
-        brand.id
+          return tx.brand.create({
+            data: {
+              tenantId: actor.tenantId,
+              code,
+              name: request.name.trim(),
+              normalizedName: normalizeCatalogName(request.name),
+              slug: null,
+              description: request.description?.trim() ?? null,
+              manufacturerName: request.manufacturerName?.trim() ?? null,
+              websiteUrl: null,
+              countryCode: null,
+              sortOrder: 0,
+              isFeatured: request.isFeatured,
+              isSystemProtected: false,
+              status: 'ACTIVE',
+              activatedAt: new Date(),
+              createdById: actor.userId,
+              updatedById: actor.userId
+            }
+          })
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+        }
       )
+
+      return findBrand(actor.tenantId, brand.id)
     } catch (error) {
       handleWriteError(error)
     }
@@ -269,28 +277,16 @@ export class CatalogBrandsService {
           id: request.id,
           version: request.version,
           isSystemProtected: false,
-          status: {
-            not: 'ARCHIVED'
-          }
+          status: { not: 'ARCHIVED' }
         },
         data: {
-          code: request.code,
           name: request.name.trim(),
-          normalizedName:
-            normalizeCatalogName(request.name),
-          slug: request.slug,
-          description:
-            request.description?.trim() ?? null,
-          manufacturerName:
-            request.manufacturerName?.trim() ?? null,
-          websiteUrl: request.websiteUrl,
-          countryCode: request.countryCode,
-          sortOrder: request.sortOrder,
+          normalizedName: normalizeCatalogName(request.name),
+          description: request.description?.trim() ?? null,
+          manufacturerName: request.manufacturerName?.trim() ?? null,
           isFeatured: request.isFeatured,
           updatedById: actor.userId,
-          version: {
-            increment: 1
-          }
+          version: { increment: 1 }
         }
       })
 
@@ -298,10 +294,7 @@ export class CatalogBrandsService {
         fail('CATALOG_BRAND_LOCKED_OR_CONFLICT')
       }
 
-      return findBrand(
-        actor.tenantId,
-        request.id
-      )
+      return findBrand(actor.tenantId, request.id)
     } catch (error) {
       handleWriteError(error)
     }
@@ -341,25 +334,18 @@ export class CatalogBrandsService {
             fail('CATALOG_BRAND_LOCKED_OR_CONFLICT')
           }
 
-          if (current.status === request.status) {
-            return
-          }
+          if (current.status === request.status) return
 
           if (request.status !== 'ACTIVE') {
-            const productCount =
-              await tx.product.count({
-                where: {
-                  tenantId: actor.tenantId,
-                  brandId: current.id,
-                  ...(request.status === 'INACTIVE'
-                    ? {
-                        status: {
-                          not: 'ARCHIVED' as const
-                        }
-                      }
-                    : {})
-                }
-              })
+            const productCount = await tx.product.count({
+              where: {
+                tenantId: actor.tenantId,
+                brandId: current.id,
+                ...(request.status === 'INACTIVE'
+                  ? { status: { not: 'ARCHIVED' as const } }
+                  : {})
+              }
+            })
 
             if (productCount > 0) {
               fail('CATALOG_BRAND_IN_USE')
@@ -374,32 +360,20 @@ export class CatalogBrandsService {
               id: current.id,
               version: request.version,
               isSystemProtected: false,
-              status: {
-                not: 'ARCHIVED'
-              }
+              status: { not: 'ARCHIVED' }
             },
             data: {
               status: request.status,
               isFeatured:
-                request.status === 'ACTIVE'
-                  ? current.isFeatured
-                  : false,
+                request.status === 'ACTIVE' ? current.isFeatured : false,
               activatedAt:
-                request.status === 'ACTIVE'
-                  ? now
-                  : current.activatedAt,
+                request.status === 'ACTIVE' ? now : current.activatedAt,
               deactivatedAt:
-                request.status === 'INACTIVE'
-                  ? now
-                  : current.deactivatedAt,
+                request.status === 'INACTIVE' ? now : current.deactivatedAt,
               archivedAt:
-                request.status === 'ARCHIVED'
-                  ? now
-                  : null,
+                request.status === 'ARCHIVED' ? now : null,
               updatedById: actor.userId,
-              version: {
-                increment: 1
-              }
+              version: { increment: 1 }
             }
           })
 
@@ -408,20 +382,15 @@ export class CatalogBrandsService {
           }
         },
         {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
         }
       )
 
-      return findBrand(
-        actor.tenantId,
-        request.id
-      )
+      return findBrand(actor.tenantId, request.id)
     } catch (error) {
       handleWriteError(error)
     }
   }
 }
 
-export const catalogBrandsService =
-  new CatalogBrandsService()
+export const catalogBrandsService = new CatalogBrandsService()

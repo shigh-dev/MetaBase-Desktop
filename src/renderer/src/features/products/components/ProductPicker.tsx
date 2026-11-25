@@ -1,29 +1,17 @@
 // src/renderer/src/features/products/components/ProductPicker.tsx
 
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState
-} from 'react'
-
-import type {
-  KeyboardEvent
-} from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import {
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Package,
   Search,
   X
 } from 'lucide-react'
 
-import {
-  useTranslation
-} from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 
 import type {
   ProductKind,
@@ -31,33 +19,26 @@ import type {
   ProductStatus
 } from '../../../../../shared/contracts/products'
 
-import {
-  useProductsList
-} from '../hooks/useProducts'
+import { useProductsList } from '../hooks/useProducts'
+import { productUnitLabel } from '../product-presentation'
 
 export interface ProductPickerProps {
   value: ProductRecord | null
-
-  onChange: (
-    value: ProductRecord | null
-  ) => void
-
+  onChange: (value: ProductRecord | null) => void
   identityKey: string
-
   label?: string
   placeholder?: string
-
   kind?: ProductKind
   status?: ProductStatus | 'ALL'
-
   pageSize?: number
-
   disabled?: boolean
   required?: boolean
   clearable?: boolean
-
   className?: string
 }
+
+const iconButton =
+  'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 export default function ProductPicker({
   value,
@@ -76,354 +57,248 @@ export default function ProductPicker({
   const { t, i18n } = useTranslation('products')
 
   const [open, setOpen] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [search, setSearch] = useState('')
 
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
-  const searchRef = useRef<HTMLInputElement | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
 
-  const labelId = useId()
-  const listboxId = useId()
+  const id = useId()
+
+  const size = Number.isFinite(pageSize)
+    ? Math.max(1, Math.min(100, Math.floor(pageSize)))
+    : 10
+
+  const list = useProductsList(identityKey, {
+    page: 1,
+    pageSize: size,
+    status,
+    kind: kind ?? 'ALL',
+    search: ''
+  })
+
+  const { setQuery, refresh } = list
+
+  const pages = Math.max(
+    1,
+    Math.ceil(list.total / size)
+  )
 
   const rtl = !i18n.language.startsWith('en')
+  const Previous = rtl ? ChevronRight : ChevronLeft
+  const Next = rtl ? ChevronLeft : ChevronRight
 
-  const PreviousIcon =
-    rtl ? ChevronRight : ChevronLeft
+  const pendingSearch =
+    (list.query.search ?? '') !== search.trim() ||
+    list.query.status !== status ||
+    list.query.kind !== (kind ?? 'ALL') ||
+    list.query.pageSize !== size
 
-  const NextIcon =
-    rtl ? ChevronLeft : ChevronRight
-
-  const effectivePageSize = Math.max(
-    1,
-    Math.min(100, Math.floor(pageSize))
-  )
-
-  const list = useProductsList(
-    identityKey,
-    {
-      page: 1,
-      pageSize: effectivePageSize,
-      search: '',
-      status,
-      kind: kind ?? 'ALL'
-    }
-  )
-
-  // Keep external filters in sync without replacing
-  // the user's current search unnecessarily.
-
-  useEffect(() => {
-    list.setQuery((current) => {
-      if (
-        current.pageSize === effectivePageSize &&
-        current.kind === (kind ?? 'ALL') &&
-        current.status === status
-      ) {
-        return current
-      }
-
-      return {
-        ...current,
-        page: 1,
-        pageSize: effectivePageSize,
-        kind: kind ?? 'ALL',
-        status
-      }
-    })
-  }, [
-    effectivePageSize,
-    kind,
-    status,
-    list.setQuery
-  ])
-
-  // Do not keep an open selection UI when identity
-  // changes between users or tenants.
+  const busy = list.loading || pendingSearch
 
   useEffect(() => {
     setOpen(false)
-    setSearchTerm('')
+    setSearch('')
 
-    list.setQuery((current) => ({
-      ...current,
+    setQuery({
       page: 1,
+      pageSize: size,
+      status,
+      kind: kind ?? 'ALL',
       search: ''
-    }))
-  }, [
-    identityKey,
-    list.setQuery
-  ])
-
-  // Debounced server-side search.
+    })
+  }, [identityKey, setQuery, size, status, kind])
 
   useEffect(() => {
-    if (!open) {
-      return
-    }
+    if (!open) return
 
     const timer = window.setTimeout(() => {
-      const normalized = searchTerm.trim()
+      setQuery((current) =>
+        (current.search ?? '') === search.trim()
+          ? current
+          : {
+              ...current,
+              page: 1,
+              search: search.trim()
+            }
+      )
+    }, 250)
 
-      list.setQuery((current) => {
-        if (current.search === normalized) {
-          return current
-        }
-
-        return {
-          ...current,
-          page: 1,
-          search: normalized
-        }
-      })
-    }, 300)
-
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [
-    open,
-    searchTerm,
-    list.setQuery
-  ])
-
-  // Close on outside pointer interaction.
+    return () => window.clearTimeout(timer)
+  }, [open, search, setQuery])
 
   useEffect(() => {
-    if (!open) {
-      return
-    }
+    if (disabled) setOpen(false)
+  }, [disabled])
 
-    const handleOutside = (
-      event: PointerEvent
-    ): void => {
-      const root = rootRef.current
+  useEffect(() => {
+    if (!open || disabled) return
 
+    searchInput.current?.focus()
+
+    const outside = (event: PointerEvent): void => {
       if (
-        root &&
         event.target instanceof Node &&
-        !root.contains(event.target)
+        !root.current?.contains(event.target)
       ) {
         setOpen(false)
       }
     }
 
-    document.addEventListener(
-      'pointerdown',
-      handleOutside
-    )
+    document.addEventListener('pointerdown', outside)
 
     return () => {
-      document.removeEventListener(
-        'pointerdown',
-        handleOutside
-      )
-    }
-  }, [open])
-
-  useEffect(() => {
-    if (open && !disabled) {
-      searchRef.current?.focus()
+      document.removeEventListener('pointerdown', outside)
     }
   }, [open, disabled])
 
-  useEffect(() => {
-    if (disabled) {
-      setOpen(false)
-    }
-  }, [disabled])
-
-  const toggleOpen = (): void => {
-    if (disabled) {
-      return
-    }
-
-    if (!open) {
-      setSearchTerm('')
-
-      list.setQuery((current) => ({
-        ...current,
-        page: 1,
-        search: ''
-      }))
-
-      list.refresh()
-    }
-
-    setOpen((current) => !current)
+  function close(): void {
+    setOpen(false)
+    trigger.current?.focus()
   }
 
-  const selectProduct = (
-    product: ProductRecord
-  ): void => {
-    if (disabled) {
-      return
-    }
+  function select(product: ProductRecord): void {
+    if (disabled || busy) return
 
     onChange(product)
-    setOpen(false)
-
-    triggerRef.current?.focus()
+    close()
   }
 
-  const clearSelection = (): void => {
-    if (
-      disabled ||
-      !clearable ||
-      value === null
-    ) {
+  function toggle(): void {
+    if (disabled) return
+
+    if (open) {
+      close()
       return
     }
 
-    onChange(null)
+    setSearch('')
+
+    setQuery({
+      page: 1,
+      pageSize: size,
+      status,
+      kind: kind ?? 'ALL',
+      search: ''
+    })
+
+    refresh()
+    setOpen(true)
   }
-
-  const handleKeyDown = (
-    event: KeyboardEvent<HTMLDivElement>
-  ): void => {
-    if (event.key === 'Escape' && open) {
-      event.preventDefault()
-      event.stopPropagation()
-
-      setOpen(false)
-      triggerRef.current?.focus()
-    }
-  }
-
-  const pages = Math.max(
-    1,
-    Math.ceil(
-      list.total /
-      Math.max(1, list.query.pageSize)
-    )
-  )
-
-  const selectedLabel =
-    value === null
-      ? placeholder ?? t('picker.placeholder')
-      : value.name
 
   return (
     <div
-      ref={rootRef}
-      onKeyDown={handleKeyDown}
+      ref={root}
       className={`relative min-w-0 ${className}`}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          close()
+        }
+      }}
     >
       <label
-        id={labelId}
+        htmlFor={`${id}-trigger`}
         className="mb-2 block text-xs font-semibold text-content-secondary"
       >
         {label ?? t('picker.label')}
 
         {required && (
-          <span
-            className="ms-1 text-danger"
-            aria-hidden="true"
-          >
-            *
-          </span>
+          <span className="ms-1 text-danger">*</span>
         )}
       </label>
 
-      <div className="flex min-w-0 items-stretch gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <button
-          ref={triggerRef}
+          ref={trigger}
+          id={`${id}-trigger`}
           type="button"
-          aria-labelledby={labelId}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={
-            open ? listboxId : undefined
-          }
           disabled={disabled}
-          onClick={toggleOpen}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 text-start text-sm text-content transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+          aria-expanded={open}
+          aria-controls={open ? `${id}-options` : undefined}
+          onClick={toggle}
+          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
         >
-          <span className="flex min-w-0 items-center gap-2">
-            <Package
-              size={18}
-              className="shrink-0 text-content-secondary"
-              aria-hidden="true"
-            />
-
-            <span className="min-w-0">
-              <span
-                className={`block truncate ${
-                  value === null
-                    ? 'text-content-muted'
-                    : 'font-medium text-content'
-                }`}
-              >
-                {selectedLabel}
-              </span>
-
-              {value !== null && (
-                <span
-                  dir="ltr"
-                  className="mt-1 block truncate text-start text-xs text-content-secondary"
-                >
-                  {value.code}
-                </span>
-              )}
+          <span className="min-w-0">
+            <span className={`block truncate ${
+              value
+                ? 'font-medium text-content'
+                : 'text-content-muted'
+            }`}>
+              {value?.name ?? placeholder ?? t('picker.placeholder')}
             </span>
+
+            {value && (
+              <span className="mt-1 block truncate text-xs text-content-secondary">
+                <bdi>{value.code}</bdi>
+                {' · '}
+                {productUnitLabel(value, i18n.language)}
+              </span>
+            )}
           </span>
 
           <ChevronDown
             size={16}
-            className={`shrink-0 text-content-secondary transition-transform ${
-              open ? 'rotate-180' : ''
-            }`}
+            className="shrink-0 text-content-secondary"
             aria-hidden="true"
           />
         </button>
 
-        {clearable && value !== null && (
+        {clearable && value && (
           <button
             type="button"
+            className={iconButton}
             disabled={disabled}
-            onClick={clearSelection}
             aria-label={t('picker.clearSelection')}
             title={t('picker.clearSelection')}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-content-secondary transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+            onClick={() => {
+              onChange(null)
+              close()
+            }}
           >
-            <X
-              size={17}
-              aria-hidden="true"
-            />
+            <X size={16} />
           </button>
         )}
       </div>
 
-      {open && (
-        <div className="absolute inset-x-0 top-full z-30 mt-2 min-w-[280px] overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
-          <div className="border-b border-line p-3">
-            <div className="relative">
-              <Search
-                size={17}
-                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-muted"
-                aria-hidden="true"
-              />
+      {open && !disabled && (
+        <div
+          id={`${id}-options`}
+          className="absolute inset-x-0 top-full z-30 mt-2 min-w-64 overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
+        >
+          <div className="relative border-b border-line p-3">
+            <Search
+              size={16}
+              className="pointer-events-none absolute start-6 top-1/2 -translate-y-1/2 text-content-muted"
+              aria-hidden="true"
+            />
 
-              <input
-                ref={searchRef}
-                type="search"
-                value={searchTerm}
-                maxLength={100}
-                aria-label={t('picker.search')}
-                placeholder={t('filters.searchPlaceholder')}
-                onChange={(event) =>
-                  setSearchTerm(event.target.value)
-                }
-                className="min-h-11 w-full rounded-xl border border-line bg-surface-secondary py-2 pe-3 ps-10 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
-              />
-            </div>
+            <input
+              ref={searchInput}
+              type="search"
+              value={search}
+              maxLength={100}
+              aria-label={t('picker.search')}
+              placeholder={`${t('fields.name')} / ${t('fields.code')}`}
+              onChange={(event) => setSearch(event.target.value)}
+              className="min-h-10 w-full rounded-lg border border-line bg-surface-secondary ps-9 pe-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
+            />
           </div>
 
-          {list.error !== null ? (
+          {busy ? (
+            <p
+              role="status"
+              className="p-5 text-center text-xs text-content-secondary"
+            >
+              {t('picker.loading')}
+            </p>
+          ) : list.error ? (
             <div
               role="alert"
-              className="flex flex-col items-center gap-3 px-4 py-8 text-center"
+              className="space-y-2 p-4 text-center text-xs text-danger"
             >
-              <p className="text-xs leading-6 text-danger">
+              <p>
                 {t(list.error, {
                   defaultValue: t('errors.unknown')
                 })}
@@ -431,87 +306,60 @@ export default function ProductPicker({
 
               <button
                 type="button"
-                onClick={list.refresh}
-                className="rounded-lg border border-line px-3 py-2 text-xs font-medium text-content"
+                onClick={refresh}
+                className="rounded-lg border border-line px-3 py-2 text-content"
               >
                 {t('actions.retry')}
               </button>
             </div>
-          ) : list.loading ? (
-            <div
-              role="status"
-              className="px-4 py-8 text-center text-xs text-content-secondary"
-            >
-              <div
-                aria-hidden="true"
-                className="mx-auto mb-3 size-6 animate-spin rounded-full border-2 border-line border-t-brand"
-              />
-
-              {t('picker.loading')}
-            </div>
           ) : list.items.length === 0 ? (
-            <p className="px-4 py-8 text-center text-xs leading-6 text-content-secondary">
+            <p className="p-5 text-center text-xs text-content-secondary">
               {t('picker.empty')}
             </p>
           ) : (
             <ul
-              id={listboxId}
-              role="listbox"
-              aria-labelledby={labelId}
-              className="max-h-72 overflow-y-auto py-1"
+              className="max-h-72 divide-y divide-line overflow-y-auto"
+              aria-label={t('picker.label')}
             >
-              {list.items.map((product) => {
-                const selected =
-                  value?.id === product.id
-
-                return (
-                  <li key={product.id}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      onClick={() =>
-                        selectProduct(product)
-                      }
-                      className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors focus-visible:outline-2 focus-visible:outline-brand ${
-                        selected
-                          ? 'bg-brand-soft'
-                          : 'hover:bg-surface-secondary'
-                      }`}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-content">
-                          {product.name}
-                        </span>
-
-                        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-content-secondary">
-                          <code dir="ltr">
-                            {product.code}
-                          </code>
-
-                          <span>
-                            {t(`kinds.${product.kind}`)}
-                          </span>
-                        </span>
+              {list.items.map((product) => (
+                <li key={product.id}>
+                  <button
+                    type="button"
+                    aria-pressed={value?.id === product.id}
+                    onClick={() => select(product)}
+                    className="flex w-full items-center justify-between gap-3 px-3 py-3 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-content">
+                        {product.name}
                       </span>
 
-                      {selected && (
-                        <Check
-                          size={17}
-                          className="shrink-0 text-brand"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
-                  </li>
-                )
-              })}
+                      <span className="mt-1 block truncate text-xs text-content-secondary">
+                        <bdi>{product.code}</bdi>
+                        {' · '}
+                        {productUnitLabel(
+                          product,
+                          i18n.language
+                        )}
+                      </span>
+                    </span>
+
+                    {value?.id === product.id && (
+                      <Check
+                        size={16}
+                        className="shrink-0 text-brand"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
 
-          {!list.error && (
-            <div className="flex items-center justify-between gap-3 border-t border-line px-3 py-3">
-              <span className="text-xs tabular-nums text-content-secondary">
+          {!busy && !list.error && (
+            <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+              <span className="text-xs text-content-secondary">
                 {t('table.pageOf', {
                   page: list.query.page,
                   pages
@@ -521,46 +369,32 @@ export default function ProductPicker({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  disabled={
-                    list.loading ||
-                    list.query.page <= 1
-                  }
+                  className={iconButton}
+                  disabled={list.query.page <= 1}
                   aria-label={t('table.previous')}
-                  title={t('table.previous')}
                   onClick={() =>
-                    list.setQuery((current) => ({
+                    setQuery((current) => ({
                       ...current,
                       page: current.page - 1
                     }))
                   }
-                  className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <PreviousIcon
-                    size={16}
-                    aria-hidden="true"
-                  />
+                  <Previous size={15} />
                 </button>
 
                 <button
                   type="button"
-                  disabled={
-                    list.loading ||
-                    list.query.page >= pages
-                  }
+                  className={iconButton}
+                  disabled={list.query.page >= pages}
                   aria-label={t('table.next')}
-                  title={t('table.next')}
                   onClick={() =>
-                    list.setQuery((current) => ({
+                    setQuery((current) => ({
                       ...current,
                       page: current.page + 1
                     }))
                   }
-                  className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <NextIcon
-                    size={16}
-                    aria-hidden="true"
-                  />
+                  <Next size={15} />
                 </button>
               </div>
             </div>

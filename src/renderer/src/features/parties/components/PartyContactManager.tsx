@@ -1,453 +1,495 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Mail, Plus, RefreshCw } from 'lucide-react'
+// src/renderer/src/features/parties/components/PartyContactManager.tsx
+
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+
+import {
+  Mail,
+  Phone,
+  MessageCircle,
+  Globe,
+  Pencil
+} from 'lucide-react'
+
 import { useTranslation } from 'react-i18next'
+
 import {
   PARTY_CONTACT_METHODS,
   PARTY_CONTACT_TYPES,
   PARTY_CONTACT_STATUSES,
+  isTelephoneContact,
+  normalizePartyContactValue,
   isCreatePartyContactRequest,
   isUpdatePartyContactRequest
 } from '../../../../../shared/contracts/party-contacts'
+
 import type {
   PartyContactType,
   PartyContactStatus,
   PartyContactRecord,
-  PartyContactFields,
-  PartyContactListResult,
-  CreatePartyContactRequest,
-  UpdatePartyContactRequest,
-  ChangePartyContactStatusRequest
+  PartyContactFields
 } from '../../../../../shared/contracts/party-contacts'
+
 import { PARTY_PRIVACY_LEVELS } from '../../../../../shared/contracts/parties'
-import type { PartyPrivacyLevel, PartyRecord } from '../../../../../shared/contracts/parties'
-import { partiesErrorKey } from '../hooks/useParties'
+import type { PartyPrivacyLevel } from '../../../../../shared/contracts/parties'
 
-interface Props {
-  readonly party: PartyRecord
-  readonly identityKey: string
-  readonly canManage: boolean
-  readonly canViewSensitive: boolean
-  readonly canManageSensitive: boolean
-}
+import {
+  PartySectionPanel,
+  PartyField,
+  PartyRowStatus,
+  PartyFormActions,
+  partyInputClass,
+  partyButtonClass,
+  partyFormClass,
+  partyRowClass,
+  canWritePartySection,
+  optionalPartyText,
+  partyChanges,
+  usePartySection
+} from './PartySectionPanel'
 
-interface ContactDraft {
+import type { PartySectionProps } from './PartySectionPanel'
+
+interface Draft {
   contactType: PartyContactType
   value: string
   label: string
-  contactPersonName: string
-  department: string
-  extensionNumber: string
   isPrimary: boolean
   isPreferred: boolean
-  isBillingContact: boolean
-  isSalesContact: boolean
-  isPurchasingContact: boolean
   privacyLevel: PartyPrivacyLevel
-  sortOrder: number
 }
 
-type Editor = { readonly contact: PartyContactRecord | null } | null
+type Editor = 'new' | PartyContactRecord | null
 
-const inputClass =
-  'min-h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
+const types: readonly PartyContactType[] = [
+  'MOBILE',
+  'PHONE',
+  'WHATSAPP',
+  'EMAIL',
+  'TELEGRAM',
+  'WEBSITE',
+  'OTHER',
+  'FAX'
+]
 
-const defaults: ContactDraft = {
-  contactType: 'EMAIL',
-  value: '',
-  label: '',
-  contactPersonName: '',
-  department: '',
-  extensionNumber: '',
-  isPrimary: false,
-  isPreferred: false,
-  isBillingContact: false,
-  isSalesContact: false,
-  isPurchasingContact: false,
-  privacyLevel: 'TENANT',
-  sortOrder: 0
+const transitions: Record<
+  PartyContactStatus,
+  readonly PartyContactStatus[]
+> = {
+  ACTIVE: ['INACTIVE', 'ARCHIVED'],
+  INACTIVE: ['ACTIVE', 'ARCHIVED'],
+  ARCHIVED: []
 }
 
-const contactFields = [
-  'contactType', 'value', 'label', 'contactPersonName', 'department',
-  'extensionNumber', 'isPrimary', 'isPreferred', 'isBillingContact',
-  'isSalesContact', 'isPurchasingContact', 'privacyLevel', 'sortOrder'
-] as const
+const statusActions = {
+  ACTIVE: 'activate',
+  INACTIVE: 'deactivate',
+  ARCHIVED: 'archive'
+} as const
 
-const contactApi = {
-  list(partyId: string, page: number, status: PartyContactStatus | 'ALL') {
-    return window.api.rpc.invoke<PartyContactListResult>(PARTY_CONTACT_METHODS.LIST, {
-      partyId, page, pageSize: 25, status
-    })
-  },
-  create(request: CreatePartyContactRequest) {
-    return window.api.rpc.invoke<PartyContactRecord>(PARTY_CONTACT_METHODS.CREATE, request)
-  },
-  update(request: UpdatePartyContactRequest) {
-    return window.api.rpc.invoke<PartyContactRecord>(PARTY_CONTACT_METHODS.UPDATE, request)
-  },
-  changeStatus(request: ChangePartyContactStatusRequest) {
-    return window.api.rpc.invoke<PartyContactRecord>(PARTY_CONTACT_METHODS.STATUS, request)
+function draftOf(contact: PartyContactRecord | null): Draft {
+  return {
+    contactType: contact?.contactType ?? 'MOBILE',
+    value: contact?.value ?? '',
+    label: contact?.label ?? '',
+    isPrimary: contact?.isPrimary ?? false,
+    isPreferred: contact?.isPreferred ?? false,
+    privacyLevel: contact?.privacyLevel ?? 'TENANT'
   }
 }
 
-function toDraft(contact: PartyContactRecord | null): ContactDraft {
-  if (!contact) return { ...defaults }
+function valuesOf(draft: Draft): PartyContactFields {
   return {
-    contactType: contact.contactType,
-    value: contact.value,
-    label: contact.label ?? '',
-    contactPersonName: contact.contactPersonName ?? '',
-    department: contact.department ?? '',
-    extensionNumber: contact.extensionNumber ?? '',
-    isPrimary: contact.isPrimary,
-    isPreferred: contact.isPreferred,
-    isBillingContact: contact.isBillingContact,
-    isSalesContact: contact.isSalesContact,
-    isPurchasingContact: contact.isPurchasingContact,
-    privacyLevel: contact.privacyLevel,
-    sortOrder: contact.sortOrder
-  }
-}
-
-function textOrNull(value: string): string | null {
-  return value.trim() || null
-}
-
-function toValues(draft: ContactDraft): PartyContactFields {
-  return {
-    ...draft,
+    contactType: draft.contactType,
     value: draft.value.trim(),
-    label: textOrNull(draft.label),
-    contactPersonName: textOrNull(draft.contactPersonName),
-    department: textOrNull(draft.department),
-    extensionNumber: textOrNull(draft.extensionNumber)
+    label: optionalPartyText(draft.label),
+    isPrimary: draft.isPrimary,
+    isPreferred: draft.isPreferred,
+    privacyLevel: draft.privacyLevel
   }
 }
 
-export default function PartyContactManager({
-  party, identityKey, canManage, canViewSensitive, canManageSensitive
-}: Props): React.JSX.Element {
-  const { t } = useTranslation('parties')
-  const [items, setItems] = useState<readonly PartyContactRecord[]>([])
-  const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [status, setStatus] = useState<PartyContactStatus | 'ALL'>('ALL')
-  const [revision, setRevision] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [editor, setEditor] = useState<Editor>(null)
-  const [draft, setDraft] = useState<ContactDraft>({ ...defaults })
-  const busyRef = useRef(false)
-  const refresh = useCallback(() => setRevision((previous) => previous + 1), [])
+function contactIcon(type: PartyContactType) {
+  if (type === 'EMAIL') return Mail
+  if (type === 'WEBSITE') return Globe
 
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError(null)
-    void contactApi.list(party.id, page, status).then((result) => {
-      if (cancelled) return
-      if (!result || !Array.isArray(result.items) ||
-          !Number.isSafeInteger(result.total) || result.total < 0 ||
-          result.page !== page || result.pageSize !== 25 ||
-          !result.items.every((item) =>
-            item && item.partyId === party.id && typeof item.value === 'string' &&
-            Number.isSafeInteger(item.version))) {
-        throw new Error('INVALID_PARTY_CONTACT_LIST_RESPONSE')
-      }
-      setItems(result.items)
-      setTotal(result.total)
-    }).catch((caught: unknown) => {
-      if (cancelled) return
-      setItems([])
-      setTotal(0)
-      setError(partiesErrorKey(caught))
-    }).finally(() => {
-      if (!cancelled) setLoading(false)
-    })
-    return () => { cancelled = true }
-  }, [party.id, identityKey, page, status, revision])
-
-  const isPrivateParent = party.isSensitive || party.privacyLevel !== 'TENANT'
-  const canWrite = canManage && !party.isSystemProtected &&
-    !['BLOCKED', 'MERGED', 'ARCHIVED'].includes(party.status) &&
-    (!isPrivateParent || (canViewSensitive && canManageSensitive))
-  const editable = (contact: PartyContactRecord): boolean =>
-    canWrite && contact.status !== 'ARCHIVED' &&
-    (contact.privacyLevel === 'TENANT' || (canViewSensitive && canManageSensitive))
-
-  const startEditor = (contact: PartyContactRecord | null): void => {
-    if (!canWrite || (contact && !editable(contact))) return
-    setEditor({ contact })
-    setDraft(toDraft(contact))
-    setError(null)
-    setNotice(null)
+  if (type === 'WHATSAPP' || type === 'TELEGRAM') {
+    return MessageCircle
   }
 
-  const save = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
+  return Phone
+}
+
+export default function PartyContactManager(
+  props: PartySectionProps
+): React.JSX.Element {
+  const { party, canViewSensitive, canManageSensitive } = props
+  const { t } = useTranslation('parties')
+
+  const state = usePartySection<PartyContactRecord>(
+    props,
+    PARTY_CONTACT_METHODS.LIST
+  )
+
+  const canWrite = canWritePartySection(props)
+  const allowPrivate = canViewSensitive && canManageSensitive
+
+  const [editor, setEditor] = useState<Editor>(null)
+  const [draft, setDraft] = useState<Draft>(() => draftOf(null))
+
+  function editable(row: PartyContactRecord): boolean {
+    return canWrite &&
+      row.status !== 'ARCHIVED' &&
+      (row.privacyLevel === 'TENANT' || allowPrivate)
+  }
+
+  function open(row: PartyContactRecord | null): void {
+    if (
+      !canWrite ||
+      state.blocked ||
+      (row && !editable(row))
+    ) return
+
+    setEditor(row ?? 'new')
+    setDraft(draftOf(row))
+    state.resetFeedback()
+  }
+
+  function close(): void {
+    if (state.saving) return
+
+    setEditor(null)
+    state.resetFeedback()
+  }
+
+  function change<K extends keyof Draft>(
+    key: K,
+    value: Draft[K]
+  ): void {
+    setDraft((previous) => ({ ...previous, [key]: value }))
+    state.resetFeedback()
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (!editor || !canWrite || busyRef.current) return
-    const values = toValues(draft)
-    if (values.privacyLevel !== 'TENANT' && !canManageSensitive) {
-      setError('errors.ACCESS_DENIED')
+
+    if (!editor || !canWrite || state.blocked) return
+
+    if (editor !== 'new' && !editable(editor)) return
+
+    if (draft.privacyLevel !== 'TENANT' && !allowPrivate) {
+      state.setMutationError('errors.ACCESS_DENIED')
       return
     }
 
-    const original = editor.contact
-    let task: () => Promise<PartyContactRecord>
-    if (original) {
-      if (!editable(original)) return
-      const before = toValues(toDraft(original))
-      const changes: Record<string, unknown> = {}
-      for (const field of contactFields) {
-        if (values[field] !== before[field]) changes[field] = values[field]
-      }
-      if (Object.keys(changes).length === 0) {
-        setNotice('contacts.messages.noChanges')
-        return
-      }
-      const request: UpdatePartyContactRequest = {
-        partyId: party.id,
-        contactId: original.id,
-        version: original.version,
-        changes: changes as Partial<PartyContactFields>
-      }
-      if (!isUpdatePartyContactRequest(request)) {
-        setError('errors.INVALID_PAYLOAD')
-        return
-      }
-      task = () => contactApi.update(request)
-    } else {
-      const request: CreatePartyContactRequest = { partyId: party.id, ...values }
-      if (!isCreatePartyContactRequest(request)) {
-        setError('errors.INVALID_PAYLOAD')
-        return
-      }
-      task = () => contactApi.create(request)
+    const normalized = normalizePartyContactValue(
+      draft.contactType,
+      draft.value
+    )
+
+    if (normalized === null) {
+      state.setMutationError('errors.INVALID_PAYLOAD')
+      return
     }
 
-    busyRef.current = true
-    setBusy(true)
-    setError(null)
-    setNotice(null)
-    try {
-      await task()
-      setEditor(null)
-      setNotice(original ? 'contacts.messages.updated' : 'contacts.messages.created')
-      refresh()
-    } catch (caught: unknown) {
-      setError(partiesErrorKey(caught))
-    } finally {
-      busyRef.current = false
-      setBusy(false)
+    const values: PartyContactFields = {
+      ...valuesOf(draft),
+      value: isTelephoneContact(draft.contactType)
+        ? normalized
+        : draft.value.trim()
+    }
+
+    if (editor === 'new') {
+      const request = {
+        partyId: party.id,
+        ...values
+      }
+
+      if (!isCreatePartyContactRequest(request)) {
+        state.setMutationError('errors.INVALID_PAYLOAD')
+        return
+      }
+
+      const saved = await state.execute(
+        () => window.api.rpc.invoke<PartyContactRecord>(
+          PARTY_CONTACT_METHODS.CREATE,
+          request
+        ),
+        'contacts.messages.created'
+      )
+
+      if (saved) setEditor(null)
+    } else {
+      const before = valuesOf(draftOf(editor))
+      const changes = partyChanges(before, values)
+
+      if (Object.keys(changes).length === 0) {
+        state.setNotice('contacts.messages.noChanges')
+        return
+      }
+
+      const request = {
+        partyId: party.id,
+        contactId: editor.id,
+        version: editor.version,
+        changes
+      }
+
+      if (!isUpdatePartyContactRequest(request)) {
+        state.setMutationError('errors.INVALID_PAYLOAD')
+        return
+      }
+
+      const saved = await state.execute(
+        () => window.api.rpc.invoke<PartyContactRecord>(
+          PARTY_CONTACT_METHODS.UPDATE,
+          request
+        ),
+        'contacts.messages.updated'
+      )
+
+      if (saved) setEditor(null)
     }
   }
 
-  const changeStatus = async (
-    contact: PartyContactRecord, next: PartyContactStatus
-  ): Promise<void> => {
-    if (!editable(contact) || busyRef.current || contact.status === next) return
+  async function changeStatus(
+    row: PartyContactRecord,
+    next: PartyContactStatus
+  ): Promise<void> {
+    if (
+      !editable(row) ||
+      state.blocked ||
+      !transitions[row.status].includes(next)
+    ) return
+
     if (!window.confirm(t('contacts.messages.confirmStatus', {
       status: t(`contacts.statuses.${next}`)
     }))) return
-    busyRef.current = true
-    setBusy(true)
-    setError(null)
-    setNotice(null)
-    try {
-      await contactApi.changeStatus({
-        partyId: party.id,
-        contactId: contact.id,
-        version: contact.version,
-        status: next
-      })
-      setEditor(null)
-      setNotice('contacts.messages.statusChanged')
-      refresh()
-    } catch (caught: unknown) {
-      setError(partiesErrorKey(caught))
-    } finally {
-      busyRef.current = false
-      setBusy(false)
-    }
+
+    const saved = await state.execute(
+      () => window.api.rpc.invoke<PartyContactRecord>(
+        PARTY_CONTACT_METHODS.STATUS,
+        {
+          partyId: party.id,
+          contactId: row.id,
+          version: row.version,
+          status: next
+        }
+      ),
+      'contacts.messages.statusChanged'
+    )
+
+    if (saved) setEditor(null)
   }
 
-  const field = (key: 'label' | 'contactPersonName' | 'department' | 'extensionNumber', maxLength: number) => (
-    <label className="block space-y-1.5">
-      <span className="text-xs font-semibold text-content-secondary">{t(`contacts.fields.${key}`)}</span>
-      <input className={inputClass} maxLength={maxLength} value={draft[key]}
-        onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.value }))} />
-    </label>
-  )
+  const placeholder = isTelephoneContact(draft.contactType)
+    ? '07X XXX XXXX'
+    : draft.contactType === 'EMAIL'
+      ? 'example@email.com'
+      : draft.contactType === 'WEBSITE'
+        ? 'https://example.com'
+        : draft.contactType === 'TELEGRAM'
+          ? '@username'
+          : t('contacts.fields.value')
+
+  const editorVisible = editor !== null &&
+    canWrite &&
+    (editor === 'new' || editable(editor))
 
   return (
-    <section className="mt-6 border-t border-line pt-6" aria-label={t('sections.contacts')}>
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-base font-bold text-content">
-          <Mail size={18} aria-hidden="true" />{t('sections.contacts')}
-        </h3>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={refresh} disabled={loading || busy}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
-            <RefreshCw size={15} aria-hidden="true" />{t('actions.refresh')}
-          </button>
-          {canWrite && (
-            <button type="button" onClick={() => startEditor(null)} disabled={busy}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50">
-              <Plus size={15} aria-hidden="true" />{t('contacts.actions.new')}
-            </button>
-          )}
-        </div>
-      </header>
+    <PartySectionPanel
+      {...state}
+      name="contacts"
+      statuses={PARTY_CONTACT_STATUSES}
+      onStatusChange={state.changeFilter}
+      onRefresh={state.refresh}
+      onPageChange={state.changePage}
+      addLabel="contacts.actions.new"
+      onAdd={canWrite && !editorVisible ? () => open(null) : undefined}
+      empty={state.items.length === 0}
+      editor={editorVisible && (
+        <form
+          onSubmit={(event) => void save(event)}
+          className={partyFormClass}
+        >
+          <h3 className="text-sm font-semibold text-content">
+            {t(editor === 'new' ? 'contacts.actions.new' : 'contacts.actions.edit')}
+          </h3>
 
-      {error && <p role="alert" className="mb-3 rounded-lg border border-line p-3 text-sm text-danger">{t(error)}</p>}
-      {notice && <p role="status" className="mb-3 rounded-lg border border-line p-3 text-sm text-content">{t(notice)}</p>}
+          <fieldset
+            disabled={state.saving}
+            className="space-y-4 disabled:opacity-60"
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <PartyField label={t('contacts.fields.contactType')}>
+                <select
+                  value={draft.contactType}
+                  className={partyInputClass}
+                  onChange={(event) =>
+                    change('contactType', event.target.value as PartyContactType)
+                  }
+                >
+                  {types.filter((type) => PARTY_CONTACT_TYPES.includes(type))
+                    .map((type) => (
+                      <option key={type} value={type}>
+                        {t(`contacts.types.${type}`)}
+                      </option>
+                    ))}
+                </select>
+              </PartyField>
 
-      {editor && (
-        <form onSubmit={(event) => void save(event)} className="mb-5 space-y-4 rounded-xl border border-line bg-surface-secondary p-4">
-          <h4 className="font-semibold text-content">{t(editor.contact ? 'contacts.actions.edit' : 'contacts.actions.new')}</h4>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-content-secondary">{t('contacts.fields.contactType')}</span>
-              <select className={inputClass} value={draft.contactType}
-                onChange={(event) => setDraft((current) => ({ ...current, contactType: event.target.value as PartyContactType }))}>
-                {PARTY_CONTACT_TYPES.map((type) => (
-                  <option key={type} value={type}>{t(`contacts.types.${type}`)}</option>
-                ))}
-              </select>
+              <PartyField label={`${t('contacts.fields.value')} *`}>
+                <input
+                  type="text"
+                  inputMode={isTelephoneContact(draft.contactType)
+                    ? 'tel'
+                    : draft.contactType === 'EMAIL' ? 'email' : 'text'}
+                  dir={draft.contactType === 'OTHER' ? 'auto' : 'ltr'}
+                  required
+                  maxLength={500}
+                  value={draft.value}
+                  placeholder={placeholder}
+                  className={partyInputClass}
+                  onChange={(event) => change('value', event.target.value)}
+                />
+              </PartyField>
+            </div>
+
+            <PartyField label={t('contacts.fields.label')}>
+              <input
+                value={draft.label}
+                maxLength={100}
+                placeholder={t('contacts.fields.label')}
+                className={partyInputClass}
+                onChange={(event) => change('label', event.target.value)}
+              />
+            </PartyField>
+
+            <label className="flex cursor-pointer items-center gap-3 text-sm text-content">
+              <input
+                type="checkbox"
+                className="size-4 accent-current"
+                checked={draft.isPrimary}
+                onChange={(event) => change('isPrimary', event.target.checked)}
+              />
+
+              {t('contacts.fields.isPrimary')}
             </label>
-            <label className="block space-y-1.5 sm:col-span-2">
-              <span className="text-xs font-semibold text-content-secondary">{t('contacts.fields.value')}</span>
-              <input className={inputClass} required maxLength={500} value={draft.value}
-                onChange={(event) => setDraft((current) => ({ ...current, value: event.target.value }))} />
-            </label>
-            {field('label', 100)}
-            {field('contactPersonName', 150)}
-            {field('department', 100)}
-            {field('extensionNumber', 20)}
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-content-secondary">{t('contacts.fields.privacyLevel')}</span>
-              <select className={inputClass} value={draft.privacyLevel}
-                onChange={(event) => setDraft((current) => ({ ...current, privacyLevel: event.target.value as PartyPrivacyLevel }))}>
-                {PARTY_PRIVACY_LEVELS.filter((level) => level === 'TENANT' ||
-                  (canManageSensitive && canViewSensitive)).map((level) => (
-                  <option key={level} value={level}>{t(`privacy.${level}`)}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-content-secondary">{t('contacts.fields.sortOrder')}</span>
-              <input className={inputClass} type="number" min={-10000} max={10000} step={1} value={draft.sortOrder}
-                onChange={(event) => setDraft((current) => ({ ...current, sortOrder: Number(event.target.value) }))} />
-            </label>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {(['isPrimary', 'isPreferred', 'isBillingContact', 'isSalesContact', 'isPurchasingContact'] as const).map((key) => (
-              <label key={key} className="flex items-center gap-2 text-sm text-content">
-                <input type="checkbox" checked={draft[key]}
-                  onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.checked }))} />
-                {t(`contacts.fields.${key}`)}
-              </label>
-            ))}
-          </div>
-          <p className="text-xs text-content-secondary">{t('contacts.messages.normalization')}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy}
-              className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50">
-              {t(busy ? 'contacts.actions.saving' : 'contacts.actions.save')}
-            </button>
-            <button type="button" disabled={busy} onClick={() => setEditor(null)}
-              className="min-h-10 rounded-lg border border-line px-4 text-sm text-content disabled:opacity-50">
-              {t('actions.cancel')}
-            </button>
-          </div>
+
+            <details className="rounded-lg border border-line p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-content">
+                {t('fields.privacyLevel')} / {t('contacts.fields.isPreferred')}
+              </summary>
+
+              <div className="mt-3 space-y-3">
+                <label className="flex items-center gap-3 text-sm text-content">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    checked={draft.isPreferred}
+                    onChange={(event) =>
+                      change('isPreferred', event.target.checked)
+                    }
+                  />
+
+                  {t('contacts.fields.isPreferred')}
+                </label>
+
+                {allowPrivate && (
+                  <PartyField label={t('contacts.fields.privacyLevel')}>
+                    <select
+                      className={partyInputClass}
+                      value={draft.privacyLevel}
+                      onChange={(event) =>
+                        change('privacyLevel', event.target.value as PartyPrivacyLevel)
+                      }
+                    >
+                      {PARTY_PRIVACY_LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                          {t(`privacy.${level}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </PartyField>
+                )}
+              </div>
+            </details>
+          </fieldset>
+
+          <PartyFormActions
+            saving={state.saving}
+            disabled={state.blocked || !draft.value.trim()}
+            onCancel={close}
+          />
         </form>
       )}
+    >
+      {state.items.map((row) => {
+        const Icon = contactIcon(row.contactType)
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-xs text-content-secondary">
-          {t('contacts.fields.status')}
-          <select className="min-h-9 rounded-lg border border-line bg-surface px-2 text-sm text-content" value={status}
-            onChange={(event) => { setPage(1); setStatus(event.target.value as PartyContactStatus | 'ALL') }}>
-            <option value="ALL">{t('contacts.statuses.ALL')}</option>
-            {PARTY_CONTACT_STATUSES.map((value) => (
-              <option key={value} value={value}>{t(`contacts.statuses.${value}`)}</option>
-            ))}
-          </select>
-        </label>
-        <span className="text-xs text-content-secondary">{t('contacts.messages.total', { count: total })}</span>
-      </div>
+        return (
+          <article key={row.id} className={partyRowClass}>
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                <Icon size={19} aria-hidden="true" />
+              </div>
 
-      {loading && <p role="status" className="py-4 text-sm text-content-secondary">{t('contacts.messages.loading')}</p>}
-      {!loading && !error && items.length === 0 && (
-        <p className="rounded-lg bg-surface-secondary p-4 text-sm text-content-secondary">{t('contacts.messages.empty')}</p>
-      )}
-      {!loading && items.length > 0 && (
-        <div className="grid gap-3 lg:grid-cols-2">
-          {items.map((contact) => (
-            <article key={contact.id} className="min-w-0 rounded-xl border border-line p-4">
-              <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-content-secondary">{t(`contacts.types.${contact.contactType}`)}</p>
-                  <p className="mt-1 break-all font-semibold text-content" dir="auto">{contact.value}</p>
-                </div>
-                <span className="rounded-lg bg-surface-secondary px-2 py-1 text-xs text-content-secondary">
-                  {t(`contacts.statuses.${contact.status}`)}
-                </span>
-              </div>
-              <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-content-secondary">
-                {contact.label && <span>{contact.label}</span>}
-                {contact.contactPersonName && <span>{contact.contactPersonName}</span>}
-                {contact.department && <span>{contact.department}</span>}
-                {contact.extensionNumber && <span>{t('contacts.fields.extensionNumber')}: {contact.extensionNumber}</span>}
-              </div>
-              <div className="mb-3 flex flex-wrap gap-2 text-xs text-content-secondary">
-                {contact.isPrimary && <span>{t('contacts.fields.isPrimary')}</span>}
-                {contact.isPreferred && <span>{t('contacts.fields.isPreferred')}</span>}
-                {contact.isBillingContact && <span>{t('contacts.fields.isBillingContact')}</span>}
-                {contact.isSalesContact && <span>{t('contacts.fields.isSalesContact')}</span>}
-                {contact.isPurchasingContact && <span>{t('contacts.fields.isPurchasingContact')}</span>}
-                {contact.privacyLevel !== 'TENANT' && <span>{t(`privacy.${contact.privacyLevel}`)}</span>}
-                <span>{t(`contacts.verification.${contact.verificationStatus}`)}</span>
-              </div>
-              {editable(contact) && (
-                <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                  <button type="button" disabled={busy} onClick={() => startEditor(contact)}
-                    className="min-h-9 rounded-lg border border-line px-3 text-xs font-semibold text-content disabled:opacity-50">
-                    {t('contacts.actions.edit')}
-                  </button>
-                  {contact.status === 'ACTIVE' && (
-                    <button type="button" disabled={busy} onClick={() => void changeStatus(contact, 'INACTIVE')}
-                      className="min-h-9 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
-                      {t('contacts.actions.deactivate')}
-                    </button>
+              <div className="min-w-0">
+                <p className="text-xs text-content-secondary">
+                  {t(`contacts.types.${row.contactType}`)}
+                </p>
+
+                <p className="mt-1 break-all text-base font-semibold text-content">
+                  <bdi>{row.value}</bdi>
+                </p>
+
+                {row.label && (
+                  <p className="mt-1 break-words text-xs text-content-secondary">
+                    {row.label}
+                  </p>
+                )}
+
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <PartyRowStatus name="contacts" status={row.status} />
+
+                  {row.isPrimary && (
+                    <span className="text-xs text-brand">
+                      {t('contacts.fields.isPrimary')}
+                    </span>
                   )}
-                  {contact.status === 'INACTIVE' && (
-                    <button type="button" disabled={busy} onClick={() => void changeStatus(contact, 'ACTIVE')}
-                      className="min-h-9 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
-                      {t('contacts.actions.activate')}
-                    </button>
-                  )}
-                  <button type="button" disabled={busy} onClick={() => void changeStatus(contact, 'ARCHIVED')}
-                    className="min-h-9 rounded-lg border border-line px-3 text-xs text-danger disabled:opacity-50">
-                    {t('contacts.actions.archive')}
-                  </button>
                 </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-      {total > 25 && (
-        <div className="mt-4 flex items-center justify-end gap-3 text-xs text-content-secondary">
-          <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}
-            className="min-h-9 rounded-lg border border-line px-3 disabled:opacity-50">{t('actions.previous')}</button>
-          <span>{t('pagination.page', { page, total: Math.max(1, Math.ceil(total / 25)) })}</span>
-          <button type="button" disabled={loading || page * 25 >= total} onClick={() => setPage((value) => value + 1)}
-            className="min-h-9 rounded-lg border border-line px-3 disabled:opacity-50">{t('actions.next')}</button>
-        </div>
-      )}
-    </section>
+              </div>
+            </div>
+
+            {editable(row) && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={state.blocked || editorVisible}
+                  className={partyButtonClass}
+                  title={t('contacts.actions.edit')}
+                  onClick={() => open(row)}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                  {t('actions.edit')}
+                </button>
+
+                {transitions[row.status].map((next) => (
+                  <button
+                    key={next}
+                    type="button"
+                    disabled={state.blocked || editorVisible}
+                    className={partyButtonClass}
+                    onClick={() => void changeStatus(row, next)}
+                  >
+                    {t(`contacts.actions.${statusActions[next]}`)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </article>
+        )
+      })}
+    </PartySectionPanel>
   )
 }

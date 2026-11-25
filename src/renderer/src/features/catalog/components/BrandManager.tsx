@@ -1,28 +1,18 @@
 // src/renderer/src/features/catalog/components/BrandManager.tsx
 
-import {
-  useEffect,
-  useState
-} from 'react'
-import type {
-  FormEvent
-} from 'react'
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Plus,
-  RefreshCw,
-  Save,
-  Tags,
-  X
-} from 'lucide-react'
+import { Plus, RefreshCw, Save, Tags, X } from 'lucide-react'
 
 import {
-  CATALOG_METHODS
+  CATALOG_METHODS,
+  catalogBrandValidationError
 } from '../../../../../shared/contracts/catalog'
 
 import type {
   CatalogBrand,
-  CatalogBrandValues,
+  CatalogBrandCreateRequest,
   CatalogListRequest,
   CatalogListStatus,
   CatalogRecordStatus
@@ -31,13 +21,12 @@ import type {
 import {
   catalogApi,
   useCatalogList,
-  useCatalogMutation
+  useCatalogMutation,
+  useCatalogCodePreview
 } from '../hooks/useCatalog'
 
 import CatalogTable from './CatalogTable'
-import type {
-  CatalogTableColumn
-} from './CatalogTable'
+import type { CatalogTableColumn } from './CatalogTable'
 
 interface BrandManagerProps {
   identityKey: string
@@ -45,15 +34,10 @@ interface BrandManagerProps {
   canManage: boolean
 }
 
-const emptyValues: CatalogBrandValues = {
-  code: '',
+const emptyValues: CatalogBrandCreateRequest = {
   name: '',
-  slug: null,
   description: null,
   manufacturerName: null,
-  websiteUrl: null,
-  countryCode: null,
-  sortOrder: 0,
   isFeatured: false
 }
 
@@ -63,6 +47,9 @@ const fieldClass =
 const labelClass =
   'mb-2 block text-xs font-semibold text-content-secondary'
 
+const actionClass =
+  'rounded-lg border border-line px-3 py-2 text-xs hover:bg-surface-secondary disabled:opacity-50'
+
 export default function BrandManager({
   identityKey,
   pageSize,
@@ -70,13 +57,9 @@ export default function BrandManager({
 }: BrandManagerProps): React.JSX.Element {
   const { t } = useTranslation('catalog')
 
-  const [searchInput, setSearchInput] =
-    useState('')
+  const [searchInput, setSearchInput] = useState('')
 
-  const list = useCatalogList<
-    CatalogBrand,
-    CatalogListRequest
-  >(
+  const list = useCatalogList<CatalogBrand, CatalogListRequest>(
     CATALOG_METHODS.BRANDS_LIST,
     {
       page: 1,
@@ -89,54 +72,45 @@ export default function BrandManager({
 
   const mutation = useCatalogMutation(list.refresh)
 
-  const [editorOpen, setEditorOpen] =
-    useState(false)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editing, setEditing] = useState<CatalogBrand | null>(null)
+  const [form, setForm] = useState<CatalogBrandCreateRequest>(emptyValues)
+  const [validationError, setValidationError] = useState<string | null>(null)
+  const [success, setSuccess] = useState(false)
 
-  const [editing, setEditing] =
-    useState<CatalogBrand | null>(null)
-
-  const [form, setForm] =
-    useState<CatalogBrandValues>(emptyValues)
-
-  const [success, setSuccess] =
-    useState(false)
+  const preview = useCatalogCodePreview(
+    'brands',
+    editorOpen && !editing && canManage,
+    identityKey
+  )
 
   useEffect(() => {
     list.setQuery((current) =>
       current.pageSize === pageSize
         ? current
-        : {
-            ...current,
-            page: 1,
-            pageSize
-          }
+        : { ...current, page: 1, pageSize }
     )
   }, [pageSize, list.setQuery])
 
   const startCreate = (): void => {
     mutation.clearError()
+    setValidationError(null)
     setEditing(null)
     setSuccess(false)
     setForm({ ...emptyValues })
     setEditorOpen(true)
   }
 
-  const startEdit = (
-    brand: CatalogBrand
-  ): void => {
+  const startEdit = (brand: CatalogBrand): void => {
     mutation.clearError()
+    setValidationError(null)
     setSuccess(false)
     setEditing(brand)
 
     setForm({
-      code: brand.code,
       name: brand.name,
-      slug: brand.slug,
       description: brand.description,
       manufacturerName: brand.manufacturerName,
-      websiteUrl: brand.websiteUrl,
-      countryCode: brand.countryCode,
-      sortOrder: brand.sortOrder,
       isFeatured: brand.isFeatured
     })
 
@@ -144,18 +118,15 @@ export default function BrandManager({
   }
 
   const closeEditor = (): void => {
-    if (mutation.saving) {
-      return
-    }
+    if (mutation.saving) return
 
     mutation.clearError()
+    setValidationError(null)
     setEditorOpen(false)
     setEditing(null)
   }
 
-  const search = (
-    event: FormEvent<HTMLFormElement>
-  ): void => {
+  const search = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
 
     list.setQuery((current) => ({
@@ -165,28 +136,24 @@ export default function BrandManager({
     }))
   }
 
-  const save = async (
-    event: FormEvent<HTMLFormElement>
-  ): Promise<void> => {
+  const save = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
 
-    if (!canManage || mutation.saving) {
-      return
-    }
+    if (!canManage || mutation.saving) return
+    if (!editing && !preview.code) return
 
-    const values: CatalogBrandValues = {
-      code: form.code.trim().toUpperCase(),
+    const values: CatalogBrandCreateRequest = {
       name: form.name.trim(),
-      slug: form.slug?.trim() || null,
       description: form.description?.trim() || null,
-      manufacturerName:
-        form.manufacturerName?.trim() || null,
-      websiteUrl: form.websiteUrl?.trim() || null,
-      countryCode:
-        form.countryCode?.trim().toUpperCase() || null,
-      sortOrder: form.sortOrder,
+      manufacturerName: form.manufacturerName?.trim() || null,
       isFeatured: form.isFeatured
     }
+
+    const problem = catalogBrandValidationError(values)
+
+    setValidationError(problem)
+
+    if (problem) return
 
     try {
       if (editing) {
@@ -198,16 +165,14 @@ export default function BrandManager({
           })
         )
       } else {
-        await mutation.execute(() =>
-          catalogApi.brands.create(values)
-        )
+        await mutation.execute(() => catalogApi.brands.create(values))
       }
 
       setSuccess(true)
       setEditorOpen(false)
       setEditing(null)
     } catch {
-      // Error state is maintained by useCatalogMutation.
+      return
     }
   }
 
@@ -231,9 +196,7 @@ export default function BrandManager({
           ? t('confirmDeactivate')
           : t('confirmArchive')
 
-    if (!window.confirm(message)) {
-      return
-    }
+    if (!window.confirm(message)) return
 
     setSuccess(false)
 
@@ -248,7 +211,7 @@ export default function BrandManager({
 
       setSuccess(true)
     } catch {
-      // Error state is maintained by useCatalogMutation.
+      return
     }
   }
 
@@ -258,10 +221,7 @@ export default function BrandManager({
       title: t('name'),
       render: (brand) => (
         <div className="min-w-36">
-          <p className="font-semibold">
-            {brand.name}
-          </p>
-
+          <p className="font-semibold">{brand.name}</p>
           {brand.manufacturerName && (
             <p className="mt-1 text-xs text-content-muted">
               {brand.manufacturerName}
@@ -274,9 +234,7 @@ export default function BrandManager({
       key: 'code',
       title: t('code'),
       render: (brand) => (
-        <code dir="ltr" className="text-xs">
-          {brand.code}
-        </code>
+        <code dir="ltr" className="text-xs">{brand.code}</code>
       )
     },
     {
@@ -306,7 +264,7 @@ export default function BrandManager({
                   type="button"
                   disabled={mutation.saving}
                   onClick={() => startEdit(brand)}
-                  className="rounded-lg border border-line px-3 py-2 text-xs hover:bg-surface-secondary disabled:opacity-50"
+                  className={actionClass}
                 >
                   {t('edit')}
                 </button>
@@ -317,38 +275,26 @@ export default function BrandManager({
                   onClick={() =>
                     void changeStatus(
                       brand,
-                      brand.status === 'ACTIVE'
-                        ? 'INACTIVE'
-                        : 'ACTIVE'
+                      brand.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
                     )
                   }
-                  className="rounded-lg border border-line px-3 py-2 text-xs hover:bg-surface-secondary disabled:opacity-50"
+                  className={actionClass}
                 >
-                  {t(
-                    brand.status === 'ACTIVE'
-                      ? 'deactivate'
-                      : 'activate'
-                  )}
+                  {t(brand.status === 'ACTIVE' ? 'deactivate' : 'activate')}
                 </button>
 
                 <button
                   type="button"
                   disabled={mutation.saving}
-                  onClick={() =>
-                    void changeStatus(
-                      brand,
-                      'ARCHIVED'
-                    )
-                  }
-                  className="rounded-lg border border-line px-3 py-2 text-xs text-danger hover:bg-surface-secondary disabled:opacity-50"
+                  onClick={() => void changeStatus(brand, 'ARCHIVED')}
+                  className={`${actionClass} text-danger`}
                 >
                   {t('archive')}
                 </button>
               </>
             )}
 
-          {(brand.isSystemProtected ||
-            brand.status === 'ARCHIVED') && (
+          {(brand.isSystemProtected || brand.status === 'ARCHIVED') && (
             <span className="text-xs text-content-muted">
               {brand.isSystemProtected
                 ? t('isSystemProtected')
@@ -368,7 +314,6 @@ export default function BrandManager({
             <Tags size={21} aria-hidden="true" />
             {t('brands')}
           </h2>
-
           <p className="mt-2 text-xs leading-6 text-content-secondary">
             {t('brandsDescription')}
           </p>
@@ -387,36 +332,24 @@ export default function BrandManager({
         )}
       </div>
 
-      <form
-        onSubmit={search}
-        className="flex flex-wrap items-end gap-3"
-      >
+      <form onSubmit={search} className="flex flex-wrap items-end gap-3">
         <label className="min-w-44 flex-1">
-          <span className={labelClass}>
-            {t('search')}
-          </span>
-
+          <span className={labelClass}>{t('search')}</span>
           <input
             value={searchInput}
             maxLength={100}
             placeholder={t('searchPlaceholder')}
-            onChange={(event) =>
-              setSearchInput(event.target.value)
-            }
+            onChange={(event) => setSearchInput(event.target.value)}
             className={fieldClass}
           />
         </label>
 
         <label className="min-w-36">
-          <span className={labelClass}>
-            {t('status')}
-          </span>
-
+          <span className={labelClass}>{t('status')}</span>
           <select
             value={list.query.status ?? 'ALL'}
             onChange={(event) => {
-              const status =
-                event.target.value as CatalogListStatus
+              const status = event.target.value as CatalogListStatus
 
               list.setQuery((current) => ({
                 ...current,
@@ -426,18 +359,10 @@ export default function BrandManager({
             }}
             className={fieldClass}
           >
-            <option value="ALL">
-              {t('allStatuses')}
-            </option>
-            <option value="ACTIVE">
-              {t('active')}
-            </option>
-            <option value="INACTIVE">
-              {t('inactive')}
-            </option>
-            <option value="ARCHIVED">
-              {t('archived')}
-            </option>
+            <option value="ALL">{t('allStatuses')}</option>
+            <option value="ACTIVE">{t('active')}</option>
+            <option value="INACTIVE">{t('inactive')}</option>
+            <option value="ARCHIVED">{t('archived')}</option>
           </select>
         </label>
 
@@ -473,16 +398,13 @@ export default function BrandManager({
 
       {editorOpen && (
         <section
-          aria-label={
-            editing ? t('editBrand') : t('addBrand')
-          }
+          aria-label={editing ? t('editBrand') : t('addBrand')}
           className="rounded-2xl border border-line bg-surface p-5 sm:p-6"
         >
           <div className="mb-5 flex items-center justify-between">
             <h3 className="font-bold">
               {editing ? t('editBrand') : t('addBrand')}
             </h3>
-
             <button
               type="button"
               disabled={mutation.saving}
@@ -499,36 +421,45 @@ export default function BrandManager({
             className="space-y-5"
           >
             <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label>
+                  <span className={labelClass}>{t('automaticCode')}</span>
+                  <input
+                    readOnly
+                    dir="ltr"
+                    value={editing?.code ?? preview.code ?? ''}
+                    placeholder={t('loadingCode')}
+                    className={`${fieldClass} cursor-default`}
+                  />
+                </label>
+
+                {!editing && preview.error && (
+                  <div role="alert" className="mt-2 text-xs text-danger">
+                    {t(preview.error)}{' '}
+                    <button
+                      type="button"
+                      onClick={preview.retry}
+                      className="underline"
+                    >
+                      {t('retry')}
+                    </button>
+                  </div>
+                )}
+
+                {!editing && (
+                  <p className="mt-2 text-xs text-content-muted">
+                    {t('automaticCodeHint')}
+                  </p>
+                )}
+              </div>
+
               <label>
-                <span className={labelClass}>
-                  {t('code')}
-                </span>
-
-                <input
-                  required
-                  minLength={2}
-                  maxLength={40}
-                  pattern="[A-Z][A-Z0-9_-]{1,39}"
-                  value={form.code}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      code: event.target.value.toUpperCase()
-                    }))
-                  }
-                  className={fieldClass}
-                />
-              </label>
-
-              <label>
-                <span className={labelClass}>
-                  {t('name')}
-                </span>
-
+                <span className={labelClass}>{t('name')} *</span>
                 <input
                   required
                   minLength={2}
                   maxLength={160}
+                  placeholder={t('brandNamePlaceholder')}
                   value={form.name}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -541,102 +472,15 @@ export default function BrandManager({
               </label>
 
               <label>
-                <span className={labelClass}>
-                  {t('slug')}
-                </span>
-
-                <input
-                  maxLength={100}
-                  dir="ltr"
-                  value={form.slug ?? ''}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      slug: event.target.value || null
-                    }))
-                  }
-                  className={fieldClass}
-                />
-              </label>
-
-              <label>
-                <span className={labelClass}>
-                  {t('manufacturerName')}
-                </span>
-
+                <span className={labelClass}>{t('manufacturerName')}</span>
                 <input
                   maxLength={160}
+                  placeholder={t('manufacturerPlaceholder')}
                   value={form.manufacturerName ?? ''}
                   onChange={(event) =>
                     setForm((current) => ({
                       ...current,
-                      manufacturerName:
-                        event.target.value || null
-                    }))
-                  }
-                  className={fieldClass}
-                />
-              </label>
-
-              <label>
-                <span className={labelClass}>
-                  {t('websiteUrl')}
-                </span>
-
-                <input
-                  type="url"
-                  maxLength={500}
-                  dir="ltr"
-                  placeholder="https://"
-                  value={form.websiteUrl ?? ''}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      websiteUrl:
-                        event.target.value || null
-                    }))
-                  }
-                  className={fieldClass}
-                />
-              </label>
-
-              <label>
-                <span className={labelClass}>
-                  {t('countryCode')}
-                </span>
-
-                <input
-                  maxLength={2}
-                  pattern="[A-Z]{2}"
-                  dir="ltr"
-                  value={form.countryCode ?? ''}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      countryCode:
-                        event.target.value.toUpperCase() ||
-                        null
-                    }))
-                  }
-                  className={fieldClass}
-                />
-              </label>
-
-              <label>
-                <span className={labelClass}>
-                  {t('sortOrder')}
-                </span>
-
-                <input
-                  type="number"
-                  min={-100000}
-                  max={100000}
-                  step={1}
-                  value={form.sortOrder}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      sortOrder: Number(event.target.value)
+                      manufacturerName: event.target.value || null
                     }))
                   }
                   className={fieldClass}
@@ -645,19 +489,16 @@ export default function BrandManager({
             </div>
 
             <label className="block">
-              <span className={labelClass}>
-                {t('description')}
-              </span>
-
+              <span className={labelClass}>{t('description')}</span>
               <textarea
                 rows={3}
                 maxLength={4000}
+                placeholder={t('descriptionPlaceholder')}
                 value={form.description ?? ''}
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
-                    description:
-                      event.target.value || null
+                    description: event.target.value || null
                   }))
                 }
                 className={`${fieldClass} py-3`}
@@ -676,9 +517,14 @@ export default function BrandManager({
                 }
                 className="size-4 accent-brand"
               />
-
               {t('featured')}
             </label>
+
+            {validationError && (
+              <p role="alert" className="text-xs text-danger">
+                {t(validationError)}
+              </p>
+            )}
 
             {mutation.error && (
               <p role="alert" className="text-xs text-danger">
@@ -689,7 +535,7 @@ export default function BrandManager({
             <div className="flex flex-wrap gap-3">
               <button
                 type="submit"
-                disabled={mutation.saving}
+                disabled={mutation.saving || (!editing && !preview.code)}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
               >
                 <Save size={17} aria-hidden="true" />
@@ -720,10 +566,7 @@ export default function BrandManager({
         pageSize={list.query.pageSize}
         total={list.total}
         onPageChange={(page) =>
-          list.setQuery((current) => ({
-            ...current,
-            page
-          }))
+          list.setQuery((current) => ({ ...current, page }))
         }
         onRetry={list.refresh}
       />

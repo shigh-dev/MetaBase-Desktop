@@ -4,10 +4,11 @@ import {
   useEffect,
   useState
 } from 'react'
-import type {
-  FormEvent
-} from 'react'
+
+import type { FormEvent } from 'react'
+
 import { useTranslation } from 'react-i18next'
+
 import {
   Plus,
   RefreshCw,
@@ -37,6 +38,7 @@ import {
 } from '../hooks/useCatalog'
 
 import CatalogTable from './CatalogTable'
+
 import type {
   CatalogTableColumn
 } from './CatalogTable'
@@ -473,12 +475,15 @@ export default function UnitManager({
             <option value="ALL">
               {t('allStatuses')}
             </option>
+
             <option value="ACTIVE">
               {t('active')}
             </option>
+
             <option value="INACTIVE">
               {t('inactive')}
             </option>
+
             <option value="ARCHIVED">
               {t('archived')}
             </option>
@@ -492,16 +497,25 @@ export default function UnitManager({
 
           <select
             value={list.query.dimension ?? ''}
-            onChange={(event) =>
-              list.setQuery((current) => ({
-                ...current,
-                page: 1,
-                dimension:
-                  event.target.value
-                    ? event.target.value as CatalogUnitDimension
-                    : undefined
-              }))
-            }
+            onChange={(event) => {
+              const value = event.target.value
+
+              list.setQuery((current) => {
+                const next = {
+                  ...current,
+                  page: 1
+                }
+
+                if (value) {
+                  next.dimension =
+                    value as CatalogUnitDimension
+                } else {
+                  delete next.dimension
+                }
+
+                return next
+              })
+            }}
             className={fieldClass}
           >
             <option value="">
@@ -526,16 +540,25 @@ export default function UnitManager({
 
           <select
             value={list.query.system ?? ''}
-            onChange={(event) =>
-              list.setQuery((current) => ({
-                ...current,
-                page: 1,
-                system:
-                  event.target.value
-                    ? event.target.value as CatalogUnitSystem
-                    : undefined
-              }))
-            }
+            onChange={(event) => {
+              const value = event.target.value
+
+              list.setQuery((current) => {
+                const next = {
+                  ...current,
+                  page: 1
+                }
+
+                if (value) {
+                  next.system =
+                    value as CatalogUnitSystem
+                } else {
+                  delete next.system
+                }
+
+                return next
+              })
+            }}
             className={fieldClass}
           >
             <option value="">
@@ -543,7 +566,10 @@ export default function UnitManager({
             </option>
 
             {systems.map((system) => (
-              <option key={system} value={system}>
+              <option
+                key={system}
+                value={system}
+              >
                 {t(system.toLowerCase())}
               </option>
             ))}
@@ -564,18 +590,27 @@ export default function UnitManager({
           aria-label={t('refresh')}
           className="flex size-11 items-center justify-center rounded-xl border border-line hover:bg-surface-secondary"
         >
-          <RefreshCw size={17} aria-hidden="true" />
+          <RefreshCw
+            size={17}
+            aria-hidden="true"
+          />
         </button>
       </form>
 
       {success && (
-        <p role="status" className="text-sm text-content">
+        <p
+          role="status"
+          className="text-sm text-content"
+        >
           {t('saved')}
         </p>
       )}
 
       {mutation.error && (
-        <p role="alert" className="text-sm text-danger">
+        <p
+          role="alert"
+          className="text-sm text-danger"
+        >
           {t(mutation.error)}
         </p>
       )}
@@ -589,7 +624,9 @@ export default function UnitManager({
         >
           <div className="mb-5 flex items-center justify-between">
             <h3 className="font-bold">
-              {editing ? t('editUnit') : t('addUnit')}
+              {editing
+                ? t('editUnit')
+                : t('addUnit')}
             </h3>
 
             <button
@@ -599,7 +636,10 @@ export default function UnitManager({
               aria-label={t('close')}
               className="rounded-lg p-2 hover:bg-surface-secondary"
             >
-              <X size={18} aria-hidden="true" />
+              <X
+                size={18}
+                aria-hidden="true"
+              />
             </button>
           </div>
 
@@ -622,7 +662,8 @@ export default function UnitManager({
                   onChange={(event) =>
                     setForm((current) => ({
                       ...current,
-                      code: event.target.value.toUpperCase()
+                      code:
+                        event.target.value.toUpperCase()
                     }))
                   }
                   className={fieldClass}
@@ -829,7 +870,9 @@ export default function UnitManager({
             <label className="flex items-center gap-3 text-sm">
               <input
                 type="checkbox"
-                checked={form.allowsFractionalQuantity}
+                checked={
+                  form.allowsFractionalQuantity
+                }
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
@@ -844,7 +887,10 @@ export default function UnitManager({
             </label>
 
             {mutation.error && (
-              <p role="alert" className="text-xs text-danger">
+              <p
+                role="alert"
+                className="text-xs text-danger"
+              >
                 {t(mutation.error)}
               </p>
             )}
@@ -855,8 +901,16 @@ export default function UnitManager({
                 disabled={mutation.saving}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
               >
-                <Save size={17} aria-hidden="true" />
-                {t(mutation.saving ? 'saving' : 'save')}
+                <Save
+                  size={17}
+                  aria-hidden="true"
+                />
+
+                {t(
+                  mutation.saving
+                    ? 'saving'
+                    : 'save'
+                )}
               </button>
 
               <button

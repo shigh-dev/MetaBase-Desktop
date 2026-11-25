@@ -12,6 +12,28 @@ import fa from '../../i18n/products/fa'
 import ps from '../../i18n/products/ps'
 import en from '../../i18n/products/en'
 
+function withSearchLabels<T extends {
+  fields: {
+    name: string
+    code: string
+  }
+
+  filters: {
+    searchPlaceholder: string
+  }
+}>(dictionary: T): T {
+  return {
+    ...dictionary,
+
+    filters: {
+      ...dictionary.filters,
+
+      searchPlaceholder:
+        `${dictionary.fields.name} / ${dictionary.fields.code}`
+    }
+  }
+}
+
 let translationsRegistered = false
 
 export function ensureProductsTranslations(): void {
@@ -20,9 +42,9 @@ export function ensureProductsTranslations(): void {
   }
 
   registerFeatureTranslations('products', {
-    fa,
-    ps,
-    en
+    fa: withSearchLabels(fa),
+    ps: withSearchLabels(ps),
+    en: withSearchLabels(en)
   })
 
   translationsRegistered = true
@@ -37,16 +59,19 @@ export default defineRendererFeature({
       access: 'session',
       load: () => import('./ProductsPage')
     },
+
     {
       path: '/products/new',
       access: 'session',
       load: () => import('./ProductEditorPage')
     },
+
     {
       path: '/products/:productId/edit',
       access: 'session',
       load: () => import('./ProductEditorPage')
     },
+
     {
       path: '/products/:productId',
       access: 'session',

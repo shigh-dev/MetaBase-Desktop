@@ -1,18 +1,15 @@
 // src/main/modules/catalog/catalog.categories.service.ts
 
-import {
-  Prisma
-} from '../../../../generated/prisma/client'
-
+import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
-
-import type {
-  RpcContext
-} from '../../platform/ipc/rpc-router'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import type { RpcContext } from '../../platform/ipc/rpc-router'
+import type { CatalogRpcErrorCode } from '../../../shared/contracts/rpc'
 
 import {
   CATALOG_PERMISSIONS,
   normalizeCatalogName,
+  nextCatalogCode,
   isCatalogCategoryListRequest,
   isCatalogCategoryCreateRequest,
   isCatalogCategoryUpdateRequest,
@@ -30,9 +27,7 @@ import type {
   CatalogListResult
 } from '../../../shared/contracts/catalog'
 
-import {
-  authorizeCatalogOperation
-} from './catalog.permissions'
+import { authorizeCatalogOperation } from './catalog.permissions'
 
 const MAX_CATEGORY_DEPTH = 63
 
@@ -51,14 +46,12 @@ type CategoryRow = Prisma.CategoryGetPayload<{
 
 type Transaction = Prisma.TransactionClient
 
-function fail(code: string): never {
-  throw new Error(code)
+function fail(code: CatalogRpcErrorCode): never {
+  throw new RpcFault(code)
 }
 
 function handleWriteError(error: unknown): never {
-  if (
-    error instanceof Prisma.PrismaClientKnownRequestError
-  ) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002') {
       fail('CATALOG_DUPLICATE_VALUE')
     }
@@ -71,9 +64,7 @@ function handleWriteError(error: unknown): never {
   throw error
 }
 
-function toCategory(
-  value: CategoryRow
-): CatalogCategory {
+function toCategory(value: CategoryRow): CatalogCategory {
   return {
     id: value.id,
     tenantId: value.tenantId,
@@ -103,10 +94,7 @@ async function loadCategory(
   id: string
 ) {
   const category = await db.category.findFirst({
-    where: {
-      id,
-      tenantId
-    }
+    where: { id, tenantId }
   })
 
   if (!category) {
@@ -138,11 +126,7 @@ async function getAncestorIds(
 
     visited.add(currentId)
 
-    const category = await loadCategory(
-      db,
-      tenantId,
-      currentId
-    )
+    const category = await loadCategory(db, tenantId, currentId)
 
     if (
       category.status !== 'ACTIVE' ||
@@ -158,10 +142,7 @@ async function getAncestorIds(
   return ancestors
 }
 
-function hierarchyPath(
-  ids: readonly string[],
-  ownId: string
-): string {
+function hierarchyPath(ids: readonly string[], ownId: string): string {
   return `/${[...ids, ownId].join('/')}`
 }
 
@@ -172,10 +153,7 @@ async function findCategoryRow(
   const db = await connectDatabase()
 
   const value = await db.category.findFirst({
-    where: {
-      id,
-      tenantId
-    },
+    where: { id, tenantId },
     include: categoryInclude
   })
 
@@ -186,7 +164,37 @@ async function findCategoryRow(
   return toCategory(value)
 }
 
+async function allocateCode(
+  db: Transaction,
+  tenantId: string
+): Promise<string> {
+  const rows = await db.category.findMany({
+    where: {
+      tenantId,
+      code: { startsWith: 'CAT-' }
+    },
+    select: { code: true }
+  })
+
+  const code = nextCatalogCode(rows.map((row) => row.code), 'CAT')
+
+  if (code === null) {
+    throw new RpcFault('CONFLICT')
+  }
+
+  return code
+}
+
 export class CatalogCategoriesService {
+  async nextCode(context: RpcContext): Promise<string> {
+    const actor = await authorizeCatalogOperation(
+      context,
+      CATALOG_PERMISSIONS.CATEGORIES_MANAGE
+    )
+
+    return allocateCode(await connectDatabase(), actor.tenantId)
+  }
+
   async list(
     context: RpcContext,
     request: CatalogCategoryListRequest
@@ -205,15 +213,11 @@ export class CatalogCategoriesService {
 
     const where: Prisma.CategoryWhereInput = {
       tenantId: actor.tenantId,
-      ...(request.status &&
-      request.status !== 'ALL'
+      ...(request.status && request.status !== 'ALL'
         ? { status: request.status }
         : {}),
       ...(request.parentCategoryId !== undefined
-        ? {
-            parentCategoryId:
-              request.parentCategoryId
-          }
+        ? { parentCategoryId: request.parentCategoryId }
         : {}),
       ...(search
         ? {
@@ -233,9 +237,6 @@ export class CatalogCategoriesService {
         : {})
     }
 
-    const skip =
-      (request.page - 1) * request.pageSize
-
     const [items, total] = await Promise.all([
       db.category.findMany({
         where,
@@ -245,7 +246,7 @@ export class CatalogCategoriesService {
           { name: 'asc' },
           { id: 'asc' }
         ],
-        skip,
+        skip: (request.page - 1) * request.pageSize,
         take: request.pageSize
       }),
 
@@ -273,10 +274,7 @@ export class CatalogCategoriesService {
       CATALOG_PERMISSIONS.VIEW
     )
 
-    return findCategoryRow(
-      actor.tenantId,
-      request.id
-    )
+    return findCategoryRow(actor.tenantId, request.id)
   }
 
   async create(
@@ -307,18 +305,17 @@ export class CatalogCategoriesService {
             fail('CATALOG_CATEGORY_DEPTH_EXCEEDED')
           }
 
+          const code = await allocateCode(tx, actor.tenantId)
+
           const created = await tx.category.create({
             data: {
               tenantId: actor.tenantId,
-              parentCategoryId:
-                request.parentCategoryId,
-              code: request.code,
-              slug: request.slug,
+              parentCategoryId: request.parentCategoryId,
+              code,
+              slug: null,
               name: request.name.trim(),
-              normalizedName:
-                normalizeCatalogName(request.name),
-              description:
-                request.description?.trim() ?? null,
+              normalizedName: normalizeCatalogName(request.name),
+              description: request.description?.trim() ?? null,
               status: 'ACTIVE',
               hierarchyPath: null,
               depth: ancestors.length,
@@ -333,22 +330,16 @@ export class CatalogCategoriesService {
           })
 
           await tx.category.update({
-            where: {
-              id: created.id
-            },
+            where: { id: created.id },
             data: {
-              hierarchyPath: hierarchyPath(
-                ancestors,
-                created.id
-              )
+              hierarchyPath: hierarchyPath(ancestors, created.id)
             }
           })
 
           return created.id
         },
         {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
         }
       )
 
@@ -398,20 +389,11 @@ export class CatalogCategoriesService {
           )
 
           const newDepth = ancestors.length
-
-          const newPath = hierarchyPath(
-            ancestors,
-            current.id
-          )
-
+          const newPath = hierarchyPath(ancestors, current.id)
           const parentChanged =
-            current.parentCategoryId !==
-            request.parentCategoryId
+            current.parentCategoryId !== request.parentCategoryId
 
-          if (
-            parentChanged &&
-            newDepth > MAX_CATEGORY_DEPTH
-          ) {
+          if (parentChanged && newDepth > MAX_CATEGORY_DEPTH) {
             fail('CATALOG_CATEGORY_DEPTH_EXCEEDED')
           }
 
@@ -421,29 +403,20 @@ export class CatalogCategoriesService {
               tenantId: actor.tenantId,
               version: request.version,
               isSystemProtected: false,
-              status: {
-                not: 'ARCHIVED'
-              }
+              status: { not: 'ARCHIVED' }
             },
             data: {
-              code: request.code,
               name: request.name.trim(),
-              normalizedName:
-                normalizeCatalogName(request.name),
-              slug: request.slug,
-              description:
-                request.description?.trim() ?? null,
-              parentCategoryId:
-                request.parentCategoryId,
+              normalizedName: normalizeCatalogName(request.name),
+              description: request.description?.trim() ?? null,
+              parentCategoryId: request.parentCategoryId,
               hierarchyPath: newPath,
               depth: newDepth,
               sortOrder: request.sortOrder,
               isFeatured: request.isFeatured,
               iconKey: request.iconKey,
               updatedById: actor.userId,
-              version: {
-                increment: 1
-              }
+              version: { increment: 1 }
             }
           })
 
@@ -451,14 +424,10 @@ export class CatalogCategoriesService {
             fail('CATALOG_VERSION_CONFLICT')
           }
 
-          if (!parentChanged) {
-            return
-          }
+          if (!parentChanged) return
 
           const rows = await tx.category.findMany({
-            where: {
-              tenantId: actor.tenantId
-            },
+            where: { tenantId: actor.tenantId },
             select: {
               id: true,
               parentCategoryId: true,
@@ -467,26 +436,18 @@ export class CatalogCategoriesService {
             }
           })
 
-          const children = new Map<
-            string,
-            typeof rows
-          >()
+          const children = new Map<string, typeof rows>()
 
           for (const row of rows) {
-            if (row.parentCategoryId === null) {
-              continue
-            }
+            if (row.parentCategoryId === null) continue
 
-            const list =
-              children.get(row.parentCategoryId) ?? []
+            const list = children.get(row.parentCategoryId) ?? []
 
             list.push(row)
             children.set(row.parentCategoryId, list)
           }
 
-          const visited = new Set<string>([
-            current.id
-          ])
+          const visited = new Set<string>([current.id])
 
           const queue: Array<{
             id: string
@@ -503,10 +464,7 @@ export class CatalogCategoriesService {
           while (queue.length > 0) {
             const parent = queue.shift()!
 
-            for (
-              const child of
-              children.get(parent.id) ?? []
-            ) {
+            for (const child of children.get(parent.id) ?? []) {
               if (
                 visited.has(child.id) ||
                 child.isSystemProtected ||
@@ -517,50 +475,37 @@ export class CatalogCategoriesService {
 
               visited.add(child.id)
 
-              const path =
-                `${parent.path}/${child.id}`
-
+              const path = `${parent.path}/${child.id}`
               const depth = parent.depth + 1
 
-              const result =
-                await tx.category.updateMany({
-                  where: {
-                    tenantId: actor.tenantId,
-                    id: child.id,
-                    version: child.version
-                  },
-                  data: {
-                    hierarchyPath: path,
-                    depth,
-                    updatedById: actor.userId,
-                    version: {
-                      increment: 1
-                    }
-                  }
-                })
+              const result = await tx.category.updateMany({
+                where: {
+                  tenantId: actor.tenantId,
+                  id: child.id,
+                  version: child.version
+                },
+                data: {
+                  hierarchyPath: path,
+                  depth,
+                  updatedById: actor.userId,
+                  version: { increment: 1 }
+                }
+              })
 
               if (result.count !== 1) {
                 fail('CATALOG_VERSION_CONFLICT')
               }
 
-              queue.push({
-                id: child.id,
-                path,
-                depth
-              })
+              queue.push({ id: child.id, path, depth })
             }
           }
         },
         {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
         }
       )
 
-      return findCategoryRow(
-        actor.tenantId,
-        request.id
-      )
+      return findCategoryRow(actor.tenantId, request.id)
     } catch (error) {
       handleWriteError(error)
     }
@@ -598,9 +543,7 @@ export class CatalogCategoriesService {
             fail('CATALOG_CATEGORY_LOCKED_OR_CONFLICT')
           }
 
-          if (current.status === request.status) {
-            return
-          }
+          if (current.status === request.status) return
 
           if (request.status === 'ACTIVE') {
             await getAncestorIds(
@@ -609,38 +552,27 @@ export class CatalogCategoriesService {
               current.parentCategoryId
             )
           } else {
-            const childCount =
-              await tx.category.count({
-                where: {
-                  tenantId: actor.tenantId,
-                  parentCategoryId: current.id,
-                  ...(request.status === 'INACTIVE'
-                    ? {
-                        status: 'ACTIVE' as const
-                      }
-                    : {})
-                }
-              })
+            const childCount = await tx.category.count({
+              where: {
+                tenantId: actor.tenantId,
+                parentCategoryId: current.id,
+                ...(request.status === 'INACTIVE'
+                  ? { status: 'ACTIVE' as const }
+                  : {})
+              }
+            })
 
-            const productCount =
-              await tx.product.count({
-                where: {
-                  tenantId: actor.tenantId,
-                  categoryId: current.id,
-                  ...(request.status === 'INACTIVE'
-                    ? {
-                        status: {
-                          not: 'ARCHIVED' as const
-                        }
-                      }
-                    : {})
-                }
-              })
+            const productCount = await tx.product.count({
+              where: {
+                tenantId: actor.tenantId,
+                categoryId: current.id,
+                ...(request.status === 'INACTIVE'
+                  ? { status: { not: 'ARCHIVED' as const } }
+                  : {})
+              }
+            })
 
-            if (
-              childCount > 0 ||
-              productCount > 0
-            ) {
+            if (childCount > 0 || productCount > 0) {
               fail('CATALOG_CATEGORY_IN_USE')
             }
           }
@@ -649,32 +581,22 @@ export class CatalogCategoriesService {
 
           const updated = await tx.category.updateMany({
             where: {
-              id: current.id,
               tenantId: actor.tenantId,
+              id: current.id,
               version: request.version,
               isSystemProtected: false,
-              status: {
-                not: 'ARCHIVED'
-              }
+              status: { not: 'ARCHIVED' }
             },
             data: {
               status: request.status,
               activatedAt:
-                request.status === 'ACTIVE'
-                  ? now
-                  : current.activatedAt,
+                request.status === 'ACTIVE' ? now : current.activatedAt,
               deactivatedAt:
-                request.status === 'INACTIVE'
-                  ? now
-                  : current.deactivatedAt,
+                request.status === 'INACTIVE' ? now : current.deactivatedAt,
               archivedAt:
-                request.status === 'ARCHIVED'
-                  ? now
-                  : null,
+                request.status === 'ARCHIVED' ? now : null,
               updatedById: actor.userId,
-              version: {
-                increment: 1
-              }
+              version: { increment: 1 }
             }
           })
 
@@ -683,20 +605,15 @@ export class CatalogCategoriesService {
           }
         },
         {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
         }
       )
 
-      return findCategoryRow(
-        actor.tenantId,
-        request.id
-      )
+      return findCategoryRow(actor.tenantId, request.id)
     } catch (error) {
       handleWriteError(error)
     }
   }
 }
 
-export const catalogCategoriesService =
-  new CatalogCategoriesService()
+export const catalogCategoriesService = new CatalogCategoriesService()

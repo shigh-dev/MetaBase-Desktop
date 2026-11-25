@@ -4,12 +4,14 @@ export const CATALOG_METHODS = {
   CATEGORIES_LIST: 'catalog.categories.list',
   CATEGORIES_GET: 'catalog.categories.get',
   CATEGORIES_CREATE: 'catalog.categories.create',
+  CATEGORIES_NEXT_CODE: 'catalog.categories.next-code',
   CATEGORIES_UPDATE: 'catalog.categories.update',
   CATEGORIES_STATUS: 'catalog.categories.status',
 
   BRANDS_LIST: 'catalog.brands.list',
   BRANDS_GET: 'catalog.brands.get',
   BRANDS_CREATE: 'catalog.brands.create',
+  BRANDS_NEXT_CODE: 'catalog.brands.next-code',
   BRANDS_UPDATE: 'catalog.brands.update',
   BRANDS_STATUS: 'catalog.brands.status',
 
@@ -27,28 +29,14 @@ export const CATALOG_PERMISSIONS = {
   UNITS_MANAGE: 'catalog.units.manage'
 } as const
 
-export type CatalogRecordStatus =
-  | 'ACTIVE'
-  | 'INACTIVE'
-  | 'ARCHIVED'
+export type CatalogRecordStatus = 'ACTIVE' | 'INACTIVE' | 'ARCHIVED'
 
-export type CatalogListStatus =
-  | CatalogRecordStatus
-  | 'ALL'
+export type CatalogListStatus = CatalogRecordStatus | 'ALL'
 
 export type CatalogUnitDimension =
-  | 'COUNT'
-  | 'MASS'
-  | 'LENGTH'
-  | 'AREA'
-  | 'VOLUME'
-  | 'TIME'
-  | 'OTHER'
+  'COUNT' | 'MASS' | 'LENGTH' | 'AREA' | 'VOLUME' | 'TIME' | 'OTHER'
 
-export type CatalogUnitSystem =
-  | 'METRIC'
-  | 'IMPERIAL'
-  | 'CUSTOM'
+export type CatalogUnitSystem = 'METRIC' | 'IMPERIAL' | 'CUSTOM'
 
 export interface CatalogListRequest {
   page: number
@@ -57,13 +45,11 @@ export interface CatalogListRequest {
   status?: CatalogListStatus
 }
 
-export interface CatalogCategoryListRequest
-  extends CatalogListRequest {
+export interface CatalogCategoryListRequest extends CatalogListRequest {
   parentCategoryId?: string | null
 }
 
-export interface CatalogUnitListRequest
-  extends CatalogListRequest {
+export interface CatalogUnitListRequest extends CatalogListRequest {
   dimension?: CatalogUnitDimension
   system?: CatalogUnitSystem
 }
@@ -89,11 +75,9 @@ export interface CatalogCategoryValues {
   iconKey: string | null
 }
 
-export interface CatalogCategoryCreateRequest
-  extends CatalogCategoryValues {}
+export type CatalogCategoryCreateRequest = Omit<CatalogCategoryValues, 'code' | 'slug'>
 
-export interface CatalogCategoryUpdateRequest
-  extends CatalogCategoryValues {
+export interface CatalogCategoryUpdateRequest extends CatalogCategoryCreateRequest {
   id: string
   version: number
 }
@@ -110,11 +94,12 @@ export interface CatalogBrandValues {
   isFeatured: boolean
 }
 
-export interface CatalogBrandCreateRequest
-  extends CatalogBrandValues {}
+export type CatalogBrandCreateRequest = Omit<
+  CatalogBrandValues,
+  'code' | 'slug' | 'websiteUrl' | 'countryCode' | 'sortOrder'
+>
 
-export interface CatalogBrandUpdateRequest
-  extends CatalogBrandValues {
+export interface CatalogBrandUpdateRequest extends CatalogBrandCreateRequest {
   id: string
   version: number
 }
@@ -133,11 +118,9 @@ export interface CatalogUnitValues {
   sortOrder: number
 }
 
-export interface CatalogUnitCreateRequest
-  extends CatalogUnitValues {}
+export type CatalogUnitCreateRequest = CatalogUnitValues
 
-export interface CatalogUnitUpdateRequest
-  extends CatalogUnitValues {
+export interface CatalogUnitUpdateRequest extends CatalogUnitValues {
   id: string
   version: number
 }
@@ -215,12 +198,9 @@ export interface CatalogListResult<T> {
   pageSize: number
 }
 
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 const CODE = /^[A-Z][A-Z0-9_-]{1,39}$/
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const COUNTRY = /^[A-Z]{2}$/
 
 const DIMENSIONS: readonly CatalogUnitDimension[] = [
   'COUNT',
@@ -232,26 +212,12 @@ const DIMENSIONS: readonly CatalogUnitDimension[] = [
   'OTHER'
 ]
 
-const SYSTEMS: readonly CatalogUnitSystem[] = [
-  'METRIC',
-  'IMPERIAL',
-  'CUSTOM'
-]
+const SYSTEMS: readonly CatalogUnitSystem[] = ['METRIC', 'IMPERIAL', 'CUSTOM']
 
-const STATUSES: readonly CatalogRecordStatus[] = [
-  'ACTIVE',
-  'INACTIVE',
-  'ARCHIVED'
-]
+const STATUSES: readonly CatalogRecordStatus[] = ['ACTIVE', 'INACTIVE', 'ARCHIVED']
 
-function isRecord(
-  value: unknown
-): value is Record<string, unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value)
-  )
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function exactKeys(
@@ -259,36 +225,19 @@ function exactKeys(
   required: readonly string[],
   optional: readonly string[] = []
 ): boolean {
-  const keys = Object.keys(value)
-
   return (
-    required.every((key) =>
-      Object.prototype.hasOwnProperty.call(value, key)
-    ) &&
-    keys.every((key) =>
-      required.includes(key) || optional.includes(key)
-    )
+    required.every((key) => Object.prototype.hasOwnProperty.call(value, key)) &&
+    Object.keys(value).every((key) => required.includes(key) || optional.includes(key))
   )
 }
 
-function isInteger(
-  value: unknown,
-  minimum: number,
-  maximum: number
-): value is number {
+function isInteger(value: unknown, minimum: number, maximum: number): value is number {
   return (
-    typeof value === 'number' &&
-    Number.isSafeInteger(value) &&
-    value >= minimum &&
-    value <= maximum
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
   )
 }
 
-function isText(
-  value: unknown,
-  minimum: number,
-  maximum: number
-): value is string {
+function isText(value: unknown, minimum: number, maximum: number): value is string {
   return (
     typeof value === 'string' &&
     value.length <= maximum &&
@@ -298,159 +247,109 @@ function isText(
   )
 }
 
-function isOptionalText(
-  value: unknown,
-  maximum: number
-): value is string | null {
+function isOptionalText(value: unknown, maximum: number): value is string | null {
+  return value === null || isText(value, 1, maximum)
+}
+
+function isDescription(value: unknown): value is string | null {
   return (
     value === null ||
-    isText(value, 1, maximum)
+    (typeof value === 'string' &&
+      value.length <= 4000 &&
+      value.trim().length > 0 &&
+      !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value))
   )
 }
 
-function isCode(
-  value: unknown
-): value is string {
-  return (
-    typeof value === 'string' &&
-    CODE.test(value)
-  )
+export function isCatalogCodePreviewRequest(value: unknown): value is null {
+  return value === null
 }
 
-function isSlug(
-  value: unknown
-): value is string | null {
-  return (
-    value === null ||
-    (
-      typeof value === 'string' &&
-      value.length <= 100 &&
-      SLUG.test(value)
-    )
-  )
+export function nextCatalogCode(codes: readonly string[], prefix: 'BRD' | 'CAT'): string | null {
+  let maximum = BigInt(0)
+
+  for (const code of codes) {
+    if (!code.startsWith(`${prefix}-`)) continue
+
+    const suffix = code.slice(prefix.length + 1)
+
+    if (!/^[0-9]+$/.test(suffix)) continue
+
+    const number = BigInt(suffix)
+
+    if (number > maximum) maximum = number
+  }
+
+  const code = `${prefix}-${(maximum + BigInt(1)).toString().padStart(6, '0')}`
+
+  return code.length <= 40 ? code : null
 }
 
-function isId(
-  value: unknown
-): value is string {
-  return (
-    typeof value === 'string' &&
-    UUID.test(value)
-  )
+function isCode(value: unknown): value is string {
+  return typeof value === 'string' && CODE.test(value)
 }
 
-function isListStatus(
-  value: unknown
-): value is CatalogListStatus {
-  return (
-    value === 'ALL' ||
-    STATUSES.includes(value as CatalogRecordStatus)
-  )
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && UUID.test(value)
 }
 
-function validBaseList(
-  value: Record<string, unknown>,
-  optional: readonly string[]
-): boolean {
+function isListStatus(value: unknown): value is CatalogListStatus {
+  return value === 'ALL' || STATUSES.includes(value as CatalogRecordStatus)
+}
+
+function validBaseList(value: Record<string, unknown>, optional: readonly string[]): boolean {
   return (
-    exactKeys(
-      value,
-      ['page', 'pageSize'],
-      ['search', 'status', ...optional]
-    ) &&
+    exactKeys(value, ['page', 'pageSize'], ['search', 'status', ...optional]) &&
     isInteger(value.page, 1, 1_000_000) &&
     isInteger(value.pageSize, 1, 100) &&
-    (
-      value.search === undefined ||
-      (
-        typeof value.search === 'string' &&
+    (value.search === undefined ||
+      (typeof value.search === 'string' &&
         value.search.length <= 100 &&
-        !/[\u0000-\u001f\u007f]/.test(value.search)
-      )
-    ) &&
-    (
-      value.status === undefined ||
-      isListStatus(value.status)
-    )
+        !/[\u0000-\u001f\u007f]/.test(value.search))) &&
+    (value.status === undefined || isListStatus(value.status))
   )
 }
 
-export function isCatalogListRequest(
-  value: unknown
-): value is CatalogListRequest {
-  return (
-    isRecord(value) &&
-    validBaseList(value, [])
-  )
+export function isCatalogListRequest(value: unknown): value is CatalogListRequest {
+  return isRecord(value) && validBaseList(value, [])
 }
 
-export function isCatalogCategoryListRequest(
-  value: unknown
-): value is CatalogCategoryListRequest {
+export function isCatalogCategoryListRequest(value: unknown): value is CatalogCategoryListRequest {
   return (
     isRecord(value) &&
     validBaseList(value, ['parentCategoryId']) &&
-    (
-      value.parentCategoryId === undefined ||
+    (value.parentCategoryId === undefined ||
       value.parentCategoryId === null ||
-      isId(value.parentCategoryId)
-    )
+      isId(value.parentCategoryId))
   )
 }
 
-export function isCatalogUnitListRequest(
-  value: unknown
-): value is CatalogUnitListRequest {
+export function isCatalogUnitListRequest(value: unknown): value is CatalogUnitListRequest {
   return (
     isRecord(value) &&
     validBaseList(value, ['dimension', 'system']) &&
-    (
-      value.dimension === undefined ||
-      DIMENSIONS.includes(
-        value.dimension as CatalogUnitDimension
-      )
-    ) &&
-    (
-      value.system === undefined ||
-      SYSTEMS.includes(
-        value.system as CatalogUnitSystem
-      )
-    )
+    (value.dimension === undefined ||
+      DIMENSIONS.includes(value.dimension as CatalogUnitDimension)) &&
+    (value.system === undefined || SYSTEMS.includes(value.system as CatalogUnitSystem))
   )
 }
 
-export function isCatalogIdRequest(
-  value: unknown
-): value is CatalogIdRequest {
-  return (
-    isRecord(value) &&
-    exactKeys(value, ['id']) &&
-    isId(value.id)
-  )
+export function isCatalogIdRequest(value: unknown): value is CatalogIdRequest {
+  return isRecord(value) && exactKeys(value, ['id']) && isId(value.id)
 }
 
-export function isCatalogStatusRequest(
-  value: unknown
-): value is CatalogStatusRequest {
+export function isCatalogStatusRequest(value: unknown): value is CatalogStatusRequest {
   return (
     isRecord(value) &&
-    exactKeys(value, [
-      'id',
-      'version',
-      'status'
-    ]) &&
+    exactKeys(value, ['id', 'version', 'status']) &&
     isId(value.id) &&
     isInteger(value.version, 1, 2_147_483_647) &&
-    STATUSES.includes(
-      value.status as CatalogRecordStatus
-    )
+    STATUSES.includes(value.status as CatalogRecordStatus)
   )
 }
 
 const CATEGORY_FIELDS = [
-  'code',
   'name',
-  'slug',
   'description',
   'parentCategoryId',
   'sortOrder',
@@ -458,18 +357,11 @@ const CATEGORY_FIELDS = [
   'iconKey'
 ] as const
 
-function validCategoryValues(
-  value: Record<string, unknown>
-): boolean {
+function validCategoryValues(value: Record<string, unknown>): boolean {
   return (
-    isCode(value.code) &&
     isText(value.name, 2, 160) &&
-    isSlug(value.slug) &&
-    isOptionalText(value.description, 4000) &&
-    (
-      value.parentCategoryId === null ||
-      isId(value.parentCategoryId)
-    ) &&
+    isDescription(value.description) &&
+    (value.parentCategoryId === null || isId(value.parentCategoryId)) &&
     isInteger(value.sortOrder, -100_000, 100_000) &&
     typeof value.isFeatured === 'boolean' &&
     isOptionalText(value.iconKey, 80)
@@ -479,11 +371,7 @@ function validCategoryValues(
 export function isCatalogCategoryCreateRequest(
   value: unknown
 ): value is CatalogCategoryCreateRequest {
-  return (
-    isRecord(value) &&
-    exactKeys(value, CATEGORY_FIELDS) &&
-    validCategoryValues(value)
-  )
+  return isRecord(value) && exactKeys(value, CATEGORY_FIELDS) && validCategoryValues(value)
 }
 
 export function isCatalogCategoryUpdateRequest(
@@ -491,99 +379,58 @@ export function isCatalogCategoryUpdateRequest(
 ): value is CatalogCategoryUpdateRequest {
   return (
     isRecord(value) &&
-    exactKeys(
-      value,
-      ['id', 'version', ...CATEGORY_FIELDS]
-    ) &&
+    exactKeys(value, ['id', 'version', ...CATEGORY_FIELDS]) &&
     isId(value.id) &&
     isInteger(value.version, 1, 2_147_483_647) &&
     validCategoryValues(value)
   )
 }
 
-const BRAND_FIELDS = [
-  'code',
-  'name',
-  'slug',
-  'description',
-  'manufacturerName',
-  'websiteUrl',
-  'countryCode',
-  'sortOrder',
-  'isFeatured'
-] as const
+const BRAND_FIELDS = ['name', 'description', 'manufacturerName', 'isFeatured'] as const
 
-function validBrandValues(
-  value: Record<string, unknown>
-): boolean {
-  if (
-    !isCode(value.code) ||
-    !isText(value.name, 2, 160) ||
-    !isSlug(value.slug) ||
-    !isOptionalText(value.description, 4000) ||
-    !isOptionalText(value.manufacturerName, 160) ||
-    !isOptionalText(value.countryCode, 2) ||
-    !isInteger(value.sortOrder, -100_000, 100_000) ||
-    typeof value.isFeatured !== 'boolean'
-  ) {
-    return false
-  }
-
-  if (
-    value.countryCode !== null &&
-    !COUNTRY.test(value.countryCode as string)
-  ) {
-    return false
-  }
-
-  if (value.websiteUrl === null) {
-    return true
-  }
-
-  if (
-    typeof value.websiteUrl !== 'string' ||
-    value.websiteUrl.length > 500
-  ) {
-    return false
-  }
-
-  try {
-    const url = new URL(value.websiteUrl)
-
-    return (
-      url.protocol === 'https:' &&
-      url.hostname.length > 0 &&
-      url.username === '' &&
-      url.password === ''
-    )
-  } catch {
-    return false
-  }
-}
-
-export function isCatalogBrandCreateRequest(
-  value: unknown
-): value is CatalogBrandCreateRequest {
+function validBrandValues(value: Record<string, unknown>): boolean {
   return (
-    isRecord(value) &&
-    exactKeys(value, BRAND_FIELDS) &&
-    validBrandValues(value)
+    isText(value.name, 2, 160) &&
+    isDescription(value.description) &&
+    isOptionalText(value.manufacturerName, 160) &&
+    typeof value.isFeatured === 'boolean'
   )
 }
 
-export function isCatalogBrandUpdateRequest(
-  value: unknown
-): value is CatalogBrandUpdateRequest {
+export function isCatalogBrandCreateRequest(value: unknown): value is CatalogBrandCreateRequest {
+  return isRecord(value) && exactKeys(value, BRAND_FIELDS) && validBrandValues(value)
+}
+
+export function isCatalogBrandUpdateRequest(value: unknown): value is CatalogBrandUpdateRequest {
   return (
     isRecord(value) &&
-    exactKeys(
-      value,
-      ['id', 'version', ...BRAND_FIELDS]
-    ) &&
+    exactKeys(value, ['id', 'version', ...BRAND_FIELDS]) &&
     isId(value.id) &&
     isInteger(value.version, 1, 2_147_483_647) &&
     validBrandValues(value)
   )
+}
+
+export function catalogBrandValidationError(value: CatalogBrandCreateRequest): string | null {
+  if (!isText(value.name, 2, 160)) return 'invalidName'
+  if (!isDescription(value.description)) return 'invalidDescription'
+  if (!isOptionalText(value.manufacturerName, 160)) return 'invalidManufacturer'
+
+  return isCatalogBrandCreateRequest(value) ? null : 'errors.invalidRequest'
+}
+
+export function catalogCategoryValidationError(value: CatalogCategoryCreateRequest): string | null {
+  if (!isText(value.name, 2, 160)) return 'invalidName'
+  if (!isDescription(value.description)) return 'invalidDescription'
+
+  if (value.parentCategoryId !== null && !isId(value.parentCategoryId)) {
+    return 'invalidParent'
+  }
+
+  if (!isInteger(value.sortOrder, -100_000, 100_000)) return 'invalidSortOrder'
+  if (!isOptionalText(value.iconKey, 80)) return 'invalidIconKey'
+
+  return isCatalogCategoryCreateRequest(value) ? null : 'errors.invalidRequest'
 }
 
 const UNIT_FIELDS = [
@@ -600,59 +447,36 @@ const UNIT_FIELDS = [
   'sortOrder'
 ] as const
 
-function validUnitValues(
-  value: Record<string, unknown>
-): boolean {
+function validUnitValues(value: Record<string, unknown>): boolean {
   return (
     isCode(value.code) &&
     isText(value.name, 2, 160) &&
     isOptionalText(value.pluralName, 160) &&
     isOptionalText(value.shortName, 40) &&
     isOptionalText(value.symbol, 16) &&
-    isOptionalText(value.description, 4000) &&
-    DIMENSIONS.includes(
-      value.dimension as CatalogUnitDimension
-    ) &&
-    SYSTEMS.includes(
-      value.system as CatalogUnitSystem
-    ) &&
+    isDescription(value.description) &&
+    DIMENSIONS.includes(value.dimension as CatalogUnitDimension) &&
+    SYSTEMS.includes(value.system as CatalogUnitSystem) &&
     typeof value.allowsFractionalQuantity === 'boolean' &&
     isInteger(value.quantityScale, 0, 12) &&
     isInteger(value.sortOrder, -100_000, 100_000)
   )
 }
 
-export function isCatalogUnitCreateRequest(
-  value: unknown
-): value is CatalogUnitCreateRequest {
-  return (
-    isRecord(value) &&
-    exactKeys(value, UNIT_FIELDS) &&
-    validUnitValues(value)
-  )
+export function isCatalogUnitCreateRequest(value: unknown): value is CatalogUnitCreateRequest {
+  return isRecord(value) && exactKeys(value, UNIT_FIELDS) && validUnitValues(value)
 }
 
-export function isCatalogUnitUpdateRequest(
-  value: unknown
-): value is CatalogUnitUpdateRequest {
+export function isCatalogUnitUpdateRequest(value: unknown): value is CatalogUnitUpdateRequest {
   return (
     isRecord(value) &&
-    exactKeys(
-      value,
-      ['id', 'version', ...UNIT_FIELDS]
-    ) &&
+    exactKeys(value, ['id', 'version', ...UNIT_FIELDS]) &&
     isId(value.id) &&
     isInteger(value.version, 1, 2_147_483_647) &&
     validUnitValues(value)
   )
 }
 
-export function normalizeCatalogName(
-  value: string
-): string {
-  return value
-    .normalize('NFKC')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLocaleLowerCase('en-US')
+export function normalizeCatalogName(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US')
 }

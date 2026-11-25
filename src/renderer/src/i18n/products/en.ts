@@ -1,9 +1,32 @@
 // src/renderer/src/i18n/products/en.ts
 
 const en = {
-  navigation: 'Products',
+  simpleForm: {
+    loadingCode: 'Loading product code...',
+    codeHint: 'The final code is assigned on save.',
+    nameExample: 'e.g. Premium Sella rice',
+    descriptionExample: 'e.g. Product details and additional information',
+    modelExample: 'e.g. Galaxy A55',
+    none: 'None selected',
+    advanced: 'Advanced settings (optional)',
+    unitLocked: 'The saved unit is locked to protect existing records.',
+    variantDraft: 'Products with variants are activated after a default variant is configured.',
+    invalidName: 'Enter a valid product name of 2 to 160 characters.',
+    invalidDescription: 'Description and notes must contain at most 4,000 valid characters.',
+
+    groups: {
+      COUNT: 'Count and packaging',
+      MASS: 'Weight',
+      VOLUME: 'Volume and liquids',
+      LENGTH: 'Length',
+      AREA: 'Area',
+      TIME: 'Time'
+    }
+  },
+
+  navigation: 'Product management',
   title: 'Products',
-  subtitle: 'Manage company goods and services',
+  subtitle: 'Manage company products and services',
   foundations: 'Product information',
 
   newProduct: 'New product',
@@ -14,7 +37,7 @@ const en = {
 
   sections: {
     general: 'General information',
-    variants: 'Variants',
+    variants: 'Product variants',
     barcodes: 'Barcodes',
     attributes: 'Attributes',
     attributeValues: 'Attribute values',
@@ -35,7 +58,7 @@ const en = {
     close: 'Close',
     search: 'Search',
     clear: 'Clear',
-    refresh: 'Refresh',
+    refresh: 'Reload',
     activate: 'Activate',
     suspend: 'Suspend',
     discontinue: 'Discontinue',
@@ -59,7 +82,7 @@ const en = {
     shortName: 'Short name',
     description: 'Description',
     internalNotes: 'Internal notes',
-    kind: 'Product kind',
+    kind: 'Product type',
     status: 'Status',
     category: 'Category',
     brand: 'Brand',

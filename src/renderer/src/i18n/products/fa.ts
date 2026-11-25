@@ -1,6 +1,29 @@
 // src/renderer/src/i18n/products/fa.ts
 
 const fa = {
+  simpleForm: {
+    loadingCode: 'در حال دریافت کد محصول...',
+    codeHint: 'کد نهایی هنگام ذخیره تعیین می‌شود.',
+    nameExample: 'مثلاً برنج سیله درجه یک',
+    descriptionExample: 'مثلاً مشخصات و معلومات تکمیلی محصول',
+    modelExample: 'مثلاً Galaxy A55',
+    none: 'بدون انتخاب',
+    advanced: 'تنظیمات تکمیلی (اختیاری)',
+    unitLocked: 'واحد ثبت‌شده برای حفظ صحت اطلاعات قبلی قابل تغییر نیست.',
+    variantDraft: 'محصول دارای انواع پس از تنظیم نوع پیش‌فرض فعال می‌شود.',
+    invalidName: 'نام محصول باید بین ۲ و ۱۶۰ نویسه معتبر باشد.',
+    invalidDescription: 'توضیحات و یادداشت باید حداکثر ۴۰۰۰ نویسه معتبر داشته باشند.',
+
+    groups: {
+      COUNT: 'عددی و بسته‌بندی',
+      MASS: 'وزنی',
+      VOLUME: 'حجمی و مایعات',
+      LENGTH: 'طولی',
+      AREA: 'مساحتی',
+      TIME: 'زمانی'
+    }
+  },
+
   navigation: 'مدیریت محصولات',
   title: 'محصولات',
   subtitle: 'مدیریت کالاها و خدمات شرکت',
@@ -235,8 +258,7 @@ const fa = {
     unsavedChanges: 'تغییرات ذخیره‌نشده دارید.',
     readOnly: 'این رکورد قابل ویرایش نیست.',
     noPermission: 'برای این عملیات مجوز ندارید.',
-    imageOffline:
-      'تصاویر روی دستگاه به‌صورت آفلاین ذخیره می‌شوند.',
+    imageOffline: 'تصاویر روی دستگاه به‌صورت آفلاین ذخیره می‌شوند.',
     noMedia: 'هنوز تصویری ثبت نشده است.',
     noVariants: 'هنوز نوع محصولی ثبت نشده است.',
     noBarcodes: 'هنوز بارکدی ثبت نشده است.',
@@ -271,10 +293,8 @@ const fa = {
     salesUnitRequired: 'واحد پیش‌فرض فروش ضروری است.',
     purchaseUnitRequired: 'واحد پیش‌فرض خرید ضروری است.',
     variantNotFound: 'نوع محصول پیدا نشد.',
-    variantsNotAllowed:
-      'تعریف نوع محصول برای این محصول مجاز نیست.',
-    variantIdentityLocked:
-      'شناسه این نوع محصول دیگر قابل تغییر نیست.',
+    variantsNotAllowed: 'تعریف نوع محصول برای این محصول مجاز نیست.',
+    variantIdentityLocked: 'شناسه این نوع محصول دیگر قابل تغییر نیست.',
     variantInUse: 'این نوع محصول در اطلاعات دیگر استفاده شده است.',
     barcodeNotFound: 'بارکد پیدا نشد.',
     attributeNotFound: 'ویژگی پیدا نشد.',
@@ -297,8 +317,7 @@ const fa = {
       'بازه اعتبار این تبدیل با تبدیل فعال دیگری تداخل دارد.',
     conversionIncompatible:
       'واحدهای انتخاب‌شده برای تبدیل سازگار نیستند.',
-    conversionUnitMissing:
-      'ابتدا هر دو واحد را به محصول اضافه کنید.',
+    conversionUnitMissing: 'ابتدا هر دو واحد را به محصول اضافه کنید.',
     mediaNotFound: 'تصویر پیدا نشد.',
     mediaTooLarge: 'حجم تصویر بیشتر از حد مجاز است.',
     mediaInvalid: 'فایل تصویر معتبر نیست.',
@@ -306,8 +325,7 @@ const fa = {
     mediaMissing: 'فایل تصویر روی این دستگاه موجود نیست.',
     mediaIntegrity: 'صحت فایل تصویر تأیید نشد.',
     mediaCancelled: 'انتخاب تصویر لغو شد.',
-    sessionChanged:
-      'نشست کاربر تغییر کرده است. دوباره وارد شوید.'
+    sessionChanged: 'نشست کاربر تغییر کرده است. دوباره وارد شوید.'
   }
 }
 

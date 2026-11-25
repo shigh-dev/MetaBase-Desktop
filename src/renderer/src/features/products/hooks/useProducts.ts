@@ -1,20 +1,10 @@
 // src/renderer/src/features/products/hooks/useProducts.ts
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState
-} from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type {
-  Dispatch,
-  SetStateAction
-} from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 
-import {
-  PRODUCT_METHODS
-} from '../../../../../shared/contracts/products'
+import { PRODUCT_METHODS } from '../../../../../shared/contracts/products'
 
 import type {
   ProductRecord,
@@ -66,139 +56,79 @@ import type {
   ProductMediaReadResult
 } from '../../../../../shared/contracts/product-details'
 
-// --------------------------------------------------
-// RPC Client
-// --------------------------------------------------
+export function invokeProductRpc<T>(method: string, payload: unknown): Promise<T> {
+  let request = payload
 
-export function invokeProductRpc<T>(
-  method: string,
-  payload: unknown
-): Promise<T> {
-  return window.api.rpc.invoke<T>(
-    method,
-    payload
-  )
+  if (
+    method === PRODUCT_METHODS.LIST &&
+    typeof payload === 'object' &&
+    payload !== null &&
+    !Array.isArray(payload)
+  ) {
+    request = Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined))
+  }
+
+  return window.api.rpc.invoke<T>(method, request)
 }
 
 export const productsApi = {
-  list(
-    request: ProductListRequest
-  ): Promise<ProductListResult> {
-    return invokeProductRpc(
-      PRODUCT_METHODS.LIST,
-      request
-    )
+  list(request: ProductListRequest): Promise<ProductListResult> {
+    return invokeProductRpc(PRODUCT_METHODS.LIST, request)
   },
 
-  get(
-    request: ProductIdRequest
-  ): Promise<ProductRecord> {
-    return invokeProductRpc(
-      PRODUCT_METHODS.GET,
-      request
-    )
+  get(request: ProductIdRequest): Promise<ProductRecord> {
+    return invokeProductRpc(PRODUCT_METHODS.GET, request)
   },
 
-  create(
-    request: CreateProductRequest
-  ): Promise<ProductRecord> {
-    return invokeProductRpc(
-      PRODUCT_METHODS.CREATE,
-      request
-    )
+  nextCode(): Promise<string> {
+    return invokeProductRpc(PRODUCT_METHODS.NEXT_CODE, null)
   },
 
-  update(
-    request: UpdateProductRequest
-  ): Promise<ProductRecord> {
-    return invokeProductRpc(
-      PRODUCT_METHODS.UPDATE,
-      request
-    )
+  create(request: CreateProductRequest): Promise<ProductRecord> {
+    return invokeProductRpc(PRODUCT_METHODS.CREATE, request)
   },
 
-  changeStatus(
-    request: ChangeProductStatusRequest
-  ): Promise<ProductRecord> {
-    return invokeProductRpc(
-      PRODUCT_METHODS.CHANGE_STATUS,
-      request
-    )
+  update(request: UpdateProductRequest): Promise<ProductRecord> {
+    return invokeProductRpc(PRODUCT_METHODS.UPDATE, request)
+  },
+
+  changeStatus(request: ChangeProductStatusRequest): Promise<ProductRecord> {
+    return invokeProductRpc(PRODUCT_METHODS.CHANGE_STATUS, request)
   },
 
   variants: {
-    list(
-      request: ProductChildListRequest
-    ): Promise<ProductChildListResult<ProductVariantRecord>> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.VARIANTS_LIST,
-        request
-      )
+    list(request: ProductChildListRequest): Promise<ProductChildListResult<ProductVariantRecord>> {
+      return invokeProductRpc(PRODUCT_METHODS.VARIANTS_LIST, request)
     },
 
-    create(
-      request: CreateProductVariantRequest
-    ): Promise<ProductVariantRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.VARIANTS_CREATE,
-        request
-      )
+    create(request: CreateProductVariantRequest): Promise<ProductVariantRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.VARIANTS_CREATE, request)
     },
 
-    update(
-      request: UpdateProductVariantRequest
-    ): Promise<ProductVariantRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.VARIANTS_UPDATE,
-        request
-      )
+    update(request: UpdateProductVariantRequest): Promise<ProductVariantRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.VARIANTS_UPDATE, request)
     },
 
-    changeStatus(
-      request: ChangeProductVariantStatusRequest
-    ): Promise<ProductVariantRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.VARIANTS_STATUS,
-        request
-      )
+    changeStatus(request: ChangeProductVariantStatusRequest): Promise<ProductVariantRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.VARIANTS_STATUS, request)
     }
   },
 
   barcodes: {
-    list(
-      request: ProductChildListRequest
-    ): Promise<ProductChildListResult<ProductBarcodeRecord>> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.BARCODES_LIST,
-        request
-      )
+    list(request: ProductChildListRequest): Promise<ProductChildListResult<ProductBarcodeRecord>> {
+      return invokeProductRpc(PRODUCT_METHODS.BARCODES_LIST, request)
     },
 
-    create(
-      request: CreateProductBarcodeRequest
-    ): Promise<ProductBarcodeRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.BARCODES_CREATE,
-        request
-      )
+    create(request: CreateProductBarcodeRequest): Promise<ProductBarcodeRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.BARCODES_CREATE, request)
     },
 
-    update(
-      request: UpdateProductBarcodeRequest
-    ): Promise<ProductBarcodeRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.BARCODES_UPDATE,
-        request
-      )
+    update(request: UpdateProductBarcodeRequest): Promise<ProductBarcodeRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.BARCODES_UPDATE, request)
     },
 
-    changeStatus(
-      request: ChangeProductBarcodeStatusRequest
-    ): Promise<ProductBarcodeRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.BARCODES_STATUS,
-        request
-      )
+    changeStatus(request: ChangeProductBarcodeStatusRequest): Promise<ProductBarcodeRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.BARCODES_STATUS, request)
     }
   },
 
@@ -206,37 +136,19 @@ export const productsApi = {
     list(
       request: ProductAttributeListRequest
     ): Promise<ProductDetailListResult<ProductAttributeRecord>> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.ATTRIBUTES_LIST,
-        request
-      )
+      return invokeProductRpc(PRODUCT_METHODS.ATTRIBUTES_LIST, request)
     },
 
-    create(
-      request: CreateProductAttributeRequest
-    ): Promise<ProductAttributeRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.ATTRIBUTES_CREATE,
-        request
-      )
+    create(request: CreateProductAttributeRequest): Promise<ProductAttributeRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.ATTRIBUTES_CREATE, request)
     },
 
-    update(
-      request: UpdateProductAttributeRequest
-    ): Promise<ProductAttributeRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.ATTRIBUTES_UPDATE,
-        request
-      )
+    update(request: UpdateProductAttributeRequest): Promise<ProductAttributeRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.ATTRIBUTES_UPDATE, request)
     },
 
-    changeStatus(
-      request: ChangeProductAttributeStatusRequest
-    ): Promise<ProductAttributeRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.ATTRIBUTES_STATUS,
-        request
-      )
+    changeStatus(request: ChangeProductAttributeStatusRequest): Promise<ProductAttributeRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.ATTRIBUTES_STATUS, request)
     }
   },
 
@@ -244,66 +156,33 @@ export const productsApi = {
     list(
       request: ProductDetailListRequest
     ): Promise<ProductDetailListResult<ProductAttributeValueRecord>> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.ATTRIBUTE_VALUES_LIST,
-        request
-      )
+      return invokeProductRpc(PRODUCT_METHODS.ATTRIBUTE_VALUES_LIST, request)
     },
 
-    save(
-      request: SaveProductAttributeValueRequest
-    ): Promise<ProductAttributeValueRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.ATTRIBUTE_VALUES_SAVE,
-        request
-      )
+    save(request: SaveProductAttributeValueRequest): Promise<ProductAttributeValueRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.ATTRIBUTE_VALUES_SAVE, request)
     },
 
-    archive(
-      request: ArchiveProductAttributeValueRequest
-    ): Promise<ProductAttributeValueRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.ATTRIBUTE_VALUES_ARCHIVE,
-        request
-      )
+    archive(request: ArchiveProductAttributeValueRequest): Promise<ProductAttributeValueRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.ATTRIBUTE_VALUES_ARCHIVE, request)
     }
   },
 
   units: {
-    list(
-      request: ProductDetailListRequest
-    ): Promise<ProductDetailListResult<ProductUnitRecord>> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.UNITS_LIST,
-        request
-      )
+    list(request: ProductDetailListRequest): Promise<ProductDetailListResult<ProductUnitRecord>> {
+      return invokeProductRpc(PRODUCT_METHODS.UNITS_LIST, request)
     },
 
-    create(
-      request: CreateProductUnitRequest
-    ): Promise<ProductUnitRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.UNITS_CREATE,
-        request
-      )
+    create(request: CreateProductUnitRequest): Promise<ProductUnitRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.UNITS_CREATE, request)
     },
 
-    update(
-      request: UpdateProductUnitRequest
-    ): Promise<ProductUnitRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.UNITS_UPDATE,
-        request
-      )
+    update(request: UpdateProductUnitRequest): Promise<ProductUnitRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.UNITS_UPDATE, request)
     },
 
-    changeStatus(
-      request: ChangeProductUnitStatusRequest
-    ): Promise<ProductUnitRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.UNITS_STATUS,
-        request
-      )
+    changeStatus(request: ChangeProductUnitStatusRequest): Promise<ProductUnitRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.UNITS_STATUS, request)
     }
   },
 
@@ -311,94 +190,53 @@ export const productsApi = {
     list(
       request: ProductDetailListRequest
     ): Promise<ProductDetailListResult<ProductConversionRecord>> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.CONVERSIONS_LIST,
-        request
-      )
+      return invokeProductRpc(PRODUCT_METHODS.CONVERSIONS_LIST, request)
     },
 
-    create(
-      request: CreateProductConversionRequest
-    ): Promise<ProductConversionRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.CONVERSIONS_CREATE,
-        request
-      )
+    create(request: CreateProductConversionRequest): Promise<ProductConversionRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.CONVERSIONS_CREATE, request)
     },
 
-    update(
-      request: UpdateProductConversionRequest
-    ): Promise<ProductConversionRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.CONVERSIONS_UPDATE,
-        request
-      )
+    update(request: UpdateProductConversionRequest): Promise<ProductConversionRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.CONVERSIONS_UPDATE, request)
     },
 
-    changeStatus(
-      request: ChangeProductConversionStatusRequest
-    ): Promise<ProductConversionRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.CONVERSIONS_STATUS,
-        request
-      )
+    changeStatus(request: ChangeProductConversionStatusRequest): Promise<ProductConversionRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.CONVERSIONS_STATUS, request)
     }
   },
 
   media: {
-    list(
-      request: ProductDetailListRequest
-    ): Promise<ProductDetailListResult<ProductMediaRecord>> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.MEDIA_LIST,
-        request
-      )
+    list(request: ProductDetailListRequest): Promise<ProductDetailListResult<ProductMediaRecord>> {
+      return invokeProductRpc(PRODUCT_METHODS.MEDIA_LIST, request)
     },
 
-    import(
-      request: ProductMediaImportRequest
-    ): Promise<ProductMediaRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.MEDIA_IMPORT,
-        request
-      )
+    import(request: ProductMediaImportRequest): Promise<ProductMediaRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.MEDIA_IMPORT, request)
     },
 
-    update(
-      request: ProductMediaUpdateRequest
-    ): Promise<ProductMediaRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.MEDIA_UPDATE,
-        request
-      )
+    update(request: ProductMediaUpdateRequest): Promise<ProductMediaRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.MEDIA_UPDATE, request)
     },
 
-    archive(
-      request: ProductMediaArchiveRequest
-    ): Promise<ProductMediaRecord> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.MEDIA_ARCHIVE,
-        request
-      )
+    archive(request: ProductMediaArchiveRequest): Promise<ProductMediaRecord> {
+      return invokeProductRpc(PRODUCT_METHODS.MEDIA_ARCHIVE, request)
     },
 
-    read(
-      request: ProductMediaReadRequest
-    ): Promise<ProductMediaReadResult> {
-      return invokeProductRpc(
-        PRODUCT_METHODS.MEDIA_READ,
-        request
-      )
+    read(request: ProductMediaReadRequest): Promise<ProductMediaReadResult> {
+      return invokeProductRpc(PRODUCT_METHODS.MEDIA_READ, request)
     }
   }
 } as const
 
-// --------------------------------------------------
-// Error Mapping
-// --------------------------------------------------
-
 const PRODUCT_ERRORS: Record<string, string> = {
   ACCESS_DENIED: 'errors.accessDenied',
+  AUTH_REQUIRED: 'errors.sessionChanged',
+  INVALID_REQUEST: 'errors.invalidRequest',
+  INVALID_PAYLOAD: 'errors.invalidRequest',
+  CONFLICT: 'errors.conflict',
+  BUSY: 'errors.conflict',
+  UNAVAILABLE: 'errors.unknown',
 
   PRODUCT_INVALID_REQUEST: 'errors.invalidRequest',
   PRODUCT_DUPLICATE_VALUE: 'errors.duplicate',
@@ -408,51 +246,58 @@ const PRODUCT_ERRORS: Record<string, string> = {
 
   PRODUCT_NOT_FOUND: 'errors.notFound',
   PRODUCT_READ_ONLY: 'errors.readOnly',
+
   PRODUCT_CATEGORY_INVALID: 'errors.categoryInvalid',
   PRODUCT_BRAND_INVALID: 'errors.brandInvalid',
+
   PRODUCT_BASE_UNIT_INVALID: 'errors.baseUnitInvalid',
   PRODUCT_BASE_UNIT_REQUIRED: 'errors.baseUnitInvalid',
-  PRODUCT_FRACTIONAL_UNIT_INVALID:
-    'errors.fractionalUnitInvalid',
+
+  PRODUCT_FRACTIONAL_UNIT_INVALID: 'errors.fractionalUnitInvalid',
+
   PRODUCT_DEPENDENCIES_EXIST: 'errors.dependenciesExist',
+
   PRODUCT_STATUS_TRANSITION_INVALID: 'errors.statusInvalid',
   PRODUCT_REQUIRED_FIELDS_MISSING: 'errors.requiredFields',
+  PRODUCT_INVENTORY_FLAGS_INVALID: 'errors.invalidRequest',
+  PRODUCT_EXPIRY_REQUIRES_LOTS: 'errors.invalidRequest',
 
-  PRODUCT_DEFAULT_VARIANT_REQUIRED:
-    'errors.defaultVariantRequired',
-  PRODUCT_BASE_CONFIGURATION_REQUIRED:
-    'errors.baseConfigurationRequired',
+  PRODUCT_DEFAULT_VARIANT_REQUIRED: 'errors.defaultVariantRequired',
+
+  PRODUCT_BASE_CONFIGURATION_REQUIRED: 'errors.baseConfigurationRequired',
+
   PRODUCT_STOCK_UNIT_REQUIRED: 'errors.stockUnitRequired',
   PRODUCT_SALES_UNIT_REQUIRED: 'errors.salesUnitRequired',
-  PRODUCT_PURCHASE_UNIT_REQUIRED:
-    'errors.purchaseUnitRequired',
+  PRODUCT_PURCHASE_UNIT_REQUIRED: 'errors.purchaseUnitRequired',
 
   PRODUCT_VARIANT_NOT_FOUND: 'errors.variantNotFound',
   PRODUCT_VARIANTS_NOT_ALLOWED: 'errors.variantsNotAllowed',
-  PRODUCT_VARIANT_IDENTITY_LOCKED:
-    'errors.variantIdentityLocked',
+
+  PRODUCT_VARIANT_IDENTITY_LOCKED: 'errors.variantIdentityLocked',
+
   PRODUCT_VARIANT_IN_USE: 'errors.variantInUse',
 
   PRODUCT_BARCODE_NOT_FOUND: 'errors.barcodeNotFound',
 
   PRODUCT_ATTRIBUTE_NOT_FOUND: 'errors.attributeNotFound',
   PRODUCT_ATTRIBUTE_NOT_ACTIVE: 'errors.attributeNotActive',
-  PRODUCT_ATTRIBUTE_SCOPE_INVALID:
-    'errors.attributeScopeInvalid',
-  PRODUCT_ATTRIBUTE_SCHEMA_IN_USE:
-    'errors.attributeSchemaInUse',
-  PRODUCT_ATTRIBUTE_TYPE_MISMATCH:
-    'errors.attributeTypeMismatch',
-  PRODUCT_ATTRIBUTE_VALUE_OUT_OF_RANGE:
-    'errors.attributeValueInvalid',
-  PRODUCT_ATTRIBUTE_DECIMAL_PRECISION:
-    'errors.attributeValueInvalid',
-  PRODUCT_ATTRIBUTE_DATE_INVALID:
-    'errors.attributeValueInvalid',
-  PRODUCT_ATTRIBUTE_OPTION_INVALID:
-    'errors.attributeOptionInvalid',
-  PRODUCT_ATTRIBUTE_VALUE_NOT_FOUND:
-    'errors.attributeValueInvalid',
+
+  PRODUCT_ATTRIBUTE_SCOPE_INVALID: 'errors.attributeScopeInvalid',
+
+  PRODUCT_ATTRIBUTE_SCHEMA_IN_USE: 'errors.attributeSchemaInUse',
+
+  PRODUCT_ATTRIBUTE_TYPE_MISMATCH: 'errors.attributeTypeMismatch',
+
+  PRODUCT_ATTRIBUTE_VALUE_OUT_OF_RANGE: 'errors.attributeValueInvalid',
+
+  PRODUCT_ATTRIBUTE_DECIMAL_PRECISION: 'errors.attributeValueInvalid',
+
+  PRODUCT_ATTRIBUTE_DATE_INVALID: 'errors.attributeValueInvalid',
+
+  PRODUCT_ATTRIBUTE_OPTION_INVALID: 'errors.attributeOptionInvalid',
+
+  PRODUCT_ATTRIBUTE_VALUE_NOT_FOUND: 'errors.attributeValueInvalid',
+
   PRODUCT_ATTRIBUTE_IN_USE: 'errors.attributeSchemaInUse',
 
   PRODUCT_UNIT_NOT_FOUND: 'errors.unitNotFound',
@@ -462,59 +307,65 @@ const PRODUCT_ERRORS: Record<string, string> = {
   PRODUCT_UNIT_SCALE_INVALID: 'errors.unitScaleInvalid',
   PRODUCT_UNIT_IDENTITY_LOCKED: 'errors.unitInUse',
   PRODUCT_STOCK_UNIT_NOT_ALLOWED: 'errors.unitInvalid',
-  PRODUCT_BASE_FRACTION_MISMATCH:
-    'errors.fractionalUnitInvalid',
+  PRODUCT_BASE_FRACTION_MISMATCH: 'errors.fractionalUnitInvalid',
 
   PRODUCT_CONVERSION_NOT_FOUND: 'errors.conversionNotFound',
   PRODUCT_CONVERSION_LOCKED: 'errors.conversionLocked',
-  PRODUCT_CONVERSION_PERIOD_OVERLAP:
-    'errors.conversionOverlap',
-  PRODUCT_CONVERSION_UNIT_INCOMPATIBLE:
-    'errors.conversionIncompatible',
-  PRODUCT_CONVERSION_UNIT_NOT_ASSIGNED:
-    'errors.conversionUnitMissing',
+
+  PRODUCT_CONVERSION_PERIOD_OVERLAP: 'errors.conversionOverlap',
+
+  PRODUCT_CONVERSION_UNIT_INCOMPATIBLE: 'errors.conversionIncompatible',
+
+  PRODUCT_CONVERSION_UNIT_NOT_ASSIGNED: 'errors.conversionUnitMissing',
 
   PRODUCT_MEDIA_NOT_FOUND: 'errors.mediaNotFound',
   PRODUCT_MEDIA_TOO_LARGE: 'errors.mediaTooLarge',
+
   PRODUCT_MEDIA_INPUT_INVALID: 'errors.mediaInvalid',
   PRODUCT_MEDIA_FORMAT_UNSUPPORTED: 'errors.mediaInvalid',
   PRODUCT_MEDIA_DECODE_FAILED: 'errors.mediaInvalid',
   PRODUCT_MEDIA_DIMENSIONS_INVALID: 'errors.mediaInvalid',
+
   PRODUCT_MEDIA_PROCESSING_FAILED: 'errors.mediaProcessing',
+
   PRODUCT_MEDIA_FILE_MISSING: 'errors.mediaMissing',
   PRODUCT_MEDIA_FILE_UNAVAILABLE: 'errors.mediaMissing',
   PRODUCT_MEDIA_LOCAL_COPY_UNAVAILABLE: 'errors.mediaMissing',
+
   PRODUCT_MEDIA_INTEGRITY_FAILED: 'errors.mediaIntegrity',
   PRODUCT_MEDIA_SELECTION_CANCELLED: 'errors.mediaCancelled',
   PRODUCT_MEDIA_SESSION_CHANGED: 'errors.sessionChanged',
-  PRODUCT_MEDIA_VERSION_CONFLICT: 'errors.conflict'
+  PRODUCT_MEDIA_VERSION_CONFLICT: 'errors.conflict',
+
+  PRODUCT_MEDIA_TARGET_INVALID: 'errors.mediaInvalid',
+  PRODUCT_MEDIA_VARIANT_INVALID: 'errors.mediaInvalid',
+  PRODUCT_MEDIA_VARIANT_NOT_FOUND: 'errors.variantNotFound',
+  PRODUCT_MEDIA_WINDOW_INVALID: 'errors.mediaProcessing'
 }
 
 function extractErrorCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) {
+    return null
+  }
+
+  const record = error as {
+    code?: unknown
+    message?: unknown
+  }
+
   if (
-    typeof error === 'object' &&
-    error !== null
+    typeof record.code === 'string' &&
+    Object.prototype.hasOwnProperty.call(PRODUCT_ERRORS, record.code)
   ) {
-    const record = error as {
-      code?: unknown
-      message?: unknown
-    }
+    return record.code
+  }
 
-    if (
-      typeof record.code === 'string' &&
-      PRODUCT_ERRORS[record.code]
-    ) {
-      return record.code
-    }
+  if (typeof record.message === 'string') {
+    const tokens = record.message.split(/[^A-Z0-9_]+/)
 
-    if (typeof record.message === 'string') {
-      for (const code of Object.keys(PRODUCT_ERRORS)) {
-        if (
-          record.message === code ||
-          record.message.includes(code)
-        ) {
-          return code
-        }
+    for (const token of tokens) {
+      if (Object.prototype.hasOwnProperty.call(PRODUCT_ERRORS, token)) {
+        return token
       }
     }
   }
@@ -522,26 +373,15 @@ function extractErrorCode(error: unknown): string | null {
   return null
 }
 
-export function productErrorKey(
-  error: unknown
-): string {
+export function productErrorKey(error: unknown): string {
   const code = extractErrorCode(error)
 
-  return code !== null
-    ? PRODUCT_ERRORS[code]
-    : 'errors.unknown'
+  return code !== null ? PRODUCT_ERRORS[code] : 'errors.unknown'
 }
 
-export function isProductMediaCancelled(
-  error: unknown
-): boolean {
-  return extractErrorCode(error) ===
-    'PRODUCT_MEDIA_SELECTION_CANCELLED'
+export function isProductMediaCancelled(error: unknown): boolean {
+  return extractErrorCode(error) === 'PRODUCT_MEDIA_SELECTION_CANCELLED'
 }
-
-// --------------------------------------------------
-// Generic Paginated Query
-// --------------------------------------------------
 
 export interface ProductPageQuery {
   page: number
@@ -555,64 +395,67 @@ export interface ProductPagedResult<T> {
   pageSize: number
 }
 
-export interface ProductPagedState<
-  T,
-  Q extends ProductPageQuery
-> {
+export interface ProductPagedState<T, Q extends ProductPageQuery> {
   readonly items: readonly T[]
   readonly total: number
   readonly query: Q
   readonly loading: boolean
   readonly error: string | null
-
-  readonly setQuery: Dispatch<
-    SetStateAction<Q>
-  >
-
+  readonly setQuery: Dispatch<SetStateAction<Q>>
   readonly refresh: () => void
 }
 
-export function useProductPagedList<
-  T,
-  Q extends ProductPageQuery
->(
+interface PageSnapshot<T> {
+  key: string
+  items: readonly T[]
+  total: number
+  error: string | null
+  pending: boolean
+  loaded: boolean
+}
+
+export function useProductPagedList<T, Q extends ProductPageQuery>(
   method: string,
   initialQuery: Q,
   identityKey: string
 ): ProductPagedState<T, Q> {
-  const [query, setQuery] = useState<Q>(
-    () => ({ ...initialQuery })
-  )
+  const [query, setQuery] = useState<Q>(() => ({ ...initialQuery }))
 
-  const [items, setItems] =
-    useState<readonly T[]>([])
-
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] =
-    useState<string | null>(null)
+  const [snapshot, setSnapshot] = useState<PageSnapshot<T> | null>(null)
 
   const [revision, setRevision] = useState(0)
 
+  const key = JSON.stringify([identityKey, method, query])
+
   const refresh = useCallback((): void => {
-    setRevision((current) => current + 1)
+    setRevision((value) => value + 1)
   }, [])
 
   useEffect(() => {
     let cancelled = false
 
-    setLoading(true)
-    setError(null)
-    setItems([])
-    setTotal(0)
+    setSnapshot((previous) => {
+      if (previous?.key === key && previous.loaded) {
+        return {
+          ...previous,
+          error: null,
+          pending: true
+        }
+      }
+
+      return {
+        key,
+        items: [],
+        total: 0,
+        error: null,
+        pending: true,
+        loaded: false
+      }
+    })
 
     void (async (): Promise<void> => {
       try {
-        const result =
-          await invokeProductRpc<ProductPagedResult<T>>(
-            method,
-            query
-          )
+        const result = await invokeProductRpc<ProductPagedResult<T>>(method, query)
 
         if (cancelled) {
           return
@@ -629,120 +472,160 @@ export function useProductPagedList<
           throw new Error('PRODUCT_INVALID_RESPONSE')
         }
 
-        setItems(result.items)
-        setTotal(result.total)
-      } catch (caught: unknown) {
+        setSnapshot({
+          key,
+          items: result.items,
+          total: result.total,
+          error: null,
+          pending: false,
+          loaded: true
+        })
+      } catch (error: unknown) {
         if (cancelled) {
           return
         }
 
-        setItems([])
-        setTotal(0)
-        setError(productErrorKey(caught))
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
+        setSnapshot({
+          key,
+          items: [],
+          total: 0,
+          error: productErrorKey(error),
+          pending: false,
+          loaded: false
+        })
       }
     })()
 
     return () => {
       cancelled = true
     }
-  }, [
-    method,
-    query,
-    identityKey,
-    revision
-  ])
+  }, [method, query, key, revision])
+
+  const current = snapshot?.key === key ? snapshot : null
 
   return {
-    items,
-    total,
+    items: current?.items ?? [],
+    total: current?.total ?? 0,
     query,
-    loading,
-    error,
+
+    loading: current === null || (current.pending && !current.loaded),
+
+    error: current?.error ?? null,
+
     setQuery,
     refresh
   }
 }
 
-// --------------------------------------------------
-// Product List
-// --------------------------------------------------
-
 export const DEFAULT_PRODUCT_PAGE_SIZE = 25
 
-export const DEFAULT_PRODUCTS_QUERY:
-  ProductListRequest = {
-    page: 1,
-    pageSize: DEFAULT_PRODUCT_PAGE_SIZE,
-    search: '',
-    status: 'ALL',
-    kind: 'ALL'
-  }
+export const DEFAULT_PRODUCTS_QUERY: ProductListRequest = {
+  page: 1,
+  pageSize: DEFAULT_PRODUCT_PAGE_SIZE,
+  search: '',
+  status: 'ALL',
+  kind: 'ALL'
+}
 
 export function useProductsList(
   identityKey: string,
-  initialQuery: ProductListRequest =
-    DEFAULT_PRODUCTS_QUERY
+  initialQuery: ProductListRequest = DEFAULT_PRODUCTS_QUERY
 ): ProductPagedState<ProductRecord, ProductListRequest> {
-  return useProductPagedList<
-    ProductRecord,
-    ProductListRequest
-  >(
+  return useProductPagedList<ProductRecord, ProductListRequest>(
     PRODUCT_METHODS.LIST,
     initialQuery,
     identityKey
   )
 }
 
-// --------------------------------------------------
-// Product Details
-// --------------------------------------------------
-
 export interface ProductDetailsState {
   readonly product: ProductRecord | null
   readonly loading: boolean
+  readonly refreshing: boolean
   readonly error: string | null
   readonly refresh: () => void
+  readonly acceptProduct: (product: ProductRecord) => void
+}
+
+interface DetailSnapshot {
+  key: string
+  product: ProductRecord | null
+  pending: boolean
+  error: string | null
 }
 
 export function useProductDetails(
   productId: string | null,
-  identityKey: string
+  identityKey: string,
+  initialProduct: ProductRecord | null = null
 ): ProductDetailsState {
-  const [product, setProduct] =
-    useState<ProductRecord | null>(null)
+  const key = JSON.stringify([identityKey, productId])
 
-  const [loading, setLoading] =
-    useState(productId !== null)
+  const [snapshot, setSnapshot] = useState<DetailSnapshot>(() => ({
+    key,
 
-  const [error, setError] =
-    useState<string | null>(null)
+    product: initialProduct?.id === productId ? initialProduct : null,
 
-  const [revision, setRevision] =
-    useState(0)
+    pending: productId !== null,
+    error: null
+  }))
+
+  const [revision, setRevision] = useState(0)
+
+  const epochRef = useRef(0)
 
   const refresh = useCallback((): void => {
-    setRevision((current) => current + 1)
+    epochRef.current += 1
+    setRevision((value) => value + 1)
   }, [])
+
+  const acceptProduct = useCallback(
+    (product: ProductRecord): void => {
+      if (product.id !== productId) {
+        return
+      }
+
+      epochRef.current += 1
+
+      setSnapshot({
+        key,
+        product,
+        pending: false,
+        error: null
+      })
+    },
+    [key, productId]
+  )
 
   useEffect(() => {
     let cancelled = false
 
-    setProduct(null)
-    setError(null)
+    const epoch = ++epochRef.current
 
     if (productId === null) {
-      setLoading(false)
+      setSnapshot({
+        key,
+        product: null,
+        pending: false,
+        error: null
+      })
 
-      return () => {
-        cancelled = true
-      }
+      return
     }
 
-    setLoading(true)
+    setSnapshot((previous) => ({
+      key,
+
+      product:
+        previous.key === key
+          ? previous.product
+          : initialProduct?.id === productId
+            ? initialProduct
+            : null,
+
+      pending: true,
+      error: null
+    }))
 
     void (async (): Promise<void> => {
       try {
@@ -750,100 +633,118 @@ export function useProductDetails(
           productId
         })
 
-        if (!cancelled) {
-          setProduct(result)
+        if (cancelled || epochRef.current !== epoch) {
+          return
         }
-      } catch (caught: unknown) {
-        if (!cancelled) {
-          setError(productErrorKey(caught))
+
+        if (!result || result.id !== productId) {
+          throw new Error('PRODUCT_INVALID_RESPONSE')
         }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
+
+        setSnapshot((previous) => ({
+          key,
+
+          product:
+            previous.key === key && previous.product && previous.product.version > result.version
+              ? previous.product
+              : result,
+
+          pending: false,
+          error: null
+        }))
+      } catch (error: unknown) {
+        if (cancelled || epochRef.current !== epoch) {
+          return
         }
+
+        const code = extractErrorCode(error)
+
+        const mustClear =
+          code === 'ACCESS_DENIED' || code === 'AUTH_REQUIRED' || code === 'PRODUCT_NOT_FOUND'
+
+        setSnapshot((previous) => ({
+          key,
+
+          product: !mustClear && previous.key === key ? previous.product : null,
+
+          pending: false,
+          error: productErrorKey(error)
+        }))
       }
     })()
 
     return () => {
       cancelled = true
     }
-  }, [
-    productId,
-    identityKey,
-    revision
-  ])
+  }, [key, productId, initialProduct, revision])
+
+  const current = snapshot.key === key ? snapshot : null
+
+  const product = productId !== null ? (current?.product ?? null) : null
 
   return {
     product,
-    loading,
-    error,
-    refresh
+
+    loading: productId !== null && (current === null || (current.pending && product === null)),
+
+    refreshing: product !== null && current?.pending === true,
+
+    error: current?.error ?? null,
+
+    refresh,
+    acceptProduct
   }
 }
-
-// --------------------------------------------------
-// Product Mutations
-// --------------------------------------------------
 
 export interface ProductMutationState {
   readonly saving: boolean
   readonly error: string | null
   readonly clearError: () => void
-
-  readonly execute: <T>(
-    operation: () => Promise<T>
-  ) => Promise<T>
+  readonly execute: <T>(operation: () => Promise<T>) => Promise<T>
 }
 
-export function useProductMutation(
-  onCompleted?: () => void
-): ProductMutationState {
+export function useProductMutation(onCompleted?: () => void): ProductMutationState {
   const busyRef = useRef(false)
 
-  const [saving, setSaving] =
-    useState(false)
+  const [saving, setSaving] = useState(false)
 
-  const [error, setError] =
-    useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const callbackRef = useRef(onCompleted)
+
   callbackRef.current = onCompleted
 
   const clearError = useCallback((): void => {
     setError(null)
   }, [])
 
-  const execute = useCallback(
-    async <T,>(
-      operation: () => Promise<T>
-    ): Promise<T> => {
-      if (busyRef.current) {
-        throw new Error('PRODUCT_OPERATION_BUSY')
+  const execute = useCallback(async <T>(operation: () => Promise<T>): Promise<T> => {
+    if (busyRef.current) {
+      throw new Error('PRODUCT_OPERATION_BUSY')
+    }
+
+    busyRef.current = true
+
+    setSaving(true)
+    setError(null)
+
+    try {
+      const result = await operation()
+
+      callbackRef.current?.()
+
+      return result
+    } catch (error: unknown) {
+      if (!isProductMediaCancelled(error)) {
+        setError(productErrorKey(error))
       }
 
-      busyRef.current = true
-      setSaving(true)
-      setError(null)
-
-      try {
-        const result = await operation()
-
-        callbackRef.current?.()
-
-        return result
-      } catch (caught: unknown) {
-        if (!isProductMediaCancelled(caught)) {
-          setError(productErrorKey(caught))
-        }
-
-        throw caught
-      } finally {
-        busyRef.current = false
-        setSaving(false)
-      }
-    },
-    []
-  )
+      throw error
+    } finally {
+      busyRef.current = false
+      setSaving(false)
+    }
+  }, [])
 
   return {
     saving,

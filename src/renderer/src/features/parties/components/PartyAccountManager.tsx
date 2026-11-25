@@ -1,41 +1,55 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Landmark, Plus, RefreshCw } from 'lucide-react'
+// src/renderer/src/features/parties/components/PartyAccountManager.tsx
+
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+
+import { Landmark, Plus, Pencil, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react'
+
 import { useTranslation } from 'react-i18next'
+
 import {
   PARTY_ACCOUNT_METHODS,
   PARTY_ACCOUNT_TYPES,
   PARTY_ACCOUNT_STATUSES,
   isCreatePartyAccountRequest,
-  isUpdatePartyAccountRequest
+  isUpdatePartyAccountRequest,
+  partyMinorToDecimal
 } from '../../../../../shared/contracts/party-accounts'
+
 import type {
   PartyAccountType,
   PartyAccountStatus,
   PartyAccountMutableStatus,
   PartyAccountRecord,
-  PartyAccountListRequest,
   PartyAccountListResult,
-  PartyAccountValues,
-  CreatePartyAccountRequest,
-  UpdatePartyAccountRequest,
-  ChangePartyAccountStatusRequest
+  PartyAccountOptions,
+  PartyAccountValues
 } from '../../../../../shared/contracts/party-accounts'
-import type { PartyRecord } from '../../../../../shared/contracts/parties'
+
 import { partiesErrorKey } from '../hooks/useParties'
 
-interface Props {
-  readonly party: PartyRecord
-  readonly identityKey: string
+import {
+  PartyField,
+  PartyFormActions,
+  partyInputClass,
+  partyButtonClass,
+  partyPrimaryClass,
+  partyFormClass,
+  partyRowClass,
+  partyChanges,
+  optionalPartyText,
+  canWritePartySection
+} from './PartySectionPanel'
+
+import type { PartySectionProps } from './PartySectionPanel'
+
+interface Props extends PartySectionProps {
   readonly legalEntityIds: readonly string[]
-  readonly canManage: boolean
-  readonly canViewSensitive: boolean
-  readonly canManageSensitive: boolean
 }
 
 type Draft = {
   legalEntityId: string
-  accountCode: string
-  accountType: PartyAccountType
+  accountType: PartyAccountType | ''
   currencyCode: string
   name: string
   description: string
@@ -43,6 +57,17 @@ type Draft = {
   allowPartialSettlement: boolean
   allowOverpayment: boolean
   requireCreditApproval: boolean
+}
+
+type Editor = 'new' | PartyAccountRecord | null
+
+type ListSnapshot = {
+  key: string
+  items: readonly PartyAccountRecord[]
+  total: number
+  pending: boolean
+  loaded: boolean
+  error: string | null
 }
 
 const transitions: Record<PartyAccountStatus, readonly PartyAccountMutableStatus[]> = {
@@ -53,23 +78,34 @@ const transitions: Record<PartyAccountStatus, readonly PartyAccountMutableStatus
   ARCHIVED: []
 }
 
-const inputClass = 'min-h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
-const pagesize = 10
+const pageSize = 20
 
-function blank(entityId: string): Draft {
+function blank(): Draft {
   return {
-    legalEntityId: entityId, accountCode: '', accountType: 'RECEIVABLE',
-    currencyCode: 'AFN', name: '', description: '', internalNotes: '',
-    allowPartialSettlement: true, allowOverpayment: false, requireCreditApproval: false
+    legalEntityId: '',
+    accountType: '',
+    currencyCode: '',
+
+    name: '',
+    description: '',
+    internalNotes: '',
+
+    allowPartialSettlement: true,
+    allowOverpayment: false,
+    requireCreditApproval: false
   }
 }
 
-function fromRow(row: PartyAccountRecord): Draft {
+function draftOf(row: PartyAccountRecord): Draft {
   return {
     legalEntityId: row.legalEntityId,
-    accountCode: row.accountCode, accountType: row.accountType,
-    currencyCode: row.currencyCode, name: row.name ?? '',
-    description: row.description ?? '', internalNotes: row.internalNotes ?? '',
+    accountType: row.accountType,
+    currencyCode: row.currencyCode,
+
+    name: row.name ?? '',
+    description: row.description ?? '',
+    internalNotes: row.internalNotes ?? '',
+
     allowPartialSettlement: row.allowPartialSettlement,
     allowOverpayment: row.allowOverpayment,
     requireCreditApproval: row.requireCreditApproval
@@ -78,322 +114,975 @@ function fromRow(row: PartyAccountRecord): Draft {
 
 function valuesOf(draft: Draft): PartyAccountValues {
   return {
-    name: draft.name.trim() || null,
-    description: draft.description.trim() || null,
-    internalNotes: draft.internalNotes.trim() || null,
+    name: optionalPartyText(draft.name),
+    description: optionalPartyText(draft.description),
+    internalNotes: optionalPartyText(draft.internalNotes),
+
     allowPartialSettlement: draft.allowPartialSettlement,
     allowOverpayment: draft.allowOverpayment,
     requireCreditApproval: draft.requireCreditApproval
   }
 }
 
-const api = {
-  list(request: PartyAccountListRequest): Promise<PartyAccountListResult> {
-    return window.api.rpc.invoke<PartyAccountListResult>(PARTY_ACCOUNT_METHODS.LIST, request)
-  },
-  create(request: CreatePartyAccountRequest): Promise<PartyAccountRecord> {
-    return window.api.rpc.invoke<PartyAccountRecord>(PARTY_ACCOUNT_METHODS.CREATE, request)
-  },
-  update(request: UpdatePartyAccountRequest): Promise<PartyAccountRecord> {
-    return window.api.rpc.invoke<PartyAccountRecord>(PARTY_ACCOUNT_METHODS.UPDATE, request)
-  },
-  changeStatus(request: ChangePartyAccountStatusRequest): Promise<PartyAccountRecord> {
-    return window.api.rpc.invoke<PartyAccountRecord>(PARTY_ACCOUNT_METHODS.STATUS, request)
-  }
+function clearOnError(key: string): boolean {
+  return [
+    'errors.ACCESS_DENIED',
+    'errors.AUTH_REQUIRED',
+    'errors.SETUP_REQUIRED',
+    'errors.INVALID_REQUEST'
+  ].includes(key)
 }
 
-export default function PartyAccountManager({
-  party, identityKey, legalEntityIds, canManage, canViewSensitive, canManageSensitive
-}: Props): React.JSX.Element {
-  const { t } = useTranslation('parties')
-  const [items, setItems] = useState<readonly PartyAccountRecord[]>([])
-  const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [status, setStatus] = useState<PartyAccountStatus | 'ALL'>('ALL')
-  const [accountType, setAccountType] = useState<PartyAccountType | 'ALL'>('ALL')
-  const [revision, setRevision] = useState(0)
-  const [loading, setLoading] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [editor, setEditor] = useState<'new' | PartyAccountRecord | null>(null)
-  const [draft, setDraft] = useState<Draft>(() => blank(legalEntityIds[0] ?? ''))
-  const busyRef = useRef(false)
-  const refresh = useCallback(() => setRevision((value) => value + 1), [])
+function AccountsContent(props: Props): React.JSX.Element {
+  const { party, legalEntityIds } = props
+  const { t, i18n } = useTranslation('parties')
 
-  const allowedToView = canViewSensitive
-  const canWrite = allowedToView && canManage && canManageSensitive &&
-    !party.isSystemProtected && party.status === 'ACTIVE'
-  const canSuspend = allowedToView && canManage && canManageSensitive &&
-    !party.isSystemProtected && !['BLOCKED', 'MERGED', 'ARCHIVED'].includes(party.status)
-  const canCreate = canWrite && legalEntityIds.length > 0
+  const canSuspend =
+    canWritePartySection(props) && props.canManageSensitive && props.canViewSensitive
+
+  const canWrite = canSuspend && party.status === 'ACTIVE'
+
+  const [page, setPage] = useState(1)
+
+  const [status, setStatus] = useState<PartyAccountStatus | 'ALL'>('ALL')
+
+  const [type, setType] = useState<PartyAccountType | 'ALL'>('ALL')
+
+  const [revision, setRevision] = useState(0)
+
+  const [snapshot, setSnapshot] = useState<ListSnapshot | null>(null)
+
+  const [options, setOptions] = useState<PartyAccountOptions | null>(null)
+
+  const [optionsLoading, setOptionsLoading] = useState(false)
+
+  const [optionsError, setOptionsError] = useState<string | null>(null)
+
+  const [optionsRevision, setOptionsRevision] = useState(0)
+
+  const [editor, setEditor] = useState<Editor>(null)
+
+  const [draft, setDraft] = useState<Draft>(blank)
+
+  const [saving, setSaving] = useState(false)
+
+  const [error, setError] = useState<string | null>(null)
+
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const lock = useRef(false)
+
+  const key = JSON.stringify([props.identityKey, party.tenantId, party.id, page, status, type])
+
+  const keyRef = useRef(key)
+  keyRef.current = key
+
+  const alive = useRef(true)
 
   useEffect(() => {
-    if (!allowedToView) {
-      setItems([])
-      setTotal(0)
-      setLoading(false)
-      setError(null)
-      return
+    alive.current = true
+
+    return () => {
+      alive.current = false
     }
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setError(null)
-    void api.list({ partyId: party.id, page, pageSize: pagesize, accountType, status })
+
+    setSnapshot((previous) =>
+      previous?.key === key && previous.loaded
+        ? {
+            ...previous,
+            pending: true,
+            error: null
+          }
+        : {
+            key,
+            items: [],
+            total: 0,
+            pending: true,
+            loaded: false,
+            error: null
+          }
+    )
+
+    void window.api.rpc
+      .invoke<PartyAccountListResult>(PARTY_ACCOUNT_METHODS.LIST, {
+        partyId: party.id,
+        page,
+        pageSize,
+        status,
+        accountType: type
+      })
       .then((result) => {
-        if (cancelled) return
-        if (!result || !Array.isArray(result.items) ||
-          !Number.isSafeInteger(result.total) || result.total < 0 ||
-          result.page !== page || result.pageSize !== pagesize || result.items.length > pagesize ||
-          !result.items.every((item) => item && item.partyId === party.id &&
-            PARTY_ACCOUNT_TYPES.includes(item.accountType) &&
-            PARTY_ACCOUNT_STATUSES.includes(item.status) &&
-            /^-?(0|[1-9][0-9]*)$/.test(item.openingBalanceMinor) &&
-            Number.isSafeInteger(item.version) && item.version > 0)) {
-          throw new Error('INVALID_PARTY_ACCOUNT_RESPONSE')
+        if (cancelled || keyRef.current !== key) return
+
+        if (
+          !result ||
+          !Array.isArray(result.items) ||
+          result.items.length > pageSize ||
+          !Number.isSafeInteger(result.total) ||
+          result.total < 0 ||
+          result.page !== page ||
+          result.pageSize !== pageSize ||
+          !result.items.every(
+            (row) =>
+              row &&
+              row.partyId === party.id &&
+              row.tenantId === party.tenantId &&
+              PARTY_ACCOUNT_TYPES.includes(row.accountType) &&
+              PARTY_ACCOUNT_STATUSES.includes(row.status) &&
+              Number.isSafeInteger(row.version) &&
+              row.version > 0 &&
+              /^-?(0|[1-9][0-9]*)$/.test(row.openingBalanceMinor)
+          )
+        ) {
+          throw new Error('INVALID_REQUEST')
         }
-        setItems(result.items)
-        setTotal(result.total)
+
+        setSnapshot({
+          key,
+          items: result.items,
+          total: result.total,
+          pending: false,
+          loaded: true,
+          error: null
+        })
+
+        const last = Math.max(1, Math.ceil(result.total / pageSize))
+
+        if (page > last) {
+          setPage(last)
+        }
       })
       .catch((caught: unknown) => {
-        if (!cancelled) { setItems([]); setTotal(0); setError(partiesErrorKey(caught)) }
-      })
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [party.id, identityKey, page, accountType, status, revision, allowedToView])
+        if (cancelled || keyRef.current !== key) return
 
-  function openEditor(row: PartyAccountRecord | null): void {
-    if (row === null ? !canCreate : !canWrite || row.isSystemProtected ||
-      row.status === 'CLOSED' || row.status === 'ARCHIVED') return
-    setEditor(row ?? 'new')
-    setDraft(row ? fromRow(row) : blank(legalEntityIds[0] ?? ''))
+        const errorKey = partiesErrorKey(caught)
+
+        setSnapshot((previous) => {
+          const keep = !clearOnError(errorKey) && previous?.key === key && previous.loaded
+
+          return {
+            key,
+            items: keep ? previous.items : [],
+            total: keep ? previous.total : 0,
+            pending: false,
+            loaded: Boolean(keep),
+            error: errorKey
+          }
+        })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [key, party.id, party.tenantId, page, status, type, revision])
+
+  useEffect(() => {
+    if (!canWrite) {
+      setOptions(null)
+      setOptionsLoading(false)
+      setOptionsError(null)
+
+      return
+    }
+
+    let cancelled = false
+
+    setOptionsLoading(true)
+    setOptionsError(null)
+
+    void window.api.rpc
+      .invoke<PartyAccountOptions>(PARTY_ACCOUNT_METHODS.OPTIONS, {
+        partyId: party.id
+      })
+      .then((result) => {
+        if (cancelled) return
+
+        if (
+          !result ||
+          !Array.isArray(result.entities) ||
+          !Array.isArray(result.currencies) ||
+          !Array.isArray(result.accountTypes) ||
+          !result.accountTypes.every((value) => PARTY_ACCOUNT_TYPES.includes(value)) ||
+          !result.entities.every(
+            (row) =>
+              row &&
+              typeof row.id === 'string' &&
+              typeof row.name === 'string' &&
+              (row.defaultCurrencyCode === null || typeof row.defaultCurrencyCode === 'string')
+          ) ||
+          !result.currencies.every(
+            (row) =>
+              row &&
+              /^[A-Z]{3}$/.test(row.code) &&
+              typeof row.name === 'string' &&
+              Number.isSafeInteger(row.minorUnits) &&
+              row.minorUnits >= 0 &&
+              row.minorUnits <= 9
+          )
+        ) {
+          throw new Error('INVALID_REQUEST')
+        }
+
+        setOptions(result)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setOptions(null)
+          setOptionsError(partiesErrorKey(caught))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setOptionsLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [party.id, canWrite, optionsRevision])
+
+  const current = snapshot?.key === key ? snapshot : null
+
+  const rows = current?.items ?? []
+
+  const total = current?.total ?? 0
+
+  const loading = current === null || (current.pending && !current.loaded)
+
+  const refreshing = current?.pending === true && current.loaded
+
+  const blocked = loading || refreshing || saving || Boolean(current?.error)
+
+  const entities = (options?.entities ?? []).filter((row) => legalEntityIds.includes(row.id))
+
+  const currencies = options?.currencies ?? []
+
+  const accountTypes = options?.accountTypes ?? []
+
+  const canCreate =
+    canWrite &&
+    !optionsLoading &&
+    !optionsError &&
+    entities.length > 0 &&
+    currencies.length > 0 &&
+    accountTypes.length > 0
+
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+
+  const language = i18n.language.startsWith('en')
+    ? 'en'
+    : i18n.language.startsWith('ps')
+      ? 'ps'
+      : 'fa'
+
+  const labels = {
+    fa: {
+      entity: 'شرکت',
+      currency: 'ارز',
+      automatic: 'هنگام ذخیره تعیین می‌شود',
+      advanced: 'تنظیمات مالی (اختیاری)',
+      opening: 'مانده افتتاحیه',
+      select: 'انتخاب کنید',
+      role: 'ابتدا نقش تجاری مرتبط را فعال کنید.',
+      noCurrency: 'هیچ ارز فعالی برای ثبت حساب موجود نیست.'
+    },
+
+    ps: {
+      entity: 'شرکت',
+      currency: 'اسعار',
+      automatic: 'د خوندي کولو پر مهال ټاکل کېږي',
+      advanced: 'مالي تنظیمات (اختیاري)',
+      opening: 'پرانیستونکې پاتې شونې',
+      select: 'وټاکئ',
+      role: 'لومړی اړوند سوداګریز رول فعال کړئ.',
+      noCurrency: 'د حساب لپاره فعال اسعار نشته.'
+    },
+
+    en: {
+      entity: 'Company',
+      currency: 'Currency',
+      automatic: 'Assigned on save',
+      advanced: 'Financial settings (optional)',
+      opening: 'Opening balance',
+      select: 'Select',
+      role: 'Activate the relevant business role first.',
+      noCurrency: 'No active currency is available.'
+    }
+  }[language]
+
+  const Previous = language === 'en' ? ChevronLeft : ChevronRight
+
+  const Next = language === 'en' ? ChevronRight : ChevronLeft
+
+  function refresh(): void {
+    setSnapshot((previous) =>
+      previous?.key === key
+        ? {
+            ...previous,
+            pending: true,
+            error: null
+          }
+        : previous
+    )
+
+    setRevision((value) => value + 1)
+  }
+
+  function reload(): void {
+    refresh()
+
+    setOptionsRevision((value) => value + 1)
+  }
+
+  function writable(row: PartyAccountRecord): boolean {
+    return (
+      canWrite && !row.isSystemProtected && row.status !== 'CLOSED' && row.status !== 'ARCHIVED'
+    )
+  }
+
+  function open(row: PartyAccountRecord | null): void {
+    if (blocked || (row ? !writable(row) : !canCreate)) return
+
+    setError(null)
+    setNotice(null)
+
+    if (row) {
+      setDraft(draftOf(row))
+      setEditor(row)
+
+      return
+    }
+
+    const entity = entities.length === 1 ? entities[0] : null
+
+    setDraft({
+      ...blank(),
+
+      legalEntityId: entity?.id ?? '',
+
+      accountType: accountTypes.length === 1 ? accountTypes[0] : '',
+
+      currencyCode: entity?.defaultCurrencyCode ?? ''
+    })
+
+    setEditor('new')
+  }
+
+  function change<K extends keyof Draft>(field: K, value: Draft[K]): void {
+    setDraft((previous) => ({
+      ...previous,
+      [field]: value
+    }))
+
     setError(null)
     setNotice(null)
   }
 
-  async function save(event: React.FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault()
-    if (!canWrite || !editor || busyRef.current) return
-    const values = valuesOf(draft)
-    let execute: () => Promise<PartyAccountRecord>
-    if (editor === 'new') {
-      if (!canCreate || !legalEntityIds.includes(draft.legalEntityId)) {
-        setError('accounts.messages.selectEntity'); return
+  async function execute(
+    operation: () => Promise<PartyAccountRecord>,
+    message: string
+  ): Promise<void> {
+    if (blocked || lock.current) return
+
+    lock.current = true
+
+    setSaving(true)
+    setError(null)
+    setNotice(null)
+
+    try {
+      const result = await operation()
+
+      if (!alive.current) return
+
+      if (
+        !result ||
+        result.partyId !== party.id ||
+        result.tenantId !== party.tenantId ||
+        !Number.isSafeInteger(result.version) ||
+        result.version < 1
+      ) {
+        throw new Error('INVALID_REQUEST')
       }
-      const request: CreatePartyAccountRequest = {
-        ...values, partyId: party.id, legalEntityId: draft.legalEntityId,
-        currencyCode: draft.currencyCode.trim().toUpperCase(),
-        accountCode: draft.accountCode.trim().toUpperCase(),
+
+      setEditor(null)
+      setNotice(message)
+
+      refresh()
+    } catch (caught: unknown) {
+      if (!alive.current) return
+
+      const errorKey = partiesErrorKey(caught)
+
+      setError(errorKey)
+
+      if (clearOnError(errorKey)) {
+        setEditor(null)
+        setSnapshot(null)
+      }
+
+      refresh()
+    } finally {
+      lock.current = false
+
+      if (alive.current) {
+        setSaving(false)
+      }
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+
+    if (!editor || !canWrite || blocked || lock.current) return
+
+    const values = valuesOf(draft)
+
+    if (editor === 'new') {
+      if (
+        !canCreate ||
+        !entities.some((row) => row.id === draft.legalEntityId) ||
+        !currencies.some((row) => row.code === draft.currencyCode) ||
+        !draft.accountType ||
+        !accountTypes.includes(draft.accountType)
+      ) {
+        setError('errors.INVALID_PAYLOAD')
+
+        return
+      }
+
+      const request = {
+        ...values,
+        partyId: party.id,
+        legalEntityId: draft.legalEntityId,
+        currencyCode: draft.currencyCode,
         accountType: draft.accountType
       }
-      if (!isCreatePartyAccountRequest(request)) { setError('errors.INVALID_PAYLOAD'); return }
-      execute = () => api.create(request)
+
+      if (!isCreatePartyAccountRequest(request)) {
+        setError('errors.INVALID_PAYLOAD')
+
+        return
+      }
+
+      await execute(
+        () => window.api.rpc.invoke<PartyAccountRecord>(PARTY_ACCOUNT_METHODS.CREATE, request),
+        'accounts.messages.created'
+      )
     } else {
-      const before = valuesOf(fromRow(editor))
-      const changes: Record<string, unknown> = {}
-      for (const key of [
-        'name', 'description', 'internalNotes',
-        'allowPartialSettlement', 'allowOverpayment', 'requireCreditApproval'
-      ] as const) {
-        if (values[key] !== before[key]) changes[key] = values[key]
+      if (!writable(editor)) return
+
+      const changes = partyChanges(valuesOf(draftOf(editor)), values)
+
+      if (!Object.keys(changes).length) {
+        setNotice('accounts.messages.noChanges')
+
+        return
       }
-      if (Object.keys(changes).length === 0) {
-        setNotice('accounts.messages.noChanges'); return
+
+      const request = {
+        partyId: party.id,
+        partyAccountId: editor.id,
+        version: editor.version,
+        changes
       }
-      const request: UpdatePartyAccountRequest = {
-        partyId: party.id, partyAccountId: editor.id,
-        version: editor.version, changes
+
+      if (!isUpdatePartyAccountRequest(request)) {
+        setError('errors.INVALID_PAYLOAD')
+
+        return
       }
-      if (!isUpdatePartyAccountRequest(request)) { setError('errors.INVALID_PAYLOAD'); return }
-      execute = () => api.update(request)
+
+      await execute(
+        () => window.api.rpc.invoke<PartyAccountRecord>(PARTY_ACCOUNT_METHODS.UPDATE, request),
+        'accounts.messages.updated'
+      )
     }
-    busyRef.current = true
-    setSaving(true)
-    setError(null)
-    setNotice(null)
-    try {
-      await execute()
-      setEditor(null)
-      setNotice(editor === 'new' ? 'accounts.messages.created' : 'accounts.messages.updated')
-      refresh()
-    } catch (caught: unknown) { setError(partiesErrorKey(caught)) }
-    finally { busyRef.current = false; setSaving(false) }
   }
 
-  async function changeStatus(row: PartyAccountRecord, next: PartyAccountMutableStatus): Promise<void> {
-    if (!canSuspend || row.isSystemProtected || !transitions[row.status].includes(next) ||
-      (next === 'ACTIVE' && !canWrite) || busyRef.current) return
-    if (!window.confirm(t('accounts.messages.confirmStatus', { status: t(`accounts.statuses.${next}`) }))) return
-    busyRef.current = true
-    setSaving(true)
-    setError(null)
-    setNotice(null)
-    try {
-      await api.changeStatus({ partyId: party.id, partyAccountId: row.id,
-        version: row.version, status: next, reasonCode: null })
-      setEditor(null)
-      setNotice('accounts.messages.statusChanged')
-      refresh()
-    } catch (caught: unknown) { setError(partiesErrorKey(caught)) }
-    finally { busyRef.current = false; setSaving(false) }
+  async function changeStatus(
+    row: PartyAccountRecord,
+    next: PartyAccountMutableStatus
+  ): Promise<void> {
+    if (
+      !canSuspend ||
+      row.isSystemProtected ||
+      blocked ||
+      lock.current ||
+      !transitions[row.status].includes(next) ||
+      (next === 'ACTIVE' && !canWrite)
+    )
+      return
+
+    if (
+      !window.confirm(
+        t('accounts.messages.confirmStatus', {
+          status: t(`accounts.statuses.${next}`)
+        })
+      )
+    )
+      return
+
+    await execute(
+      () =>
+        window.api.rpc.invoke<PartyAccountRecord>(PARTY_ACCOUNT_METHODS.STATUS, {
+          partyId: party.id,
+          partyAccountId: row.id,
+          version: row.version,
+          status: next
+        }),
+      'accounts.messages.statusChanged'
+    )
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / pagesize))
+  function amount(row: PartyAccountRecord): string {
+    try {
+      if (row.currencyMinorUnits === undefined) {
+        throw new Error('UNKNOWN_SCALE')
+      }
+
+      return `${partyMinorToDecimal(
+        row.openingBalanceMinor,
+        row.currencyMinorUnits
+      )} ${row.currencyCode}`
+    } catch {
+      return '—'
+    }
+  }
+
+  const editorVisible = canWrite && editor !== null && (editor === 'new' || writable(editor))
+
+  const flags = ['allowPartialSettlement', 'allowOverpayment', 'requireCreditApproval'] as const
 
   return (
-    <section className="mt-6 rounded-2xl border border-line bg-surface-secondary p-4 sm:p-5" aria-label={t('sections.accounts')}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Landmark size={19} className="text-brand" aria-hidden="true" />
-          <h3 className="font-semibold text-content">{t('sections.accounts')}</h3>
+    <section
+      aria-busy={loading || refreshing || saving}
+      className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-content">{t('sections.accounts')}</h2>
+
+          <p className="mt-1 text-xs text-content-secondary">
+            {t('accounts.messages.total', {
+              count: total
+            })}
+          </p>
         </div>
-        {allowedToView && <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={saving} onClick={refresh}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
-            <RefreshCw size={15} aria-hidden="true" />{t('actions.refresh')}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={partyButtonClass}
+            disabled={loading || refreshing || saving}
+            onClick={reload}
+            aria-label={t('actions.refresh')}
+            title={t('actions.refresh')}
+          >
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
           </button>
-          {canCreate && <button type="button" disabled={saving} onClick={() => openEditor(null)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50">
-            <Plus size={15} aria-hidden="true" />{t('accounts.actions.add')}
-          </button>}
-        </div>}
+
+          {canWrite && !editorVisible && (
+            <button
+              type="button"
+              className={partyPrimaryClass}
+              disabled={!canCreate || blocked}
+              onClick={() => open(null)}
+            >
+              <Plus size={16} aria-hidden="true" />
+
+              {t('accounts.actions.add')}
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div aria-live="polite" className="min-h-5 text-xs">
+        {error || current?.error || optionsError ? (
+          <p role="alert" className="text-danger">
+            {t(error ?? current?.error ?? optionsError ?? 'errors.INTERNAL_ERROR')}
+          </p>
+        ) : notice ? (
+          <p className="text-emerald-600 dark:text-emerald-300">{t(notice)}</p>
+        ) : null}
       </div>
-      <p className="mb-4 text-xs leading-6 text-content-secondary">{t('accounts.messages.guidance')}</p>
-      {!allowedToView ? (
-        <p className="text-sm text-content-secondary">{t('accounts.messages.restricted')}</p>
-      ) : <>
-        {error && <p role="alert" className="mb-3 text-sm text-danger">{t(error)}</p>}
-        {notice && <p role="status" className="mb-3 text-sm text-content">{t(notice)}</p>}
-        {editor && (
-          <form onSubmit={(event) => void save(event)} className="mb-5 space-y-4 rounded-xl border border-line bg-surface p-4">
-            <h4 className="font-semibold text-content">{t(editor === 'new' ? 'accounts.actions.add' : 'accounts.actions.edit')}</h4>
-            {editor === 'new' && <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs text-content-secondary">{t('accounts.fields.legalEntityId')}
-                <select className={`${inputClass} mt-2`} value={draft.legalEntityId}
-                  onChange={(event) => setDraft((current) => ({ ...current, legalEntityId: event.target.value }))} required>
-                  {legalEntityIds.map((id) => <option value={id} key={id}>{id}</option>)}
-                </select>
-              </label>
-              <label className="block text-xs text-content-secondary">{t('accounts.fields.accountType')}
-                <select className={`${inputClass} mt-2`} value={draft.accountType}
-                  onChange={(event) => setDraft((current) => ({ ...current, accountType: event.target.value as PartyAccountType }))}>
-                  {PARTY_ACCOUNT_TYPES.map((type) => <option key={type} value={type}>{t(`accounts.types.${type}`)}</option>)}
-                </select>
-              </label>
-              <label className="block text-xs text-content-secondary">{t('accounts.fields.accountCode')}
-                <input className={`${inputClass} mt-2`} maxLength={40} required dir="ltr" value={draft.accountCode}
-                  onChange={(event) => setDraft((current) => ({ ...current, accountCode: event.target.value }))} />
-              </label>
-              <label className="block text-xs text-content-secondary">{t('accounts.fields.currencyCode')}
-                <input className={`${inputClass} mt-2`} maxLength={3} required dir="ltr" value={draft.currencyCode}
-                  onChange={(event) => setDraft((current) => ({ ...current, currencyCode: event.target.value.toUpperCase() }))} />
-              </label>
-            </div>}
-            {editor !== 'new' && <p className="break-all text-xs text-content-secondary">
-              {t('accounts.fields.accountCode')}: {editor.accountCode} · {editor.currencyCode} · {t(`accounts.types.${editor.accountType}`)}
-            </p>}
+
+      {canWrite && options && !optionsLoading && !canCreate && (
+        <p className="text-xs text-content-secondary">
+          {entities.length === 0
+            ? t('accounts.messages.selectEntity')
+            : accountTypes.length === 0
+              ? labels.role
+              : labels.noCurrency}
+        </p>
+      )}
+
+      {editorVisible && (
+        <form onSubmit={(event) => void save(event)} className={partyFormClass}>
+          <h3 className="text-sm font-semibold text-content">
+            {t(editor === 'new' ? 'accounts.actions.add' : 'accounts.actions.edit')}
+          </h3>
+
+          <fieldset disabled={saving} className="space-y-4 disabled:opacity-60">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs text-content-secondary">{t('accounts.fields.name')}
-                <input className={`${inputClass} mt-2`} maxLength={160} value={draft.name}
-                  onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
-              </label>
-              <label className="block text-xs text-content-secondary">{t('accounts.fields.description')}
-                <input className={`${inputClass} mt-2`} maxLength={1000} value={draft.description}
-                  onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} />
-              </label>
-              <label className="block text-xs text-content-secondary sm:col-span-2">{t('accounts.fields.internalNotes')}
-                <textarea className={`${inputClass} mt-2`} maxLength={2000} rows={2} value={draft.internalNotes}
-                  onChange={(event) => setDraft((current) => ({ ...current, internalNotes: event.target.value }))} />
-              </label>
+              <PartyField label={t('accounts.fields.accountCode')}>
+                <input
+                  readOnly
+                  className={partyInputClass}
+                  value={editor === 'new' ? labels.automatic : editor.accountCode}
+                />
+              </PartyField>
+
+              <PartyField label={`${t('accounts.fields.accountType')} *`}>
+                {editor === 'new' ? (
+                  <select
+                    required
+                    className={partyInputClass}
+                    value={draft.accountType}
+                    onChange={(event) =>
+                      change('accountType', event.target.value as PartyAccountType | '')
+                    }
+                  >
+                    <option value="">{labels.select}</option>
+
+                    {accountTypes.map((item) => (
+                      <option key={item} value={item}>
+                        {t(`accounts.types.${item}`)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    readOnly
+                    className={partyInputClass}
+                    value={t(`accounts.types.${editor.accountType}`)}
+                  />
+                )}
+              </PartyField>
+
+              <PartyField label={`${labels.entity} *`}>
+                {editor === 'new' ? (
+                  <select
+                    required
+                    className={partyInputClass}
+                    value={draft.legalEntityId}
+                    onChange={(event) => {
+                      const entity = entities.find((row) => row.id === event.target.value)
+
+                      setDraft((previous) => ({
+                        ...previous,
+
+                        legalEntityId: entity?.id ?? '',
+
+                        currencyCode: entity?.defaultCurrencyCode ?? ''
+                      }))
+
+                      setError(null)
+                    }}
+                  >
+                    <option value="">{labels.select}</option>
+
+                    {entities.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    readOnly
+                    className={partyInputClass}
+                    value={editor.legalEntityName ?? '—'}
+                  />
+                )}
+              </PartyField>
+
+              <PartyField label={`${labels.currency} *`}>
+                {editor === 'new' ? (
+                  <select
+                    required
+                    dir="ltr"
+                    className={partyInputClass}
+                    value={draft.currencyCode}
+                    onChange={(event) => change('currencyCode', event.target.value)}
+                  >
+                    <option value="">{labels.select}</option>
+
+                    {currencies.map((row) => (
+                      <option key={row.code} value={row.code}>
+                        {row.code} — {row.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    readOnly
+                    dir="ltr"
+                    className={partyInputClass}
+                    value={editor.currencyCode}
+                  />
+                )}
+              </PartyField>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {(['allowPartialSettlement', 'allowOverpayment', 'requireCreditApproval'] as const).map((field) => (
-                <label key={field} className="inline-flex min-h-10 items-center gap-2 text-sm text-content">
-                  <input type="checkbox" checked={draft[field]}
-                    onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.checked }))} />
-                  {t(`accounts.fields.${field}`)}
-                </label>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={saving || !canWrite} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50">
-                {t(saving ? 'accounts.actions.saving' : 'accounts.actions.save')}
-              </button>
-              <button type="button" disabled={saving} onClick={() => setEditor(null)}
-                className="min-h-10 rounded-lg border border-line px-4 text-sm text-content disabled:opacity-50">{t('actions.cancel')}</button>
-            </div>
-          </form>
+
+            <PartyField label={t('accounts.fields.name')}>
+              <input
+                maxLength={160}
+                className={partyInputClass}
+                value={draft.name}
+                placeholder={t('accounts.fields.name')}
+                onChange={(event) => change('name', event.target.value)}
+              />
+            </PartyField>
+
+            <PartyField label={t('accounts.fields.description')}>
+              <textarea
+                rows={3}
+                maxLength={1000}
+                className={`${partyInputClass} py-2.5`}
+                value={draft.description}
+                placeholder={t('accounts.fields.description')}
+                onChange={(event) => change('description', event.target.value)}
+              />
+            </PartyField>
+
+            <details className="rounded-lg border border-line p-3">
+              <summary className="cursor-pointer text-sm font-semibold text-content">
+                {labels.advanced}
+              </summary>
+
+              <div className="mt-3 space-y-3">
+                {flags.map((flag) => (
+                  <label key={flag} className="flex items-center gap-2 text-sm text-content">
+                    <input
+                      type="checkbox"
+                      className="size-4"
+                      checked={draft[flag]}
+                      onChange={(event) => change(flag, event.target.checked)}
+                    />
+
+                    {t(`accounts.fields.${flag}`)}
+                  </label>
+                ))}
+
+                <PartyField label={t('accounts.fields.internalNotes')}>
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    className={`${partyInputClass} py-2.5`}
+                    value={draft.internalNotes}
+                    onChange={(event) => change('internalNotes', event.target.value)}
+                  />
+                </PartyField>
+              </div>
+            </details>
+          </fieldset>
+
+          <PartyFormActions
+            saving={saving}
+            disabled={
+              blocked ||
+              (editor === 'new' &&
+                (!canCreate || !draft.legalEntityId || !draft.accountType || !draft.currencyCode))
+            }
+            onCancel={() => {
+              if (!saving) {
+                setEditor(null)
+                setError(null)
+              }
+            }}
+          />
+        </form>
+      )}
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <select
+          className={partyInputClass}
+          aria-label={t('accounts.fields.accountType')}
+          value={type}
+          disabled={saving || editorVisible}
+          onChange={(event) => {
+            setType(event.target.value as PartyAccountType | 'ALL')
+
+            setPage(1)
+          }}
+        >
+          <option value="ALL">{t('accounts.types.ALL')}</option>
+
+          {PARTY_ACCOUNT_TYPES.map((item) => (
+            <option key={item} value={item}>
+              {t(`accounts.types.${item}`)}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className={partyInputClass}
+          aria-label={t('fields.status')}
+          value={status}
+          disabled={saving || editorVisible}
+          onChange={(event) => {
+            setStatus(event.target.value as PartyAccountStatus | 'ALL')
+
+            setPage(1)
+          }}
+        >
+          <option value="ALL">{t('accounts.statuses.ALL')}</option>
+
+          {PARTY_ACCOUNT_STATUSES.map((item) => (
+            <option key={item} value={item}>
+              {t(`accounts.statuses.${item}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="min-h-36 space-y-2">
+        {loading ? (
+          <p role="status" className="py-12 text-center text-sm text-content-secondary">
+            {t('accounts.messages.loading')}
+          </p>
+        ) : rows.length === 0 && !current?.error ? (
+          <p className="py-12 text-center text-sm text-content-secondary">
+            {t('accounts.messages.empty')}
+          </p>
+        ) : (
+          rows.map((row) => (
+            <article key={row.id} className={partyRowClass}>
+              <div className="flex min-w-0 flex-1 gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                  <Landmark size={19} aria-hidden="true" />
+                </div>
+
+                <div className="min-w-0 space-y-1.5">
+                  <h3 className="break-words text-sm font-semibold text-content">
+                    {row.name || t(`accounts.types.${row.accountType}`)}
+                  </h3>
+
+                  <p className="text-xs text-content-secondary">
+                    <bdi>{row.accountCode}</bdi>
+                    {' · '}
+                    {row.legalEntityName ?? '—'}
+                    {' · '}
+                    {row.currencyCode}
+                  </p>
+
+                  <p className="text-xs text-content-secondary">
+                    {labels.opening}
+                    {': '}
+
+                    <bdi className="font-medium text-content">{amount(row)}</bdi>
+                  </p>
+
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
+                      row.status === 'ACTIVE'
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-surface-secondary text-content-secondary'
+                    }`}
+                  >
+                    {t(`accounts.statuses.${row.status}`)}
+                  </span>
+
+                  {row.description && (
+                    <p className="whitespace-pre-wrap break-words text-xs text-content-secondary">
+                      {row.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {writable(row) && (
+                  <button
+                    type="button"
+                    className={partyButtonClass}
+                    disabled={blocked || editorVisible}
+                    onClick={() => open(row)}
+                  >
+                    <Pencil size={14} aria-hidden="true" />
+
+                    {t('actions.edit')}
+                  </button>
+                )}
+
+                {canSuspend &&
+                  !row.isSystemProtected &&
+                  transitions[row.status]
+                    .filter((next) => next !== 'ACTIVE' || canWrite)
+                    .map((next) => (
+                      <button
+                        key={next}
+                        type="button"
+                        className={partyButtonClass}
+                        disabled={blocked || editorVisible}
+                        onClick={() => void changeStatus(row, next)}
+                      >
+                        {t(`accounts.actions.to.${next}`)}
+                      </button>
+                    ))}
+              </div>
+            </article>
+          ))
         )}
-        <div className="mb-3 flex flex-wrap gap-3">
-          <label className="text-xs text-content-secondary">{t('accounts.fields.accountType')}
-            <select className={`${inputClass} mt-1`} value={accountType}
-              onChange={(event) => { setAccountType(event.target.value as PartyAccountType | 'ALL'); setPage(1) }}>
-              <option value="ALL">{t('accounts.types.ALL')}</option>
-              {PARTY_ACCOUNT_TYPES.map((type) => <option key={type} value={type}>{t(`accounts.types.${type}`)}</option>)}
-            </select>
-          </label>
-          <label className="text-xs text-content-secondary">{t('accounts.fields.status')}
-            <select className={`${inputClass} mt-1`} value={status}
-              onChange={(event) => { setStatus(event.target.value as PartyAccountStatus | 'ALL'); setPage(1) }}>
-              <option value="ALL">{t('accounts.statuses.ALL')}</option>
-              {PARTY_ACCOUNT_STATUSES.map((item) => <option key={item} value={item}>{t(`accounts.statuses.${item}`)}</option>)}
-            </select>
-          </label>
+      </div>
+
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+        <span className="text-xs text-content-secondary">
+          {t('pagination.page', {
+            page,
+            total: pages
+          })}
+        </span>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className={partyButtonClass}
+            disabled={blocked || editorVisible || page <= 1}
+            onClick={() => setPage((value) => Math.max(1, value - 1))}
+            aria-label={t('actions.previous')}
+          >
+            <Previous size={16} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            className={partyButtonClass}
+            disabled={blocked || editorVisible || page >= pages}
+            onClick={() => setPage((value) => value + 1)}
+            aria-label={t('actions.next')}
+          >
+            <Next size={16} aria-hidden="true" />
+          </button>
         </div>
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-          <table className="w-full min-w-[820px] text-start text-sm">
-            <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>
-              <th className="p-3 text-start" scope="col">{t('accounts.fields.accountCode')}</th>
-              <th className="p-3 text-start" scope="col">{t('accounts.fields.accountType')}</th>
-              <th className="p-3 text-start" scope="col">{t('accounts.fields.currencyCode')}</th>
-              <th className="p-3 text-start" scope="col">{t('accounts.fields.legalEntityId')}</th>
-              <th className="p-3 text-start" scope="col">{t('accounts.fields.status')}</th>
-              <th className="p-3 text-start" scope="col">{t('accounts.fields.openingBalanceMinor')}</th>
-              <th className="p-3 text-start" scope="col">{t('sections.actions')}</th>
-            </tr></thead>
-            <tbody className="divide-y divide-line">
-              {items.map((row) => <tr key={row.id}>
-                <td className="p-3 text-content"><span dir="ltr" className="font-semibold">{row.accountCode}</span>
-                  {row.name && <div className="mt-1 text-xs text-content-secondary">{row.name}</div>}
-                </td>
-                <td className="p-3 text-content-secondary">{t(`accounts.types.${row.accountType}`)}</td>
-                <td className="p-3 text-content-secondary" dir="ltr">{row.currencyCode}</td>
-                <td className="p-3 break-all text-xs text-content-secondary" dir="ltr">{row.legalEntityId}</td>
-                <td className="p-3 text-content-secondary">{t(`accounts.statuses.${row.status}`)}</td>
-                <td className="p-3 text-content-secondary" dir="ltr">{row.openingBalanceMinor}</td>
-                <td className="p-3">
-                  <div className="flex flex-wrap gap-2">
-                    {canWrite && !row.isSystemProtected && !['CLOSED', 'ARCHIVED'].includes(row.status) &&
-                      <button type="button" disabled={saving} onClick={() => openEditor(row)}
-                        className="min-h-9 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">{t('accounts.actions.edit')}</button>}
-                    {canSuspend && !row.isSystemProtected && transitions[row.status]
-                      .filter((next) => next !== 'ACTIVE' || canWrite).map((next) =>
-                        <button key={next} type="button" disabled={saving} onClick={() => void changeStatus(row, next)}
-                          className="min-h-9 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
-                          {t(`accounts.actions.to.${next}`)}
-                        </button>
-                      )}
-                  </div>
-                </td>
-              </tr>)}
-              {!loading && !error && items.length === 0 && <tr><td colSpan={7}
-                className="p-5 text-center text-content-secondary">{t('accounts.messages.empty')}</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        {loading && <p role="status" className="mt-3 text-sm text-content-secondary">{t('accounts.messages.loading')}</p>}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-content-secondary">{t('accounts.messages.total', { count: total })}</span>
-          <div className="flex gap-2">
-            <button type="button" className="min-h-9 rounded-lg border border-line px-3 text-xs disabled:opacity-50"
-              disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>{t('actions.previous')}</button>
-            <span className="self-center text-xs text-content-secondary">{page} / {pageCount}</span>
-            <button type="button" className="min-h-9 rounded-lg border border-line px-3 text-xs disabled:opacity-50"
-              disabled={loading || page >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>{t('actions.next')}</button>
-          </div>
-        </div>
-        {canWrite && legalEntityIds.length === 0 && <p className="mt-3 text-xs text-content-secondary">{t('accounts.messages.selectEntity')}</p>}
-      </>}
+      </footer>
+
+      <p className="text-xs leading-6 text-content-secondary">{t('accounts.messages.guidance')}</p>
     </section>
+  )
+}
+
+export default function PartyAccountManager(props: Props): React.JSX.Element {
+  const { t } = useTranslation('parties')
+
+  if (!props.canViewSensitive) {
+    return (
+      <p className="rounded-xl border border-line bg-surface p-4 text-sm text-content-secondary">
+        {t('accounts.messages.restricted')}
+      </p>
+    )
+  }
+
+  return (
+    <AccountsContent
+      key={JSON.stringify([props.identityKey, props.party.tenantId, props.party.id])}
+      {...props}
+    />
   )
 }

@@ -1,20 +1,10 @@
 // src/main/modules/products/products.lifecycle.service.ts
 
-import {
-  Prisma
-} from '../../../../generated/prisma/client'
+import { Prisma } from '../../../../generated/prisma/client'
+import { connectDatabase } from '../../database/client'
+import type { RpcContext } from '../../platform/ipc/rpc-router'
 
-import {
-  connectDatabase
-} from '../../database/client'
-
-import type {
-  RpcContext
-} from '../../platform/ipc/rpc-router'
-
-import {
-  isChangeProductStatusRequest
-} from '../../../shared/contracts/products'
+import { isChangeProductStatusRequest } from '../../../shared/contracts/products'
 
 import type {
   ChangeProductStatusRequest,
@@ -27,6 +17,8 @@ import {
   authorizeProductOperation
 } from './products.permissions'
 
+import type { ProductActor } from './products.permissions'
+
 import {
   handleProductWriteError,
   productError,
@@ -35,34 +27,70 @@ import {
 
 type Transaction = Prisma.TransactionClient
 
-const ALLOWED_TRANSITIONS: Record<
-  ProductStatus,
-  readonly ProductStatus[]
-> = {
-  DRAFT: [
-    'ACTIVE',
-    'ARCHIVED'
-  ],
-  ACTIVE: [
-    'SUSPENDED',
-    'DISCONTINUED'
-  ],
-  SUSPENDED: [
-    'ACTIVE',
-    'DISCONTINUED'
-  ],
-  DISCONTINUED: [
-    'ACTIVE',
-    'ARCHIVED'
-  ],
+const ALLOWED_TRANSITIONS: Record<ProductStatus, readonly ProductStatus[]> = {
+  DRAFT: ['ACTIVE', 'ARCHIVED'],
+  ACTIVE: ['SUSPENDED', 'DISCONTINUED'],
+  SUSPENDED: ['ACTIVE', 'DISCONTINUED'],
+  DISCONTINUED: ['ACTIVE', 'ARCHIVED'],
   ARCHIVED: []
 }
 
-async function requireReadyForActivation(
+async function hasBusinessHistory(
   tx: Transaction,
   tenantId: string,
   productId: string
-): Promise<void> {
+): Promise<boolean> {
+  const product = await tx.product.findFirst({
+    where: {
+      id: productId,
+      tenantId
+    },
+    select: {
+      _count: {
+        select: {
+          priceListItems: true,
+          branchPrices: true,
+          priceChanges: true,
+          discountRules: true,
+          taxRules: true,
+          unitConversions: true,
+          stockMovements: true,
+          stockBalances: true,
+          stockReservations: true,
+          stockCountLines: true,
+          stockLots: true,
+          serialNumbers: true,
+          stockAllocations: true,
+          stockTransferLines: true,
+          purchaseOrderLines: true,
+          goodsReceiptLines: true,
+          purchaseInvoiceLines: true,
+          purchaseReturnLines: true,
+          salesOrderLines: true,
+          deliveryNoteLines: true,
+          salesInvoiceLines: true,
+          salesReturnLines: true
+        }
+      }
+    }
+  })
+
+  if (!product) {
+    productError('PRODUCT_NOT_FOUND')
+  }
+
+  return Object.values(product._count).some(
+    (count) => count > 0
+  )
+}
+
+async function prepareForActivation(
+  tx: Transaction,
+  actor: ProductActor,
+  productId: string
+): Promise<{ hasVariants: boolean }> {
+  const tenantId = actor.tenantId
+
   const product = await tx.product.findFirst({
     where: {
       id: productId,
@@ -88,7 +116,8 @@ async function requireReadyForActivation(
           ownerKey: true,
           status: true,
           archivedAt: true,
-          allowsFractionalQuantity: true
+          allowsFractionalQuantity: true,
+          quantityScale: true
         }
       }
     }
@@ -157,16 +186,19 @@ async function requireReadyForActivation(
     productError('PRODUCT_EXPIRY_REQUIRES_LOTS')
   }
 
-  if (
-    product.kind === 'STOCK_ITEM' &&
-    product.baseUnitId === null
-  ) {
+  const needsUnit =
+    product.kind === 'STOCK_ITEM' ||
+    product.trackInventory ||
+    product.isSellable ||
+    product.isPurchasable
+
+  if (needsUnit && product.baseUnitId === null) {
     productError('PRODUCT_BASE_UNIT_REQUIRED')
   }
 
-  if (product.baseUnitId !== null) {
-    const unit = product.baseUnit
+  const unit = product.baseUnit
 
+  if (product.baseUnitId !== null) {
     if (
       !unit ||
       unit.status !== 'ACTIVE' ||
@@ -190,113 +222,219 @@ async function requireReadyForActivation(
     }
   }
 
-  if (product.hasVariants) {
-    const [activeVariants, defaultVariants] =
-      await Promise.all([
-        tx.productVariant.count({
-          where: {
-            tenantId,
-            productId,
-            status: 'ACTIVE',
-            archivedAt: null
-          }
-        }),
+  let history: boolean | undefined
 
-        tx.productVariant.count({
-          where: {
-            tenantId,
-            productId,
-            status: 'ACTIVE',
-            archivedAt: null,
-            isDefault: true
-          }
-        })
-      ])
+  async function requireNoBusinessHistory(): Promise<void> {
+    history ??= await hasBusinessHistory(
+      tx,
+      tenantId,
+      productId
+    )
+
+    if (history) {
+      productError('PRODUCT_DEPENDENCIES_EXIST')
+    }
+  }
+
+  let hasVariants = product.hasVariants
+
+  if (hasVariants) {
+    const totalVariants = await tx.productVariant.count({
+      where: {
+        tenantId,
+        productId
+      }
+    })
 
     if (
-      activeVariants < 1 ||
-      defaultVariants !== 1
+      totalVariants === 0 &&
+      product.status === 'DRAFT'
     ) {
-      productError('PRODUCT_DEFAULT_VARIANT_REQUIRED')
+      await requireNoBusinessHistory()
+
+      hasVariants = false
+    } else {
+      const activeVariants = await tx.productVariant.findMany({
+        where: {
+          tenantId,
+          productId,
+          status: 'ACTIVE',
+          archivedAt: null
+        },
+        select: {
+          id: true,
+          version: true,
+          isDefault: true
+        },
+        orderBy: [
+          { sortOrder: 'asc' },
+          { createdAt: 'asc' },
+          { id: 'asc' }
+        ]
+      })
+
+      const defaults = activeVariants.filter(
+        (variant) => variant.isDefault
+      )
+
+      if (
+        activeVariants.length === 1 &&
+        defaults.length === 0
+      ) {
+        const variant = activeVariants[0]
+
+        const updated = await tx.productVariant.updateMany({
+          where: {
+            tenantId,
+            productId,
+            id: variant.id,
+            version: variant.version,
+            status: 'ACTIVE',
+            archivedAt: null
+          },
+          data: {
+            isDefault: true,
+            updatedById: actor.userId,
+            version: {
+              increment: 1
+            }
+          }
+        })
+
+        if (updated.count !== 1) {
+          productError('PRODUCT_VERSION_CONFLICT')
+        }
+      } else if (
+        activeVariants.length === 0 ||
+        defaults.length !== 1
+      ) {
+        productError('PRODUCT_DEFAULT_VARIANT_REQUIRED')
+      }
     }
+  }
+
+  const productUnitCount = await tx.productUnit.count({
+    where: {
+      tenantId,
+      productId
+    }
+  })
+
+  if (
+    product.status === 'DRAFT' &&
+    productUnitCount === 0 &&
+    unit !== null
+  ) {
+    await requireNoBusinessHistory()
+
+    await tx.productUnit.create({
+      data: {
+        tenantId,
+        productId,
+        productVariantId: null,
+
+        unitId: unit.id,
+        unitOwnerKey: unit.ownerKey,
+
+        targetKey: 'PRODUCT',
+        status: 'ACTIVE',
+
+        isBaseUnit: true,
+
+        isStockUnit: product.trackInventory,
+        isDefaultStockUnit: product.trackInventory,
+
+        isSalesUnit: product.isSellable,
+        isDefaultSalesUnit: product.isSellable,
+
+        isPurchaseUnit: product.isPurchasable,
+        isDefaultPurchaseUnit: product.isPurchasable,
+
+        allowFractionalQuantity:
+          product.allowFractionalQuantity,
+
+        quantityScale:
+          product.allowFractionalQuantity
+            ? unit.quantityScale
+            : 0,
+
+        activatedAt: new Date(),
+        createdById: actor.userId,
+        updatedById: actor.userId,
+        originDeviceId: actor.deviceId
+      }
+    })
+  }
+
+  const activeUnits = {
+    tenantId,
+    productId,
+    productVariantId: null,
+    status: 'ACTIVE' as const,
+    archivedAt: null
   }
 
   if (
     product.kind === 'STOCK_ITEM' &&
     product.baseUnitId !== null
   ) {
-    const baseUnitCount = await tx.productUnit.count({
+    const count = await tx.productUnit.count({
       where: {
-        tenantId,
-        productId,
-        productVariantId: null,
+        ...activeUnits,
         unitId: product.baseUnitId,
-        isBaseUnit: true,
-        status: 'ACTIVE',
-        archivedAt: null
+        isBaseUnit: true
       }
     })
 
-    if (baseUnitCount !== 1) {
+    if (count !== 1) {
       productError('PRODUCT_BASE_CONFIGURATION_REQUIRED')
     }
+  }
 
-    if (product.trackInventory) {
-      const stockUnitCount =
-        await tx.productUnit.count({
-          where: {
-            tenantId,
-            productId,
-            productVariantId: null,
-            status: 'ACTIVE',
-            archivedAt: null,
-            isStockUnit: true,
-            isDefaultStockUnit: true
-          }
-        })
-
-      if (stockUnitCount !== 1) {
-        productError('PRODUCT_STOCK_UNIT_REQUIRED')
+  if (product.trackInventory) {
+    const count = await tx.productUnit.count({
+      where: {
+        ...activeUnits,
+        isStockUnit: true,
+        isDefaultStockUnit: true
       }
+    })
+
+    if (count !== 1) {
+      productError('PRODUCT_STOCK_UNIT_REQUIRED')
     }
   }
 
   if (product.isSellable) {
-    const defaultSalesUnitCount =
-      await tx.productUnit.count({
-        where: {
-          tenantId,
-          productId,
-          productVariantId: null,
-          status: 'ACTIVE',
-          archivedAt: null,
-          isSalesUnit: true,
-          isDefaultSalesUnit: true
-        }
-      })
+    const count = await tx.productUnit.count({
+      where: {
+        ...activeUnits,
+        isSalesUnit: true,
+        isDefaultSalesUnit: true
+      }
+    })
 
-    if (defaultSalesUnitCount !== 1) {
+    if (count !== 1) {
       productError('PRODUCT_SALES_UNIT_REQUIRED')
     }
   }
 
   if (product.isPurchasable) {
-    const defaultPurchaseUnitCount =
-      await tx.productUnit.count({
-        where: {
-          tenantId,
-          productId,
-          productVariantId: null,
-          status: 'ACTIVE',
-          archivedAt: null,
-          isPurchaseUnit: true,
-          isDefaultPurchaseUnit: true
-        }
-      })
+    const count = await tx.productUnit.count({
+      where: {
+        ...activeUnits,
+        isPurchaseUnit: true,
+        isDefaultPurchaseUnit: true
+      }
+    })
 
-    if (defaultPurchaseUnitCount !== 1) {
+    if (count !== 1) {
       productError('PRODUCT_PURCHASE_UNIT_REQUIRED')
     }
+  }
+
+  return {
+    hasVariants
   }
 }
 
@@ -328,6 +466,7 @@ export class ProductsLifecycleService {
               id: true,
               version: true,
               status: true,
+              hasVariants: true,
               isSystemProtected: true,
               archivedAt: true
             }
@@ -337,9 +476,7 @@ export class ProductsLifecycleService {
             productError('PRODUCT_NOT_FOUND')
           }
 
-          if (
-            current.version !== request.version
-          ) {
+          if (current.version !== request.version) {
             productError('PRODUCT_VERSION_CONFLICT')
           }
 
@@ -351,65 +488,69 @@ export class ProductsLifecycleService {
             productError('PRODUCT_READ_ONLY')
           }
 
-          if (
-            current.status === request.status
-          ) {
+          if (current.status === request.status) {
             return
           }
 
           if (
-            !ALLOWED_TRANSITIONS[
-              current.status
-            ].includes(request.status)
+            !ALLOWED_TRANSITIONS[current.status].includes(
+              request.status
+            )
           ) {
             productError('PRODUCT_STATUS_TRANSITION_INVALID')
           }
 
-          if (request.status === 'ACTIVE') {
-            await requireReadyForActivation(
-              tx,
-              actor.tenantId,
-              request.productId
-            )
-          }
+          const prepared =
+            request.status === 'ACTIVE'
+              ? await prepareForActivation(
+                  tx,
+                  actor,
+                  current.id
+                )
+              : {
+                  hasVariants: current.hasVariants
+                }
 
           const now = new Date()
 
           const updated = await tx.product.updateMany({
             where: {
-              id: request.productId,
+              id: current.id,
               tenantId: actor.tenantId,
               version: request.version,
               status: current.status,
-              isSystemProtected: false
+              isSystemProtected: false,
+              archivedAt: null
             },
             data: {
               status: request.status,
+              hasVariants: prepared.hasVariants,
 
-              isFeatured:
-                request.status === 'ACTIVE'
-                  ? undefined
-                  : false,
+              ...(request.status === 'ACTIVE'
+                ? {
+                    activatedAt: now
+                  }
+                : {
+                    isFeatured: false
+                  }),
 
-              activatedAt:
-                request.status === 'ACTIVE'
-                  ? now
-                  : undefined,
+              ...(request.status === 'SUSPENDED'
+                ? {
+                    suspendedAt: now
+                  }
+                : {}),
 
-              suspendedAt:
-                request.status === 'SUSPENDED'
-                  ? now
-                  : undefined,
+              ...(request.status === 'DISCONTINUED'
+                ? {
+                    discontinuedAt: now
+                  }
+                : {}),
 
-              discontinuedAt:
-                request.status === 'DISCONTINUED'
-                  ? now
-                  : undefined,
-
-              archivedAt:
-                request.status === 'ARCHIVED'
-                  ? now
-                  : undefined,
+              ...(request.status === 'ARCHIVED'
+                ? {
+                    archivedAt: now
+                  }
+                : {}),
 
               updatedById: actor.userId,
 

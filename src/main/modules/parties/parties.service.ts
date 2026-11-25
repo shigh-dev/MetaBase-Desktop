@@ -1,7 +1,10 @@
+// src/main/modules/parties/parties.service.ts
+
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
+
 import {
   PARTY_SENSITIVE_FIELDS,
   PARTY_CORE_FIELDS,
@@ -9,8 +12,11 @@ import {
   isPartyIdRequest,
   isCreatePartyRequest,
   isUpdatePartyRequest,
-  isPartyStatusRequest
+  isPartyStatusRequest,
+  normalizePartyDigits,
+  normalizePartyRegistrationPhone
 } from '../../../shared/contracts/parties'
+
 import type {
   CreatePartyRequest,
   PartyCoreFields,
@@ -24,8 +30,11 @@ import type {
   UpdatePartyRequest,
   PartyStatusRequest
 } from '../../../shared/contracts/parties'
+
 import { authorizePartiesOperation, PARTIES_PERMISSIONS } from './parties.permissions'
+
 import type { PartiesActor } from './parties.permissions'
+
 import { appendPartyDataAudit } from './parties.lifecycle.audit'
 
 type Tx = Prisma.TransactionClient
@@ -63,10 +72,42 @@ const partySelect = {
   activatedAt: true,
   suspendedAt: true,
   blockedAt: true,
-  archivedAt: true
+  archivedAt: true,
+
+  roles: {
+    where: {
+      status: 'ACTIVE',
+      archivedAt: null
+    },
+    select: {
+      roleType: true
+    },
+    orderBy: {
+      roleType: 'asc'
+    },
+    take: 2
+  },
+
+  contacts: {
+    where: {
+      status: 'ACTIVE',
+      archivedAt: null,
+      privacyLevel: 'TENANT',
+      contactType: {
+        in: ['MOBILE', 'PHONE']
+      }
+    },
+    select: {
+      value: true
+    },
+    orderBy: [{ isPrimary: 'desc' }, { isPreferred: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+    take: 1
+  }
 } as const satisfies Prisma.PartySelect
 
-type PartyRow = Prisma.PartyGetPayload<{ select: typeof partySelect }>
+type PartyRow = Prisma.PartyGetPayload<{
+  select: typeof partySelect
+}>
 
 const transitions: Record<PartyStatus, readonly PartyOperationalStatus[]> = {
   DRAFT: ['ACTIVE', 'INACTIVE'],
@@ -79,8 +120,11 @@ const transitions: Record<PartyStatus, readonly PartyOperationalStatus[]> = {
 }
 
 const personOnly = ['firstName', 'middleName', 'lastName', 'preferredName'] as const
+
 const organizationOnly = [
-  'tradingName', 'organizationRegistrationNumber', 'organizationType'
+  'tradingName',
+  'organizationRegistrationNumber',
+  'organizationType'
 ] as const
 
 function invalid(): never {
@@ -108,12 +152,18 @@ function touchesPrivateFields(value: Partial<PartyCoreFields>): boolean {
 }
 
 function needsSensitiveWrite(
-  current: { privacyLevel: string; isSensitive: boolean } | null,
+  current: {
+    privacyLevel: string
+    isSensitive: boolean
+  } | null,
   changes: Partial<PartyCoreFields>
 ): boolean {
-  return (current !== null && isPrivate(current)) ||
+  return (
+    (current !== null && isPrivate(current)) ||
     (changes.privacyLevel !== undefined && changes.privacyLevel !== 'TENANT') ||
-    changes.isSensitive === true || touchesPrivateFields(changes)
+    changes.isSensitive === true ||
+    touchesPrivateFields(changes)
+  )
 }
 
 function normalizeName(value: string): string {
@@ -122,25 +172,39 @@ function normalizeName(value: string): string {
 
 function normalizeFields(values: Partial<PartyCoreFields>): Partial<PartyCoreFields> {
   const normalized: Record<string, unknown> = {}
+
   for (const [key, value] of Object.entries(values)) {
-    if (!PARTY_CORE_FIELDS.some((field) => field === key)) continue
+    if (!PARTY_CORE_FIELDS.some((field) => field === key)) {
+      continue
+    }
+
     if (key === 'displayName') {
       normalized[key] = normalizeName(value as string)
-    } else if (typeof value === 'string' &&
-      key !== 'countryCode' && key !== 'preferredCurrencyCode' && key !== 'preferredLocale' &&
-      key !== 'privacyLevel') {
+    } else if (
+      typeof value === 'string' &&
+      key !== 'countryCode' &&
+      key !== 'preferredCurrencyCode' &&
+      key !== 'preferredLocale' &&
+      key !== 'privacyLevel'
+    ) {
       const text = value.normalize('NFKC').trim()
       normalized[key] = text.length > 0 ? text : null
     } else {
       normalized[key] = value
     }
   }
+
   return normalized as Partial<PartyCoreFields>
 }
 
 function checkType(type: PartyType, fields: Partial<PartyCoreFields>): void {
-  if (type === 'PERSON' && organizationOnly.some((field) => fields[field] != null)) invalid()
-  if (type === 'ORGANIZATION' && personOnly.some((field) => fields[field] != null)) invalid()
+  if (type === 'PERSON' && organizationOnly.some((field) => fields[field] != null)) {
+    invalid()
+  }
+
+  if (type === 'ORGANIZATION' && personOnly.some((field) => fields[field] != null)) {
+    invalid()
+  }
 }
 
 function toRecord(row: PartyRow, canReadSensitive: boolean): PartyRecord {
@@ -154,6 +218,7 @@ function toRecord(row: PartyRow, canReadSensitive: boolean): PartyRecord {
     privacyLevel: row.privacyLevel,
     isSensitive: row.isSensitive,
     isSystemProtected: row.isSystemProtected,
+
     displayName: row.displayName,
     legalName: row.legalName,
     tradingName: row.tradingName,
@@ -162,16 +227,27 @@ function toRecord(row: PartyRow, canReadSensitive: boolean): PartyRecord {
     middleName: row.middleName,
     lastName: row.lastName,
     preferredName: row.preferredName,
+
     organizationRegistrationNumber: canReadSensitive ? row.organizationRegistrationNumber : null,
+
     taxIdentificationNumber: canReadSensitive ? row.taxIdentificationNumber : null,
+
     organizationType: row.organizationType,
     countryCode: row.countryCode,
     preferredLocale: row.preferredLocale,
     preferredCurrencyCode: row.preferredCurrencyCode,
     description: row.description,
+
     internalNotes: canReadSensitive ? row.internalNotes : null,
+
     externalReference: canReadSensitive ? row.externalReference : null,
+
     sensitiveDetailsVisible: canReadSensitive,
+
+    activeRoles: row.roles.map((role) => role.roleType),
+
+    primaryPhone: row.contacts[0]?.value ?? null,
+
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -184,20 +260,32 @@ function toRecord(row: PartyRow, canReadSensitive: boolean): PartyRecord {
 
 function mapFailure(error: unknown): never {
   if (error instanceof RpcFault) throw error
+
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === 'P2002' || error.code === 'P2034') conflict()
+    if (error.code === 'P2002' || error.code === 'P2034') {
+      conflict()
+    }
+
     if (error.code === 'P2003') invalid()
     if (error.code === 'P2025') notFound()
   }
+
   throw error
 }
 
-async function sensitiveReadAllowed(context: RpcContext): Promise<boolean> {
+async function optionalPermission(
+  context: RpcContext,
+  permission: typeof PARTIES_PERMISSIONS.SENSITIVE_VIEW | typeof PARTIES_PERMISSIONS.STATUS_MANAGE
+): Promise<boolean> {
   try {
-    await authorizePartiesOperation(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+    await authorizePartiesOperation(context, permission)
+
     return true
   } catch (error: unknown) {
-    if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return false
+    if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') {
+      return false
+    }
+
     throw error
   }
 }
@@ -206,83 +294,243 @@ async function ensureSensitiveWrite(context: RpcContext): Promise<void> {
   await authorizePartiesOperation(context, PARTIES_PERMISSIONS.SENSITIVE_MANAGE)
 }
 
-async function validateCurrency(
-  tx: Tx,
-  currencyCode: string | null | undefined
-): Promise<void> {
+async function validateCurrency(tx: Tx, currencyCode: string | null | undefined): Promise<void> {
   if (!currencyCode) return
+
   const currency = await tx.currency.findUnique({
-    where: { code: currencyCode },
-    select: { status: true }
+    where: {
+      code: currencyCode
+    },
+    select: {
+      status: true
+    }
   })
-  if (!currency || currency.status !== 'ACTIVE') invalid()
+
+  if (!currency || currency.status !== 'ACTIVE') {
+    invalid()
+  }
 }
 
 function allowedVisibility(canReadSensitive: boolean): Prisma.PartyWhereInput {
-  return canReadSensitive ? {} : { privacyLevel: 'TENANT', isSensitive: false }
+  return canReadSensitive
+    ? {}
+    : {
+        privacyLevel: 'TENANT',
+        isSensitive: false
+      }
 }
 
 function checkSensitiveRead(row: PartyRow, canReadSensitive: boolean): void {
-  if (isPrivate(row) && !canReadSensitive) denied()
+  if (isPrivate(row) && !canReadSensitive) {
+    denied()
+  }
 }
 
-async function findParty(
-  tx: Tx,
-  tenantId: string,
-  partyId: string
-): Promise<PartyRow> {
+async function findParty(tx: Tx, tenantId: string, partyId: string): Promise<PartyRow> {
   const party = await tx.party.findFirst({
-    where: { tenantId, id: partyId },
+    where: {
+      tenantId,
+      id: partyId
+    },
     select: partySelect
   })
+
   if (!party) notFound()
+
   return party
 }
 
-async function assertWritable(
+async function allocatePartyCode(tx: Tx, tenantId: string): Promise<string> {
+  let highest = 0n
+  let after: string | undefined
+
+  for (;;) {
+    const rows = await tx.party.findMany({
+      where: {
+        tenantId,
+
+        code: {
+          startsWith: 'PTY-',
+          ...(after === undefined ? {} : { gt: after })
+        }
+      },
+
+      select: {
+        code: true
+      },
+
+      orderBy: {
+        code: 'asc'
+      },
+
+      take: 250
+    })
+
+    for (const row of rows) {
+      if (!/^PTY-[0-9]{1,36}$/.test(row.code)) {
+        continue
+      }
+
+      const value = BigInt(row.code.slice(4))
+
+      if (value > highest) {
+        highest = value
+      }
+    }
+
+    if (rows.length < 250) {
+      break
+    }
+
+    const next = rows[rows.length - 1]?.code
+
+    if (!next || next === after) {
+      conflict()
+    }
+
+    after = next
+  }
+
+  const code = `PTY-${(highest + 1n).toString().padStart(6, '0')}`
+
+  if (code.length > 40) {
+    conflict()
+  }
+
+  return code
+}
+
+function assertWritable(
   actor: PartiesActor,
   current: PartyRow,
   version: number,
   sensitiveAuthorized: boolean,
   changes: Partial<PartyCoreFields>
-): Promise<void> {
-  if (current.version !== version) conflict()
-  if (current.isSystemProtected || current.status === 'MERGED' ||
-      current.status === 'ARCHIVED' || current.status === 'BLOCKED') invalid()
-  if (needsSensitiveWrite(current, changes) && !sensitiveAuthorized) denied()
-  if (actor.tenantId !== current.tenantId) denied()
+): void {
+  if (current.version !== version) {
+    conflict()
+  }
+
+  if (
+    current.isSystemProtected ||
+    current.status === 'MERGED' ||
+    current.status === 'ARCHIVED' ||
+    current.status === 'BLOCKED'
+  ) {
+    invalid()
+  }
+
+  if (needsSensitiveWrite(current, changes) && !sensitiveAuthorized) {
+    denied()
+  }
+
+  if (actor.tenantId !== current.tenantId) {
+    denied()
+  }
 }
 
 export class PartiesService {
+  async nextCode(context: RpcContext): Promise<string> {
+    const actor = await authorizePartiesOperation(context, PARTIES_PERMISSIONS.MANAGE)
+
+    const db = await connectDatabase()
+
+    return allocatePartyCode(db, actor.tenantId)
+  }
+
   async list(context: RpcContext, request: PartyListRequest): Promise<PartyListResult> {
-    if (!isPartyListRequest(request)) invalid()
+    if (!isPartyListRequest(request)) {
+      invalid()
+    }
+
     const actor = await authorizePartiesOperation(context, PARTIES_PERMISSIONS.VIEW)
-    const canReadSensitive = await sensitiveReadAllowed(context)
+
+    const canReadSensitive = await optionalPermission(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+
     const search = request.search?.trim() ?? ''
+
+    const phoneSearch = normalizePartyDigits(search).replace(/[().\s-]/g, '')
+
+    const searchConditions: Prisma.PartyWhereInput[] = [
+      {
+        code: {
+          contains: search.toUpperCase()
+        }
+      },
+      {
+        displayName: {
+          contains: search
+        }
+      },
+      {
+        normalizedName: {
+          contains: normalizeName(search).toLowerCase()
+        }
+      }
+    ]
+
+    if (/^\+?[0-9]{2,15}$/.test(phoneSearch)) {
+      searchConditions.push({
+        contacts: {
+          some: {
+            tenantId: actor.tenantId,
+            status: 'ACTIVE',
+            archivedAt: null,
+            privacyLevel: 'TENANT',
+
+            contactType: {
+              in: ['PHONE', 'MOBILE', 'WHATSAPP']
+            },
+
+            normalizedValue: {
+              contains: phoneSearch
+            }
+          }
+        }
+      })
+    }
+
     const where: Prisma.PartyWhereInput = {
       tenantId: actor.tenantId,
+
       ...allowedVisibility(canReadSensitive),
+
       ...(request.type && request.type !== 'ALL' ? { type: request.type } : {}),
+
       ...(request.status && request.status !== 'ALL' ? { status: request.status } : {}),
-      ...(search ? {
-        OR: [
-          { code: { contains: search } },
-          { displayName: { contains: search } },
-          { normalizedName: { contains: normalizeName(search).toLowerCase() } }
-        ]
-      } : {})
+
+      ...(request.role && request.role !== 'ALL'
+        ? {
+            roles: {
+              some: {
+                tenantId: actor.tenantId,
+                roleType: request.role,
+                status: 'ACTIVE',
+                archivedAt: null
+              }
+            }
+          }
+        : {}),
+
+      ...(search ? { OR: searchConditions } : {})
     }
+
     const db = await connectDatabase()
+
     const [items, total] = await Promise.all([
       db.party.findMany({
         where,
         select: partySelect,
+
         orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+
         skip: (request.page - 1) * request.pageSize,
         take: request.pageSize
       }),
+
       db.party.count({ where })
     ])
+
     return {
       items: items.map((item) => toRecord(item, canReadSensitive)),
       total,
@@ -292,157 +540,418 @@ export class PartiesService {
   }
 
   async get(context: RpcContext, request: PartyIdRequest): Promise<PartyRecord | null> {
-    if (!isPartyIdRequest(request)) invalid()
+    if (!isPartyIdRequest(request)) {
+      invalid()
+    }
+
     const actor = await authorizePartiesOperation(context, PARTIES_PERMISSIONS.VIEW)
-    const canReadSensitive = await sensitiveReadAllowed(context)
+
+    const canReadSensitive = await optionalPermission(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+
     const db = await connectDatabase()
+
     const row = await db.party.findFirst({
-      where: { tenantId: actor.tenantId, id: request.partyId, ...allowedVisibility(canReadSensitive) },
+      where: {
+        tenantId: actor.tenantId,
+        id: request.partyId,
+        ...allowedVisibility(canReadSensitive)
+      },
       select: partySelect
     })
+
     return row ? toRecord(row, canReadSensitive) : null
   }
 
   async create(context: RpcContext, request: CreatePartyRequest): Promise<PartyRecord> {
-    if (!isCreatePartyRequest(request)) invalid()
+    if (!isCreatePartyRequest(request)) {
+      invalid()
+    }
+
     const actor = await authorizePartiesOperation(context, PARTIES_PERMISSIONS.MANAGE)
+
     const values = normalizeFields(request)
+
     checkType(request.type, values)
+
     if (needsSensitiveWrite(null, values)) {
       await ensureSensitiveWrite(context)
     }
-    const canReadSensitive = await sensitiveReadAllowed(context)
-    if ((values.privacyLevel && values.privacyLevel !== 'TENANT') || values.isSensitive) {
-      if (!canReadSensitive) denied()
+
+    const canReadSensitive = await optionalPermission(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+
+    const canActivate = await optionalPermission(context, PARTIES_PERMISSIONS.STATUS_MANAGE)
+
+    const privateRecord = isPrivate({
+      privacyLevel: values.privacyLevel ?? 'TENANT',
+      isSensitive: values.isSensitive ?? false
+    })
+
+    if (privateRecord && !canReadSensitive) {
+      denied()
     }
+
+    const phone = request.phone == null ? null : normalizePartyRegistrationPhone(request.phone)
+
+    if (request.phone != null && phone === null) {
+      invalid()
+    }
+
     const db = await connectDatabase()
+
     try {
-      return await db.$transaction(async (tx: Tx) => {
-        await validateCurrency(tx, values.preferredCurrencyCode)
-        const created = await tx.party.create({
-          data: {
-            ...values,
-            tenantId: actor.tenantId,
-            code: request.code,
-            type: request.type,
-            displayName: normalizeName(request.displayName),
-            normalizedName: normalizeName(request.displayName).toLowerCase(),
-            status: 'DRAFT',
-            createdById: actor.userId,
-            updatedById: actor.userId,
-            originDeviceId: actor.deviceId
-          },
-          select: partySelect
-        })
-        await appendPartyDataAudit(tx, actor, {
-          actionCode: 'PARTY_CREATE', resourceType: 'PARTY',
-          before: null, after: created,
-          changedFields: ['code', 'type', 'displayName', ...Object.keys(values), 'status']
-        })
-        return toRecord(created, canReadSensitive)
-      })
+      return await db.$transaction(
+        async (tx: Tx) => {
+          await validateCurrency(tx, values.preferredCurrencyCode)
+
+          const code = await allocatePartyCode(tx, actor.tenantId)
+
+          const now = new Date()
+
+          const created = await tx.party.create({
+            data: {
+              ...values,
+
+              tenantId: actor.tenantId,
+              code,
+              type: request.type,
+
+              displayName: normalizeName(request.displayName),
+
+              normalizedName: normalizeName(request.displayName).toLowerCase(),
+
+              status: canActivate ? 'ACTIVE' : 'DRAFT',
+
+              activatedAt: canActivate ? now : null,
+
+              createdById: actor.userId,
+              updatedById: actor.userId,
+              originDeviceId: actor.deviceId
+            },
+
+            select: partySelect
+          })
+
+          await appendPartyDataAudit(tx, actor, {
+            actionCode: 'PARTY_CREATE',
+            resourceType: 'PARTY',
+            before: null,
+            after: created,
+
+            changedFields: [
+              'code',
+              'type',
+              'displayName',
+              ...Object.keys(values),
+              'status',
+              ...(canActivate ? ['activatedAt'] : [])
+            ]
+          })
+
+          for (const roleType of request.roleTypes) {
+            const role = await tx.partyRole.create({
+              data: {
+                tenantId: actor.tenantId,
+                partyId: created.id,
+                roleType,
+                status: 'ACTIVE',
+                activatedAt: now,
+                createdById: actor.userId,
+                updatedById: actor.userId
+              },
+
+              select: {
+                id: true,
+                tenantId: true,
+                version: true,
+                status: true
+              }
+            })
+
+            await appendPartyDataAudit(tx, actor, {
+              actionCode: 'PARTY_ROLE_CREATE',
+              resourceType: 'PARTY_ROLE',
+              before: null,
+              after: role,
+              partyId: created.id,
+
+              changedFields: ['roleType', 'status', 'activatedAt']
+            })
+          }
+
+          if (phone !== null) {
+            const contact = await tx.partyContact.create({
+              data: {
+                tenantId: actor.tenantId,
+                partyId: created.id,
+                contactType: 'MOBILE',
+
+                value: phone,
+                normalizedValue: phone,
+
+                status: 'ACTIVE',
+                isPrimary: true,
+                isPreferred: true,
+                privacyLevel: 'TENANT',
+
+                createdById: actor.userId,
+                updatedById: actor.userId
+              },
+
+              select: {
+                id: true,
+                tenantId: true,
+                version: true,
+                status: true
+              }
+            })
+
+            await appendPartyDataAudit(tx, actor, {
+              actionCode: 'PARTY_CONTACT_CREATE',
+              resourceType: 'PARTY_CONTACT',
+              before: null,
+              after: contact,
+              partyId: created.id,
+
+              changedFields: [
+                'contactType',
+                'value',
+                'normalizedValue',
+                'status',
+                'isPrimary',
+                'isPreferred',
+                'privacyLevel'
+              ]
+            })
+          }
+
+          const saved = await findParty(tx, actor.tenantId, created.id)
+
+          return toRecord(saved, canReadSensitive)
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+        }
+      )
     } catch (error: unknown) {
       return mapFailure(error)
     }
   }
 
   async update(context: RpcContext, request: UpdatePartyRequest): Promise<PartyRecord> {
-    if (!isUpdatePartyRequest(request)) invalid()
+    if (!isUpdatePartyRequest(request)) {
+      invalid()
+    }
+
     const actor = await authorizePartiesOperation(context, PARTIES_PERMISSIONS.MANAGE)
+
     const db = await connectDatabase()
+
     const before = await db.party.findFirst({
-      where: { tenantId: actor.tenantId, id: request.partyId },
+      where: {
+        tenantId: actor.tenantId,
+        id: request.partyId
+      },
       select: partySelect
     })
+
     if (!before) notFound()
-    if (before.version !== request.version) conflict()
+
+    if (before.version !== request.version) {
+      conflict()
+    }
+
     const changes = normalizeFields(request.changes)
+
     checkType(before.type, changes)
+
     const sensitiveAuthorized = needsSensitiveWrite(before, changes)
-    if (sensitiveAuthorized) await ensureSensitiveWrite(context)
-    const canReadSensitive = await sensitiveReadAllowed(context)
+
+    if (sensitiveAuthorized) {
+      await ensureSensitiveWrite(context)
+    }
+
+    const canReadSensitive = await optionalPermission(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+
     checkSensitiveRead(before, canReadSensitive)
+
     try {
-      return await db.$transaction(async (tx: Tx) => {
-        const current = await findParty(tx, actor.tenantId, request.partyId)
-        await assertWritable(actor, current, request.version, sensitiveAuthorized, changes)
-        checkType(current.type, changes)
-        if (isPrivate({
-          privacyLevel: changes.privacyLevel ?? current.privacyLevel,
-          isSensitive: changes.isSensitive ?? current.isSensitive
-        }) && !canReadSensitive) denied()
-        if (Object.hasOwn(changes, 'preferredCurrencyCode')) {
-          await validateCurrency(tx, changes.preferredCurrencyCode)
-        }
-        const updated = await tx.party.updateMany({
-          where: { tenantId: actor.tenantId, id: current.id, version: request.version },
-          data: {
-            ...changes,
-            ...(changes.displayName !== undefined ? {
-              normalizedName: normalizeName(changes.displayName).toLowerCase()
-            } : {}),
-            updatedById: actor.userId,
-            version: { increment: 1 }
+      return await db.$transaction(
+        async (tx: Tx) => {
+          const current = await findParty(tx, actor.tenantId, request.partyId)
+
+          assertWritable(actor, current, request.version, sensitiveAuthorized, changes)
+
+          checkType(current.type, changes)
+
+          if (
+            isPrivate({
+              privacyLevel: changes.privacyLevel ?? current.privacyLevel,
+
+              isSensitive: changes.isSensitive ?? current.isSensitive
+            }) &&
+            !canReadSensitive
+          ) {
+            denied()
           }
-        })
-        if (updated.count !== 1) conflict()
-        const row = await findParty(tx, actor.tenantId, current.id)
-        await appendPartyDataAudit(tx, actor, {
-          actionCode: 'PARTY_UPDATE', resourceType: 'PARTY',
-          before: current, after: row, changedFields: Object.keys(changes)
-        })
-        return toRecord(row, canReadSensitive)
-      })
+
+          if (Object.hasOwn(changes, 'preferredCurrencyCode')) {
+            await validateCurrency(tx, changes.preferredCurrencyCode)
+          }
+
+          const updated = await tx.party.updateMany({
+            where: {
+              tenantId: actor.tenantId,
+              id: current.id,
+              version: request.version
+            },
+
+            data: {
+              ...changes,
+
+              ...(changes.displayName !== undefined
+                ? {
+                    normalizedName: normalizeName(changes.displayName).toLowerCase()
+                  }
+                : {}),
+
+              updatedById: actor.userId,
+
+              version: {
+                increment: 1
+              }
+            }
+          })
+
+          if (updated.count !== 1) {
+            conflict()
+          }
+
+          const row = await findParty(tx, actor.tenantId, current.id)
+
+          await appendPartyDataAudit(tx, actor, {
+            actionCode: 'PARTY_UPDATE',
+            resourceType: 'PARTY',
+            before: current,
+            after: row,
+            changedFields: Object.keys(changes)
+          })
+
+          return toRecord(row, canReadSensitive)
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+        }
+      )
     } catch (error: unknown) {
       return mapFailure(error)
     }
   }
 
   async changeStatus(context: RpcContext, request: PartyStatusRequest): Promise<PartyRecord> {
-    if (!isPartyStatusRequest(request)) invalid()
+    if (!isPartyStatusRequest(request)) {
+      invalid()
+    }
+
     const actor = await authorizePartiesOperation(context, PARTIES_PERMISSIONS.STATUS_MANAGE)
+
     const db = await connectDatabase()
+
     const before = await db.party.findFirst({
-      where: { tenantId: actor.tenantId, id: request.partyId },
+      where: {
+        tenantId: actor.tenantId,
+        id: request.partyId
+      },
       select: partySelect
     })
+
     if (!before) notFound()
-    if (before.version !== request.version) conflict()
+
+    if (before.version !== request.version) {
+      conflict()
+    }
+
     const sensitiveAuthorized = isPrivate(before)
-    if (sensitiveAuthorized) await ensureSensitiveWrite(context)
-    const canReadSensitive = await sensitiveReadAllowed(context)
+
+    if (sensitiveAuthorized) {
+      await ensureSensitiveWrite(context)
+    }
+
+    const canReadSensitive = await optionalPermission(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+
     checkSensitiveRead(before, canReadSensitive)
+
     try {
-      return await db.$transaction(async (tx: Tx) => {
-        const current = await findParty(tx, actor.tenantId, request.partyId)
-        if (current.version !== request.version) conflict()
-        if (current.isSystemProtected || !transitions[current.status].includes(request.status)) {
-          invalid()
-        }
-        if (isPrivate(current) && (!sensitiveAuthorized || !canReadSensitive)) denied()
-        const now = new Date()
-        const changed = await tx.party.updateMany({
-          where: { tenantId: actor.tenantId, id: current.id, version: request.version },
-          data: {
-            status: request.status,
-            ...(request.status === 'ACTIVE' ? { activatedAt: now } : {}),
-            ...(request.status === 'ON_HOLD' ? { suspendedAt: now } : {}),
-            ...(request.status === 'BLOCKED' ? { blockedAt: now } : {}),
-            updatedById: actor.userId,
-            version: { increment: 1 }
+      return await db.$transaction(
+        async (tx: Tx) => {
+          const current = await findParty(tx, actor.tenantId, request.partyId)
+
+          if (current.version !== request.version) {
+            conflict()
           }
-        })
-        if (changed.count !== 1) conflict()
-        const row = await findParty(tx, actor.tenantId, current.id)
-        await appendPartyDataAudit(tx, actor, {
-          actionCode: 'PARTY_STATUS_CHANGE', resourceType: 'PARTY',
-          before: current, after: row,
-          changedFields: ['status', ...(request.status === 'ACTIVE' ? ['activatedAt'] : []),
-            ...(request.status === 'ON_HOLD' ? ['suspendedAt'] : []),
-            ...(request.status === 'BLOCKED' ? ['blockedAt'] : [])]
-        })
-        return toRecord(row, canReadSensitive)
-      })
+
+          if (current.isSystemProtected || !transitions[current.status].includes(request.status)) {
+            invalid()
+          }
+
+          if (isPrivate(current) && (!sensitiveAuthorized || !canReadSensitive)) {
+            denied()
+          }
+
+          const now = new Date()
+
+          const changed = await tx.party.updateMany({
+            where: {
+              tenantId: actor.tenantId,
+              id: current.id,
+              version: request.version
+            },
+
+            data: {
+              status: request.status,
+
+              ...(request.status === 'ACTIVE' ? { activatedAt: now } : {}),
+
+              ...(request.status === 'ON_HOLD' ? { suspendedAt: now } : {}),
+
+              ...(request.status === 'BLOCKED' ? { blockedAt: now } : {}),
+
+              updatedById: actor.userId,
+
+              version: {
+                increment: 1
+              }
+            }
+          })
+
+          if (changed.count !== 1) {
+            conflict()
+          }
+
+          const row = await findParty(tx, actor.tenantId, current.id)
+
+          await appendPartyDataAudit(tx, actor, {
+            actionCode: 'PARTY_STATUS_CHANGE',
+            resourceType: 'PARTY',
+            before: current,
+            after: row,
+
+            changedFields: [
+              'status',
+
+              ...(request.status === 'ACTIVE' ? ['activatedAt'] : []),
+
+              ...(request.status === 'ON_HOLD' ? ['suspendedAt'] : []),
+
+              ...(request.status === 'BLOCKED' ? ['blockedAt'] : [])
+            ]
+          })
+
+          return toRecord(row, canReadSensitive)
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+        }
+      )
     } catch (error: unknown) {
       return mapFailure(error)
     }

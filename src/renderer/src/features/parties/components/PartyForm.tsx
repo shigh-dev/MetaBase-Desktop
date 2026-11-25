@@ -1,33 +1,32 @@
-import { useState } from 'react'
+// src/renderer/src/features/parties/components/PartyForm.tsx
+
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+
+import { Building2, Lock, RefreshCw, Save, UserRound, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+
 import {
-  PARTY_PRIVACY_LEVELS,
+  PARTY_TEXT_LIMITS,
   isCreatePartyRequest,
-  isUpdatePartyRequest
+  isUpdatePartyRequest,
+  normalizePartyRegistrationPhone
 } from '../../../../../shared/contracts/parties'
+
 import type {
   CreatePartyRequest,
   PartyCoreFields,
-  PartyPrivacyLevel,
   PartyRecord,
   PartyType,
   UpdatePartyRequest
 } from '../../../../../shared/contracts/parties'
 
+import { PARTY_ROLE_TYPES } from '../../../../../shared/contracts/party-roles'
+import type { PartyRoleType } from '../../../../../shared/contracts/party-roles'
+
+import { partiesApi, partiesErrorKey } from '../hooks/useParties'
+
 type SubmitRequest = CreatePartyRequest | UpdatePartyRequest
-
-type TextField =
-  | 'displayName' | 'legalName' | 'tradingName' | 'shortName'
-  | 'firstName' | 'middleName' | 'lastName' | 'preferredName'
-  | 'organizationRegistrationNumber' | 'taxIdentificationNumber'
-  | 'organizationType' | 'countryCode' | 'preferredLocale'
-  | 'preferredCurrencyCode' | 'description' | 'internalNotes'
-  | 'externalReference'
-
-interface FormValues extends Record<TextField, string> {
-  privacyLevel: PartyPrivacyLevel
-  isSensitive: boolean
-}
 
 interface PartyFormProps {
   readonly party: PartyRecord | null
@@ -39,293 +38,320 @@ interface PartyFormProps {
 }
 
 const inputClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
+  'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
 
-const textLimits: Record<TextField, number> = {
-  displayName: 160,
-  legalName: 160,
-  tradingName: 160,
-  shortName: 100,
-  firstName: 100,
-  middleName: 100,
-  lastName: 100,
-  preferredName: 100,
-  organizationRegistrationNumber: 80,
-  taxIdentificationNumber: 80,
-  organizationType: 80,
-  countryCode: 2,
-  preferredLocale: 5,
-  preferredCurrencyCode: 3,
-  description: 1000,
-  internalNotes: 2000,
-  externalReference: 120
+const labelClass =
+  'mb-2 block text-xs font-semibold text-content-secondary'
+
+function normalizeName(value: string): string {
+  return value.normalize('NFKC').replace(/\s+/g, ' ').trim()
 }
 
-function initialValues(party: PartyRecord | null): FormValues {
-  return {
-    displayName: party?.displayName ?? '',
-    legalName: party?.legalName ?? '',
-    tradingName: party?.tradingName ?? '',
-    shortName: party?.shortName ?? '',
-    firstName: party?.firstName ?? '',
-    middleName: party?.middleName ?? '',
-    lastName: party?.lastName ?? '',
-    preferredName: party?.preferredName ?? '',
-    organizationRegistrationNumber: party?.organizationRegistrationNumber ?? '',
-    taxIdentificationNumber: party?.taxIdentificationNumber ?? '',
-    organizationType: party?.organizationType ?? '',
-    countryCode: party ? (party.countryCode ?? '') : 'AF',
-    preferredLocale: party?.preferredLocale ?? '',
-    preferredCurrencyCode: party?.preferredCurrencyCode ?? '',
-    description: party?.description ?? '',
-    internalNotes: party?.internalNotes ?? '',
-    externalReference: party?.externalReference ?? '',
-    privacyLevel: party?.privacyLevel ?? 'TENANT',
-    isSensitive: party?.isSensitive ?? false
-  }
-}
-
-function nullable(value: string): string | null {
+function normalizeDescription(value: string): string | null {
   return value.normalize('NFKC').trim() || null
-}
-
-function coreValues(
-  values: FormValues,
-  type: PartyType,
-  canEditSensitive: boolean
-): PartyCoreFields {
-  const common = {
-    displayName: values.displayName.normalize('NFKC').trim(),
-    legalName: nullable(values.legalName),
-    shortName: nullable(values.shortName),
-    countryCode: nullable(values.countryCode.toUpperCase()),
-    preferredLocale: nullable(values.preferredLocale),
-    preferredCurrencyCode: nullable(values.preferredCurrencyCode.toUpperCase()),
-    description: nullable(values.description)
-  }
-  const identity = type === 'PERSON'
-    ? {
-        firstName: nullable(values.firstName),
-        middleName: nullable(values.middleName),
-        lastName: nullable(values.lastName),
-        preferredName: nullable(values.preferredName)
-      }
-    : {
-        tradingName: nullable(values.tradingName),
-        organizationType: nullable(values.organizationType)
-      }
-  const privateValues = canEditSensitive
-    ? {
-        taxIdentificationNumber: nullable(values.taxIdentificationNumber),
-        organizationRegistrationNumber: type === 'ORGANIZATION'
-          ? nullable(values.organizationRegistrationNumber)
-          : null,
-        internalNotes: nullable(values.internalNotes),
-        externalReference: nullable(values.externalReference),
-        privacyLevel: values.privacyLevel,
-        isSensitive: values.isSensitive
-      }
-    : {}
-  return { ...common, ...identity, ...privateValues }
 }
 
 export default function PartyForm({
   party,
-  canManageSensitive,
-  canViewSensitive,
   saving,
   onSave,
   onCancel
 }: PartyFormProps): React.JSX.Element {
-  const { t } = useTranslation('parties')
+  const { t, i18n } = useTranslation('parties')
+
   const [type, setType] = useState<PartyType>(party?.type ?? 'PERSON')
-  const [code, setCode] = useState(party?.code ?? '')
-  const [values, setValues] = useState<FormValues>(() => initialValues(party))
+  const [displayName, setDisplayName] = useState(party?.displayName ?? '')
+  const [description, setDescription] = useState(party?.description ?? '')
+  const [roles, setRoles] = useState<readonly PartyRoleType[]>(['CUSTOMER'])
+  const [phone, setPhone] = useState('')
+  const [preview, setPreview] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [previewRevision, setPreviewRevision] = useState(0)
   const [localError, setLocalError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const canEditSensitive = canManageSensitive && canViewSensitive
+
+  const submitLock = useRef(false)
+  const nameDirty = useRef(false)
+  const descriptionDirty = useRef(false)
   const disabled = saving || submitting
 
-  function setField<K extends keyof FormValues>(key: K, value: FormValues[K]): void {
-    setValues((current) => ({ ...current, [key]: value }))
+  const language = i18n.language.startsWith('en')
+    ? 'en'
+    : i18n.language.startsWith('ps') ? 'ps' : 'fa'
+
+  const optional = { fa: 'اختیاری', ps: 'اختیاري', en: 'Optional' }[language]
+
+  const namePlaceholder = type === 'PERSON'
+    ? { fa: 'مثلاً احمد محمدی', ps: 'لکه احمد محمدي', en: 'e.g. Ahmad Mohammadi' }[language]
+    : { fa: 'مثلاً شرکت تجارتی افغان', ps: 'لکه افغان سوداګریز شرکت', en: 'e.g. Afghan Trading Company' }[language]
+
+  useEffect(() => {
+    if (party !== null) return
+
+    let cancelled = false
+    setPreview(null)
+    setPreviewError(null)
+
+    void partiesApi.nextCode()
+      .then((code) => {
+        if (!/^PTY-[0-9]{6,36}$/.test(code)) {
+          throw new Error('INVALID_REQUEST')
+        }
+        if (!cancelled) setPreview(code)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setPreviewError(partiesErrorKey(error))
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [party, previewRevision])
+
+  function toggleRole(role: PartyRoleType): void {
+    setRoles((current) => current.includes(role)
+      ? current.filter((item) => item !== role)
+      : [...current, role])
     setLocalError(null)
   }
 
-  const field = (key: TextField, options?: { multiline?: boolean; rows?: number }): React.JSX.Element => {
-    const multiline = options?.multiline ?? false
-    return (
-      <label key={key} className={multiline ? 'block sm:col-span-2' : 'block'}>
-        <span className="mb-2 block text-xs font-semibold text-content-secondary">
-          {t(`fields.${key}`)}
-        </span>
-        {multiline ? (
-          <textarea
-            className={`${inputClass} min-h-24 py-3`}
-            rows={options?.rows ?? 3}
-            maxLength={textLimits[key]}
-            value={values[key]}
-            disabled={disabled}
-            onChange={(event) => setField(key, event.target.value)}
-          />
-        ) : (
-          <input
-            className={inputClass}
-            type="text"
-            maxLength={textLimits[key]}
-            required={key === 'displayName'}
-            value={values[key]}
-            disabled={disabled}
-            onChange={(event) => setField(key, event.target.value)}
-            dir={key === 'countryCode' || key === 'preferredCurrencyCode' || key === 'preferredLocale' ? 'ltr' : undefined}
-          />
-        )}
-      </label>
-    )
-  }
-
-  async function submit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (disabled) return
+    if (disabled || submitLock.current) return
+
     setLocalError(null)
-    const prepared = coreValues(values, type, canEditSensitive)
+    const name = normalizeName(displayName)
+    const notes = normalizeDescription(description)
+
+    if (!name) {
+      setLocalError('errors.invalidFields')
+      return
+    }
+
     let request: SubmitRequest
 
-    if (!party) {
-      request = {
-        code: code.trim().toUpperCase(),
-        type,
-        ...prepared
-      }
-      if (!isCreatePartyRequest(request)) {
+    if (party === null) {
+      const normalizedPhone = phone.trim()
+        ? normalizePartyRegistrationPhone(phone)
+        : null
+
+      if (roles.length === 0 || (phone.trim() && normalizedPhone === null)) {
         setLocalError('errors.invalidFields')
         return
       }
-    } else {
-      const changes: Record<string, unknown> = {}
-      for (const [key, value] of Object.entries(prepared)) {
-        if (value !== party[key as keyof PartyRecord]) changes[key] = value
+
+      const proposed = {
+        type,
+        displayName: name,
+        roleTypes: roles,
+        ...(normalizedPhone !== null ? { phone: normalizedPhone } : {}),
+        ...(notes !== null ? { description: notes } : {})
       }
+
+      if (!isCreatePartyRequest(proposed)) {
+        setLocalError('errors.invalidFields')
+        return
+      }
+      request = proposed
+    } else {
+      const changes: Partial<PartyCoreFields> = {
+        ...(nameDirty.current && name !== party.displayName
+          ? { displayName: name }
+          : {}),
+        ...(descriptionDirty.current && notes !== party.description
+          ? { description: notes }
+          : {})
+      }
+
       if (Object.keys(changes).length === 0) {
         setLocalError('messages.noChanges')
         return
       }
-      request = {
+
+      const proposed = {
         partyId: party.id,
         version: party.version,
-        changes: changes as Partial<PartyCoreFields>
+        changes
       }
-      if (!isUpdatePartyRequest(request)) {
+
+      if (!isUpdatePartyRequest(proposed)) {
         setLocalError('errors.invalidFields')
         return
       }
+      request = proposed
     }
 
+    submitLock.current = true
     setSubmitting(true)
     try {
       await onSave(request)
     } catch {
-      setLocalError(null)
+      return
     } finally {
+      submitLock.current = false
       setSubmitting(false)
     }
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
+    <form onSubmit={(event) => void submit(event)} className="space-y-5" aria-busy={disabled}>
+      <fieldset disabled={disabled} className="space-y-5 disabled:opacity-70">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block min-w-0">
+            <span className={labelClass}>{t('fields.code')}</span>
+            <div className="relative">
+              <input
+                type="text"
+                dir="ltr"
+                readOnly
+                value={party?.code ?? preview ?? ''}
+                placeholder="PTY-000000"
+                className={`${inputClass} pe-10`}
+              />
+              <Lock size={16} className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-content-muted" aria-hidden="true" />
+            </div>
+          </label>
+
+          <div className="min-w-0">
+            <span className={labelClass}>{t('fields.type')}</span>
+            {party ? (
+              <div className="flex min-h-11 items-center rounded-xl border border-line bg-surface-secondary px-3 text-sm text-content">
+                {t(`types.${party.type}`)}
+              </div>
+            ) : (
+              <div role="group" aria-label={t('fields.type')} className="grid grid-cols-2 gap-2">
+                {([
+                  { id: 'PERSON', icon: UserRound },
+                  { id: 'ORGANIZATION', icon: Building2 }
+                ] as const).map(({ id, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={type === id}
+                    onClick={() => { setType(id); setLocalError(null) }}
+                    className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border px-2 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${type === id ? 'border-brand bg-brand-soft text-brand' : 'border-line text-content-secondary hover:bg-surface-secondary'}`}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    {t(`types.${id}`)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {previewError && !party && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-danger">
+            <span>{t(previewError)}</span>
+            <button type="button" onClick={() => setPreviewRevision((value) => value + 1)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 py-2 hover:bg-surface-secondary">
+              <RefreshCw size={14} aria-hidden="true" />
+              {t('actions.refresh')}
+            </button>
+          </div>
+        )}
+
         <label className="block">
-          <span className="mb-2 block text-xs font-semibold text-content-secondary">{t('fields.code')}</span>
+          <span className={labelClass}>
+            {t('fields.displayName')} <span className="text-danger">*</span>
+          </span>
           <input
-            className={inputClass}
-            required
             type="text"
-            dir="ltr"
-            pattern="[A-Za-z][A-Za-z0-9_-]{1,39}"
-            maxLength={40}
-            value={code}
-            disabled={disabled || party !== null}
-            onChange={(event) => setCode(event.target.value.toUpperCase())}
+            required
+            maxLength={PARTY_TEXT_LIMITS.displayName}
+            value={displayName}
+            placeholder={namePlaceholder}
+            className={inputClass}
+            onChange={(event) => {
+              nameDirty.current = true
+              setDisplayName(event.target.value)
+              setLocalError(null)
+            }}
           />
         </label>
-        <label className="block">
-          <span className="mb-2 block text-xs font-semibold text-content-secondary">{t('fields.type')}</span>
-          <select
-            className={inputClass}
-            value={type}
-            disabled={disabled || party !== null}
-            onChange={(event) => setType(event.target.value as PartyType)}
-          >
-            <option value="PERSON">{t('types.PERSON')}</option>
-            <option value="ORGANIZATION">{t('types.ORGANIZATION')}</option>
-          </select>
-        </label>
-        {field('displayName')}
-        {field('shortName')}
-        {field('legalName')}
-        {type === 'PERSON' ? (
+
+        {!party ? (
           <>
-            {field('firstName')}
-            {field('middleName')}
-            {field('lastName')}
-            {field('preferredName')}
+            <fieldset>
+              <legend className={labelClass}>
+                {t('roles.fields.roleType')} <span className="text-danger">*</span>
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {PARTY_ROLE_TYPES.map((role) => {
+                  const checked = roles.includes(role)
+                  return (
+                    <label key={role} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 text-sm font-medium ${checked ? 'border-brand bg-brand-soft text-brand' : 'border-line text-content hover:bg-surface-secondary'}`}>
+                      <input type="checkbox" checked={checked} onChange={() => toggleRole(role)} className="size-4 accent-current" />
+                      {t(`roles.types.${role}`)}
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+
+            <label className="block">
+              <span className={labelClass}>{t('contacts.types.MOBILE')} ({optional})</span>
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                dir="ltr"
+                maxLength={40}
+                value={phone}
+                placeholder="07X XXX XXXX"
+                className={inputClass}
+                onChange={(event) => { setPhone(event.target.value); setLocalError(null) }}
+              />
+            </label>
           </>
         ) : (
-          <>
-            {field('tradingName')}
-            {field('organizationType')}
-          </>
-        )}
-        {field('countryCode')}
-        {field('preferredLocale')}
-        {field('preferredCurrencyCode')}
-        {field('description', { multiline: true })}
-      </div>
-
-      {canEditSensitive && (
-        <fieldset className="rounded-xl border border-line p-4 sm:p-5">
-          <legend className="px-2 text-sm font-semibold text-content">{t('sections.sensitive')}</legend>
-          <p className="mb-4 text-xs leading-6 text-content-secondary">{t('messages.sensitiveGuidance')}</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {type === 'ORGANIZATION' && field('organizationRegistrationNumber')}
-            {field('taxIdentificationNumber')}
-            {field('externalReference')}
-            <label className="block">
-              <span className="mb-2 block text-xs font-semibold text-content-secondary">{t('fields.privacyLevel')}</span>
-              <select
-                className={inputClass}
-                disabled={disabled}
-                value={values.privacyLevel}
-                onChange={(event) => setField('privacyLevel', event.target.value as PartyPrivacyLevel)}
-              >
-                {PARTY_PRIVACY_LEVELS.map((privacy) => (
-                  <option key={privacy} value={privacy}>{t(`privacy.${privacy}`)}</option>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-line p-3">
+              <span className={labelClass}>{t('roles.fields.roleType')}</span>
+              <div className="flex flex-wrap gap-2">
+                {(party.activeRoles ?? []).map((role) => (
+                  <span key={role} className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-medium text-brand">
+                    {t(`roles.types.${role}`)}
+                  </span>
                 ))}
-              </select>
-            </label>
-            <label className="flex min-h-11 items-center gap-3 sm:col-span-2">
-              <input
-                type="checkbox"
-                className="size-4 accent-brand"
-                checked={values.isSensitive}
-                disabled={disabled}
-                onChange={(event) => setField('isSensitive', event.target.checked)}
-              />
-              <span className="text-sm text-content">{t('fields.isSensitive')}</span>
-            </label>
-            {field('internalNotes', { multiline: true })}
+                {(party.activeRoles?.length ?? 0) === 0 && <span className="text-sm text-content-secondary">—</span>}
+              </div>
+            </div>
+            <div className="rounded-xl border border-line p-3">
+              <span className={labelClass}>{t('contacts.types.MOBILE')}</span>
+              <bdi className="text-sm text-content">{party.primaryPhone ?? '—'}</bdi>
+            </div>
           </div>
-        </fieldset>
+        )}
+
+        <label className="block">
+          <span className={labelClass}>{t('fields.description')} ({optional})</span>
+          <textarea
+            rows={3}
+            maxLength={PARTY_TEXT_LIMITS.description}
+            value={description}
+            placeholder={t('fields.description')}
+            className={`${inputClass} py-3`}
+            onChange={(event) => {
+              descriptionDirty.current = true
+              setDescription(event.target.value)
+              setLocalError(null)
+            }}
+          />
+        </label>
+      </fieldset>
+
+      {localError && (
+        <p role="alert" className="rounded-xl border border-line px-4 py-3 text-sm text-danger">{t(localError)}</p>
       )}
 
-      {localError && <p role="alert" className="text-sm text-danger">{t(localError)}</p>}
-      <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={onCancel} disabled={disabled}
-          className="min-h-11 rounded-xl border border-line px-5 text-sm font-semibold text-content disabled:opacity-60">
-          {t('actions.cancel')}
+      <div className="flex flex-wrap gap-3 border-t border-line pt-4">
+        <button type="submit" disabled={disabled || (!party && roles.length === 0)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+          <Save size={17} aria-hidden="true" />
+          {t(disabled ? 'actions.saving' : 'actions.save')}
         </button>
-        <button type="submit" disabled={disabled}
-          className="min-h-11 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-60">
-          {disabled ? t('actions.saving') : t('actions.save')}
+        <button type="button" disabled={disabled} onClick={onCancel} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-5 text-sm font-medium text-content hover:bg-surface-secondary disabled:opacity-50">
+          <X size={17} aria-hidden="true" />
+          {t('actions.cancel')}
         </button>
       </div>
     </form>

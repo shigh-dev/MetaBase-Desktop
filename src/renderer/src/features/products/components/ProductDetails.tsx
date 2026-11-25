@@ -1,17 +1,15 @@
 // src/renderer/src/features/products/components/ProductDetails.tsx
 
-import {
-  Barcode,
-  Boxes,
-  CalendarDays,
-  Factory,
-  Layers,
-  Package,
-  Ruler,
-  Tags
-} from 'lucide-react'
-
 import type { ReactNode } from 'react'
+
+import {
+  Check,
+  X,
+  Package,
+  ShoppingCart,
+  Truck,
+  RotateCcw
+} from 'lucide-react'
 
 import { useTranslation } from 'react-i18next'
 
@@ -19,43 +17,14 @@ import type {
   ProductRecord
 } from '../../../../../shared/contracts/products'
 
+import { productUnitLabel } from '../product-presentation'
+
 export interface ProductDetailsProps {
   product: ProductRecord
   className?: string
 }
 
-const sectionClass =
-  'rounded-2xl border border-line bg-surface p-5 sm:p-6'
-
-function formatDate(
-  value: string | null,
-  language: string
-): string {
-  if (!value) return '—'
-
-  const date = new Date(value)
-
-  if (!Number.isFinite(date.getTime())) {
-    return '—'
-  }
-
-  const locale = language.startsWith('ps')
-    ? 'ps-AF'
-    : language.startsWith('en')
-      ? 'en-US'
-      : 'fa-AF'
-
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short'
-    }).format(date)
-  } catch {
-    return date.toISOString()
-  }
-}
-
-function DetailField({
+function Field({
   label,
   children
 }: {
@@ -63,12 +32,12 @@ function DetailField({
   children: ReactNode
 }): React.JSX.Element {
   return (
-    <div className="min-w-0 space-y-1">
-      <dt className="text-xs font-medium text-content-secondary">
+    <div className="min-w-0">
+      <dt className="mb-1.5 text-xs text-content-secondary">
         {label}
       </dt>
 
-      <dd className="break-words text-sm font-semibold text-content">
+      <dd className="break-words text-sm font-medium text-content">
         {children ?? '—'}
       </dd>
     </div>
@@ -81,286 +50,176 @@ export default function ProductDetails({
 }: ProductDetailsProps): React.JSX.Element {
   const { t, i18n } = useTranslation('products')
 
-  const flags = [
-    'hasVariants',
-    'isSellable',
-    'isPurchasable',
-    'isReturnable',
-    'trackInventory',
-    'trackLots',
-    'trackSerialNumbers',
-    'requiresExpiryDate',
-    'allowFractionalQuantity',
-    'isFeatured'
+  const capabilities = [
+    { key: 'isSellable', icon: ShoppingCart },
+    { key: 'isPurchasable', icon: Truck },
+    { key: 'trackInventory', icon: Package },
+    { key: 'isReturnable', icon: RotateCcw }
   ] as const
 
-  const statistics = [
-    {
-      label: t('sections.variants'),
-      value: product.variantCount,
-      icon: Layers
-    },
-    {
-      label: t('sections.barcodes'),
-      value: product.barcodeCount,
-      icon: Barcode
-    },
-    {
-      label: t('sections.media'),
-      value: product.mediaCount,
-      icon: Boxes
-    }
-  ]
+  const tracking = [
+    'trackLots',
+    'trackSerialNumbers',
+    'requiresExpiryDate'
+  ] as const
+
+  const additional = Boolean(
+    product.internalNotes ||
+    product.manufacturerName ||
+    product.manufacturerProductCode ||
+    product.countryOfOriginCode ||
+    product.shortName ||
+    tracking.some((key) => product[key])
+  )
 
   return (
-    <div className={`space-y-5 ${className}`}>
-      <section className={sectionClass}>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-4">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-              <Package
-                size={24}
-                aria-hidden="true"
-              />
-            </div>
+    <div className={`space-y-4 ${className}`}>
+      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <h2 className="mb-5 text-base font-semibold text-content">
+          {t('productInformation')}
+        </h2>
 
-            <div className="min-w-0">
-              <h2 className="break-words text-xl font-bold text-content">
-                {product.name}
-              </h2>
+        <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+          <Field label={t('fields.name')}>
+            {product.name}
+          </Field>
 
-              <code
-                dir="ltr"
-                className="mt-2 block text-start text-sm text-content-secondary"
-              >
-                {product.code}
-              </code>
+          <Field label={t('fields.code')}>
+            <bdi>{product.code}</bdi>
+          </Field>
 
-              {product.shortName && (
-                <p className="mt-2 text-sm text-content-secondary">
-                  {product.shortName}
-                </p>
-              )}
-            </div>
-          </div>
+          <Field label={t('fields.baseUnit')}>
+            {productUnitLabel(product, i18n.language)}
+          </Field>
 
-          <span className="rounded-xl border border-line bg-surface-secondary px-3 py-2 text-xs font-semibold text-content">
-            {t(`statuses.${product.status}`)}
-          </span>
-        </div>
+          <Field label={t('fields.category')}>
+            {product.category?.name}
+          </Field>
+
+          <Field label={t('fields.brand')}>
+            {product.brand?.name}
+          </Field>
+
+          <Field label={t('fields.kind')}>
+            {t(`kinds.${product.kind}`)}
+          </Field>
+
+          {product.modelName && (
+            <Field label={t('fields.modelName')}>
+              {product.modelName}
+            </Field>
+          )}
+
+          {product.hasVariants && (
+            <Field label={t('sections.variants')}>
+              {product.variantCount}
+            </Field>
+          )}
+        </dl>
 
         {product.description && (
-          <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-content-secondary">
-            {product.description}
-          </p>
-        )}
+          <div className="mt-5 border-t border-line pt-4">
+            <h3 className="mb-2 text-xs font-semibold text-content-secondary">
+              {t('fields.description')}
+            </h3>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          {statistics.map((item) => {
-            const Icon = item.icon
-
-            return (
-              <div
-                key={item.label}
-                className="flex items-center gap-3 rounded-xl border border-line bg-surface-secondary p-4"
-              >
-                <Icon
-                  size={20}
-                  className="text-content-secondary"
-                  aria-hidden="true"
-                />
-
-                <div>
-                  <p className="text-xs text-content-secondary">
-                    {item.label}
-                  </p>
-
-                  <p className="mt-1 text-lg font-bold tabular-nums text-content">
-                    {item.value}
-                  </p>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </section>
-
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section className={sectionClass}>
-          <h3 className="mb-5 flex items-center gap-2 text-base font-bold text-content">
-            <Tags size={19} aria-hidden="true" />
-            {t('foundations')}
-          </h3>
-
-          <dl className="grid gap-5 sm:grid-cols-2">
-            <DetailField label={t('fields.kind')}>
-              {t(`kinds.${product.kind}`)}
-            </DetailField>
-
-            <DetailField label={t('fields.status')}>
-              {t(`statuses.${product.status}`)}
-            </DetailField>
-
-            <DetailField label={t('fields.category')}>
-              {product.category?.name ?? '—'}
-            </DetailField>
-
-            <DetailField label={t('fields.brand')}>
-              {product.brand?.name ?? '—'}
-            </DetailField>
-
-            <DetailField label={t('fields.baseUnit')}>
-              {product.baseUnit
-                ? `${product.baseUnit.name}${
-                    product.baseUnit.symbol
-                      ? ` (${product.baseUnit.symbol})`
-                      : ''
-                  }`
-                : '—'}
-            </DetailField>
-
-            <DetailField label={t('fields.defaultLocale')}>
-              {product.defaultLocale}
-            </DetailField>
-          </dl>
-        </section>
-
-        <section className={sectionClass}>
-          <h3 className="mb-5 flex items-center gap-2 text-base font-bold text-content">
-            <Factory size={19} aria-hidden="true" />
-            {t('fields.manufacturerName')}
-          </h3>
-
-          <dl className="grid gap-5 sm:grid-cols-2">
-            <DetailField label={t('fields.manufacturerName')}>
-              {product.manufacturerName ?? '—'}
-            </DetailField>
-
-            <DetailField label={t('fields.manufacturerProductCode')}>
-              {product.manufacturerProductCode ?? '—'}
-            </DetailField>
-
-            <DetailField label={t('fields.modelName')}>
-              {product.modelName ?? '—'}
-            </DetailField>
-
-            <DetailField label={t('fields.countryOfOriginCode')}>
-              {product.countryOfOriginCode ?? '—'}
-            </DetailField>
-          </dl>
-        </section>
-      </div>
-
-      <section className={sectionClass}>
-        <h3 className="mb-5 flex items-center gap-2 text-base font-bold text-content">
-          <Ruler size={19} aria-hidden="true" />
-          {t('productInformation')}
-        </h3>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {flags.map((flag) => (
-            <div
-              key={flag}
-              className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-line px-4 py-3"
-            >
-              <span className="text-xs font-medium text-content-secondary">
-                {t(`fields.${flag}`)}
-              </span>
-
-              <span
-                className={`text-sm font-bold ${
-                  product[flag]
-                    ? 'text-brand'
-                    : 'text-content-muted'
-                }`}
-              >
-                {product[flag] ? '✓' : '—'}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {(product.tags.length > 0 ||
-        product.searchKeywords ||
-        product.internalNotes) && (
-        <section className={sectionClass}>
-          <h3 className="mb-5 text-base font-bold text-content">
-            {t('fields.tags')}
-          </h3>
-
-          {product.tags.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {product.tags.map((tag, index) => (
-                <span
-                  key={`${tag}:${index}`}
-                  className="rounded-lg border border-line bg-surface-secondary px-3 py-1.5 text-xs text-content"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {product.searchKeywords && (
-            <p className="mt-4 text-sm leading-7 text-content-secondary">
-              <strong>{t('fields.searchKeywords')}: </strong>
-              {product.searchKeywords}
+            <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content">
+              {product.description}
             </p>
-          )}
+          </div>
+        )}
+      </section>
+
+      <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {capabilities.map(({ key, icon: Icon }) => (
+          <div
+            key={key}
+            className="flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3"
+          >
+            <Icon
+              size={18}
+              className="shrink-0 text-content-secondary"
+              aria-hidden="true"
+            />
+
+            <span className="flex-1 text-xs font-medium text-content">
+              {t(`fields.${key}`)}
+            </span>
+
+            <span
+              aria-label={`${t(`fields.${key}`)}: ${product[key] ? '✓' : '✕'}`}
+              className={
+                product[key]
+                  ? 'text-emerald-600 dark:text-emerald-300'
+                  : 'text-content-muted'
+              }
+            >
+              {product[key] ? (
+                <Check size={17} aria-hidden="true" />
+              ) : (
+                <X size={17} aria-hidden="true" />
+              )}
+            </span>
+          </div>
+        ))}
+      </section>
+
+      {additional && (
+        <details className="rounded-xl border border-line bg-surface p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-content">
+            {t('simpleForm.advanced')}
+          </summary>
+
+          <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+            {product.shortName && (
+              <Field label={t('fields.shortName')}>
+                {product.shortName}
+              </Field>
+            )}
+
+            {product.manufacturerName && (
+              <Field label={t('fields.manufacturerName')}>
+                {product.manufacturerName}
+              </Field>
+            )}
+
+            {product.manufacturerProductCode && (
+              <Field label={t('fields.manufacturerProductCode')}>
+                {product.manufacturerProductCode}
+              </Field>
+            )}
+
+            {product.countryOfOriginCode && (
+              <Field label={t('fields.countryOfOriginCode')}>
+                {product.countryOfOriginCode}
+              </Field>
+            )}
+
+            {tracking
+              .filter((key) => product[key])
+              .map((key) => (
+                <Field
+                  key={key}
+                  label={t(`fields.${key}`)}
+                >
+                  ✓
+                </Field>
+              ))}
+          </dl>
 
           {product.internalNotes && (
-            <div className="mt-4 rounded-xl bg-surface-secondary p-4">
-              <p className="mb-2 text-xs font-semibold text-content-secondary">
+            <div className="mt-4 border-t border-line pt-4">
+              <h3 className="mb-2 text-xs font-semibold text-content-secondary">
                 {t('fields.internalNotes')}
-              </p>
+              </h3>
 
-              <p className="whitespace-pre-wrap text-sm leading-7 text-content">
+              <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content">
                 {product.internalNotes}
               </p>
             </div>
           )}
-        </section>
+        </details>
       )}
-
-      <section className={sectionClass}>
-        <h3 className="mb-5 flex items-center gap-2 text-base font-bold text-content">
-          <CalendarDays size={19} aria-hidden="true" />
-          {t('sections.history')}
-        </h3>
-
-        <dl className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          <DetailField label={t('fields.createdAt')}>
-            {formatDate(product.createdAt, i18n.language)}
-          </DetailField>
-
-          <DetailField label={t('fields.updatedAt')}>
-            {formatDate(product.updatedAt, i18n.language)}
-          </DetailField>
-
-          <DetailField label={t('fields.version')}>
-            {product.version}
-          </DetailField>
-
-          <DetailField label={t('statuses.ACTIVE')}>
-            {formatDate(product.activatedAt, i18n.language)}
-          </DetailField>
-
-          <DetailField label={t('statuses.SUSPENDED')}>
-            {formatDate(product.suspendedAt, i18n.language)}
-          </DetailField>
-
-          <DetailField label={t('statuses.DISCONTINUED')}>
-            {formatDate(product.discontinuedAt, i18n.language)}
-          </DetailField>
-
-          {product.archivedAt && (
-            <DetailField label={t('statuses.ARCHIVED')}>
-              {formatDate(product.archivedAt, i18n.language)}
-            </DetailField>
-          )}
-        </dl>
-      </section>
     </div>
   )
 }

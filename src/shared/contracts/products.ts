@@ -1,9 +1,13 @@
 // src/shared/contracts/products.ts
 
+import { findPresetUnit } from './product-presets'
+import type { PresetUnitCode } from './product-presets'
+
 export const PRODUCT_METHODS = {
   LIST: 'products.list',
   GET: 'products.get',
   CREATE: 'products.create',
+  NEXT_CODE: 'products.next-code',
   UPDATE: 'products.update',
   CHANGE_STATUS: 'products.status',
 
@@ -56,10 +60,7 @@ export type ProductStatus =
   | 'DISCONTINUED'
   | 'ARCHIVED'
 
-export type ProductLocale =
-  | 'fa-AF'
-  | 'ps-AF'
-  | 'en-US'
+export type ProductLocale = 'fa-AF' | 'ps-AF' | 'en-US'
 
 export interface ProductIdRequest {
   productId: string
@@ -81,8 +82,7 @@ export interface ProductReference {
   name: string
 }
 
-export interface ProductUnitReference
-  extends ProductReference {
+export interface ProductUnitReference extends ProductReference {
   symbol: string | null
   ownerKey: string
   allowsFractionalQuantity: boolean
@@ -125,11 +125,14 @@ export interface ProductValues {
   sortOrder: number
 }
 
-export interface CreateProductRequest
-  extends ProductValues {}
+export interface CreateProductRequest extends Omit<
+  ProductValues,
+  'code' | 'baseUnitId' | 'allowFractionalQuantity'
+> {
+  presetUnitCode: PresetUnitCode
+}
 
-export interface UpdateProductRequest
-  extends ProductValues {
+export interface UpdateProductRequest extends ProductValues {
   productId: string
   version: number
 }
@@ -315,19 +318,34 @@ export function isProductNullableText(
   value: unknown,
   max: number
 ): value is string | null {
+  return value === null || isProductText(value, 1, max)
+}
+
+export function isProductMultilineText(
+  value: unknown,
+  max: number
+): value is string | null {
   return (
     value === null ||
-    isProductText(value, 1, max)
+    (
+      typeof value === 'string' &&
+      value.length <= max &&
+      value.trim().length > 0 &&
+      !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)
+    )
   )
+}
+
+export function isProductCodePreviewRequest(
+  value: unknown
+): value is null {
+  return value === null
 }
 
 export function isProductNullableId(
   value: unknown
 ): value is string | null {
-  return (
-    value === null ||
-    isProductId(value)
-  )
+  return value === null || isProductId(value)
 }
 
 export function isProductCode(
@@ -342,17 +360,13 @@ export function isProductCode(
 export function isProductKind(
   value: unknown
 ): value is ProductKind {
-  return PRODUCT_KINDS.includes(
-    value as ProductKind
-  )
+  return PRODUCT_KINDS.includes(value as ProductKind)
 }
 
 export function isProductStatus(
   value: unknown
 ): value is ProductStatus {
-  return PRODUCT_STATUSES.includes(
-    value as ProductStatus
-  )
+  return PRODUCT_STATUSES.includes(value as ProductStatus)
 }
 
 export function normalizeProductName(
@@ -389,13 +403,7 @@ export function isProductListRequest(
     !hasProductKeys(
       value,
       ['page', 'pageSize'],
-      [
-        'search',
-        'status',
-        'kind',
-        'categoryId',
-        'brandId'
-      ]
+      ['search', 'status', 'kind', 'categoryId', 'brandId']
     )
   ) {
     return false
@@ -487,23 +495,15 @@ export function isProductValues(
     !isProductNullableId(value.brandId) ||
     !isProductNullableId(value.baseUnitId) ||
     !isProductNullableText(value.shortName, 120) ||
-    !isProductNullableText(value.description, 4000) ||
-    !isProductNullableText(value.internalNotes, 4000) ||
+    !isProductMultilineText(value.description, 4000) ||
+    !isProductMultilineText(value.internalNotes, 4000) ||
     !isProductNullableText(value.manufacturerName, 160) ||
-    !isProductNullableText(
-      value.manufacturerProductCode,
-      120
-    ) ||
+    !isProductNullableText(value.manufacturerProductCode, 120) ||
     !isProductNullableText(value.modelName, 160) ||
-    !isProductNullableText(
-      value.countryOfOriginCode,
-      2
-    ) ||
+    !isProductNullableText(value.countryOfOriginCode, 2) ||
     !isProductNullableText(value.searchKeywords, 1000) ||
     !isProductInteger(value.sortOrder, -100_000, 100_000) ||
-    !PRODUCT_LOCALES.includes(
-      value.defaultLocale as ProductLocale
-    ) ||
+    !PRODUCT_LOCALES.includes(value.defaultLocale as ProductLocale) ||
     booleans.some((key) => typeof value[key] !== 'boolean')
   ) {
     return false
@@ -511,9 +511,7 @@ export function isProductValues(
 
   if (
     value.countryOfOriginCode !== null &&
-    !/^[A-Z]{2}$/.test(
-      value.countryOfOriginCode as string
-    )
+    !/^[A-Z]{2}$/.test(value.countryOfOriginCode as string)
   ) {
     return false
   }
@@ -522,8 +520,7 @@ export function isProductValues(
     !Array.isArray(value.tags) ||
     value.tags.length > 20 ||
     value.tags.some(
-      (tag: unknown) =>
-        !isProductText(tag, 1, 40)
+      (tag: unknown) => !isProductText(tag, 1, 40)
     ) ||
     new Set(
       (value.tags as string[]).map(normalizeProductName)
@@ -575,11 +572,29 @@ export function isProductValues(
 export function isCreateProductRequest(
   value: unknown
 ): value is CreateProductRequest {
-  return (
-    isProductObject(value) &&
-    hasProductKeys(value, PRODUCT_VALUE_KEYS) &&
-    isProductValues(value)
+  if (!isProductObject(value)) return false
+
+  const keys = PRODUCT_VALUE_KEYS.filter(
+    (key) =>
+      key !== 'code' &&
+      key !== 'baseUnitId' &&
+      key !== 'allowFractionalQuantity'
   )
+
+  if (!hasProductKeys(value, [...keys, 'presetUnitCode'])) {
+    return false
+  }
+
+  const preset = findPresetUnit(value.presetUnitCode)
+
+  if (!preset) return false
+
+  return isProductValues({
+    ...value,
+    code: 'PRD-000001',
+    baseUnitId: '00000000-0000-4000-8000-000000000001',
+    allowFractionalQuantity: preset.fractional
+  })
 }
 
 export function isUpdateProductRequest(
@@ -587,10 +602,7 @@ export function isUpdateProductRequest(
 ): value is UpdateProductRequest {
   return (
     isProductObject(value) &&
-    hasProductKeys(
-      value,
-      ['productId', 'version', ...PRODUCT_VALUE_KEYS]
-    ) &&
+    hasProductKeys(value, ['productId', 'version', ...PRODUCT_VALUE_KEYS]) &&
     isProductId(value.productId) &&
     isProductVersion(value.version) &&
     isProductValues(value)
@@ -602,10 +614,7 @@ export function isChangeProductStatusRequest(
 ): value is ChangeProductStatusRequest {
   return (
     isProductObject(value) &&
-    hasProductKeys(
-      value,
-      ['productId', 'version', 'status']
-    ) &&
+    hasProductKeys(value, ['productId', 'version', 'status']) &&
     isProductId(value.productId) &&
     isProductVersion(value.version) &&
     isProductStatus(value.status)

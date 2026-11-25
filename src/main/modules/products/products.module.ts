@@ -3,6 +3,7 @@
 import {
   PRODUCT_METHODS,
   isProductListRequest,
+  isProductCodePreviewRequest,
   isProductIdRequest,
   isCreateProductRequest,
   isUpdateProductRequest,
@@ -39,62 +40,25 @@ import {
   isProductMediaReadRequest
 } from '../../../shared/contracts/product-details'
 
-import {
-  defineRpcOperation
-} from '../../platform/ipc/rpc-router'
+import { defineRpcOperation } from '../../platform/ipc/rpc-router'
+import { defineBackendModule } from '../../platform/modules/registry'
 
-import {
-  defineBackendModule
-} from '../../platform/modules/registry'
+import { PRODUCT_PERMISSIONS } from './products.permissions'
 
-import {
-  PRODUCT_PERMISSIONS
-} from './products.permissions'
-
-import {
-  productsService
-} from './products.service'
-
-import {
-  productsLifecycleService
-} from './products.lifecycle.service'
-
-import {
-  productsVariantsService
-} from './products.variants.service'
-
-import {
-  productsBarcodesService
-} from './products.barcodes.service'
-
-import {
-  productsAttributesService
-} from './products.attributes.service'
-
-import {
-  productsAttributeValuesService
-} from './products.attribute-values.service'
-
-import {
-  productsUnitsService
-} from './products.units.service'
-
-import {
-  productsConversionsService
-} from './products.conversions.service'
-
-import {
-  productsMediaService
-} from './products.media.service'
+import { productsService } from './products.service'
+import { productsLifecycleService } from './products.lifecycle.service'
+import { productsVariantsService } from './products.variants.service'
+import { productsBarcodesService } from './products.barcodes.service'
+import { productsAttributesService } from './products.attributes.service'
+import { productsAttributeValuesService } from './products.attribute-values.service'
+import { productsUnitsService } from './products.units.service'
+import { productsConversionsService } from './products.conversions.service'
+import { productsMediaService } from './products.media.service'
 
 export default defineBackendModule({
   id: 'products',
 
   operations: [
-    // --------------------------------------------------
-    // Products
-    // --------------------------------------------------
-
     defineRpcOperation({
       method: PRODUCT_METHODS.LIST,
       access: 'session',
@@ -111,6 +75,15 @@ export default defineBackendModule({
       validate: isProductIdRequest,
       handle: (context, payload) =>
         productsService.get(context, payload)
+    }),
+
+    defineRpcOperation({
+      method: PRODUCT_METHODS.NEXT_CODE,
+      access: 'session',
+      policy: PRODUCT_PERMISSIONS.MANAGE,
+      validate: isProductCodePreviewRequest,
+      handle: (context) =>
+        productsService.nextCode(context)
     }),
 
     defineRpcOperation({
@@ -137,15 +110,8 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.MANAGE,
       validate: isChangeProductStatusRequest,
       handle: (context, payload) =>
-        productsLifecycleService.changeStatus(
-          context,
-          payload
-        )
+        productsLifecycleService.changeStatus(context, payload)
     }),
-
-    // --------------------------------------------------
-    // Product Variants
-    // --------------------------------------------------
 
     defineRpcOperation({
       method: PRODUCT_METHODS.VARIANTS_LIST,
@@ -162,10 +128,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.VARIANTS_MANAGE,
       validate: isCreateProductVariantRequest,
       handle: (context, payload) =>
-        productsVariantsService.create(
-          context,
-          payload
-        )
+        productsVariantsService.create(context, payload)
     }),
 
     defineRpcOperation({
@@ -174,10 +137,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.VARIANTS_MANAGE,
       validate: isUpdateProductVariantRequest,
       handle: (context, payload) =>
-        productsVariantsService.update(
-          context,
-          payload
-        )
+        productsVariantsService.update(context, payload)
     }),
 
     defineRpcOperation({
@@ -186,15 +146,8 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.VARIANTS_MANAGE,
       validate: isChangeProductVariantStatusRequest,
       handle: (context, payload) =>
-        productsVariantsService.changeStatus(
-          context,
-          payload
-        )
+        productsVariantsService.changeStatus(context, payload)
     }),
-
-    // --------------------------------------------------
-    // Product Barcodes
-    // --------------------------------------------------
 
     defineRpcOperation({
       method: PRODUCT_METHODS.BARCODES_LIST,
@@ -202,10 +155,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.VIEW,
       validate: isProductChildListRequest,
       handle: (context, payload) =>
-        productsBarcodesService.list(
-          context,
-          payload
-        )
+        productsBarcodesService.list(context, payload)
     }),
 
     defineRpcOperation({
@@ -214,10 +164,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.BARCODES_MANAGE,
       validate: isCreateProductBarcodeRequest,
       handle: (context, payload) =>
-        productsBarcodesService.create(
-          context,
-          payload
-        )
+        productsBarcodesService.create(context, payload)
     }),
 
     defineRpcOperation({
@@ -226,10 +173,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.BARCODES_MANAGE,
       validate: isUpdateProductBarcodeRequest,
       handle: (context, payload) =>
-        productsBarcodesService.update(
-          context,
-          payload
-        )
+        productsBarcodesService.update(context, payload)
     }),
 
     defineRpcOperation({
@@ -238,15 +182,8 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.BARCODES_MANAGE,
       validate: isChangeProductBarcodeStatusRequest,
       handle: (context, payload) =>
-        productsBarcodesService.changeStatus(
-          context,
-          payload
-        )
+        productsBarcodesService.changeStatus(context, payload)
     }),
-
-    // --------------------------------------------------
-    // Attribute Definitions
-    // --------------------------------------------------
 
     defineRpcOperation({
       method: PRODUCT_METHODS.ATTRIBUTES_LIST,
@@ -254,10 +191,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.VIEW,
       validate: isProductAttributeListRequest,
       handle: (context, payload) =>
-        productsAttributesService.list(
-          context,
-          payload
-        )
+        productsAttributesService.list(context, payload)
     }),
 
     defineRpcOperation({
@@ -266,10 +200,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.ATTRIBUTES_MANAGE,
       validate: isCreateProductAttributeRequest,
       handle: (context, payload) =>
-        productsAttributesService.create(
-          context,
-          payload
-        )
+        productsAttributesService.create(context, payload)
     }),
 
     defineRpcOperation({
@@ -278,10 +209,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.ATTRIBUTES_MANAGE,
       validate: isUpdateProductAttributeRequest,
       handle: (context, payload) =>
-        productsAttributesService.update(
-          context,
-          payload
-        )
+        productsAttributesService.update(context, payload)
     }),
 
     defineRpcOperation({
@@ -290,15 +218,8 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.ATTRIBUTES_MANAGE,
       validate: isChangeProductAttributeStatusRequest,
       handle: (context, payload) =>
-        productsAttributesService.changeStatus(
-          context,
-          payload
-        )
+        productsAttributesService.changeStatus(context, payload)
     }),
-
-    // --------------------------------------------------
-    // Product Attribute Values
-    // --------------------------------------------------
 
     defineRpcOperation({
       method: PRODUCT_METHODS.ATTRIBUTE_VALUES_LIST,
@@ -306,10 +227,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.VIEW,
       validate: isProductDetailListRequest,
       handle: (context, payload) =>
-        productsAttributeValuesService.list(
-          context,
-          payload
-        )
+        productsAttributeValuesService.list(context, payload)
     }),
 
     defineRpcOperation({
@@ -318,10 +236,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.ATTRIBUTES_MANAGE,
       validate: isSaveProductAttributeValueRequest,
       handle: (context, payload) =>
-        productsAttributeValuesService.save(
-          context,
-          payload
-        )
+        productsAttributeValuesService.save(context, payload)
     }),
 
     defineRpcOperation({
@@ -330,15 +245,8 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.ATTRIBUTES_MANAGE,
       validate: isArchiveProductAttributeValueRequest,
       handle: (context, payload) =>
-        productsAttributeValuesService.archive(
-          context,
-          payload
-        )
+        productsAttributeValuesService.archive(context, payload)
     }),
-
-    // --------------------------------------------------
-    // Product Units
-    // --------------------------------------------------
 
     defineRpcOperation({
       method: PRODUCT_METHODS.UNITS_LIST,
@@ -373,15 +281,8 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.UNITS_MANAGE,
       validate: isChangeProductUnitStatusRequest,
       handle: (context, payload) =>
-        productsUnitsService.changeStatus(
-          context,
-          payload
-        )
+        productsUnitsService.changeStatus(context, payload)
     }),
-
-    // --------------------------------------------------
-    // Product Unit Conversions
-    // --------------------------------------------------
 
     defineRpcOperation({
       method: PRODUCT_METHODS.CONVERSIONS_LIST,
@@ -389,10 +290,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.VIEW,
       validate: isProductDetailListRequest,
       handle: (context, payload) =>
-        productsConversionsService.list(
-          context,
-          payload
-        )
+        productsConversionsService.list(context, payload)
     }),
 
     defineRpcOperation({
@@ -401,10 +299,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.UNITS_MANAGE,
       validate: isCreateProductConversionRequest,
       handle: (context, payload) =>
-        productsConversionsService.create(
-          context,
-          payload
-        )
+        productsConversionsService.create(context, payload)
     }),
 
     defineRpcOperation({
@@ -413,10 +308,7 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.UNITS_MANAGE,
       validate: isUpdateProductConversionRequest,
       handle: (context, payload) =>
-        productsConversionsService.update(
-          context,
-          payload
-        )
+        productsConversionsService.update(context, payload)
     }),
 
     defineRpcOperation({
@@ -425,15 +317,8 @@ export default defineBackendModule({
       policy: PRODUCT_PERMISSIONS.UNITS_MANAGE,
       validate: isChangeProductConversionStatusRequest,
       handle: (context, payload) =>
-        productsConversionsService.changeStatus(
-          context,
-          payload
-        )
+        productsConversionsService.changeStatus(context, payload)
     }),
-
-    // --------------------------------------------------
-    // Product Media
-    // --------------------------------------------------
 
     defineRpcOperation({
       method: PRODUCT_METHODS.MEDIA_LIST,

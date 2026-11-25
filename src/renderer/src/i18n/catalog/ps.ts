@@ -1,6 +1,25 @@
 // src/renderer/src/i18n/catalog/ps.ts
 
 const ps = {
+  automaticCode: 'اتومات کوډ',
+  loadingCode: 'راتلونکی کوډ ترلاسه کېږي...',
+  automaticCodeHint:
+    'وروستی کوډ د خوندي کولو پر مهال ټاکل کېږي.',
+  brandNamePlaceholder: 'لکه سامسونګ',
+  categoryNamePlaceholder: 'لکه برېښنايي وسایل',
+  manufacturerPlaceholder: 'لکه Samsung Electronics',
+  descriptionPlaceholder: 'لکه د دې مورد نور معلومات',
+  iconKeyPlaceholder: 'لکه electronics',
+  sortOrderPlaceholder: 'لکه 10',
+  invalidDescription:
+    'تشریح باید تر ۴۰۰۰ تورو پورې وي او نامعتبر کنټرولي توري ونه لري.',
+  invalidManufacturer:
+    'د تولیدوونکي نوم باید تر ۱۶۰ تورو پورې وي.',
+  invalidSortOrder:
+    'له منفي ۱۰۰۰۰۰ څخه تر ۱۰۰۰۰۰ پورې بشپړه شمېره ولیکئ.',
+  invalidIconKey:
+    'د آیکون کیلي باید تر ۸۰ تورو پورې وي.',
+
   title: 'د توکو مدیریت',
   subtitle: 'د کټګوریو، برانډونو او د اندازه کولو واحدونو مدیریت',
 
