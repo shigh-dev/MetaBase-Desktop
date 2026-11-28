@@ -1,8 +1,11 @@
+// src/main/modules/warehouses/warehouses.policies.ts
 import type { WarehouseStatus, WarehouseType } from '../../../shared/contracts/warehouses'
+
 import type {
   StorageLocationStatus,
   StorageLocationType
 } from '../../../shared/contracts/storage-locations'
+
 import type { StorageBinStatus } from '../../../shared/contracts/storage-bins'
 
 export interface WarehouseScopeKey {
@@ -20,35 +23,45 @@ export interface WarehouseBinScopeKey extends WarehouseChildScopeKey {
 }
 
 export function isWarehouseChildScopeConsistent(
-  warehouse: WarehouseScopeKey & { readonly id: string },
+  warehouse: WarehouseScopeKey & {
+    readonly id: string
+  },
   child: WarehouseChildScopeKey
 ): boolean {
-  return child.tenantId === warehouse.tenantId &&
+  return (
+    child.tenantId === warehouse.tenantId &&
     child.legalEntityId === warehouse.legalEntityId &&
     child.branchId === warehouse.branchId &&
     child.warehouseId === warehouse.id
+  )
 }
 
 export function isWarehouseBinScopeConsistent(
-  location: WarehouseChildScopeKey & { readonly id: string },
+  location: WarehouseChildScopeKey & {
+    readonly id: string
+  },
   bin: WarehouseBinScopeKey
 ): boolean {
-  return bin.tenantId === location.tenantId &&
+  return (
+    bin.tenantId === location.tenantId &&
     bin.legalEntityId === location.legalEntityId &&
     bin.branchId === location.branchId &&
     bin.warehouseId === location.warehouseId &&
     bin.storageLocationId === location.id
+  )
 }
 
 const warehouseTransitions: Readonly<Record<WarehouseStatus, readonly WarehouseStatus[]>> = {
   DRAFT: ['ACTIVE', 'ARCHIVED'],
-  ACTIVE: ['PAUSED', 'CLOSED'],
-  PAUSED: ['ACTIVE', 'CLOSED'],
+  ACTIVE: ['PAUSED', 'CLOSED', 'ARCHIVED'],
+  PAUSED: ['ACTIVE', 'CLOSED', 'ARCHIVED'],
   CLOSED: ['ARCHIVED'],
   ARCHIVED: []
 }
 
-const locationTransitions: Readonly<Record<StorageLocationStatus, readonly StorageLocationStatus[]>> = {
+const locationTransitions: Readonly<
+  Record<StorageLocationStatus, readonly StorageLocationStatus[]>
+> = {
   ACTIVE: ['INACTIVE', 'BLOCKED'],
   INACTIVE: ['ACTIVE', 'BLOCKED', 'ARCHIVED'],
   BLOCKED: ['INACTIVE', 'ACTIVE'],
@@ -63,10 +76,7 @@ const binTransitions: Readonly<Record<StorageBinStatus, readonly StorageBinStatu
   ARCHIVED: []
 }
 
-export function canChangeWarehouseStatus(
-  current: WarehouseStatus,
-  next: WarehouseStatus
-): boolean {
+export function canChangeWarehouseStatus(current: WarehouseStatus, next: WarehouseStatus): boolean {
   return warehouseTransitions[current]?.includes(next) === true
 }
 
@@ -122,8 +132,11 @@ export interface WarehouseConfiguration {
 
 export function isWarehouseConfigurationConsistent(value: WarehouseConfiguration): boolean {
   if (value.requireBinTracking && !value.requireLocationTracking) return false
+
   if (value.type === 'VIRTUAL' && !value.isVirtualWarehouse) return false
+
   if (value.isVirtualWarehouse && value.type !== 'VIRTUAL') return false
+
   return (value.latitudeE7 === null) === (value.longitudeE7 === null)
 }
 
@@ -134,17 +147,21 @@ export interface LocationConfiguration {
 }
 
 export function isStorageLocationConfigurationConsistent(value: LocationConfiguration): boolean {
-  return value.type !== 'QUARANTINE' ||
-    (value.isQuarantineLocation && value.requiresQualityInspection)
+  return (
+    value.type !== 'QUARANTINE' || (value.isQuarantineLocation && value.requiresQualityInspection)
+  )
 }
 
 export interface BinConfiguration {
   readonly minimumTemperatureMilliCelsius: number | null
+
   readonly maximumTemperatureMilliCelsius: number | null
 }
 
 export function isStorageBinConfigurationConsistent(value: BinConfiguration): boolean {
-  return value.minimumTemperatureMilliCelsius === null ||
+  return (
+    value.minimumTemperatureMilliCelsius === null ||
     value.maximumTemperatureMilliCelsius === null ||
     value.minimumTemperatureMilliCelsius <= value.maximumTemperatureMilliCelsius
+  )
 }

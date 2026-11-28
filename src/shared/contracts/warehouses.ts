@@ -1,3 +1,4 @@
+// src/shared/contracts/warehouses.ts
 import {
   WAREHOUSE_FIELD_VALIDATORS,
   hasExactWarehouseKeys,
@@ -15,27 +16,39 @@ import {
   isWarehouseVersion,
   validateWarehouseFields
 } from './warehouse-validation'
+
 import type { WarehouseJsonValue } from './warehouse-validation'
 
 export const WAREHOUSE_METHODS = {
   LIST: 'warehouses.core.list',
   GET: 'warehouses.core.get',
+  PREVIEW: 'warehouses.core.preview',
+  CENTRAL: 'warehouses.core.central',
   CREATE: 'warehouses.core.create',
   UPDATE: 'warehouses.core.update',
   STATUS: 'warehouses.core.status'
 } as const
 
 export const WAREHOUSE_TYPES = [
-  'MAIN', 'RETAIL_BACKROOM', 'DISTRIBUTION', 'WHOLESALE',
-  'TRANSIT', 'RETURNS', 'QUARANTINE', 'VIRTUAL', 'OTHER'
+  'MAIN', 'RETAIL_BACKROOM', 'DISTRIBUTION',
+  'WHOLESALE', 'TRANSIT', 'RETURNS',
+  'QUARANTINE', 'VIRTUAL', 'OTHER'
 ] as const
+
 export type WarehouseType = (typeof WAREHOUSE_TYPES)[number]
 
-export const WAREHOUSE_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'CLOSED', 'ARCHIVED'] as const
+export const WAREHOUSE_STATUSES = [
+  'DRAFT', 'ACTIVE', 'PAUSED', 'CLOSED', 'ARCHIVED'
+] as const
+
 export type WarehouseStatus = (typeof WAREHOUSE_STATUSES)[number]
 
-export const WAREHOUSE_CHANGEABLE_STATUSES = ['ACTIVE', 'PAUSED', 'CLOSED', 'ARCHIVED'] as const
-export type WarehouseChangeableStatus = (typeof WAREHOUSE_CHANGEABLE_STATUSES)[number]
+export const WAREHOUSE_CHANGEABLE_STATUSES = [
+  'ACTIVE', 'PAUSED', 'CLOSED', 'ARCHIVED'
+] as const
+
+export type WarehouseChangeableStatus =
+  (typeof WAREHOUSE_CHANGEABLE_STATUSES)[number]
 
 export interface WarehouseEditableFields {
   readonly name?: string
@@ -68,16 +81,100 @@ export interface WarehouseEditableFields {
   readonly contactPersonName?: string | null
   readonly contactPhone?: string | null
   readonly contactEmail?: string | null
-  readonly operatingHours?: { readonly [key: string]: WarehouseJsonValue } | null
-  readonly operationalSettings?: { readonly [key: string]: WarehouseJsonValue } | null
+  readonly operatingHours?: {
+    readonly [key: string]: WarehouseJsonValue
+  } | null
+  readonly operationalSettings?: {
+    readonly [key: string]: WarehouseJsonValue
+  } | null
   readonly sortOrder?: number
 }
 
-export interface CreateWarehouseRequest extends WarehouseEditableFields {
+export interface WarehouseRegistrationScope {
   readonly legalEntityId: string
   readonly branchId: string
-  readonly code: string
+}
+
+export interface CreateWarehouseRequest
+  extends WarehouseRegistrationScope {
   readonly name: string
+  readonly description?: string | null
+  readonly addressLine1?: string | null
+  readonly isDefault?: boolean
+}
+
+export interface WarehouseRegistrationPreview
+  extends WarehouseRegistrationScope {
+  readonly tenantId: string
+  readonly code: string
+  readonly canActivate: boolean
+}
+
+export const MAX_WAREHOUSE_SEQUENCE_ROWS = 10_000
+
+export function nextWarehouseCode(
+  codes: readonly string[]
+): string | null {
+  if (codes.length > MAX_WAREHOUSE_SEQUENCE_ROWS) return null
+
+  let maximum = 0n
+
+  for (const code of codes) {
+    const match = /^WHS-([0-9]{1,36})$/i.exec(code)
+
+    if (!match) continue
+
+    const number = BigInt(match[1])
+
+    if (number > maximum) {
+      maximum = number
+    }
+  }
+
+  const code =
+    `WHS-${(maximum + 1n).toString().padStart(6, '0')}`
+
+  return WAREHOUSE_FIELD_VALIDATORS.code(code)
+    ? code
+    : null
+}
+
+export function isWarehouseRegistrationScope(
+  value: unknown
+): value is WarehouseRegistrationScope {
+  return isWarehouseRecord(value) &&
+    hasExactWarehouseKeys(value, [
+      'legalEntityId', 'branchId'
+    ]) &&
+    isWarehouseUuid(value.legalEntityId) &&
+    isWarehouseUuid(value.branchId)
+}
+
+export function isWarehouseRegistrationCode(
+  value: unknown
+): value is string {
+  return typeof value === 'string' &&
+    /^WHS-[0-9]{6,36}$/.test(value) &&
+    BigInt(value.slice(4)) > 0n &&
+    value ===
+      `WHS-${BigInt(value.slice(4)).toString().padStart(6, '0')}`
+}
+
+export function isMatchingWarehouseRegistrationPreview(
+  value: unknown,
+  scope: WarehouseRegistrationScope,
+  tenantId: string
+): value is WarehouseRegistrationPreview {
+  return isWarehouseRecord(value) &&
+    hasExactWarehouseKeys(value, [
+      'tenantId', 'legalEntityId',
+      'branchId', 'code', 'canActivate'
+    ]) &&
+    value.tenantId === tenantId &&
+    value.legalEntityId === scope.legalEntityId &&
+    value.branchId === scope.branchId &&
+    isWarehouseRegistrationCode(value.code) &&
+    typeof value.canActivate === 'boolean'
 }
 
 export interface UpdateWarehouseRequest {
@@ -90,7 +187,8 @@ export interface WarehouseIdRequest {
   readonly warehouseId: string
 }
 
-export interface WarehouseStatusRequest extends WarehouseIdRequest {
+export interface WarehouseStatusRequest
+  extends WarehouseIdRequest {
   readonly version: number
   readonly status: WarehouseChangeableStatus
   readonly reasonCode?: string | null
@@ -200,59 +298,227 @@ export const WAREHOUSE_EDIT_VALIDATORS = {
   district: label,
   city: label,
   province: label,
-  countryCode: (v: unknown) => v === null || isWarehouseCountry(v),
-  latitudeE7: (v: unknown) => v === null || isWarehouseInteger(v, -900_000_000, 900_000_000),
-  longitudeE7: (v: unknown) => v === null || isWarehouseInteger(v, -1_800_000_000, 1_800_000_000),
-  contactPersonName: (v: unknown) => isWarehouseNullableString(v, 160),
-  contactPhone: (v: unknown) => isWarehouseNullableString(v, 40),
-  contactEmail: (v: unknown) => v === null || isWarehouseEmail(v),
+  countryCode: (v: unknown) =>
+    v === null || isWarehouseCountry(v),
+  latitudeE7: (v: unknown) =>
+    v === null || isWarehouseInteger(v, -900_000_000, 900_000_000),
+  longitudeE7: (v: unknown) =>
+    v === null || isWarehouseInteger(v, -1_800_000_000, 1_800_000_000),
+  contactPersonName: (v: unknown) =>
+    isWarehouseNullableString(v, 160),
+  contactPhone: (v: unknown) =>
+    isWarehouseNullableString(v, 40),
+  contactEmail: (v: unknown) =>
+    v === null || isWarehouseEmail(v),
   operatingHours: WAREHOUSE_FIELD_VALIDATORS.json,
   operationalSettings: WAREHOUSE_FIELD_VALIDATORS.json,
   sortOrder: WAREHOUSE_FIELD_VALIDATORS.sortOrder
 } as const
 
-const createFields = ['legalEntityId', 'branchId', 'code', ...Object.keys(WAREHOUSE_EDIT_VALIDATORS)]
-
-export function isCreateWarehouseRequest(value: unknown): value is CreateWarehouseRequest {
-  if (!isWarehouseRecord(value) || !hasOnlyWarehouseKeys(value, createFields)) return false
-  if (!isWarehouseUuid(value.legalEntityId) || !isWarehouseUuid(value.branchId) ||
-      !WAREHOUSE_FIELD_VALIDATORS.code(value.code) || !WAREHOUSE_FIELD_VALIDATORS.name(value.name)) {
-    return false
-  }
-  const changes = Object.fromEntries(Object.entries(value).filter(([key]) =>
-    key !== 'legalEntityId' && key !== 'branchId' && key !== 'code'
-  ))
-  return validateWarehouseFields(changes, WAREHOUSE_EDIT_VALIDATORS, true)
+export function isCreateWarehouseRequest(
+  value: unknown
+): value is CreateWarehouseRequest {
+  return isWarehouseRecord(value) &&
+    hasOnlyWarehouseKeys(value, [
+      'legalEntityId', 'branchId', 'name',
+      'description', 'addressLine1', 'isDefault'
+    ]) &&
+    isWarehouseUuid(value.legalEntityId) &&
+    isWarehouseUuid(value.branchId) &&
+    WAREHOUSE_EDIT_VALIDATORS.name(value.name) &&
+    isWarehouseOptionalField(
+      value, 'description', WAREHOUSE_EDIT_VALIDATORS.description
+    ) &&
+    isWarehouseOptionalField(
+      value, 'addressLine1', WAREHOUSE_EDIT_VALIDATORS.addressLine1
+    ) &&
+    isWarehouseOptionalField(
+      value, 'isDefault', WAREHOUSE_EDIT_VALIDATORS.isDefault
+    )
 }
 
-export function isUpdateWarehouseRequest(value: unknown): value is UpdateWarehouseRequest {
-  return isWarehouseRecord(value) && hasExactWarehouseKeys(value, ['warehouseId', 'version', 'changes']) &&
-    isWarehouseUuid(value.warehouseId) && isWarehouseVersion(value.version) &&
+export function isUpdateWarehouseRequest(
+  value: unknown
+): value is UpdateWarehouseRequest {
+  return isWarehouseRecord(value) &&
+    hasExactWarehouseKeys(value, [
+      'warehouseId', 'version', 'changes'
+    ]) &&
+    isWarehouseUuid(value.warehouseId) &&
+    isWarehouseVersion(value.version) &&
     isWarehouseRecord(value.changes) &&
-    validateWarehouseFields(value.changes, WAREHOUSE_EDIT_VALIDATORS, true)
+    validateWarehouseFields(
+      value.changes, WAREHOUSE_EDIT_VALIDATORS, true
+    )
 }
 
-export function isWarehouseIdRequest(value: unknown): value is WarehouseIdRequest {
-  return isWarehouseRecord(value) && hasExactWarehouseKeys(value, ['warehouseId']) &&
+export function isWarehouseIdRequest(
+  value: unknown
+): value is WarehouseIdRequest {
+  return isWarehouseRecord(value) &&
+    hasExactWarehouseKeys(value, ['warehouseId']) &&
     isWarehouseUuid(value.warehouseId)
 }
 
-export function isWarehouseStatusRequest(value: unknown): value is WarehouseStatusRequest {
+export function isWarehouseStatusRequest(
+  value: unknown
+): value is WarehouseStatusRequest {
   return isWarehouseRecord(value) &&
-    hasOnlyWarehouseKeys(value, ['warehouseId', 'version', 'status', 'reasonCode']) &&
-    isWarehouseUuid(value.warehouseId) && isWarehouseVersion(value.version) &&
-    isWarehouseOneOf(value.status, WAREHOUSE_CHANGEABLE_STATUSES) &&
-    isWarehouseOptionalField(value, 'reasonCode',
-      (v) => isWarehouseNullableString(v, 120, true))
+    hasOnlyWarehouseKeys(value, [
+      'warehouseId', 'version', 'status', 'reasonCode'
+    ]) &&
+    isWarehouseUuid(value.warehouseId) &&
+    isWarehouseVersion(value.version) &&
+    isWarehouseOneOf(
+      value.status, WAREHOUSE_CHANGEABLE_STATUSES
+    ) &&
+    isWarehouseOptionalField(
+      value, 'reasonCode',
+      v => isWarehouseNullableString(v, 120, true)
+    )
 }
 
-export function isWarehouseListRequest(value: unknown): value is WarehouseListRequest {
+export function isWarehouseListRequest(
+  value: unknown
+): value is WarehouseListRequest {
   return isWarehouseRecord(value) &&
-    hasOnlyWarehouseKeys(value, ['page', 'pageSize', 'legalEntityId', 'branchId', 'search', 'type', 'status']) &&
+    hasOnlyWarehouseKeys(value, [
+      'page', 'pageSize', 'legalEntityId',
+      'branchId', 'search', 'type', 'status'
+    ]) &&
     isWarehousePagination(value) &&
-    isWarehouseOptionalField(value, 'legalEntityId', isWarehouseUuid) &&
-    isWarehouseOptionalField(value, 'branchId', isWarehouseUuid) &&
-    isWarehouseOptionalField(value, 'search', (v) => isWarehouseString(v, 120)) &&
-    isWarehouseOptionalField(value, 'type', (v) => v === 'ALL' || isWarehouseOneOf(v, WAREHOUSE_TYPES)) &&
-    isWarehouseOptionalField(value, 'status', (v) => v === 'ALL' || isWarehouseOneOf(v, WAREHOUSE_STATUSES))
+    isWarehouseOptionalField(
+      value, 'legalEntityId', isWarehouseUuid
+    ) &&
+    isWarehouseOptionalField(
+      value, 'branchId', isWarehouseUuid
+    ) &&
+    isWarehouseOptionalField(
+      value, 'search', v => isWarehouseString(v, 120)
+    ) &&
+    isWarehouseOptionalField(
+      value, 'type',
+      v => v === 'ALL' || isWarehouseOneOf(v, WAREHOUSE_TYPES)
+    ) &&
+    isWarehouseOptionalField(
+      value, 'status',
+      v => v === 'ALL' || isWarehouseOneOf(v, WAREHOUSE_STATUSES)
+    )
+}
+
+export const CENTRAL_WAREHOUSE_KEY =
+  'metabaseCentralWarehouseId'
+
+export type WarehouseCentralRequest = {
+  readonly action: 'READ'
+  readonly warehouseId: string
+  readonly version: number
+} | {
+  readonly action: 'SET'
+  readonly warehouseId: string
+  readonly version: number
+  readonly settingsVersion: number
+  readonly confirmed: true
+}
+
+export interface WarehouseCentralState {
+  readonly id: string
+  readonly tenantId: string
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly warehouseVersion: number
+  readonly settingsVersion: number
+  readonly configured: boolean
+  readonly isCentral: boolean
+  readonly eligible: boolean
+}
+
+export function isWarehouseCentralRequest(
+  value: unknown
+): value is WarehouseCentralRequest {
+  if (
+    !isWarehouseRecord(value) ||
+    !isWarehouseUuid(value.warehouseId) ||
+    !isWarehouseVersion(value.version)
+  ) return false
+
+  if (value.action === 'READ') {
+    return hasExactWarehouseKeys(value, [
+      'action', 'warehouseId', 'version'
+    ])
+  }
+
+  return value.action === 'SET' &&
+    hasExactWarehouseKeys(value, [
+      'action', 'warehouseId', 'version',
+      'settingsVersion', 'confirmed'
+    ]) &&
+    isWarehouseVersion(value.settingsVersion) &&
+    value.confirmed === true
+}
+
+export function readCentralWarehouseId(
+  settings: unknown
+): string | null | undefined {
+  if (settings === null) return null
+
+  if (!isWarehouseRecord(settings)) {
+    return undefined
+  }
+
+  if (!Object.hasOwn(settings, CENTRAL_WAREHOUSE_KEY)) {
+    return null
+  }
+
+  const value = settings[CENTRAL_WAREHOUSE_KEY]
+
+  return value === null || isWarehouseUuid(value)
+    ? value
+    : undefined
+}
+
+export function isCentralWarehouseEligible(
+  row: Pick<WarehouseRecord,
+    'status' | 'type' | 'archivedAt' |
+    'isVirtualWarehouse' | 'isQuarantineWarehouse' |
+    'allowReceiving' | 'allowShipping' | 'allowTransfers' |
+    'requireLocationTracking' | 'requireBinTracking'
+  >
+): boolean {
+  return row.status === 'ACTIVE' &&
+    row.archivedAt === null &&
+    [
+      'MAIN', 'RETAIL_BACKROOM',
+      'DISTRIBUTION', 'WHOLESALE'
+    ].includes(row.type) &&
+    row.isVirtualWarehouse === false &&
+    row.isQuarantineWarehouse === false &&
+    row.allowReceiving === true &&
+    row.allowShipping === true &&
+    row.allowTransfers === true &&
+    row.requireLocationTracking === false &&
+    row.requireBinTracking === false
+}
+
+export function isMatchingWarehouseCentralState(
+  value: unknown,
+  row: WarehouseRecord
+): value is WarehouseCentralState {
+  return isWarehouseRecord(value) &&
+    hasExactWarehouseKeys(value, [
+      'id', 'tenantId', 'legalEntityId', 'branchId',
+      'warehouseVersion', 'settingsVersion',
+      'configured', 'isCentral', 'eligible'
+    ]) &&
+    value.id === row.id &&
+    value.tenantId === row.tenantId &&
+    value.legalEntityId === row.legalEntityId &&
+    value.branchId === row.branchId &&
+    value.warehouseVersion === row.version &&
+    isWarehouseVersion(value.settingsVersion) &&
+    typeof value.configured === 'boolean' &&
+    typeof value.isCentral === 'boolean' &&
+    typeof value.eligible === 'boolean' &&
+    (!value.isCentral || value.configured) &&
+    value.eligible === isCentralWarehouseEligible(row)
 }

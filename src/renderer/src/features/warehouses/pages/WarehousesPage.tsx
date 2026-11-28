@@ -1,36 +1,47 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+// src/renderer/src/features/warehouses/pages/WarehousesPage.tsx
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Warehouse as WarehouseIcon, X } from 'lucide-react'
-import type { WorkspaceContextResult, WorkspaceBranch } from '../../../../../shared/contracts/workspace'
-import type { WarehouseRecord } from '../../../../../shared/contracts/warehouses'
-import type { StorageLocationRecord } from '../../../../../shared/contracts/storage-locations'
-import type { StorageBinRecord } from '../../../../../shared/contracts/storage-bins'
+import { Warehouse as WarehouseIcon } from 'lucide-react'
+
+import type {
+  WorkspaceContextResult,
+  WorkspaceBranch
+} from '../../../../../shared/contracts/workspace'
+
+import {
+  isMatchingWarehouseCentralState,
+  isWarehouseCentralRequest
+} from '../../../../../shared/contracts/warehouses'
+
+import type {
+  WarehouseRecord,
+  WarehouseCentralState,
+  WarehouseCentralRequest
+} from '../../../../../shared/contracts/warehouses'
+
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
+
 import WarehouseListPanel from '../components/WarehouseListPanel'
-import StorageLocationListPanel from '../components/StorageLocationListPanel'
-import StorageBinListPanel from '../components/StorageBinListPanel'
 import WarehouseInspector from '../components/WarehouseInspector'
 import WarehouseForm from '../components/WarehouseForm'
-import StorageLocationForm from '../components/StorageLocationForm'
-import StorageBinForm from '../components/StorageBinForm'
 import WarehouseStatusForm from '../components/WarehouseStatusForm'
-import { warehouseLocationsApi } from '../hooks/useWarehouseLocations'
-import { WAREHOUSE_UI_PERMISSIONS } from '../navigation'
+
+import { warehousesApi } from '../hooks/useWarehouseCore'
+
+import { useWarehouseDetail, useWarehouseMutation } from '../hooks/useWarehouseResources'
+
+import { WAREHOUSE_UI_PERMISSIONS as P, warehousePanelText } from '../navigation'
+
 import { ensureWarehouseTranslations } from '../routes'
 
 type Editor =
-  | { readonly kind: 'warehouse'; readonly record: WarehouseRecord | null }
-  | { readonly kind: 'location'; readonly record: StorageLocationRecord | null }
-  | { readonly kind: 'bin'; readonly record: StorageBinRecord | null }
+  | { kind: 'create' }
   | {
-      readonly kind: 'status'
-      readonly target:
-        | { readonly kind: 'warehouse'; readonly record: WarehouseRecord }
-        | { readonly kind: 'location'; readonly record: StorageLocationRecord }
-        | { readonly kind: 'bin'; readonly record: StorageBinRecord }
+      kind: 'edit' | 'status'
+      record: WarehouseRecord
     }
-  | null
 
 interface WorkspaceProps {
   readonly context: WorkspaceContextResult
@@ -42,341 +53,571 @@ function hasBranchPermission(
   code: string,
   branch: WorkspaceBranch
 ): boolean {
-  return context.permissions.some((entry) =>
-    entry.code === code && (
-      entry.scope === 'TENANT' ||
-      (entry.scope === 'LEGAL_ENTITY' && entry.legalEntityId === branch.legalEntityId) ||
-      (entry.scope === 'BRANCH' && entry.legalEntityId === branch.legalEntityId &&
-        entry.branchId === branch.id)
+  return context.permissions.some(
+    (entry) =>
+      entry.code === code &&
+      (entry.scope === 'TENANT' ||
+        (entry.scope === 'LEGAL_ENTITY' && entry.legalEntityId === branch.legalEntityId) ||
+        (entry.scope === 'BRANCH' &&
+          entry.legalEntityId === branch.legalEntityId &&
+          entry.branchId === branch.id))
+  )
+}
+
+interface BranchProps extends WorkspaceProps {
+  readonly branch: WorkspaceBranch
+  readonly branches: readonly WorkspaceBranch[]
+  readonly pageSize: number
+  readonly onChangeBranch: (branchId: string) => void
+}
+
+function WarehouseBranchWorkspace({
+  context,
+  identityKey,
+  branch,
+  branches,
+  pageSize,
+  onChangeBranch
+}: BranchProps): React.JSX.Element {
+  const { t, i18n } = useTranslation('warehouses')
+
+  const text = warehousePanelText(i18n.language)
+
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  const [editor, setEditor] = useState<Editor | null>(null)
+
+  const [revision, setRevision] = useState(0)
+
+  const [confirmation, setConfirmation] = useState<string | null>(null)
+
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const mutation = useWarehouseMutation()
+
+  const can = (code: string): boolean => hasBranchPermission(context, code, branch)
+
+  const canManage = can(P.MANAGE)
+  const canStatus = can(P.STATUS_MANAGE)
+  const canViewSensitive = can(P.SENSITIVE_VIEW)
+
+  const canManageSensitive = canViewSensitive && can(P.SENSITIVE_MANAGE)
+
+  const scope = {
+    legalEntityId: branch.legalEntityId,
+    branchId: branch.id
+  }
+
+  const matches = (row: WarehouseRecord): boolean =>
+    row.tenantId === context.tenant.id &&
+    row.legalEntityId === branch.legalEntityId &&
+    row.branchId === branch.id
+
+  const detail = useWarehouseDetail<WarehouseRecord>(
+    identityKey,
+    selectedId,
+
+    (id) =>
+      warehousesApi.get({
+        warehouseId: id
+      }),
+
+    matches,
+    revision
+  )
+
+  const current = !detail.loading && !detail.error ? detail.record : null
+
+  const central = useWarehouseDetail<WarehouseCentralState>(
+    `${identityKey}:${current?.version ?? 0}`,
+    current?.id ?? null,
+
+    async (id) => {
+      if (!current || current.id !== id) {
+        throw new Error('INVALID_REQUEST')
+      }
+
+      return warehousesApi.central({
+        action: 'READ',
+        warehouseId: id,
+        version: current.version
+      })
+    },
+
+    (value) => !!current && isMatchingWarehouseCentralState(value, current),
+
+    revision
+  )
+
+  const centralText = i18n.language.startsWith('ps')
+    ? {
+        central: 'د شرکت مرکزي ګودام',
+        other: 'عادي ګودام',
+        none: 'مرکزي ګودام نه دی ټاکل شوی.',
+        choose: 'مرکزي ګودام وټاکئ',
+        confirm: 'د شرکت مرکزي ګودام ټاکنه تاییدوم.',
+        changed: 'مرکزي ګودام وټاکل شو.',
+        protected: 'له غیرفعالولو مخکې بل مرکزي ګودام وټاکئ.',
+        ineligible: 'دا ګودام د مرکزي ګودام شرایط نه پوره کوي.',
+        inventory: 'زېرمه وګورئ',
+        stock: 'د زېرمې ثبت او سمون',
+        transfers: 'د توکو لېږد'
+      }
+    : i18n.language.startsWith('en')
+      ? {
+          central: 'Company central warehouse',
+          other: 'Ordinary warehouse',
+          none: 'No central warehouse assigned.',
+          choose: 'Set as central warehouse',
+          confirm: 'I confirm the company central warehouse assignment.',
+          changed: 'Central warehouse assigned.',
+          protected: 'Assign another central warehouse before deactivation.',
+          ineligible: 'This warehouse is not eligible to be central.',
+          inventory: 'View inventory',
+          stock: 'Opening stock and adjustments',
+          transfers: 'Stock transfers'
+        }
+      : {
+          central: 'گدام مرکزی شرکت',
+          other: 'گدام عادی',
+          none: 'هنوز گدام مرکزی تعیین نشده است.',
+          choose: 'تعیین به‌عنوان گدام مرکزی',
+          confirm: 'تعیین گدام مرکزی شرکت را تأیید می‌کنم.',
+          changed: 'گدام مرکزی تعیین شد.',
+          protected: 'پیش از غیرفعال‌سازی، گدام مرکزی دیگری تعیین کنید.',
+          ineligible: 'این گدام شرایط گدام مرکزی را ندارد.',
+          inventory: 'مشاهده موجودی',
+          stock: 'ثبت و اصلاح موجودی',
+          transfers: 'انتقال اجناس'
+        }
+
+  const canSetCentral =
+    canManage &&
+    canStatus &&
+    context.permissions.some(
+      (permission) => permission.code === 'settings.manage' && permission.scope === 'TENANT'
     )
+
+  const centralState = !central.loading && !central.error ? central.record : null
+
+  const confirmationKey = centralState
+    ? `${centralState.id}:${centralState.warehouseVersion}:${centralState.settingsVersion}`
+    : null
+
+  const locked = !!editor || mutation.saving
+
+  async function setCentral(): Promise<void> {
+    if (
+      locked ||
+      !current ||
+      !centralState ||
+      !canSetCentral ||
+      !centralState.eligible ||
+      centralState.isCentral ||
+      confirmationKey === null ||
+      confirmation !== confirmationKey
+    )
+      return
+
+    const request: WarehouseCentralRequest = {
+      action: 'SET',
+      warehouseId: current.id,
+      version: current.version,
+      settingsVersion: centralState.settingsVersion,
+      confirmed: true
+    }
+
+    if (!isWarehouseCentralRequest(request)) {
+      return
+    }
+
+    try {
+      await mutation.execute(async () => {
+        const result = await warehousesApi.central(request)
+
+        if (
+          !isMatchingWarehouseCentralState(result, current) ||
+          !result.isCentral ||
+          result.settingsVersion !== request.settingsVersion + 1
+        ) {
+          throw new Error('INTERNAL_ERROR')
+        }
+      })
+
+      setConfirmation(null)
+      setNotice('CENTRAL_CHANGED')
+      setRevision((n) => n + 1)
+    } catch {
+      setConfirmation(null)
+      central.refresh()
+    }
+  }
+
+  function inventoryPath(row: WarehouseRecord, tab: string): string {
+    return `/inventory?${new URLSearchParams({
+      branchId: row.branchId,
+      warehouseId: row.id,
+      tab
+    }).toString()}`
+  }
+
+  function select(row: WarehouseRecord): void {
+    if (locked || !matches(row)) return
+
+    if (selectedId === row.id) {
+      detail.refresh()
+    }
+
+    setSelectedId(row.id)
+    setNotice(null)
+    setConfirmation(null)
+    mutation.clearError()
+  }
+
+  function open(kind: 'edit' | 'status', row: WarehouseRecord): void {
+    if (locked || !matches(row) || (kind === 'edit' ? !canManage : !canStatus)) return
+
+    setSelectedId(row.id)
+    setNotice(null)
+    setConfirmation(null)
+    mutation.clearError()
+
+    setEditor({
+      kind,
+      record: row
+    })
+  }
+
+  function saved(row: WarehouseRecord): void {
+    if (!matches(row)) return
+
+    setSelectedId(row.status === 'ARCHIVED' ? null : row.id)
+
+    setNotice(editor?.kind === 'status' ? 'messages.statusChanged' : 'messages.saved')
+
+    setEditor(null)
+    setRevision((n) => n + 1)
+  }
+
+  function cancel(): void {
+    setEditor(null)
+    setRevision((n) => n + 1)
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-[1450px] space-y-5 pb-10">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
+            <WarehouseIcon size={23} aria-hidden="true" />
+          </span>
+
+          <div>
+            <h1 className="text-2xl font-bold">{t('title')}</h1>
+
+            <p className="text-sm text-content-secondary">{text.subtitle}</p>
+          </div>
+        </div>
+
+        <label className="min-w-[200px] space-y-1 text-sm">
+          <span className="block text-xs text-content-secondary">{text.branch}</span>
+
+          <select
+            value={branch.id}
+            disabled={locked}
+            onChange={(event) => {
+              if (branches.some((row) => row.id === event.target.value)) {
+                onChangeBranch(event.target.value)
+              }
+            }}
+            className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 disabled:opacity-50"
+          >
+            {branches.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.name}
+                {' · '}
+                {row.code}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+
+      {notice && (
+        <p role="status" className="rounded-xl border border-line bg-surface p-3 text-sm">
+          {notice === 'CENTRAL_CHANGED' ? centralText.changed : t(notice)}
+        </p>
+      )}
+
+      <WarehouseListPanel
+        identityKey={identityKey}
+        scope={scope}
+        pageSize={pageSize}
+        revision={revision}
+        selectedId={selectedId}
+        canManage={canManage}
+        canManageStatus={canStatus}
+        interactionLocked={locked}
+        onSelect={select}
+
+        onRefresh={() => {
+          detail.refresh()
+          central.refresh()
+        }}
+
+        onCreate={() => {
+          if (!locked && canManage) {
+            setNotice(null)
+
+            setEditor({
+              kind: 'create'
+            })
+          }
+        }}
+
+        onEdit={(row) => open('edit', row)}
+        onChangeStatus={(row) => open('status', row)}
+      >
+        {editor && (
+          <section
+            className="space-y-4 rounded-xl border border-line bg-surface-secondary/30 p-4 sm:p-5"
+            aria-label={t('actions.edit')}
+          >
+            <h3 className="text-lg font-bold">
+              {editor.kind === 'status'
+                ? t('forms.changeStatus')
+                : t(editor.kind === 'create' ? 'forms.create' : 'forms.edit', {
+                    resource: t('resources.warehouse')
+                  })}
+            </h3>
+
+            {editor.kind === 'status' ? (
+              <WarehouseStatusForm
+                identityKey={identityKey}
+                record={editor.record}
+                canManageStatus={canStatus}
+                onSaved={saved}
+                onCancel={cancel}
+              />
+            ) : (
+              <WarehouseForm
+                identityKey={identityKey}
+
+                record={editor.kind === 'edit' ? editor.record : null}
+
+                legalEntityId={branch.legalEntityId}
+                branchId={branch.id}
+                canManage={canManage}
+                canManageSensitive={canManageSensitive}
+                onSaved={saved}
+                onCancel={cancel}
+              />
+            )}
+          </section>
+        )}
+
+        {!editor && selectedId && (
+          <div className="space-y-3">
+            {detail.loading && (
+              <p role="status" className="text-sm text-content-secondary">
+                {t('messages.loading')}
+              </p>
+            )}
+
+            {detail.error && (
+              <p role="alert" className="text-sm text-danger">
+                {t(detail.error)}
+              </p>
+            )}
+
+            {detail.record && (
+              <WarehouseInspector
+                warehouse={detail.record}
+                canViewSensitive={canViewSensitive}
+
+                canCheckIntegrity={canStatus && !detail.loading}
+              />
+            )}
+
+            {current && (
+              <section className="space-y-3 rounded-xl border border-line p-4">
+                {central.loading && <p role="status">{t('messages.loading')}</p>}
+
+                {central.error && (
+                  <p role="alert" className="text-sm text-danger">
+                    {t(central.error)}
+                  </p>
+                )}
+
+                {centralState && (
+                  <>
+                    <p className="font-semibold">
+                      {centralState.isCentral ? centralText.central : centralText.other}
+                    </p>
+
+                    {!centralState.configured && (
+                      <p className="text-sm text-content-secondary">{centralText.none}</p>
+                    )}
+
+                    {centralState.isCentral && (
+                      <p className="text-sm text-content-secondary">{centralText.protected}</p>
+                    )}
+
+                    {canSetCentral &&
+                      !centralState.isCentral &&
+                      (centralState.eligible ? (
+                        <div className="space-y-2">
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              disabled={locked}
+
+                              checked={confirmationKey !== null && confirmation === confirmationKey}
+
+                              onChange={(event) =>
+                                setConfirmation(event.target.checked ? confirmationKey : null)
+                              }
+                            />
+
+                            {centralText.confirm}
+                          </label>
+
+                          <button
+                            type="button"
+
+                            disabled={locked || confirmation !== confirmationKey}
+
+                            onClick={() => void setCentral()}
+
+                            className="min-h-10 rounded-xl bg-brand px-3 text-sm font-semibold text-white disabled:opacity-50"
+                          >
+                            {centralText.choose}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-content-secondary">{centralText.ineligible}</p>
+                      ))}
+                  </>
+                )}
+
+                {mutation.error && (
+                  <p role="alert" className="text-sm text-danger">
+                    {t(mutation.error)}
+                  </p>
+                )}
+
+                {!locked && can('inventory.view') && current.status !== 'ARCHIVED' && (
+                  <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                    {can('inventory.balances.view') && (
+                      <Link
+                        className="rounded-lg border border-line px-3 py-2 text-sm"
+                        to={inventoryPath(current, 'balances')}
+                      >
+                        {centralText.inventory}
+                      </Link>
+                    )}
+
+                    {can('inventory.counts.view') && can('inventory.adjustments.view') && (
+                      <Link
+                        className="rounded-lg border border-line px-3 py-2 text-sm"
+                        to={inventoryPath(current, 'countsAndAdjustments')}
+                      >
+                        {centralText.stock}
+                      </Link>
+                    )}
+
+                    {can('inventory.transfers.view') && (
+                      <Link
+                        className="rounded-lg border border-line px-3 py-2 text-sm"
+                        to={inventoryPath(current, 'transfers')}
+                      >
+                        {centralText.transfers}
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        )}
+      </WarehouseListPanel>
+    </main>
   )
 }
 
 function WarehouseWorkspace({ context, identityKey }: WorkspaceProps): React.JSX.Element {
   const { t } = useTranslation('warehouses')
+
   const { snapshot } = useSettings()
+
   const configuredSize = snapshot?.preferences.defaultPageSize ?? 25
+
   const pageSize = Number.isSafeInteger(configuredSize)
-    ? Math.max(1, Math.min(100, configuredSize)) : 25
+    ? Math.max(1, Math.min(100, configuredSize))
+    : 25
 
-  const branches = useMemo(() => context.branches.filter((branch) =>
-    hasBranchPermission(context, WAREHOUSE_UI_PERMISSIONS.VIEW, branch)
-  ), [context])
-  const [requestedBranchId, setRequestedBranchId] = useState<string | null>(
-    context.activeBranchId
+  const branches = useMemo(
+    () => context.branches.filter((branch) => hasBranchPermission(context, P.VIEW, branch)),
+    [context]
   )
-  const activeBranch = branches.find((branch) => branch.id === requestedBranchId) ??
-    branches.find((branch) => branch.id === context.activeBranchId) ?? branches[0] ?? null
 
-  const scopeKey = activeBranch ? `${activeBranch.legalEntityId}:${activeBranch.id}` : ''
-  return <WarehouseBranchWorkspace
-    key={`${identityKey}:${scopeKey}`}
-    identityKey={`${identityKey}:${scopeKey}`}
-    context={context}
-    branch={activeBranch}
-    branches={branches}
-    pageSize={pageSize}
-    onChangeBranch={(id) => setRequestedBranchId(id)}
-    onNoAccessText={t('errors.ACCESS_DENIED')}
-  />
-}
+  const [requestedBranchId, setRequestedBranchId] = useState<string | null>(context.activeBranchId)
 
-interface BranchProps extends WorkspaceProps {
-  readonly branch: WorkspaceBranch | null
-  readonly branches: readonly WorkspaceBranch[]
-  readonly pageSize: number
-  readonly onChangeBranch: (branchId: string) => void
-  readonly onNoAccessText: string
-}
+  const branch =
+    branches.find((row) => row.id === requestedBranchId) ??
+    branches.find((row) => row.id === context.activeBranchId) ??
+    branches[0]
 
-function WarehouseBranchWorkspace({
-  context, identityKey, branch, branches, pageSize, onChangeBranch, onNoAccessText
-}: BranchProps): React.JSX.Element {
-  const { t } = useTranslation('warehouses')
-  const [warehouse, setWarehouse] = useState<WarehouseRecord | null>(null)
-  const [location, setLocation] = useState<StorageLocationRecord | null>(null)
-  const [bin, setBin] = useState<StorageBinRecord | null>(null)
-  const [editor, setEditor] = useState<Editor>(null)
-  const [revision, setRevision] = useState(0)
-  const [notice, setNotice] = useState<string | null>(null)
-  const editorRef = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    if (editor) editorRef.current?.focus()
-  }, [editor])
-
-  const permitted = (permission: string): boolean =>
-    branch !== null && hasBranchPermission(context, permission, branch)
-  const canManage = permitted(WAREHOUSE_UI_PERMISSIONS.MANAGE)
-  const canChangeStatus = permitted(WAREHOUSE_UI_PERMISSIONS.STATUS_MANAGE)
-  const canViewLocations = permitted(WAREHOUSE_UI_PERMISSIONS.LOCATIONS_VIEW)
-  const canManageLocations = permitted(WAREHOUSE_UI_PERMISSIONS.LOCATIONS_MANAGE)
-  const canViewBins = permitted(WAREHOUSE_UI_PERMISSIONS.BINS_VIEW)
-  const canManageBins = permitted(WAREHOUSE_UI_PERMISSIONS.BINS_MANAGE)
-  const canViewSensitive = permitted(WAREHOUSE_UI_PERMISSIONS.SENSITIVE_VIEW)
-  const canManageSensitive = canViewSensitive &&
-    permitted(WAREHOUSE_UI_PERMISSIONS.SENSITIVE_MANAGE)
-
-  const selectedWarehouse = warehouse && branch &&
-    warehouse.tenantId === context.tenant.id &&
-    warehouse.legalEntityId === branch.legalEntityId &&
-    warehouse.branchId === branch.id ? warehouse : null
-  const selectedLocation = selectedWarehouse && location &&
-    location.warehouseId === selectedWarehouse.id &&
-    location.tenantId === selectedWarehouse.tenantId &&
-    location.legalEntityId === selectedWarehouse.legalEntityId &&
-    location.branchId === selectedWarehouse.branchId ? location : null
-  const selectedBin = selectedLocation && bin &&
-    bin.warehouseId === selectedLocation.warehouseId &&
-    bin.storageLocationId === selectedLocation.id &&
-    bin.tenantId === selectedLocation.tenantId &&
-    bin.legalEntityId === selectedLocation.legalEntityId &&
-    bin.branchId === selectedLocation.branchId ? bin : null
-
-  const markChanged = (): void => setRevision((n) => n + 1)
-  const closeEditor = (): void => setEditor(null)
-
-  const selectWarehouse = (record: WarehouseRecord): void => {
-    if (!branch || record.tenantId !== context.tenant.id ||
-      record.legalEntityId !== branch.legalEntityId || record.branchId !== branch.id) return
-    setWarehouse(record)
-    setLocation(null)
-    setBin(null)
-    closeEditor()
-    setNotice(null)
+  if (!branch) {
+    return (
+      <p role="alert" className="rounded-xl border border-line bg-surface p-5">
+        {t('errors.ACCESS_DENIED')}
+      </p>
+    )
   }
 
-  const selectLocation = (record: StorageLocationRecord): void => {
-    if (!selectedWarehouse || record.warehouseId !== selectedWarehouse.id ||
-      record.tenantId !== selectedWarehouse.tenantId ||
-      record.legalEntityId !== selectedWarehouse.legalEntityId ||
-      record.branchId !== selectedWarehouse.branchId) return
-    setLocation(record)
-    setBin(null)
-    closeEditor()
-    setNotice(null)
-  }
+  const permissionKey = JSON.stringify(
+    context.permissions.map((permission) => JSON.stringify(permission)).sort()
+  )
 
-  const selectBin = (record: StorageBinRecord): void => {
-    if (!selectedLocation || record.storageLocationId !== selectedLocation.id ||
-      record.warehouseId !== selectedLocation.warehouseId ||
-      record.tenantId !== selectedLocation.tenantId) return
-    setBin(record)
-    closeEditor()
-    setNotice(null)
-  }
-
-  const afterSaved = (record: WarehouseRecord | StorageLocationRecord | StorageBinRecord): void => {
-    if (editor?.kind === 'warehouse') {
-      const saved = record as WarehouseRecord
-      setWarehouse(saved)
-      setLocation(null)
-      setBin(null)
-    } else if (editor?.kind === 'location') {
-      const saved = record as StorageLocationRecord
-      setLocation(saved)
-      setBin(null)
-    } else if (editor?.kind === 'bin') {
-      setBin(record as StorageBinRecord)
-      if (selectedLocation) {
-        const expectedId = selectedLocation.id
-        void warehouseLocationsApi.get({ storageLocationId: expectedId })
-          .then((latest) => {
-            if (latest && latest.id === expectedId &&
-              latest.warehouseId === selectedWarehouse?.id &&
-              latest.tenantId === context.tenant.id) {
-              setLocation(latest)
-            }
-          })
-          .catch(() => {
-            setLocation(null)
-            setBin(null)
-          })
-      }
-    }
-    closeEditor()
-    setNotice('messages.saved')
-    markChanged()
-  }
-
-  const afterStatus = (): void => {
-    const changed = editor?.kind === 'status' ? editor.target : null
-    closeEditor()
-    if (changed?.kind === 'warehouse' && warehouse?.id === changed.record.id) {
-      setWarehouse(null)
-      setLocation(null)
-      setBin(null)
-    } else if (changed?.kind === 'location' && location?.id === changed.record.id) {
-      setLocation(null)
-      setBin(null)
-    } else if (changed?.kind === 'bin' && bin?.id === changed.record.id) {
-      setBin(null)
-    }
-    setNotice('messages.statusChanged')
-    markChanged()
-  }
+  const key = `${identityKey}:${branch.legalEntityId}:${branch.id}:${permissionKey}`
 
   return (
-    <main className="mx-auto w-full max-w-[1800px] space-y-6 pb-12">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-            <WarehouseIcon size={22} aria-hidden="true" />
-          </span>
-          <div>
-            <h1 className="text-2xl font-bold text-content">{t('title')}</h1>
-            <p className="mt-1 text-sm text-content-secondary">{t('subtitle')}</p>
-          </div>
-        </div>
-        {branches.length > 0 && <label className="block min-w-[220px] text-sm text-content-secondary">
-          <span className="mb-1 block font-semibold">{t('messages.selectBranch')}</span>
-          <select className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-content focus-visible:outline-2 focus-visible:outline-brand"
-            value={branch?.id ?? ''}
-            onChange={(event) => onChangeBranch(event.target.value)}>
-            {branches.map((option) => <option key={option.id} value={option.id}>
-              {option.code} · {option.name}
-            </option>)}
-          </select>
-        </label>}
-      </header>
-
-      {!branch ? <section role="alert" className="rounded-2xl border border-line bg-surface p-6 text-content-secondary">
-        {onNoAccessText}
-      </section> : <>
-        {notice && <p role="status" className="rounded-xl border border-line bg-surface p-3 text-sm text-content">
-          {t(notice)}
-        </p>}
-
-        <WarehouseListPanel
-          identityKey={identityKey}
-          scope={{ legalEntityId: branch.legalEntityId, branchId: branch.id }}
-          pageSize={pageSize}
-          revision={revision}
-          selectedId={selectedWarehouse?.id}
-          canManage={canManage}
-          canManageStatus={canChangeStatus}
-          onSelect={selectWarehouse}
-          onCreate={() => { setEditor({ kind: 'warehouse', record: null }); setNotice(null) }}
-          onEdit={(record) => { setEditor({ kind: 'warehouse', record }); setNotice(null) }}
-          onChangeStatus={(record) => { setEditor({ kind: 'status', target: { kind: 'warehouse', record } }); setNotice(null) }}
-        />
-
-        <div className="grid gap-5 xl:grid-cols-2">
-          <StorageLocationListPanel
-            identityKey={identityKey}
-            warehouse={selectedWarehouse}
-            selectedId={selectedLocation?.id}
-            pageSize={pageSize}
-            revision={revision}
-            canView={canViewLocations}
-            canManage={canManageLocations}
-            canManageStatus={canChangeStatus}
-            onSelect={selectLocation}
-            onCreate={() => { setEditor({ kind: 'location', record: null }); setNotice(null) }}
-            onEdit={(record) => { setEditor({ kind: 'location', record }); setNotice(null) }}
-            onChangeStatus={(record) => { setEditor({ kind: 'status', target: { kind: 'location', record } }); setNotice(null) }}
-          />
-          <StorageBinListPanel
-            identityKey={identityKey}
-            warehouse={selectedWarehouse}
-            location={selectedLocation}
-            selectedId={selectedBin?.id}
-            pageSize={pageSize}
-            revision={revision}
-            canView={canViewBins && canViewLocations}
-            canManage={canManageBins}
-            canManageStatus={canChangeStatus}
-            onSelect={selectBin}
-            onCreate={() => { setEditor({ kind: 'bin', record: null }); setNotice(null) }}
-            onEdit={(record) => { setEditor({ kind: 'bin', record }); setNotice(null) }}
-            onChangeStatus={(record) => { setEditor({ kind: 'status', target: { kind: 'bin', record } }); setNotice(null) }}
-          />
-        </div>
-
-        <WarehouseInspector
-          identityKey={identityKey}
-          warehouse={selectedWarehouse}
-          location={selectedLocation}
-          bin={selectedBin}
-          revision={revision}
-          canViewSensitive={canViewSensitive}
-          canCheckIntegrity={canChangeStatus}
-        />
-
-        {editor && <section ref={editorRef} tabIndex={-1} className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-6 focus:outline-none" aria-label={t('actions.edit')}>
-          <header className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-content">{editor.kind === 'status'
-              ? t('forms.changeStatus') : t(editor.record ? 'forms.edit' : 'forms.create', {
-                resource: t(`resources.${editor.kind}`)
-              })}</h2>
-            <button type="button" aria-label={t('actions.close')} onClick={closeEditor}
-              className="inline-flex size-10 items-center justify-center rounded-xl border border-line focus-visible:outline-2 focus-visible:outline-brand">
-              <X size={18} aria-hidden="true" />
-            </button>
-          </header>
-          {editor.kind === 'warehouse' && <WarehouseForm
-            identityKey={identityKey}
-            record={editor.record}
-            legalEntityId={branch.legalEntityId}
-            branchId={branch.id}
-            canManage={canManage}
-            canManageSensitive={canManageSensitive}
-            onSaved={afterSaved}
-            onCancel={closeEditor}
-          />}
-          {editor.kind === 'location' && selectedWarehouse && <StorageLocationForm
-            identityKey={identityKey}
-            record={editor.record}
-            warehouseId={selectedWarehouse.id}
-            canManage={canManageLocations}
-            canManageSensitive={canManageSensitive}
-            onSaved={afterSaved}
-            onCancel={closeEditor}
-          />}
-          {editor.kind === 'bin' && selectedWarehouse && selectedLocation && <StorageBinForm
-            identityKey={identityKey}
-            record={editor.record}
-            warehouseId={selectedWarehouse.id}
-            storageLocationId={selectedLocation.id}
-            canManage={canManageBins}
-            canManageSensitive={canManageSensitive}
-            onSaved={afterSaved}
-            onCancel={closeEditor}
-          />}
-          {editor.kind === 'status' && <WarehouseStatusForm
-            identityKey={identityKey}
-            target={editor.target}
-            canManageStatus={canChangeStatus && (
-              editor.target.kind === 'warehouse' ||
-              (editor.target.kind === 'location' && canManageLocations) ||
-              (editor.target.kind === 'bin' && canManageBins)
-            )}
-            onSaved={afterStatus}
-            onCancel={closeEditor}
-          />}
-        </section>}
-      </>}
-    </main>
+    <WarehouseBranchWorkspace
+      key={key}
+      identityKey={key}
+      context={context}
+      branch={branch}
+      branches={branches}
+      pageSize={pageSize}
+      onChangeBranch={setRequestedBranchId}
+    />
   )
 }
 
 export default function WarehousesPage(): React.JSX.Element | null {
   const [ready, setReady] = useState(false)
+
   useEffect(() => {
     ensureWarehouseTranslations()
     setReady(true)
   }, [])
+
   if (!ready) return null
 
   return (
     <WorkspaceLayout>
-      {({ auth, workspace }) => (
-        <WarehouseWorkspace
-          key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${workspace.activeBranchId ?? ''}`}
-          identityKey={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}`}
-          context={workspace}
-        />
-      )}
+      {({ auth, workspace }) => {
+        const key = `${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}`
+
+        return (
+          <WarehouseWorkspace
+            key={`${key}:${workspace.activeBranchId ?? ''}`}
+            identityKey={key}
+            context={workspace}
+          />
+        )
+      }}
     </WorkspaceLayout>
   )
 }

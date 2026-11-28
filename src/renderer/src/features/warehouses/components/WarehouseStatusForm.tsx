@@ -1,84 +1,221 @@
-import { useEffect, useState } from 'react'
+// src/renderer/src/features/warehouses/components/WarehouseStatusForm.tsx
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { WarehouseRecord } from '../../../../../shared/contracts/warehouses'
-import { WAREHOUSE_CHANGEABLE_STATUSES, isWarehouseStatusRequest } from '../../../../../shared/contracts/warehouses'
-import type { StorageLocationRecord } from '../../../../../shared/contracts/storage-locations'
-import { STORAGE_LOCATION_STATUSES, isStorageLocationStatusRequest } from '../../../../../shared/contracts/storage-locations'
-import type { StorageBinRecord } from '../../../../../shared/contracts/storage-bins'
-import { STORAGE_BIN_STATUSES, isStorageBinStatusRequest } from '../../../../../shared/contracts/storage-bins'
+
+import { isWarehouseStatusRequest } from '../../../../../shared/contracts/warehouses'
+
+import type {
+  WarehouseRecord,
+  WarehouseChangeableStatus,
+  WarehouseStatus
+} from '../../../../../shared/contracts/warehouses'
+
 import { warehousesApi } from '../hooks/useWarehouseCore'
-import { warehouseLocationsApi } from '../hooks/useWarehouseLocations'
-import { warehouseBinsApi } from '../hooks/useWarehouseBins'
+
 import { useWarehouseMutation } from '../hooks/useWarehouseResources'
 
-type Target = { readonly kind: 'warehouse'; readonly record: WarehouseRecord } |
-  { readonly kind: 'location'; readonly record: StorageLocationRecord } |
-  { readonly kind: 'bin'; readonly record: StorageBinRecord }
+import { warehousePanelText } from '../navigation'
+
+const transitions: Readonly<Record<WarehouseStatus, readonly WarehouseChangeableStatus[]>> = {
+  DRAFT: ['ACTIVE', 'ARCHIVED'],
+  ACTIVE: ['PAUSED', 'CLOSED', 'ARCHIVED'],
+  PAUSED: ['ACTIVE', 'CLOSED', 'ARCHIVED'],
+  CLOSED: ['ARCHIVED'],
+  ARCHIVED: []
+}
+
 export interface WarehouseStatusFormProps {
   readonly identityKey: string
-  readonly target: Target
+  readonly record: WarehouseRecord
   readonly canManageStatus: boolean
-  readonly onSaved: () => void
+
+  readonly onSaved: (record: WarehouseRecord) => void
+
   readonly onCancel: () => void
 }
-export default function WarehouseStatusForm({ identityKey, target, canManageStatus, onSaved, onCancel }: WarehouseStatusFormProps): React.JSX.Element {
-  const { t } = useTranslation('warehouses')
-  const options = target.kind === 'warehouse' ? WAREHOUSE_CHANGEABLE_STATUSES :
-    target.kind === 'location' ? STORAGE_LOCATION_STATUSES : STORAGE_BIN_STATUSES
-  const [status, setStatus] = useState<string>(target.record.status)
-  const [reasonCode, setReasonCode] = useState('')
+
+function Content({
+  record,
+  canManageStatus,
+  onSaved,
+  onCancel
+}: WarehouseStatusFormProps): React.JSX.Element {
+  const { t, i18n } = useTranslation('warehouses')
+
+  const text = warehousePanelText(i18n.language)
+
+  const allowed = !canManageStatus || record.isSystemProtected ? [] : transitions[record.status]
+
+  const [status, setStatus] = useState<WarehouseChangeableStatus | ''>('')
+
   const [confirmed, setConfirmed] = useState(false)
-  const [localError, setLocalError] = useState<string | null>(null)
+
   const mutation = useWarehouseMutation()
-  useEffect(() => { setStatus(target.record.status); setReasonCode(''); setConfirmed(false); setLocalError(null); mutation.clearError() }, [identityKey, target.kind, target.record.id, target.record.version])
-  const requiresConfirmation = status === 'ARCHIVED' || status === 'CLOSED'
-  const save = async (): Promise<void> => {
-    if (!canManageStatus || mutation.saving || target.record.isSystemProtected || target.record.status === 'ARCHIVED') return
-    if (requiresConfirmation && !confirmed) { setLocalError('errors.confirmRequired'); return }
-    try {
-      if (target.kind === 'warehouse') {
-        const request = { warehouseId: target.record.id, version: target.record.version, status, reasonCode: reasonCode.trim() || null }
-        if (!isWarehouseStatusRequest(request)) throw new Error('errors.invalidRequest')
-        await mutation.execute(() => warehousesApi.changeStatus(request))
-      } else if (target.kind === 'location') {
-        const request = { storageLocationId: target.record.id, version: target.record.version, status, reasonCode: reasonCode.trim() || null }
-        if (!isStorageLocationStatusRequest(request)) throw new Error('errors.invalidRequest')
-        await mutation.execute(() => warehouseLocationsApi.changeStatus(request))
-      } else {
-        const request = { storageBinId: target.record.id, version: target.record.version, status, reasonCode: reasonCode.trim() || null }
-        if (!isStorageBinStatusRequest(request)) throw new Error('errors.invalidRequest')
-        await mutation.execute(() => warehouseBinsApi.changeStatus(request))
-      }
-      onSaved()
-    } catch (error: unknown) {
-      if (error instanceof Error && error.message.startsWith('errors.')) setLocalError(error.message)
+
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
     }
+  }, [])
+
+  const names = {
+    ACTIVE: text.activate,
+    PAUSED: text.pause,
+    CLOSED: text.close,
+    ARCHIVED: text.remove
   }
-  const group = target.kind === 'warehouse' ? 'statuses' : target.kind === 'location' ? 'locationStatuses' : 'binStatuses'
-  return <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void save() }}>
-    <h2 className="text-lg font-bold text-content">{t('forms.changeStatus')}</h2>
-    <p className="text-sm text-content-secondary">{target.record.code} · {t(`${group}.${target.record.status}`)}</p>
-    <label className="block text-sm"><span className="mb-2 block">{t('fields.status')}</span>
-      <select value={status} onChange={(event) => { setStatus(event.target.value); setConfirmed(false) }}
-        disabled={!canManageStatus || mutation.saving || target.record.isSystemProtected || target.record.status === 'ARCHIVED'}
-        className="min-h-11 w-full rounded-xl border border-line bg-surface px-3">
-        {!options.includes(target.record.status as never) && <option value={target.record.status}>{t(`${group}.${target.record.status}`)}</option>}
-        {options.map((option) => <option key={option} value={option}>{t(`${group}.${option}`)}</option>)}
-      </select>
-    </label>
-    <label className="block text-sm"><span className="mb-2 block">{t('fields.reasonCode')}</span>
-      <input maxLength={120} value={reasonCode} onChange={(event) => setReasonCode(event.target.value)}
-        className="min-h-11 w-full rounded-xl border border-line bg-surface px-3" disabled={mutation.saving}/>
-    </label>
-    {requiresConfirmation && <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm">
-      <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1 size-4 accent-brand" />
-      {t('form.confirmPermanentStatus')}
-    </label>}
-    {(localError || mutation.error) && <p role="alert" className="text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.UNKNOWN')}</p>}
-    <div className="flex justify-end gap-3">
-      <button type="button" onClick={onCancel} disabled={mutation.saving} className="min-h-11 rounded-xl border border-line px-5">{t('actions.cancel')}</button>
-      <button type="submit" disabled={!canManageStatus || mutation.saving || target.record.isSystemProtected || target.record.status === 'ARCHIVED' || status === target.record.status}
-        className="min-h-11 rounded-xl bg-brand px-5 font-semibold text-white disabled:opacity-50">{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
-    </div>
-  </form>
+
+  const warnings = {
+    ACTIVE: text.statusHelp,
+    PAUSED: text.pauseHelp,
+    CLOSED: text.closeHelp,
+    ARCHIVED: text.removeHelp
+  }
+
+  async function save(): Promise<void> {
+    if (!status || !allowed.includes(status) || !confirmed || mutation.saving) return
+
+    const request = {
+      warehouseId: record.id,
+      version: record.version,
+      status,
+
+      reasonCode: `WAREHOUSE_${status}`
+    }
+
+    if (!isWarehouseStatusRequest(request)) {
+      return
+    }
+
+    try {
+      const result = await mutation.execute(async () => {
+        const row = await warehousesApi.changeStatus(request)
+
+        if (
+          !row ||
+          row.id !== record.id ||
+          row.tenantId !== record.tenantId ||
+          row.legalEntityId !== record.legalEntityId ||
+          row.branchId !== record.branchId ||
+          row.code !== record.code ||
+          row.status !== status ||
+          row.version !== record.version + 1
+        ) {
+          throw new Error('INTERNAL_ERROR')
+        }
+
+        return row
+      })
+
+      if (mounted.current) {
+        onSaved(result)
+      }
+    } catch {}
+  }
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void save()
+      }}
+    >
+      <p className="font-semibold">
+        {record.name}
+
+        {' · '}
+
+        <bdi>{record.code}</bdi>
+      </p>
+
+      <p className="text-sm text-content-secondary">{text.statusHelp}</p>
+
+      <fieldset disabled={mutation.saving || !allowed.length} className="space-y-3">
+        {!allowed.length && <p>{text.noAction}</p>}
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          {allowed.map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={status === value}
+              onClick={() => {
+                setStatus(value)
+                setConfirmed(false)
+                mutation.clearError()
+              }}
+              className={`min-h-11 rounded-xl border px-3 text-sm font-medium ${
+                status === value ? 'border-brand bg-brand-soft text-brand' : 'border-line'
+              } ${value === 'ARCHIVED' ? 'text-danger' : ''}`}
+            >
+              {names[value]}
+            </button>
+          ))}
+        </div>
+
+        {status && (
+          <div className="space-y-3 rounded-xl border border-line p-3">
+            <p className="text-sm text-content-secondary">{warnings[status]}</p>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
+                className="size-4 accent-brand"
+              />
+
+              {text.confirm}
+            </label>
+          </div>
+        )}
+      </fieldset>
+
+      {mutation.error && (
+        <p role="alert" className="text-sm text-danger">
+          {mutation.error === 'errors.CONFLICT' ? text.blocked : t(mutation.error)}
+        </p>
+      )}
+
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          disabled={mutation.saving}
+          onClick={onCancel}
+          className="min-h-11 rounded-xl border border-line px-4"
+        >
+          {t('actions.cancel')}
+        </button>
+
+        <button
+          type="submit"
+          disabled={!status || !confirmed || !allowed.includes(status) || mutation.saving}
+          className={`min-h-11 rounded-xl px-4 font-semibold text-white disabled:opacity-50 ${
+            status === 'ARCHIVED' ? 'bg-danger' : 'bg-brand'
+          }`}
+        >
+          {mutation.saving ? t('actions.saving') : t('actions.confirm')}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+export default function WarehouseStatusForm(props: WarehouseStatusFormProps): React.JSX.Element {
+  return (
+    <Content
+      key={JSON.stringify([
+        props.identityKey,
+        props.record.id,
+        props.record.version,
+        props.canManageStatus
+      ])}
+      {...props}
+    />
+  )
 }

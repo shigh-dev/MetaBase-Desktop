@@ -1,3 +1,4 @@
+// src/renderer/src/features/warehouses/hooks/useWarehouseResources.ts
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export interface WarehousePageResult<T> {
@@ -26,6 +27,7 @@ export interface WarehouseMutationState {
   readonly saving: boolean
   readonly error: string | null
   readonly clearError: () => void
+
   readonly execute: <T>(operation: () => Promise<T>) => Promise<T>
 }
 
@@ -35,21 +37,32 @@ export interface WarehouseQueryBase {
 }
 
 const knownErrors = [
-  'INVALID_REQUEST', 'INVALID_PAYLOAD', 'METHOD_NOT_FOUND',
-  'ACCESS_DENIED', 'AUTH_REQUIRED', 'SETUP_REQUIRED',
-  'CONFLICT', 'RATE_LIMITED', 'BUSY', 'UNAVAILABLE',
-  'LICENSE_UNAVAILABLE', 'INTERNAL_ERROR'
+  'INVALID_REQUEST',
+  'INVALID_PAYLOAD',
+  'METHOD_NOT_FOUND',
+  'ACCESS_DENIED',
+  'AUTH_REQUIRED',
+  'SETUP_REQUIRED',
+  'CONFLICT',
+  'RATE_LIMITED',
+  'BUSY',
+  'UNAVAILABLE',
+  'LICENSE_UNAVAILABLE',
+  'INTERNAL_ERROR',
+  'NOT_FOUND'
 ] as const
 
 export function warehouseErrorKey(error: unknown): string {
-  const rawCode = typeof error === 'object' && error !== null && 'code' in error
-    ? error.code : null
+  const raw = typeof error === 'object' && error !== null && 'code' in error ? error.code : null
+
   const message = error instanceof Error ? error.message : ''
+
   for (const code of knownErrors) {
-    if (rawCode === code || message === code || message.includes(`[${code}]`)) {
+    if (raw === code || message === code || message.includes(`[${code}]`)) {
       return `errors.${code}`
     }
   }
+
   return 'errors.INTERNAL_ERROR'
 }
 
@@ -57,148 +70,306 @@ export function warehouseRpc<T>(method: string, request: unknown): Promise<T> {
   return window.api.rpc.invoke<T>(method, request)
 }
 
-function isValidPage<T extends { readonly id: string; readonly version: number }>(
+function isValidPage<
+  T extends {
+    readonly id: string
+    readonly version: number
+  }
+>(
   response: WarehousePageResult<T>,
   request: WarehouseQueryBase,
-  verify: (record: T) => boolean
+  verify: (row: T) => boolean
 ): boolean {
-  return response !== null && typeof response === 'object' &&
+  return (
+    response !== null &&
+    typeof response === 'object' &&
     Array.isArray(response.items) &&
-    Number.isSafeInteger(response.total) && response.total >= 0 &&
-    response.page === request.page && response.pageSize === request.pageSize &&
+    Number.isSafeInteger(response.total) &&
+    response.total >= 0 &&
+    response.page === request.page &&
+    response.pageSize === request.pageSize &&
     response.items.length <= request.pageSize &&
-    response.items.every((record) =>
-      record !== null && typeof record === 'object' &&
-      typeof record.id === 'string' && record.id.length > 0 &&
-      Number.isSafeInteger(record.version) && record.version >= 1 &&
-      verify(record))
+    response.items.length <= response.total &&
+    response.items.every(
+      (row) =>
+        row !== null &&
+        typeof row === 'object' &&
+        typeof row.id === 'string' &&
+        row.id.length > 0 &&
+        Number.isSafeInteger(row.version) &&
+        row.version >= 1 &&
+        verify(row)
+    ) &&
+    new Set(response.items.map((row) => row.id)).size === response.items.length
+  )
 }
 
-export function useWarehousePage<
-  T extends { readonly id: string; readonly version: number },
-  Q extends WarehouseQueryBase
->(
-  identityKey: string,
-  request: Q | null,
-  fetchPage: (query: Q) => Promise<WarehousePageResult<T>>,
-  verifyRecord: (row: T, query: Q) => boolean,
-  revision = 0
-): WarehousePageState<T> {
-  const [snapshot, setSnapshot] = useState<{
-    readonly key: string
-    readonly items: readonly T[]
-    readonly total: number
-    readonly error: string | null
-    readonly loading: boolean
-  }>({ key: '', items: [], total: 0, error: null, loading: false })
+interface ReadSnapshot<T> {
+  readonly scopeKey: string
+  readonly requestKey: string
+  readonly value: T
+  readonly error: string | null
+  readonly loading: boolean
+}
+
+function useScopedRead<T>(
+  scopeKey: string | null,
+  load: () => Promise<T>,
+  empty: T,
+  revision: number
+) {
+  const [snapshot, setSnapshot] = useState<ReadSnapshot<T> | null>(null)
+
   const [generation, setGeneration] = useState(0)
-  const refresh = useCallback(() => setGeneration((v) => v + 1), [])
-  const queryKey = request ? JSON.stringify(request) : ''
-  const key = `${identityKey}:${queryKey}:${revision}:${generation}`
-  const fetchRef = useRef(fetchPage)
-  const verifyRef = useRef(verifyRecord)
-  fetchRef.current = fetchPage
-  verifyRef.current = verifyRecord
+
+  const refresh = useCallback(() => setGeneration((n) => n + 1), [])
+
+  const requestKey = JSON.stringify([scopeKey, revision, generation])
+
+  const loader = useRef(load)
+
+  const emptyRef = useRef(empty)
+
+  loader.current = load
+  emptyRef.current = empty
 
   useEffect(() => {
-    if (!queryKey) return
-    let active = true
-    const query = JSON.parse(queryKey) as Q
-    setSnapshot({ key, items: [], total: 0, error: null, loading: true })
-    void fetchRef.current(query).then((result) => {
-      if (!active) return
-      if (!isValidPage(result, query, (row) => verifyRef.current(row, query))) {
-        throw new Error('INVALID_WAREHOUSE_PAGE_RESPONSE')
-      }
-      setSnapshot({ key, items: result.items, total: result.total, error: null, loading: false })
-    }).catch((error: unknown) => {
-      if (active) {
-        setSnapshot({ key, items: [], total: 0, error: warehouseErrorKey(error), loading: false })
-      }
-    })
-    return () => { active = false }
-  }, [key, queryKey])
+    if (scopeKey === null) {
+      setSnapshot(null)
+      return
+    }
 
-  if (!request) return { items: [], total: 0, loading: false, error: null, refresh }
-  if (snapshot.key !== key) {
-    return { items: [], total: 0, loading: true, error: null, refresh }
-  }
+    let active = true
+
+    const fallback = emptyRef.current
+
+    const run = loader.current
+
+    setSnapshot((old) => ({
+      scopeKey,
+      requestKey,
+
+      value: old?.scopeKey === scopeKey && !old.error ? old.value : fallback,
+
+      loading: true,
+      error: null
+    }))
+
+    void Promise.resolve()
+      .then(run)
+      .then((value) => {
+        if (active) {
+          setSnapshot({
+            scopeKey,
+            requestKey,
+            value,
+            error: null,
+            loading: false
+          })
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setSnapshot({
+            scopeKey,
+            requestKey,
+            value: fallback,
+
+            error: warehouseErrorKey(error),
+
+            loading: false
+          })
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [scopeKey, requestKey])
+
+  const same = scopeKey !== null && snapshot?.scopeKey === scopeKey
+
   return {
-    items: snapshot.items,
-    total: snapshot.total,
-    loading: snapshot.loading,
-    error: snapshot.error,
+    value: same && !snapshot.error ? snapshot.value : empty,
+
+    error: same && snapshot.requestKey === requestKey ? snapshot.error : null,
+
+    loading: scopeKey !== null && (!same || snapshot.requestKey !== requestKey || snapshot.loading),
+
     refresh
   }
 }
 
-export function useWarehouseDetail<T extends { readonly id: string }>(
+export function useWarehousePage<
+  T extends {
+    readonly id: string
+    readonly version: number
+  },
+  Q extends WarehouseQueryBase
+>(
+  identityKey: string,
+  request: Q | null,
+
+  fetchPage: (query: Q) => Promise<WarehousePageResult<T>>,
+
+  verifyRecord: (row: T, query: Q) => boolean,
+
+  revision = 0
+): WarehousePageState<T> {
+  const scopeKey = request === null ? null : JSON.stringify([identityKey, request])
+
+  const result = useScopedRead(
+    scopeKey,
+
+    async () => {
+      if (!request) {
+        throw new Error('INVALID_REQUEST')
+      }
+
+      const response = await fetchPage(request)
+
+      if (
+        !isValidPage(
+          response,
+          request,
+
+          (row) =>
+            (!('tenantId' in row) || row.tenantId === identityKey.split(':')[0]) &&
+            verifyRecord(row, request)
+        )
+      ) {
+        throw new Error('INTERNAL_ERROR')
+      }
+
+      return {
+        items: response.items,
+        total: response.total
+      }
+    },
+
+    {
+      items: [] as readonly T[],
+      total: 0
+    },
+
+    revision
+  )
+
+  return {
+    ...result.value,
+    loading: result.loading,
+    error: result.error,
+    refresh: result.refresh
+  }
+}
+
+export function useWarehouseDetail<
+  T extends {
+    readonly id: string
+  }
+>(
   identityKey: string,
   resourceId: string | null,
+
   fetchRecord: (id: string) => Promise<T | null>,
+
   verifyRecord: (record: T) => boolean,
+
   revision = 0
 ): WarehouseDetailState<T> {
-  const [snapshot, setSnapshot] = useState<{
-    readonly key: string
-    readonly record: T | null
-    readonly error: string | null
-    readonly loading: boolean
-  }>({ key: '', record: null, error: null, loading: false })
-  const [generation, setGeneration] = useState(0)
-  const refresh = useCallback(() => setGeneration((v) => v + 1), [])
-  const key = `${identityKey}:${resourceId ?? ''}:${revision}:${generation}`
-  const fetchRef = useRef(fetchRecord)
-  const verifyRef = useRef(verifyRecord)
-  fetchRef.current = fetchRecord
-  verifyRef.current = verifyRecord
+  const result = useScopedRead<T | null>(
+    resourceId === null ? null : JSON.stringify([identityKey, resourceId]),
 
-  useEffect(() => {
-    if (!resourceId) return
-    let active = true
-    setSnapshot({ key, record: null, loading: true, error: null })
-    void fetchRef.current(resourceId).then((record) => {
-      if (!active) return
-      if (record && (record.id !== resourceId || !verifyRef.current(record))) {
-        throw new Error('INVALID_WAREHOUSE_DETAIL_RESPONSE')
+    async () => {
+      if (!resourceId) {
+        throw new Error('INVALID_REQUEST')
       }
-      setSnapshot({ key, record, error: record ? null : 'errors.NOT_FOUND', loading: false })
-    }).catch((error: unknown) => {
-      if (active) {
-        setSnapshot({ key, record: null, error: warehouseErrorKey(error), loading: false })
-      }
-    })
-    return () => { active = false }
-  }, [key, resourceId])
 
-  if (!resourceId) return { record: null, loading: false, error: null, refresh }
-  if (snapshot.key !== key) return { record: null, loading: true, error: null, refresh }
-  return { record: snapshot.record, loading: snapshot.loading, error: snapshot.error, refresh }
+      const row = await fetchRecord(resourceId)
+
+      if (!row) {
+        throw new Error('NOT_FOUND')
+      }
+
+      if (row.id !== resourceId || !verifyRecord(row)) {
+        throw new Error('INTERNAL_ERROR')
+      }
+
+      return row
+    },
+
+    null,
+    revision
+  )
+
+  return {
+    record: result.value,
+    loading: result.loading,
+    error: result.error,
+    refresh: result.refresh
+  }
 }
 
 export function useWarehouseMutation(onSuccess?: () => void): WarehouseMutationState {
   const busy = useRef(false)
-  const callbackRef = useRef(onSuccess)
-  callbackRef.current = onSuccess
+
+  const mounted = useRef(false)
+
+  const callback = useRef(onSuccess)
+
+  callback.current = onSuccess
+
   const [saving, setSaving] = useState(false)
+
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
   const clearError = useCallback(() => setError(null), [])
-  const execute = useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
-    if (busy.current) throw new Error('BUSY')
+
+  const execute = useCallback(async <T>(operation: () => Promise<T>): Promise<T> => {
+    if (busy.current) {
+      throw new Error('BUSY')
+    }
+
     busy.current = true
+
     setSaving(true)
     setError(null)
+
     try {
       const result = await operation()
-      callbackRef.current?.()
+
+      if (mounted.current) {
+        callback.current?.()
+      }
+
       return result
     } catch (caught: unknown) {
-      setError(warehouseErrorKey(caught))
+      if (mounted.current) {
+        setError(warehouseErrorKey(caught))
+      }
+
       throw caught
     } finally {
       busy.current = false
-      setSaving(false)
+
+      if (mounted.current) {
+        setSaving(false)
+      }
     }
   }, [])
-  return { saving, error, clearError, execute }
+
+  return {
+    saving,
+    error,
+    clearError,
+    execute
+  }
 }
