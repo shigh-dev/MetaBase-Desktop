@@ -1,319 +1,590 @@
 // src/renderer/src/features/pricing/components/PriceListForm.tsx
-// Fully controlled PriceList editor with optimistic-version writes.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+
+import { Boxes, Lock, RefreshCw, Save, ShoppingBag, Truck, X } from 'lucide-react'
+
 import { useTranslation } from 'react-i18next'
-import { Save, X } from 'lucide-react'
-import {
-  PRICE_LIST_TYPES,
-  isCreatePriceListRequest,
-  isUpdatePriceListRequest
-} from '../../../../../shared/contracts/pricing'
+
+import { isUpdatePriceListRequest } from '../../../../../shared/contracts/pricing'
+
 import type {
   PriceListRecord,
-  PriceListType,
-  PriceListValues
+  UpdatePriceListRequest
 } from '../../../../../shared/contracts/pricing'
+
 import {
-  MONEY_ROUNDING_MODES
-} from '../../../../../shared/contracts/money'
-import type { MoneyRoundingMode } from '../../../../../shared/contracts/money'
-import CurrencyPicker from './CurrencyPicker'
-import { priceListsApi, usePriceListMutation } from '../hooks/usePriceLists'
+  SIMPLE_PRICE_LIST_TYPES,
+  isRegisterPriceListRequest
+} from '../../../../../shared/contracts/price-list-registration'
+
+import type { SimplePriceListType } from '../../../../../shared/contracts/price-list-registration'
+
+import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
+
+import { useSettings } from '../../settings/SettingsProvider'
+
+import { priceListsApi, usePriceListMutation, isExpectedPriceList } from '../hooks/usePriceLists'
 
 export interface PriceListFormProps {
   readonly priceList: PriceListRecord | null
   readonly identityKey: string
+  readonly workspace: WorkspaceContextResult
   readonly canManage: boolean
   readonly onSaved: (saved: PriceListRecord) => void
   readonly onCancel: () => void
 }
 
 const inputClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
+  'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
-function blankValues(): PriceListValues {
-  return {
-    code: '', name: '', description: null,
-    legalEntityId: null, currencyCode: '', type: 'RETAIL',
-    customerGroupKey: null, contractReference: null,
-    isDefault: false, taxIncluded: false, priority: 0,
-    unitPriceScale: 6, roundingMode: 'HALF_UP',
-    effectiveFrom: null, effectiveUntil: null
+const primaryButton =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+
+const secondaryButton =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-4 text-sm font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+
+const TENANT_WIDE = 'TENANT_WIDE'
+
+const typeIcons = {
+  RETAIL: ShoppingBag,
+  WHOLESALE: Boxes,
+  PURCHASE_REFERENCE: Truck
+} as const
+
+function defaultEntity(workspace: WorkspaceContextResult): string {
+  const activeBranch = workspace.branches.find((branch) => branch.id === workspace.activeBranchId)
+
+  const preferred = activeBranch?.legalEntityId ?? workspace.device.legalEntityId
+
+  if (preferred && workspace.legalEntities.some((entity) => entity.id === preferred)) {
+    return preferred
   }
-}
 
-function fromRecord(row: PriceListRecord): PriceListValues {
-  return {
-    code: row.code, name: row.name, description: row.description,
-    legalEntityId: row.legalEntityId, currencyCode: row.currencyCode,
-    type: row.type, customerGroupKey: row.customerGroupKey,
-    contractReference: row.contractReference,
-    isDefault: row.isDefault, taxIncluded: row.taxIncluded,
-    priority: row.priority, unitPriceScale: row.unitPriceScale,
-    roundingMode: row.roundingMode,
-    effectiveFrom: row.effectiveFrom, effectiveUntil: row.effectiveUntil
-  }
-}
-
-function localDate(value: string | null): string {
-  if (!value) return ''
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return ''
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-    .toISOString().slice(0, 16)
-}
-
-function isoDate(value: string): string | null | undefined {
-  if (!value) return null
-  const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined
-}
-
-function nullable(value: string): string | null {
-  return value.trim() || null
+  return workspace.legalEntities.length === 1 ? workspace.legalEntities[0].id : ''
 }
 
 export default function PriceListForm({
-  priceList, identityKey, canManage, onSaved, onCancel
+  priceList,
+  workspace,
+  canManage,
+  onSaved,
+  onCancel
 }: PriceListFormProps): React.JSX.Element {
-  const { t } = useTranslation('pricing')
+  const { t, i18n } = useTranslation('pricing')
+
+  const settings = useSettings()
   const mutation = usePriceListMutation()
-  const [values, setValues] = useState<PriceListValues>(() =>
-    priceList ? fromRecord(priceList) : blankValues()
-  )
-  const [startInput, setStartInput] = useState(() => localDate(priceList?.effectiveFrom ?? null))
-  const [endInput, setEndInput] = useState(() => localDate(priceList?.effectiveUntil ?? null))
+
+  const snapshot =
+    settings.snapshot?.tenant.id === workspace.tenant.id &&
+    settings.snapshot.userId === workspace.user.id
+      ? settings.snapshot
+      : null
+
+  const [name, setName] = useState(priceList?.name ?? '')
+
+  const [description, setDescription] = useState(priceList?.description ?? '')
+
+  const [type, setType] = useState<SimplePriceListType>('RETAIL')
+
+  const [entity, setEntity] = useState(() => defaultEntity(workspace))
+
+  const [currencySelection, setCurrencySelection] = useState<string | null>(null)
+
+  const [isDefault, setIsDefault] = useState(priceList?.isDefault ?? false)
+
   const [localError, setLocalError] = useState<string | null>(null)
 
+  const submitLock = useRef(false)
+  const mounted = useRef(false)
+
   useEffect(() => {
-    setValues(priceList ? fromRecord(priceList) : blankValues())
-    setStartInput(localDate(priceList?.effectiveFrom ?? null))
-    setEndInput(localDate(priceList?.effectiveUntil ?? null))
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  const language = i18n.language.startsWith('en')
+    ? 'en'
+    : i18n.language.startsWith('ps')
+      ? 'ps'
+      : 'fa'
+
+  const labels = {
+    fa: {
+      company: 'شرکت',
+      allCompanies: 'تمام شرکت‌ها',
+      automatic: 'هنگام ذخیره تعیین می‌شود',
+      optional: 'اختیاری',
+      namePlaceholder: 'مثلاً قیمت فروش پرچون',
+      descriptionPlaceholder: 'توضیحات لیست قیمت...',
+      missingSettings: 'تنظیمات ارز هنوز در دسترس نیست.',
+      defaultHelp:
+        'این لیست در محدوده شرکت، ارز و نوع انتخاب‌شده به‌عنوان لیست پیش‌فرض استفاده می‌شود.',
+      identityHelp: 'کد، شرکت، نوع و ارز لیست موجود در ویرایش عادی تغییر نمی‌کنند.'
+    },
+
+    ps: {
+      company: 'شرکت',
+      allCompanies: 'ټول شرکتونه',
+      automatic: 'د خوندي کولو پر مهال ټاکل کېږي',
+      optional: 'اختیاري',
+      namePlaceholder: 'لکه د پرچون پلور بیې',
+      descriptionPlaceholder: 'د بیو لېست تشریح...',
+      missingSettings: 'د اسعارو تنظیمات لا تر اوسه نشته.',
+      defaultHelp: 'دا لېست د ټاکل شوي شرکت، اسعارو او ډول لپاره د اصلي لېست په توګه کارول کېږي.',
+      identityHelp: 'د موجود لېست کوډ، شرکت، ډول او اسعار په عادي سمون کې نه بدلېږي.'
+    },
+
+    en: {
+      company: 'Company',
+      allCompanies: 'All companies',
+      automatic: 'Assigned on save',
+      optional: 'Optional',
+      namePlaceholder: 'e.g. Retail selling prices',
+      descriptionPlaceholder: 'Price list description...',
+      missingSettings: 'Currency settings are not available yet.',
+      defaultHelp:
+        'Use this list as the default for the selected company, currency and price type.',
+      identityHelp:
+        'The existing code, company, type and currency are fixed in the standard editor.'
+    }
+  }[language]
+
+  const currencies = Array.from(
+    new Set((snapshot?.activeCurrencies ?? []).filter((code) => /^[A-Z]{3}$/.test(code)))
+  ).sort()
+
+  const configuredCurrency =
+    entity === TENANT_WIDE
+      ? snapshot?.configuration.defaultCurrencyCode
+      : snapshot?.legalEntity?.id === entity
+        ? snapshot.legalEntityConfiguration?.defaultCurrencyCode
+        : undefined
+
+  const automaticCurrency =
+    configuredCurrency && currencies.includes(configuredCurrency)
+      ? configuredCurrency
+      : currencies.length === 1
+        ? currencies[0]
+        : ''
+
+  const currencyCode = currencySelection ?? automaticCurrency
+
+  const entityValid =
+    entity === TENANT_WIDE || workspace.legalEntities.some((row) => row.id === entity)
+
+  const locked =
+    !canManage ||
+    priceList?.isSystemProtected === true ||
+    priceList?.status === 'ARCHIVED' ||
+    priceList?.status === 'EXPIRED'
+
+  const disabled = locked || mutation.saving
+
+  const canSubmit =
+    !disabled &&
+    Boolean(name.trim()) &&
+    (priceList !== null || (entityValid && snapshot !== null && currencies.includes(currencyCode)))
+
+  function clearFeedback(): void {
     setLocalError(null)
     mutation.clearError()
-  }, [identityKey, priceList?.id, priceList?.version])
-
-  const locked = !canManage || priceList?.isSystemProtected === true ||
-    priceList?.status === 'ARCHIVED' || priceList?.status === 'EXPIRED'
-
-  // Identity-affecting fields are immutable after activation or adding items.
-  const financialLocked = locked || (
-    priceList !== null &&
-    (priceList.status !== 'DRAFT' || priceList.itemCount > 0)
-  )
-
-  const set = <K extends keyof PriceListValues>(
-    key: K, value: PriceListValues[K]
-  ): void => {
-    setValues((current) => ({ ...current, [key]: value }))
-    setLocalError(null)
   }
 
-  const save = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  function companyName(id: string | null): string {
+    if (id === null) {
+      return labels.allCompanies
+    }
+
+    return workspace.legalEntities.find((row) => row.id === id)?.name ?? '—'
+  }
+
+  function currencyLabel(code: string): string {
+    try {
+      const display = new Intl.DisplayNames(
+        [language === 'fa' ? 'fa-AF' : language === 'ps' ? 'ps-AF' : 'en'],
+        { type: 'currency' }
+      ).of(code)
+
+      return display && display !== code ? `${code} — ${display}` : code
+    } catch {
+      return code
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (locked || mutation.saving) return
 
-    // Preserve exact persisted instants when a datetime-local field was not
-    // modified; the HTML input only represents minutes, not seconds/millis.
-    const from = priceList && (financialLocked ||
-        startInput === localDate(priceList.effectiveFrom))
-      ? priceList.effectiveFrom
-      : isoDate(startInput)
-    const until = priceList && endInput === localDate(priceList.effectiveUntil)
-      ? priceList.effectiveUntil
-      : isoDate(endInput)
-    if (from === undefined || until === undefined ||
-        (from !== null && until !== null && Date.parse(from) >= Date.parse(until))) {
-      setLocalError('errors.invalidPeriod')
-      return
-    }
+    if (!canSubmit || submitLock.current) return
 
-    const next: PriceListValues = {
-      ...values,
-      code: values.code.trim().toUpperCase(),
-      name: values.name.trim(),
-      description: nullable(values.description ?? ''),
-      customerGroupKey: nullable(values.customerGroupKey ?? ''),
-      contractReference: nullable(values.contractReference ?? ''),
-      legalEntityId: nullable(values.legalEntityId ?? ''),
-      effectiveFrom: from,
-      effectiveUntil: until
-    }
+    clearFeedback()
 
-    const request = priceList
-      ? { ...next, priceListId: priceList.id, version: priceList.version }
-      : next
-    const valid = priceList
-      ? isUpdatePriceListRequest(request)
-      : isCreatePriceListRequest(request)
-    if (!valid) {
+    const normalizedName = name.trim()
+    const normalizedDescription = description.trim() || null
+
+    if (
+      /[\u0000-\u001f\u007f-\u009f]/.test(normalizedName) ||
+      (normalizedDescription !== null &&
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(normalizedDescription))
+    ) {
       setLocalError('errors.invalidRequest')
       return
     }
 
+    let operation: () => Promise<PriceListRecord>
+
+    if (priceList === null) {
+      const request = {
+        name: normalizedName,
+        description: normalizedDescription,
+
+        legalEntityId: entity === TENANT_WIDE ? null : entity,
+
+        currencyCode,
+        type,
+        isDefault
+      }
+
+      if (!isRegisterPriceListRequest(request)) {
+        setLocalError('errors.invalidRequest')
+        return
+      }
+
+      operation = async () => {
+        const result = await priceListsApi.register(request)
+
+        if (
+          !isExpectedPriceList(result, workspace.tenant.id) ||
+          result.status !== 'ACTIVE' ||
+          result.legalEntityId !== request.legalEntityId ||
+          result.currencyCode !== request.currencyCode ||
+          result.type !== request.type ||
+          !/^PL-[0-9]{6,37}$/.test(result.code)
+        ) {
+          throw new Error('INVALID_REQUEST')
+        }
+
+        return result
+      }
+    } else {
+      const request: UpdatePriceListRequest = {
+        priceListId: priceList.id,
+        version: priceList.version,
+
+        code: priceList.code,
+        name: normalizedName,
+        description: normalizedDescription,
+        legalEntityId: priceList.legalEntityId,
+        currencyCode: priceList.currencyCode,
+        type: priceList.type,
+        customerGroupKey: priceList.customerGroupKey,
+        contractReference: priceList.contractReference,
+        isDefault,
+        taxIncluded: priceList.taxIncluded,
+        priority: priceList.priority,
+        unitPriceScale: priceList.unitPriceScale,
+        roundingMode: priceList.roundingMode,
+        effectiveFrom: priceList.effectiveFrom,
+        effectiveUntil: priceList.effectiveUntil
+      }
+
+      if (!isUpdatePriceListRequest(request)) {
+        setLocalError('errors.invalidRequest')
+        return
+      }
+
+      if (
+        normalizedName === priceList.name &&
+        normalizedDescription === priceList.description &&
+        isDefault === priceList.isDefault
+      ) {
+        onCancel()
+        return
+      }
+
+      operation = async () => {
+        const result = await priceListsApi.update(request)
+
+        if (
+          !isExpectedPriceList(result, workspace.tenant.id) ||
+          result.id !== priceList.id ||
+          result.code !== priceList.code ||
+          result.version !== priceList.version + 1
+        ) {
+          throw new Error('INVALID_REQUEST')
+        }
+
+        return result
+      }
+    }
+
+    submitLock.current = true
+
     try {
-      const result = priceList
-        ? await mutation.execute(() => priceListsApi.update({
-            ...next, priceListId: priceList.id, version: priceList.version
-          }))
-        : await mutation.execute(() => priceListsApi.create(next))
-      onSaved(result)
+      const result = await mutation.execute(operation)
+
+      if (mounted.current) {
+        onSaved(result)
+      }
     } catch {
-      // usePriceListMutation owns the server error.
+      return
+    } finally {
+      submitLock.current = false
     }
   }
 
+  const visibleError = localError ?? mutation.error
+
   return (
-    <form onSubmit={(event) => void save(event)} className="space-y-5">
-      <div className="grid gap-4 md:grid-cols-2">
+    <form onSubmit={(event) => void save(event)} aria-busy={mutation.saving} className="space-y-5">
+      <fieldset disabled={disabled} className="space-y-5 disabled:opacity-70">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block min-w-0">
+            <span className={labelClass}>{t('fields.code')}</span>
+
+            <div className="relative">
+              <input
+                type="text"
+                readOnly
+                dir={priceList ? 'ltr' : undefined}
+                value={priceList?.code ?? labels.automatic}
+                className={`${inputClass} bg-surface-secondary pe-10`}
+              />
+
+              <Lock
+                size={16}
+                className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-content-muted"
+                aria-hidden="true"
+              />
+            </div>
+          </label>
+
+          <label className="block min-w-0">
+            <span className={labelClass}>
+              {t('fields.currency')}
+              <span className="ms-1 text-danger">*</span>
+            </span>
+
+            {priceList ? (
+              <input
+                readOnly
+                value={currencyLabel(priceList.currencyCode)}
+                className={inputClass}
+              />
+            ) : (
+              <select
+                required
+                value={currencyCode}
+                disabled={!snapshot}
+                onChange={(event) => {
+                  setCurrencySelection(event.target.value)
+                  clearFeedback()
+                }}
+                className={inputClass}
+              >
+                <option value="">{t('actions.select')}</option>
+
+                {currencies.map((code) => (
+                  <option key={code} value={code}>
+                    {currencyLabel(code)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </label>
+        </div>
+
+        {!priceList && !snapshot && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-xs text-content-secondary"
+          >
+            <span>{labels.missingSettings}</span>
+
+            <button
+              type="button"
+              disabled={settings.state === 'loading'}
+              onClick={() => void settings.reload()}
+              className={secondaryButton}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              {t('actions.retry')}
+            </button>
+          </div>
+        )}
+
+        {!priceList && snapshot && currencies.length === 0 && (
+          <p role="alert" className="text-xs text-danger">
+            {t('messages.noCurrency')}
+          </p>
+        )}
+
         <label className="block">
-          <span className={labelClass}>{t('fields.code')}</span>
-          <input required minLength={2} maxLength={40}
-            pattern="[A-Z][A-Z0-9_-]{1,39}" dir="ltr"
-            disabled={financialLocked || mutation.saving}
-            value={values.code}
-            onChange={(event) => set('code', event.target.value.toUpperCase())}
-            className={inputClass}/>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.name')}</span>
-          <input required minLength={1} maxLength={160}
-            disabled={locked || mutation.saving}
-            value={values.name}
-            onChange={(event) => set('name', event.target.value)}
-            className={inputClass}/>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.type')}</span>
-          <select value={values.type} disabled={financialLocked || mutation.saving}
-            onChange={(event) => set('type', event.target.value as PriceListType)}
-            className={inputClass}>
-            {PRICE_LIST_TYPES.map((type) => (
-              <option key={type} value={type}>{t(`types.${type}`)}</option>
-            ))}
-          </select>
-        </label>
-        <CurrencyPicker
-          identityKey={identityKey}
-          value={values.currencyCode || null}
-          onChange={(code) => set('currencyCode', code ?? '')}
-          required
-          onlyActive={!financialLocked}
-          disabled={financialLocked || mutation.saving}
-          label={t('fields.currency')}
-        />
-        <label className="block">
-          <span className={labelClass}>{t('fields.legalEntity')}</span>
+          <span className={labelClass}>
+            {t('fields.name')}
+            <span className="ms-1 text-danger">*</span>
+          </span>
+
           <input
-            type="text" dir="ltr" maxLength={36}
-            pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-            placeholder="UUID"
-            disabled={financialLocked || mutation.saving}
-            value={values.legalEntityId ?? ''}
-            onChange={(event) => set('legalEntityId', event.target.value || null)}
-            className={inputClass}/>
+            type="text"
+            required
+            maxLength={160}
+            value={name}
+            placeholder={labels.namePlaceholder}
+            onChange={(event) => {
+              setName(event.target.value)
+              clearFeedback()
+            }}
+            className={inputClass}
+          />
         </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.customerGroupKey')}</span>
-          <input maxLength={120} disabled={financialLocked || mutation.saving}
-            value={values.customerGroupKey ?? ''}
-            onChange={(event) => set('customerGroupKey', nullable(event.target.value))}
-            className={inputClass}/>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.contractReference')}</span>
-          <input maxLength={160} disabled={financialLocked || mutation.saving}
-            value={values.contractReference ?? ''}
-            onChange={(event) => set('contractReference', nullable(event.target.value))}
-            className={inputClass}/>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.priority')}</span>
-          <input type="number" step={1} min={-100000} max={100000}
-            disabled={locked || mutation.saving} value={values.priority}
-            onChange={(event) => set('priority', Number(event.target.value))}
-            className={inputClass}/>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.unitPriceScale')}</span>
-          <input type="number" required step={1} min={0} max={12}
-            disabled={financialLocked || mutation.saving}
-            value={values.unitPriceScale}
-            onChange={(event) => set('unitPriceScale', Number(event.target.value))}
-            className={inputClass}/>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.roundingMode')}</span>
-          <select value={values.roundingMode}
-            disabled={financialLocked || mutation.saving}
-            onChange={(event) => set('roundingMode', event.target.value as MoneyRoundingMode)}
-            className={inputClass}>
-            {MONEY_ROUNDING_MODES.map((mode) => (
-              <option key={mode} value={mode}>{t(`rounding.${mode}`)}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.effectiveFrom')}</span>
-          <input type="datetime-local" value={startInput}
-            disabled={financialLocked || mutation.saving}
-            onChange={(event) => setStartInput(event.target.value)}
-            className={inputClass}/>
-        </label>
-        <label className="block">
-          <span className={labelClass}>{t('fields.effectiveUntil')}</span>
-          <input type="datetime-local" value={endInput}
-            disabled={locked || mutation.saving}
-            onChange={(event) => setEndInput(event.target.value)}
-            className={inputClass}/>
-        </label>
-        <label className="block md:col-span-2">
-          <span className={labelClass}>{t('fields.description')}</span>
-          <textarea rows={3} maxLength={4000}
-            disabled={locked || mutation.saving}
-            value={values.description ?? ''}
-            onChange={(event) => set('description', nullable(event.target.value))}
-            className={`${inputClass} py-3`}/>
-        </label>
-      </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex min-h-12 items-center gap-3 rounded-xl border border-line px-4 text-sm">
-          <input type="checkbox" className="size-4 accent-brand"
-            checked={values.isDefault}
-            disabled={locked || mutation.saving}
-            onChange={(event) => set('isDefault', event.target.checked)}/>
-          {t('fields.isDefault')}
-        </label>
-        <label className="flex min-h-12 items-center gap-3 rounded-xl border border-line px-4 text-sm">
-          <input type="checkbox" className="size-4 accent-brand"
-            checked={values.taxIncluded}
-            disabled={financialLocked || mutation.saving}
-            onChange={(event) => set('taxIncluded', event.target.checked)}/>
-          {t('fields.taxIncluded')}
-        </label>
-      </div>
+        <div>
+          <span className={labelClass}>
+            {t('fields.type')}
+            <span className="ms-1 text-danger">*</span>
+          </span>
 
-      {(localError || mutation.error) && (
-        <p role="alert" className="rounded-xl border border-line p-3 text-sm text-danger">
-          {t(localError ?? mutation.error ?? 'errors.unknown')}
+          {priceList ? (
+            <div className="flex min-h-11 items-center rounded-xl border border-line bg-surface-secondary px-3 text-sm font-medium text-content">
+              {t(`types.${priceList.type}`)}
+            </div>
+          ) : (
+            <div role="group" aria-label={t('fields.type')} className="grid gap-2 sm:grid-cols-3">
+              {SIMPLE_PRICE_LIST_TYPES.map((item) => {
+                const Icon = typeIcons[item]
+
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={type === item}
+                    onClick={() => {
+                      setType(item)
+                      clearFeedback()
+                    }}
+                    className={`flex min-h-20 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border px-3 py-4 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
+                      type === item
+                        ? 'border-brand bg-brand-soft text-brand'
+                        : 'border-line text-content-secondary hover:bg-surface-secondary'
+                    }`}
+                  >
+                    <Icon size={23} aria-hidden="true" />
+                    {t(`types.${item}`)}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <label className="block">
+          <span className={labelClass}>
+            {labels.company}
+            <span className="ms-1 text-danger">*</span>
+          </span>
+
+          {priceList ? (
+            <input readOnly value={companyName(priceList.legalEntityId)} className={inputClass} />
+          ) : (
+            <select
+              required
+              value={entity}
+              onChange={(event) => {
+                setEntity(event.target.value)
+                setCurrencySelection(null)
+                clearFeedback()
+              }}
+              className={inputClass}
+            >
+              <option value="">{t('actions.select')}</option>
+
+              {workspace.legalEntities.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name}
+                </option>
+              ))}
+
+              <option value={TENANT_WIDE}>{labels.allCompanies}</option>
+            </select>
+          )}
+        </label>
+
+        {priceList && (
+          <p className="text-xs leading-6 text-content-secondary">{labels.identityHelp}</p>
+        )}
+
+        <div className="rounded-xl border border-line p-3">
+          <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-content">
+            <input
+              type="checkbox"
+              checked={isDefault}
+              onChange={(event) => {
+                setIsDefault(event.target.checked)
+                clearFeedback()
+              }}
+              className="size-4 accent-current"
+            />
+
+            {t('fields.isDefault')}
+          </label>
+
+          {isDefault && (
+            <p className="mt-2 ps-7 text-xs leading-6 text-content-secondary">
+              {labels.defaultHelp}
+            </p>
+          )}
+        </div>
+
+        <label className="block">
+          <span className={labelClass}>
+            {t('fields.description')} ({labels.optional})
+          </span>
+
+          <textarea
+            rows={3}
+            maxLength={4000}
+            value={description}
+            placeholder={labels.descriptionPlaceholder}
+            onChange={(event) => {
+              setDescription(event.target.value)
+              clearFeedback()
+            }}
+            className={`${inputClass} resize-y py-3`}
+          />
+        </label>
+      </fieldset>
+
+      {visibleError && (
+        <p role="alert" className="rounded-xl border border-line px-4 py-3 text-sm text-danger">
+          {t(visibleError)}
         </p>
       )}
-      <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={onCancel} disabled={mutation.saving}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-5 text-sm">
-          <X size={16} aria-hidden="true"/>{t('actions.cancel')}
+
+      <div className="flex flex-wrap gap-3 border-t border-line pt-4">
+        <button type="submit" disabled={!canSubmit} className={primaryButton}>
+          <Save size={17} aria-hidden="true" />
+
+          {t(mutation.saving ? 'actions.saving' : 'actions.save')}
         </button>
-        {!locked && (
-          <button type="submit" disabled={mutation.saving}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50">
-            <Save size={16} aria-hidden="true"/>
-            {t(mutation.saving ? 'actions.saving' : 'actions.save')}
-          </button>
-        )}
+
+        <button
+          type="button"
+          disabled={mutation.saving}
+          onClick={onCancel}
+          className={secondaryButton}
+        >
+          <X size={16} aria-hidden="true" />
+
+          {t('actions.cancel')}
+        </button>
       </div>
     </form>
   )

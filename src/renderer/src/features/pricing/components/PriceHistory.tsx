@@ -1,16 +1,20 @@
 // src/renderer/src/features/pricing/components/PriceHistory.tsx
-// Append-only pricing audit history. Read-only, permission-aware, paginated.
 
-import { useCallback, useEffect, useState } from 'react'
-import { History, RefreshCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+
+import { ChevronLeft, ChevronRight, History, RefreshCw } from 'lucide-react'
+
 import { useTranslation } from 'react-i18next'
+
 import { PRICING_METHODS } from '../../../../../shared/contracts/pricing'
-import type {
-  PriceChangeListResult,
-  PriceChangeRecord
-} from '../../../../../shared/contracts/pricing'
-import { pricingErrorKey } from '../hooks/usePricing'
+
+import { isPricingId, isPriceHistoryRecord } from '../../../../../shared/contracts/price-workbench'
+
+import type { PriceHistoryRecord } from '../../../../../shared/contracts/price-workbench'
+
 import { scaledToDecimal } from '../hooks/usePriceItems'
+
+import { readPricingPage, usePricingRead } from '../hooks/usePricingRead'
 
 export interface PriceHistoryProps {
   readonly identityKey: string
@@ -18,169 +22,394 @@ export interface PriceHistoryProps {
   readonly priceListItemId?: string | null
   readonly pageSize?: number
   readonly canView: boolean
+  readonly tenantId?: string
+  readonly revision?: number
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const buttonClass =
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
-export default function PriceHistory({
-  identityKey, productId, priceListItemId = null, pageSize = 20, canView
+function HistoryContent({
+  identityKey,
+  productId,
+  priceListItemId = null,
+  pageSize = 20,
+  tenantId = identityKey.split(':')[0],
+  revision = 0
 }: PriceHistoryProps): React.JSX.Element {
   const { t, i18n } = useTranslation('pricing')
-  const [page, setPage] = useState(1)
-  const [revision, setRevision] = useState(0)
-  const [items, setItems] = useState<readonly PriceChangeRecord[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const size = Number.isSafeInteger(pageSize) ? Math.max(1, Math.min(100, pageSize)) : 20
-  const refresh = useCallback(() => setRevision((n) => n + 1), [])
-  const validProduct = productId !== null && UUID.test(productId)
-  const validItem = priceListItemId === null || UUID.test(priceListItemId)
 
-  useEffect(() => setPage(1), [identityKey, productId, priceListItemId, size])
+  const [page, setPage] = useState(1)
+
+  const size = Number.isSafeInteger(pageSize) ? Math.max(1, Math.min(100, pageSize)) : 20
+
+  const key = JSON.stringify([identityKey, tenantId, productId, priceListItemId, page, size])
+
+  const history = usePricingRead(key, async () =>
+    readPricingPage(
+      await window.api.rpc.invoke<unknown>(PRICING_METHODS.CHANGES_LIST, {
+        productId,
+        page,
+        pageSize: size,
+
+        ...(priceListItemId ? { priceListItemId } : {})
+      }),
+      page,
+      size,
+      (row): row is PriceHistoryRecord =>
+        productId !== null && isPriceHistoryRecord(row, tenantId, productId, priceListItemId)
+    )
+  )
+
+  const refresh = history.refresh
 
   useEffect(() => {
-    let cancelled = false
-    setItems([])
-    setTotal(0)
-    setError(null)
+    if (revision !== 0) refresh()
+  }, [revision, refresh])
 
-    if (!canView || !validProduct || !validItem) {
-      setLoading(false)
-      return () => { cancelled = true }
-    }
-
-    setLoading(true)
-    void window.api.rpc.invoke<PriceChangeListResult>(
-      PRICING_METHODS.CHANGES_LIST,
-      {
-        page, pageSize: size, productId,
-        ...(priceListItemId ? { priceListItemId } : {})
-      }
-    ).then((result) => {
-      if (cancelled) return
-      if (!result || !Array.isArray(result.items) ||
-          !Number.isSafeInteger(result.total) || result.total < 0 ||
-          result.page !== page || result.pageSize !== size) {
-        throw new Error('PRICING_HISTORY_RESPONSE_INVALID')
-      }
-      setItems(result.items)
-      setTotal(result.total)
-    }).catch((cause: unknown) => {
-      if (cancelled) return
-      setError(pricingErrorKey(cause))
-      setItems([])
-      setTotal(0)
-    }).finally(() => { if (!cancelled) setLoading(false) })
-
-    return () => { cancelled = true }
-  }, [identityKey, productId, priceListItemId, page, size, canView,
-      validProduct, validItem, revision])
+  const rows = history.value?.items ?? []
+  const total = history.value?.total ?? 0
 
   const pages = Math.max(1, Math.ceil(total / size))
-  const locale = i18n.language.startsWith('en') ? 'en-US' :
-    i18n.language.startsWith('ps') ? 'ps-AF' : 'fa-AF'
-  const date = (value: string): string => {
-    const d = new Date(value)
-    return Number.isFinite(d.getTime())
-      ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(d)
-      : value
+
+  useEffect(() => {
+    if (
+      history.value &&
+      !history.loading &&
+      !history.refreshing &&
+      !history.error &&
+      page > pages
+    ) {
+      setPage(pages)
+    }
+  }, [history.value, history.loading, history.refreshing, history.error, page, pages])
+
+  const language = i18n.language.startsWith('en')
+    ? 'en'
+    : i18n.language.startsWith('ps')
+      ? 'ps'
+      : 'fa'
+
+  const labels = {
+    fa: {
+      branch: 'قیمت شعبه',
+      eventDetails: 'جزئیات رویداد',
+      effective: 'زمان اعتبار',
+      currentNames: 'نام لیست و واحد براساس اطلاعات فعلی نمایش داده می‌شوند.'
+    },
+    ps: {
+      branch: 'د څانګې بیه',
+      eventDetails: 'د پېښې تفصیل',
+      effective: 'د اعتبار وخت',
+      currentNames: 'د لېست او واحد نومونه د اوسنیو معلوماتو پر بنسټ ښودل کېږي.'
+    },
+    en: {
+      branch: 'Branch price',
+      eventDetails: 'Event details',
+      effective: 'Effective time',
+      currentNames: 'List and unit names reflect their current reference records.'
+    }
+  }[language]
+
+  const locale = language === 'en' ? 'en-US' : language === 'ps' ? 'ps-AF' : 'fa-AF'
+
+  const Previous = language === 'en' ? ChevronLeft : ChevronRight
+
+  const Next = language === 'en' ? ChevronRight : ChevronLeft
+
+  function date(value: string): string {
+    const parsed = new Date(value)
+
+    if (!Number.isFinite(parsed.getTime())) return '—'
+
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(parsed)
+    } catch {
+      return parsed.toISOString()
+    }
   }
-  const price = (row: PriceChangeRecord, value: string | null): string =>
-    value === null ? '—' : `${scaledToDecimal(value, row.unitPriceScale)} ${row.currencyCode}`
+
+  function amount(row: PriceHistoryRecord, value: string | null): string {
+    return value === null
+      ? '—'
+      : `${scaledToDecimal(value, row.unitPriceScale)} ${row.currencyCode}`
+  }
+
+  function status(value: string | null): string {
+    return value === null ? '—' : t(`statuses.${value}`, { defaultValue: value })
+  }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-line bg-surface">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4 sm:p-5">
-        <h2 className="flex items-center gap-2 text-base font-bold text-content">
-          <History size={19} aria-hidden="true"/>{t('sections.history')}
-        </h2>
-        <button type="button" onClick={refresh} disabled={!canView || !validProduct || loading}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line px-3 text-xs font-semibold disabled:opacity-50">
-          <RefreshCw size={15} aria-hidden="true"/>{t('actions.refresh')}
-        </button>
-      </div>
+    <section
+      aria-busy={history.loading || history.refreshing}
+      className="overflow-hidden rounded-2xl border border-line bg-surface"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
+        <div className="flex items-center gap-3">
+          <div className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+            <History size={20} aria-hidden="true" />
+          </div>
 
-      {!canView ? (
-        <p role="alert" className="p-6 text-sm text-danger">{t('errors.accessDenied')}</p>
-      ) : !validProduct ? (
-        <p className="p-6 text-sm text-content-secondary">{t('fields.product')}: {t('actions.select')}</p>
-      ) : !validItem ? (
-        <p role="alert" className="p-6 text-sm text-danger">{t('errors.invalidRequest')}</p>
-      ) : error ? (
-        <div className="space-y-3 p-6">
-          <p role="alert" className="text-sm text-danger">{t(error)}</p>
-          <button type="button" onClick={refresh} className="rounded-lg border border-line px-4 py-2 text-sm">{t('actions.retry')}</button>
+          <div>
+            <h2 className="text-base font-semibold text-content">{t('sections.history')}</h2>
+
+            <p className="mt-1 text-xs text-content-secondary">{total.toLocaleString(locale)}</p>
+          </div>
         </div>
-      ) : loading ? (
-        <p role="status" className="p-8 text-sm text-content-secondary">{t('table.loading')}</p>
-      ) : items.length === 0 ? (
-        <p className="p-8 text-sm text-content-secondary">{t('table.empty')}</p>
+
+        <button
+          type="button"
+          disabled={history.loading || history.refreshing}
+          onClick={refresh}
+          className={buttonClass}
+        >
+          <RefreshCw
+            size={15}
+            className={history.refreshing ? 'animate-spin' : ''}
+            aria-hidden="true"
+          />
+
+          {t('actions.refresh')}
+        </button>
+      </header>
+
+      {history.error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"
+        >
+          <p className="text-sm text-danger">{t(history.error)}</p>
+
+          <button type="button" onClick={refresh} className={buttonClass}>
+            {t('actions.retry')}
+          </button>
+        </div>
+      )}
+
+      {history.loading ? (
+        <div
+          role="status"
+          className="flex min-h-32 items-center justify-center gap-3 text-sm text-content-secondary"
+        >
+          <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+          {t('table.loading')}
+        </div>
+      ) : rows.length === 0 && !history.error ? (
+        <p className="p-8 text-center text-sm text-content-secondary">{t('table.empty')}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <caption className="sr-only">{t('sections.history')}</caption>
+
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
               <tr>
-                <th scope="col" className="px-4 py-3 text-start">{t('fields.occurredAt')}</th>
-                <th scope="col" className="px-4 py-3 text-start">{t('fields.source')}</th>
-                <th scope="col" className="px-4 py-3 text-start">{t('fields.status')}</th>
-                <th scope="col" className="px-4 py-3 text-start">{t('fields.oldPrice')}</th>
-                <th scope="col" className="px-4 py-3 text-start">{t('fields.newPrice')}</th>
-                <th scope="col" className="px-4 py-3 text-start">{t('fields.reason')}</th>
+                {[
+                  'fields.occurredAt',
+                  'fields.source',
+                  'fields.oldPrice',
+                  'fields.newPrice',
+                  'fields.reason'
+                ].map((field) => (
+                  <th key={field} scope="col" className="px-4 py-3 text-start font-semibold">
+                    {t(field)}
+                  </th>
+                ))}
               </tr>
             </thead>
+
             <tbody className="divide-y divide-line">
-              {items.map((row) => (
-                <tr key={row.eventId} className="align-top">
-                  <td className="px-4 py-4 text-content-secondary">
-                    <span className="block whitespace-nowrap">{date(row.occurredAt)}</span>
-                    <code dir="ltr" className="mt-1 block max-w-[150px] truncate text-[10px]" title={row.eventId}>{row.eventId}</code>
-                  </td>
-                  <td className="px-4 py-4 text-content-secondary">
-                    {row.source === 'BRANCH_PRICE'
-                      ? (i18n.language.startsWith('en') ? 'Branch' : i18n.language.startsWith('ps') ? 'څانګه' : 'شعبه')
-                      : t('fields.priceList')}
-                    {row.priceListItemId && <code dir="ltr" title={row.priceListItemId} className="mt-1 block max-w-[120px] truncate text-[10px]">{row.priceListItemId}</code>}
-                  </td>
-                  <td className="px-4 py-4">
-                    <span className="font-semibold text-content">{t(`changeTypes.${row.changeType}`)}</span>
-                    {(row.oldStatus || row.newStatus) && <span className="mt-1 block text-xs text-content-secondary">
-                      {row.oldStatus ?? '—'} → {row.newStatus ?? '—'}
-                    </span>}
-                  </td>
-                  <td className="px-4 py-4 font-mono text-xs text-content-secondary" dir="ltr">{price(row, row.oldUnitPriceScaled)}</td>
-                  <td className="px-4 py-4 font-mono text-xs font-semibold text-content" dir="ltr">{price(row, row.newUnitPriceScaled)}</td>
-                  <td className="px-4 py-4 text-content-secondary">
-                    {t(`reasons.${row.reason}`)}
-                    {row.reasonDetail && <p className="mt-1 max-w-xs whitespace-pre-wrap text-xs">{row.reasonDetail}</p>}
-                  </td>
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const changed =
+                  row.oldUnitPriceScaled !== null &&
+                  row.newUnitPriceScaled !== null &&
+                  row.oldUnitPriceScaled !== row.newUnitPriceScaled
+
+                const direction = changed
+                  ? BigInt(row.newUnitPriceScaled!) > BigInt(row.oldUnitPriceScaled!)
+                    ? 'up'
+                    : 'down'
+                  : null
+
+                return (
+                  <tr key={row.eventId} className="align-top hover:bg-surface-secondary/40">
+                    <td className="px-4 py-4 text-xs text-content-secondary">
+                      <p>{date(row.occurredAt)}</p>
+
+                      <p className="mt-2 font-semibold text-content">
+                        {t(`changeTypes.${row.changeType}`)}
+                      </p>
+                    </td>
+
+                    <td className="px-4 py-4">
+                      <p className="font-medium text-content">
+                        {row.source === 'BRANCH_PRICE'
+                          ? labels.branch
+                          : (row.priceListName ?? t('fields.priceList'))}
+                      </p>
+
+                      {row.priceListCode && (
+                        <bdi className="mt-1 block text-xs text-content-secondary">
+                          {row.priceListCode}
+                        </bdi>
+                      )}
+
+                      <p className="mt-1 text-xs text-content-secondary">
+                        {[row.unitName, row.variantName].filter(Boolean).join(' · ')}
+                      </p>
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-4">
+                      <bdi
+                        className={`text-xs tabular-nums text-content-secondary ${
+                          changed ? 'line-through' : ''
+                        }`}
+                      >
+                        {amount(row, row.oldUnitPriceScaled)}
+                      </bdi>
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-4">
+                      <bdi className="font-semibold tabular-nums text-content">
+                        {amount(row, row.newUnitPriceScaled)}
+                      </bdi>
+
+                      {direction && (
+                        <p className="mt-1 text-xs text-content-secondary">
+                          <span aria-hidden="true">{direction === 'up' ? '↑ ' : '↓ '}</span>
+
+                          <bdi>
+                            {scaledToDecimal(
+                              (
+                                BigInt(row.newUnitPriceScaled!) - BigInt(row.oldUnitPriceScaled!)
+                              ).toString(),
+                              row.unitPriceScale
+                            )}
+                          </bdi>
+                        </p>
+                      )}
+                    </td>
+
+                    <td className="min-w-44 px-4 py-4 text-xs text-content-secondary">
+                      <p>{t(`reasons.${row.reason}`)}</p>
+
+                      {row.reasonDetail && (
+                        <p className="mt-1 max-w-xs whitespace-pre-wrap break-words">
+                          {row.reasonDetail}
+                        </p>
+                      )}
+
+                      {(row.oldStatus || row.newStatus) && (
+                        <p className="mt-2">
+                          {status(row.oldStatus)}
+                          {' → '}
+                          {status(row.newStatus)}
+                        </p>
+                      )}
+
+                      <details className="mt-2">
+                        <summary className="cursor-pointer text-content">
+                          {labels.eventDetails}
+                        </summary>
+
+                        <p className="mt-2">
+                          {labels.effective}: {date(row.effectiveAt)}
+                        </p>
+
+                        <bdi className="mt-1 block max-w-48 break-all text-[10px]">
+                          {row.eventId}
+                        </bdi>
+                      </details>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-content-secondary">
-        <span>{t('table.showing', {
-          from: total === 0 ? 0 : (page - 1) * size + 1,
-          to: Math.min(page * size, total), total
-        })}</span>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+        <span className="text-xs text-content-secondary">
+          {t('table.showing', {
+            from: total === 0 ? 0 : Math.min(total, (page - 1) * size + 1),
+            to: Math.min(page * size, total),
+            total
+          })}
+        </span>
+
         <div className="flex items-center gap-2">
-          <button type="button" disabled={loading || page === 1 || !validProduct}
-            onClick={() => setPage((old) => Math.max(1, old - 1))}
-            className="rounded-lg border border-line px-3 py-2 disabled:opacity-40">
-            {t('table.previous')}
+          <button
+            type="button"
+            disabled={history.loading || history.refreshing || Boolean(history.error) || page <= 1}
+            onClick={() => setPage((value) => value - 1)}
+            aria-label={t('table.previous')}
+            className={buttonClass}
+          >
+            <Previous size={15} aria-hidden="true" />
           </button>
-          <span className="tabular-nums">{t('table.pageOf', { page, pages })}</span>
-          <button type="button" disabled={loading || page >= pages || !validProduct}
-            onClick={() => setPage((old) => Math.min(pages, old + 1))}
-            className="rounded-lg border border-line px-3 py-2 disabled:opacity-40">
-            {t('table.next')}
+
+          <span className="text-xs tabular-nums text-content-secondary">
+            {page} / {pages}
+          </span>
+
+          <button
+            type="button"
+            disabled={
+              history.loading || history.refreshing || Boolean(history.error) || page >= pages
+            }
+            onClick={() => setPage((value) => value + 1)}
+            aria-label={t('table.next')}
+            className={buttonClass}
+          >
+            <Next size={15} aria-hidden="true" />
           </button>
         </div>
       </footer>
+
+      <p className="border-t border-line px-4 py-3 text-xs leading-6 text-content-secondary">
+        {labels.currentNames}
+      </p>
     </section>
+  )
+}
+
+export default function PriceHistory(props: PriceHistoryProps): React.JSX.Element {
+  const { t } = useTranslation('pricing')
+
+  if (
+    !props.canView ||
+    !isPricingId(props.productId) ||
+    (props.priceListItemId != null && !isPricingId(props.priceListItemId))
+  ) {
+    return (
+      <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+        <h2 className="flex items-center gap-2 font-semibold text-content">
+          <History size={19} aria-hidden="true" />
+          {t('sections.history')}
+        </h2>
+
+        <p className="text-sm text-content-secondary">
+          {!props.canView
+            ? t('errors.accessDenied')
+            : `${t('actions.select')} — ${t('fields.product')}`}
+        </p>
+      </section>
+    )
+  }
+
+  return (
+    <HistoryContent
+      key={JSON.stringify([
+        props.identityKey,
+        props.tenantId ?? null,
+        props.productId,
+        props.priceListItemId ?? null,
+        props.pageSize ?? 20
+      ])}
+      {...props}
+    />
   )
 }

@@ -1,0 +1,115 @@
+// src/shared/contracts/price-item-entry.ts
+
+import { isPositiveScaledIntegerString } from './money'
+import { parseLocalizedMoney } from './money-input'
+
+export const REGISTER_PRICE_ITEM = 'pricing.items.register'
+
+export interface RegisterPriceItemRequest {
+  readonly priceListId: string
+  readonly priceListVersion: number
+  readonly productId: string
+  readonly productVariantId: string | null
+  readonly productUnitId: string
+  readonly productUnitVersion: number
+  readonly unitPriceScaled: string
+}
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+function id(value: unknown): value is string {
+  return typeof value === 'string' && UUID.test(value)
+}
+
+function version(value: unknown): boolean {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 2147483647
+}
+
+export function isRegisterPriceItemRequest(
+  value: unknown
+): value is RegisterPriceItemRequest {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value)
+  ) return false
+
+  const row = value as Record<string, unknown>
+
+  const keys = [
+    'priceListId',
+    'priceListVersion',
+    'productId',
+    'productVariantId',
+    'productUnitId',
+    'productUnitVersion',
+    'unitPriceScaled'
+  ]
+
+  return Object.keys(row).length === keys.length &&
+    keys.every((key) => Object.hasOwn(row, key)) &&
+    id(row.priceListId) &&
+    version(row.priceListVersion) &&
+    id(row.productId) &&
+    (
+      row.productVariantId === null ||
+      id(row.productVariantId)
+    ) &&
+    id(row.productUnitId) &&
+    version(row.productUnitVersion) &&
+    isPositiveScaledIntegerString(row.unitPriceScaled)
+}
+
+export interface PriceUnitChoice {
+  readonly id: string
+  readonly productVariantId: string | null
+  readonly status: string
+  readonly isSalesUnit: boolean
+  readonly isPurchaseUnit: boolean
+  readonly isDefaultSalesUnit: boolean
+  readonly isDefaultPurchaseUnit: boolean
+}
+
+export function selectDefaultPriceUnit<
+  T extends PriceUnitChoice
+>(
+  rows: readonly T[],
+  variantId: string | null,
+  purchase: boolean
+): T | null {
+  const defaults = rows.filter((row) =>
+    row.status === 'ACTIVE' &&
+    (
+      purchase
+        ? row.isPurchaseUnit && row.isDefaultPurchaseUnit
+        : row.isSalesUnit && row.isDefaultSalesUnit
+    )
+  )
+
+  const specific = variantId === null
+    ? []
+    : defaults.filter(
+        (row) => row.productVariantId === variantId
+      )
+
+  const choices = specific.length
+    ? specific
+    : defaults.filter(
+        (row) => row.productVariantId === null
+      )
+
+  return choices.length === 1
+    ? choices[0]
+    : null
+}
+
+export function localizedPriceToScaled(
+  value: string,
+  scale: number
+): string | null {
+  return parseLocalizedMoney(value, scale)
+}

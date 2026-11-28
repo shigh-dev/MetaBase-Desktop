@@ -1,139 +1,636 @@
 // src/renderer/src/features/tax/components/TaxCategoryManager.tsx
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Plus, RefreshCw, Save, Search, X } from 'lucide-react'
+import { Layers, Lock, Plus, Pencil, RefreshCw, Save, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+
 import {
-  TAX_CATEGORY_STATUSES, isCreateTaxCategoryRequest,
+  TAX_CATEGORY_STATUSES,
   isUpdateTaxCategoryRequest
 } from '../../../../../shared/contracts/tax'
+
 import type {
-  TaxCategoryRecord, TaxCategoryStatus, TaxCategoryValues
+  TaxCategoryRecord,
+  TaxCategoryStatus,
+  UpdateTaxCategoryRequest
 } from '../../../../../shared/contracts/tax'
-import { taxApi, taxErrorKey, useTaxCategories } from '../hooks/useTax'
 
-const input = 'min-h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
-const label = 'mb-1 block text-xs font-semibold text-content-secondary'
+import { isRegisterTaxCategoryRequest } from '../../../../../shared/contracts/tax-entry'
+import { taxApi, taxErrorKey, useTaxCategories, isScopedTaxRecord } from '../hooks/useTax'
+
+const input =
+  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const label = 'mb-2 block text-xs font-semibold text-content-secondary'
+const button =
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-xs font-medium text-content hover:bg-surface-secondary disabled:opacity-40'
+const primary =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40'
+
 type Editor = { kind: 'create' } | { kind: 'edit'; row: TaxCategoryRecord } | null
-const empty = (): TaxCategoryValues => ({ code: '', name: '', description: null,
-  classificationCode: null, classificationSystem: null, isDefault: false, sortOrder: 0 })
-const fromRow = (row: TaxCategoryRecord): TaxCategoryValues => ({
-  code: row.code, name: row.name, description: row.description,
-  classificationCode: row.classificationCode, classificationSystem: row.classificationSystem,
-  isDefault: row.isDefault, sortOrder: row.sortOrder
-})
-const text = (value: string): string | null => value.trim() || null
 
-function EditorForm({ editor, onClose, onSaved }: {
+interface Props {
+  identityKey: string
+  canManage: boolean
+}
+
+function CategoryEditor({
+  editor,
+  tenantId,
+  onClose,
+  onSaved
+}: {
   editor: NonNullable<Editor>
+  tenantId: string
   onClose: () => void
   onSaved: () => void
 }): React.JSX.Element {
-  const { t } = useTranslation('tax')
-  const initial = editor.kind === 'edit' ? editor.row : null
-  const [values, setValues] = useState<TaxCategoryValues>(() => initial ? fromRow(initial) : empty())
+  const { t, i18n } = useTranslation('tax')
+  const row = editor.kind === 'edit' ? editor.row : null
+  const [name, setName] = useState(row?.name ?? '')
+  const [description, setDescription] = useState(row?.description ?? '')
+  const [isDefault, setIsDefault] = useState(row?.isDefault ?? false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const set = <K extends keyof TaxCategoryValues>(field: K, value: TaxCategoryValues[K]): void =>
-    setValues(old => ({ ...old, [field]: value }))
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault()
-    if (saving) return
-    const payload: TaxCategoryValues = {
-      ...values, code: values.code.trim().toUpperCase(), name: values.name.trim(),
-      description: text(values.description ?? ''),
-      classificationCode: text(values.classificationCode ?? ''),
-      classificationSystem: text(values.classificationSystem ?? '')
+
+  const dialog = useRef<HTMLDialogElement>(null)
+  const lock = useRef(false)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    const element = dialog.current
+    if (element && !element.open) element.showModal()
+
+    return () => {
+      mounted.current = false
+      if (element?.open) element.close()
     }
-    const valid = initial === null ? isCreateTaxCategoryRequest(payload) :
-      isUpdateTaxCategoryRequest({ ...payload, categoryId: initial.id, version: initial.version })
-    if (!valid) { setError('errors.invalidPayload'); return }
-    setSaving(true); setError(null)
+  }, [])
+
+  const language = i18n.language.startsWith('en')
+    ? 'en'
+    : i18n.language.startsWith('ps')
+      ? 'ps'
+      : 'fa'
+
+  const labels = {
+    fa: {
+      automatic: 'هنگام ذخیره تعیین می‌شود',
+      placeholder: 'مثلاً اجناس عمومی',
+      optional: 'اختیاری',
+      defaultConfirm:
+        'با انتخاب این دسته‌بندی، پیش‌فرض غیرمحافظت‌شده قبلی تغییر خواهد کرد. ادامه می‌دهید؟'
+    },
+    ps: {
+      automatic: 'د خوندي کولو پر مهال ټاکل کېږي',
+      placeholder: 'لکه عمومي توکي',
+      optional: 'اختیاري',
+      defaultConfirm:
+        'د دې کټګورۍ په ټاکلو سره پخوانۍ غیرمحافظت شوې اصلي کټګوري بدلېږي. دوام ورکوئ؟'
+    },
+    en: {
+      automatic: 'Assigned on save',
+      placeholder: 'e.g. General goods',
+      optional: 'Optional',
+      defaultConfirm: 'This will replace any existing unprotected default category. Continue?'
+    }
+  }[language]
+
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (lock.current || saving) return
+    setError(null)
+
+    const values = {
+      name: name.trim(),
+      description: description.trim() || null,
+      isDefault
+    }
+
+    if (!isRegisterTaxCategoryRequest(values)) {
+      setError('errors.invalidPayload')
+      return
+    }
+
+    if (isDefault && !row?.isDefault && !window.confirm(labels.defaultConfirm)) return
+
+    let operation: () => Promise<TaxCategoryRecord>
+
+    if (row) {
+      const request: UpdateTaxCategoryRequest = {
+        ...values,
+        categoryId: row.id,
+        version: row.version,
+        code: row.code,
+        classificationCode: row.classificationCode,
+        classificationSystem: row.classificationSystem,
+        sortOrder: row.sortOrder
+      }
+
+      if (!isUpdateTaxCategoryRequest(request)) {
+        setError('errors.invalidPayload')
+        return
+      }
+
+      if (
+        values.name === row.name &&
+        values.description === row.description &&
+        values.isDefault === row.isDefault
+      ) {
+        onClose()
+        return
+      }
+
+      operation = () => taxApi.categories.update(request)
+    } else {
+      operation = () => taxApi.categories.register(values)
+    }
+
+    lock.current = true
+    setSaving(true)
+
     try {
-      if (initial) await taxApi.categories.update({ ...payload, categoryId: initial.id, version: initial.version })
-      else await taxApi.categories.create(payload)
-      onSaved()
-    } catch (caught: unknown) { setError(taxErrorKey(caught)) }
-    finally { setSaving(false) }
+      const result = await operation()
+
+      if (
+        !isScopedTaxRecord(result, tenantId) ||
+        (row && (result.id !== row.id || result.version !== row.version + 1)) ||
+        (!row && (result.status !== 'ACTIVE' || !/^TXC-[0-9]{6,36}$/.test(result.code)))
+      )
+        throw new Error('INVALID_TAX_RESPONSE')
+
+      if (mounted.current) onSaved()
+    } catch (caught: unknown) {
+      if (mounted.current) setError(taxErrorKey(caught))
+    } finally {
+      lock.current = false
+      if (mounted.current) setSaving(false)
+    }
   }
-  return <form onSubmit={(event) => void submit(event)} className="space-y-4 rounded-xl border border-line bg-surface p-5">
-    <header className="flex items-center justify-between gap-3">
-      <h3 className="font-bold text-content">{t(initial ? 'actions.edit' : 'actions.newCategory')}</h3>
-      <button type="button" onClick={onClose} className="rounded-lg border border-line p-2" aria-label={t('actions.close')}><X size={18}/></button>
-    </header>
-    {error && <p role="alert" className="text-sm text-danger">{t(error)}</p>}
-    <div className="grid gap-3 md:grid-cols-2">
-      <label><span className={label}>{t('fields.code')}</span><input required maxLength={40} className={input} value={values.code} onChange={e => set('code', e.target.value.toUpperCase())} disabled={saving}/></label>
-      <label><span className={label}>{t('fields.name')}</span><input required maxLength={160} className={input} value={values.name} onChange={e => set('name', e.target.value)} disabled={saving}/></label>
-      <label><span className={label}>{t('fields.classificationSystem')}</span><input maxLength={120} className={input} value={values.classificationSystem ?? ''} onChange={e => set('classificationSystem', text(e.target.value))} disabled={saving}/></label>
-      <label><span className={label}>{t('fields.classificationCode')}</span><input maxLength={120} className={input} value={values.classificationCode ?? ''} onChange={e => set('classificationCode', text(e.target.value))} disabled={saving}/></label>
-      <label><span className={label}>{t('fields.sortOrder')}</span><input type="number" min={-100000} max={100000} step={1} className={input} value={values.sortOrder} onChange={e => set('sortOrder', Number(e.target.value))} disabled={saving}/></label>
-      <label className="flex items-end gap-2 pb-2"><input type="checkbox" checked={values.isDefault} onChange={e => set('isDefault', e.target.checked)} disabled={saving}/><span className="text-sm text-content">{t('fields.isDefault')}</span></label>
-    </div>
-    <label className="block"><span className={label}>{t('fields.description')}</span><textarea rows={3} maxLength={4000} className={input} value={values.description ?? ''} onChange={e => set('description', text(e.target.value))} disabled={saving}/></label>
-    <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm">{t('actions.cancel')}</button>
-      <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={16}/>{t(saving ? 'actions.saving' : 'actions.save')}</button></div>
-  </form>
+
+  return (
+    <dialog
+      ref={dialog}
+      onCancel={(event) => event.preventDefault()}
+      aria-labelledby="tax-category-editor-title"
+      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
+    >
+      <header className="flex items-center gap-3 border-b border-line p-5">
+        <div className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+          <Layers size={20} aria-hidden="true" />
+        </div>
+        <h3 id="tax-category-editor-title" className="text-lg font-semibold">
+          {t(row ? 'actions.edit' : 'actions.newCategory')}
+        </h3>
+      </header>
+
+      <form onSubmit={(event) => void submit(event)} className="space-y-5 p-5">
+        <fieldset disabled={saving} className="space-y-4 disabled:opacity-70">
+          <label className="block">
+            <span className={label}>{t('fields.code')}</span>
+            <div className="relative">
+              <input
+                readOnly
+                value={row?.code ?? labels.automatic}
+                className={`${input} bg-surface-secondary pe-10`}
+              />
+              <Lock
+                size={15}
+                aria-hidden="true"
+                className="absolute end-3 top-1/2 -translate-y-1/2 text-content-muted"
+              />
+            </div>
+          </label>
+
+          <label className="block">
+            <span className={label}>{t('fields.name')} *</span>
+            <input
+              required
+              maxLength={160}
+              className={input}
+              placeholder={labels.placeholder}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                setError(null)
+              }}
+            />
+          </label>
+
+          <label className="block">
+            <span className={label}>
+              {t('fields.description')} ({labels.optional})
+            </span>
+            <textarea
+              rows={3}
+              maxLength={4000}
+              className={`${input} py-3`}
+              value={description}
+              onChange={(event) => {
+                setDescription(event.target.value)
+                setError(null)
+              }}
+            />
+          </label>
+
+          {(!row || row.status === 'ACTIVE') && (
+            <label className="flex items-center gap-3 rounded-xl border border-line p-3 text-sm">
+              <input
+                type="checkbox"
+                checked={isDefault}
+                onChange={(event) => setIsDefault(event.target.checked)}
+                className="size-4 accent-current"
+              />
+              {t('fields.isDefault')}
+            </label>
+          )}
+        </fieldset>
+
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {t(error)}
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+          <button type="submit" disabled={saving || !name.trim()} className={primary}>
+            <Save size={16} aria-hidden="true" />
+            {t(saving ? 'actions.saving' : 'actions.save')}
+          </button>
+          <button type="button" disabled={saving} onClick={onClose} className={button}>
+            {t('actions.cancel')}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
 }
 
-export default function TaxCategoryManager({ identityKey, canManage }: {
-  identityKey: string; canManage: boolean
-}): React.JSX.Element {
+function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
   const { t } = useTranslation('tax')
   const list = useTaxCategories(identityKey)
+  const tenantId = identityKey.split(':')[0]
+
   const [search, setSearch] = useState('')
   const [editor, setEditor] = useState<Editor>(null)
   const [workingId, setWorkingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const lock = useRef(false)
+  const mounted = useRef(false)
+
   useEffect(() => {
-    const timeout = window.setTimeout(() => list.setQuery(old => old.search === search.trim() ? old :
-      { ...old, page: 1, search: search.trim() }), 300)
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      list.setQuery((old) =>
+        old.search === search.trim() ? old : { ...old, page: 1, search: search.trim() }
+      )
+    }, 250)
+
     return () => window.clearTimeout(timeout)
   }, [search, list.setQuery])
-  const status = async (row: TaxCategoryRecord, value: TaxCategoryStatus): Promise<void> => {
-    if (!canManage || workingId || !window.confirm(t('messages.confirmation'))) return
-    setWorkingId(row.id); setActionError(null); setNotice(null)
-    try {
-      await taxApi.categories.changeStatus({ categoryId: row.id, version: row.version, status: value })
-      list.refresh(); setNotice('messages.statusChanged')
-    } catch (caught: unknown) { setActionError(taxErrorKey(caught)) }
-    finally { setWorkingId(null) }
+
+  useEffect(() => {
+    if (list.error === 'errors.accessDenied') setEditor(null)
+  }, [list.error])
+
+  const busy = workingId !== null || editor !== null
+  const blocked =
+    busy ||
+    list.loading ||
+    list.refreshing ||
+    Boolean(list.error) ||
+    (list.query.search ?? '') !== search.trim()
+
+  function linked(row: TaxCategoryRecord): boolean {
+    return row.productCount > 0 || row.ruleCount > 0 || row.exemptionCount > 0
   }
+
+  function nextStatuses(row: TaxCategoryRecord): readonly TaxCategoryStatus[] {
+    if (row.isSystemProtected || row.status === 'ARCHIVED') return []
+    if (row.status === 'ACTIVE') return linked(row) ? [] : ['INACTIVE']
+    return linked(row) ? ['ACTIVE'] : ['ACTIVE', 'ARCHIVED']
+  }
+
+  async function changeStatus(row: TaxCategoryRecord, status: TaxCategoryStatus): Promise<void> {
+    if (
+      !canManage ||
+      blocked ||
+      lock.current ||
+      row.tenantId !== tenantId ||
+      !nextStatuses(row).includes(status) ||
+      !window.confirm(`${row.name}\n${t('messages.confirmation')}`)
+    )
+      return
+
+    lock.current = true
+    setWorkingId(row.id)
+    setActionError(null)
+    setNotice(null)
+
+    try {
+      const result = await taxApi.categories.changeStatus({
+        categoryId: row.id,
+        version: row.version,
+        status
+      })
+
+      if (
+        !isScopedTaxRecord(result, tenantId) ||
+        result.id !== row.id ||
+        result.version !== row.version + 1 ||
+        result.status !== status
+      )
+        throw new Error('INVALID_TAX_RESPONSE')
+
+      if (mounted.current) {
+        list.refresh()
+        setNotice('messages.statusChanged')
+      }
+    } catch (caught: unknown) {
+      if (mounted.current) setActionError(taxErrorKey(caught))
+    } finally {
+      lock.current = false
+      if (mounted.current) setWorkingId(null)
+    }
+  }
+
   const pages = Math.max(1, Math.ceil(list.total / list.query.pageSize))
-  return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{t('sections.categories')}</h2>
-      {canManage && <button type="button" onClick={() => { setEditor({ kind: 'create' }); setActionError(null) }} className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white"><Plus size={17}/>{t('actions.newCategory')}</button>}</div>
-    {editor && <EditorForm key={editor.kind === 'edit' ? `${editor.row.id}:${editor.row.version}` : 'new'} editor={editor}
-      onClose={() => setEditor(null)} onSaved={() => { setEditor(null); list.refresh(); setNotice('messages.saved') }}/>} 
-    {notice && <p role="status" className="text-sm text-content">{t(notice)}</p>}
-    {actionError && <p role="alert" className="text-sm text-danger">{t(actionError)}</p>}
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="max-w-sm flex-1"><span className={label}>{t('actions.search')}</span><div className="relative"><Search className="absolute start-3 top-3 text-content-muted" size={17}/><input type="search" maxLength={120} className={`${input} ps-10`} value={search} onChange={e => setSearch(e.target.value)}/></div></label>
-      <label className="w-44"><span className={label}>{t('fields.status')}</span><select className={input} value={list.query.status ?? 'ALL'} onChange={e => list.setQuery(old => ({ ...old, page: 1, status: e.target.value as TaxCategoryStatus | 'ALL' }))}><option value="ALL">{t('statuses.ALL')}</option>{TAX_CATEGORY_STATUSES.map(s => <option key={s} value={s}>{t(`statuses.${s}`)}</option>)}</select></label>
-      <button type="button" onClick={list.refresh} aria-label={t('actions.refresh')} className="rounded-lg border border-line p-3"><RefreshCw size={18}/></button>
-    </div>
-    <section className="overflow-x-auto rounded-xl border border-line bg-surface" aria-busy={list.loading}>
-      {list.loading ? <p className="p-6 text-sm text-content-secondary">{t('table.loading')}</p> : list.error ?
-        <p role="alert" className="p-6 text-sm text-danger">{t(list.error)}</p> : list.items.length === 0 ?
-        <p className="p-6 text-sm text-content-secondary">{t('table.empty')}</p> :
-        <table className="w-full min-w-[750px] text-sm"><thead className="border-b border-line bg-surface-secondary text-content-secondary"><tr>
-          <th className="p-3 text-start">{t('fields.code')}</th><th className="p-3 text-start">{t('fields.name')}</th>
-          <th className="p-3 text-start">{t('fields.status')}</th><th className="p-3 text-start">{t('fields.isDefault')}</th>
-          <th className="p-3 text-start">{t('fields.productCount')}</th><th className="p-3 text-start">{t('table.actions')}</th>
-        </tr></thead><tbody className="divide-y divide-line">{list.items.map(row => <tr key={row.id}>
-          <td className="p-3"><code>{row.code}</code></td><td className="p-3">{row.name}</td>
-          <td className="p-3">{t(`statuses.${row.status}`)}</td><td className="p-3">{row.isDefault ? '✓' : '—'}</td>
-          <td className="p-3 tabular-nums">{row.productCount}</td><td className="p-3"><div className="flex flex-wrap gap-2">
-          {canManage && !row.isSystemProtected && row.status !== 'ARCHIVED' && <button type="button" onClick={() => setEditor({ kind: 'edit', row })} className="rounded border border-line px-2 py-1 text-xs">{t('actions.edit')}</button>}
-          {canManage && !row.isSystemProtected && row.status === 'ACTIVE' && <button type="button" disabled={workingId !== null} onClick={() => void status(row, 'INACTIVE')} className="rounded border border-line px-2 py-1 text-xs">{t('actions.deactivate')}</button>}
-          {canManage && !row.isSystemProtected && row.status === 'INACTIVE' && <button type="button" disabled={workingId !== null} onClick={() => void status(row, 'ACTIVE')} className="rounded border border-line px-2 py-1 text-xs">{t('actions.activate')}</button>}
-          {canManage && !row.isSystemProtected && row.status === 'INACTIVE' && <button type="button" disabled={workingId !== null} onClick={() => void status(row, 'ARCHIVED')} className="rounded border border-line px-2 py-1 text-xs">{t('actions.archive')}</button>}
-          </div></td>
-        </tr>)}</tbody></table>}
-      <footer className="flex items-center justify-between gap-3 border-t border-line p-3 text-xs text-content-secondary"><span>{t('table.showing', { from: list.total ? (list.query.page - 1)*list.query.pageSize+1 : 0, to: Math.min(list.total, list.query.page*list.query.pageSize), total: list.total })}</span>
-        <div className="flex gap-2"><button type="button" disabled={list.query.page<=1 || list.loading} onClick={() => list.setQuery(o=>({...o,page:o.page-1}))} className="rounded border border-line px-3 py-1 disabled:opacity-40">{t('table.previous')}</button>
-        <span>{t('table.pageOf',{page:list.query.page,pages})}</span><button type="button" disabled={list.query.page>=pages || list.loading} onClick={() => list.setQuery(o=>({...o,page:o.page+1}))} className="rounded border border-line px-3 py-1 disabled:opacity-40">{t('table.next')}</button></div></footer>
+
+  return (
+    <section className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <Layers size={21} aria-hidden="true" />
+          {t('sections.categories')}
+        </h2>
+
+        {canManage && (
+          <button
+            type="button"
+            disabled={blocked}
+            onClick={() => {
+              setNotice(null)
+              setActionError(null)
+              setEditor({ kind: 'create' })
+            }}
+            className={primary}
+          >
+            <Plus size={17} aria-hidden="true" />
+            {t('actions.newCategory')}
+          </button>
+        )}
+      </header>
+
+      {actionError && (
+        <p role="alert" className="text-sm text-danger">
+          {t(actionError)}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-sm text-emerald-600">
+          {t(notice)}
+        </p>
+      )}
+
+      <fieldset
+        disabled={busy}
+        className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3"
+      >
+        <label className="min-w-48 flex-1">
+          <span className={label}>{t('actions.search')}</span>
+          <div className="relative">
+            <Search
+              size={17}
+              className="absolute start-3 top-3 text-content-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              maxLength={120}
+              value={search}
+              className={`${input} ps-10`}
+              placeholder={`${t('fields.name')} / ${t('fields.code')}`}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+        </label>
+
+        <label className="w-44">
+          <span className={label}>{t('fields.status')}</span>
+          <select
+            className={input}
+            value={list.query.status ?? 'ALL'}
+            onChange={(event) =>
+              list.setQuery((old) => ({
+                ...old,
+                page: 1,
+                status: event.target.value as TaxCategoryStatus | 'ALL'
+              }))
+            }
+          >
+            <option value="ALL">{t('statuses.ALL')}</option>
+            {TAX_CATEGORY_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {t(`statuses.${status}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button
+          type="button"
+          disabled={list.loading || list.refreshing}
+          onClick={list.refresh}
+          className={button}
+        >
+          <RefreshCw
+            size={16}
+            className={list.refreshing ? 'animate-spin' : ''}
+            aria-hidden="true"
+          />
+          {t('actions.refresh')}
+        </button>
+      </fieldset>
+
+      <div
+        className="overflow-hidden rounded-2xl border border-line bg-surface"
+        aria-busy={list.loading || list.refreshing}
+      >
+        {list.error && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4"
+          >
+            <p className="text-sm text-danger">{t(list.error)}</p>
+            <button
+              type="button"
+              disabled={busy || list.refreshing}
+              onClick={list.refresh}
+              className={button}
+            >
+              {t('actions.retry')}
+            </button>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[650px] text-sm">
+            <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
+              <tr>
+                {[
+                  'fields.name',
+                  'fields.status',
+                  'fields.productCount',
+                  'fields.ruleCount',
+                  'table.actions'
+                ].map((key) => (
+                  <th key={key} scope="col" className="p-4 text-start">
+                    {t(key)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {list.items.map((row) => (
+                <tr key={row.id} className="align-top hover:bg-surface-secondary/40">
+                  <td className="min-w-40 p-4">
+                    <p className="font-semibold">{row.name}</p>
+                    <bdi className="mt-1 block text-xs text-content-secondary">{row.code}</bdi>
+                    {row.isDefault && (
+                      <p className="mt-1 text-xs font-medium text-brand">{t('fields.isDefault')}</p>
+                    )}
+                    {row.isSystemProtected && (
+                      <p className="mt-1 text-xs text-content-secondary">
+                        {t('messages.protectedCategory')}
+                      </p>
+                    )}
+                  </td>
+                  <td className="p-4">
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        row.status === 'ACTIVE'
+                          ? 'bg-emerald-500/10 text-emerald-600'
+                          : 'bg-surface-secondary text-content-secondary'
+                      }`}
+                    >
+                      {t(`statuses.${row.status}`)}
+                    </span>
+                  </td>
+                  <td className="p-4 tabular-nums">{row.productCount}</td>
+                  <td className="p-4 tabular-nums">{row.ruleCount}</td>
+                  <td className="p-4">
+                    <div className="flex flex-wrap gap-2">
+                      {canManage && !row.isSystemProtected && row.status !== 'ARCHIVED' && (
+                        <button
+                          type="button"
+                          disabled={blocked}
+                          onClick={() => {
+                            setActionError(null)
+                            setNotice(null)
+                            setEditor({ kind: 'edit', row })
+                          }}
+                          className={button}
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          {t('actions.edit')}
+                        </button>
+                      )}
+                      {canManage &&
+                        nextStatuses(row).map((status) => (
+                          <button
+                            key={status}
+                            type="button"
+                            disabled={blocked}
+                            onClick={() => void changeStatus(row, status)}
+                            className={button}
+                          >
+                            {t(
+                              status === 'ACTIVE'
+                                ? 'actions.activate'
+                                : status === 'INACTIVE'
+                                  ? 'actions.deactivate'
+                                  : 'actions.archive'
+                            )}
+                          </button>
+                        ))}
+                    </div>
+                    {linked(row) && row.status === 'ACTIVE' && (
+                      <p className="mt-2 max-w-60 text-xs leading-5 text-content-secondary">
+                        {t('messages.linkedCategory')}
+                      </p>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {list.loading && (
+          <p role="status" className="p-8 text-center text-sm text-content-secondary">
+            {t('table.loading')}
+          </p>
+        )}
+        {!list.loading && !list.error && list.items.length === 0 && (
+          <p className="p-8 text-center text-sm text-content-secondary">{t('table.empty')}</p>
+        )}
+
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line p-3 text-xs text-content-secondary">
+          <span>
+            {t('table.showing', {
+              from: list.total
+                ? Math.min(list.total, (list.query.page - 1) * list.query.pageSize + 1)
+                : 0,
+              to: Math.min(list.total, list.query.page * list.query.pageSize),
+              total: list.total
+            })}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={blocked || list.query.page <= 1}
+              onClick={() => list.setQuery((old) => ({ ...old, page: old.page - 1 }))}
+              className={button}
+            >
+              {t('table.previous')}
+            </button>
+            <span>{t('table.pageOf', { page: list.query.page, pages })}</span>
+            <button
+              type="button"
+              disabled={blocked || list.query.page >= pages}
+              onClick={() => list.setQuery((old) => ({ ...old, page: old.page + 1 }))}
+              className={button}
+            >
+              {t('table.next')}
+            </button>
+          </div>
+        </footer>
+      </div>
+
+      {editor && canManage && (
+        <CategoryEditor
+          key={editor.kind === 'edit' ? `${editor.row.id}:${editor.row.version}` : 'new'}
+          editor={editor}
+          tenantId={tenantId}
+          onClose={() => setEditor(null)}
+          onSaved={() => {
+            setEditor(null)
+            setNotice('messages.saved')
+            list.refresh()
+          }}
+        />
+      )}
     </section>
-  </div>
+  )
+}
+
+export default function TaxCategoryManager(props: Props): React.JSX.Element {
+  return <CategoryContent key={`${props.identityKey}:${props.canManage}`} {...props} />
 }

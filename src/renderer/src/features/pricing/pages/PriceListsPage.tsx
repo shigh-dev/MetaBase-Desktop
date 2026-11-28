@@ -1,271 +1,572 @@
 // src/renderer/src/features/pricing/pages/PriceListsPage.tsx
-// End-to-end PriceList management: RPC-backed list, forms and lifecycle.
 
-import { useEffect, useState } from 'react'
-import { ListFilter, Plus, RefreshCw, Search } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+
+import { Plus, Search, Tags, X } from 'lucide-react'
+
 import { useTranslation } from 'react-i18next'
+
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
+
+import { PRICE_LIST_STATUSES, PRICE_LIST_TYPES } from '../../../../../shared/contracts/pricing'
+
 import type {
   PriceListRecord,
-  PriceListStatus,
-  PriceListType
-} from '../../../../../shared/contracts/pricing'
-import {
-  PRICE_LIST_STATUSES,
-  PRICE_LIST_TYPES
-} from '../../../../../shared/contracts/pricing'
+  PriceListStatus} from '../../../../../shared/contracts/pricing'
+
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
+
 import { useSettings } from '../../settings/SettingsProvider'
+
 import { hasNavigationPermission } from '../../../app/navigation/registry'
+
 import { ensurePricingTranslations } from '../routes'
+
 import { PRICING_UI_PERMISSIONS } from '../navigation'
+
 import CurrencyPicker from '../components/CurrencyPicker'
 import PriceListForm from '../components/PriceListForm'
-import PriceListTable from '../components/PriceListTable'
+
+import PriceListTable, { allowedListStatuses } from '../components/PriceListTable'
+
 import {
+  isExpectedPriceList,
   priceListsApi,
   usePriceListMutation,
   usePriceLists
 } from '../hooks/usePriceLists'
 
-const inputClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
+ensurePricingTranslations()
 
-type Editor = { readonly mode: 'create' } |
-  { readonly mode: 'edit'; readonly row: PriceListRecord } |
-  null
+const inputClass =
+  'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+
+const secondaryButton =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-4 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+
+const primaryButton =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+
+type Editor =
+  | { readonly mode: 'create' }
+  | {
+      readonly mode: 'edit'
+      readonly row: PriceListRecord
+    }
+  | null
 
 interface PageContentProps {
   readonly identityKey: string
   readonly workspace: WorkspaceContextResult
 }
 
-function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.Element {
+interface EditorDialogProps extends PageContentProps {
+  readonly editor: Exclude<Editor, null>
+  readonly canManage: boolean
+  readonly onSaved: (row: PriceListRecord) => void
+  readonly onCancel: () => void
+}
+
+function PriceListEditorDialog({
+  editor,
+  identityKey,
+  workspace,
+  canManage,
+  onSaved,
+  onCancel
+}: EditorDialogProps): React.JSX.Element {
   const { t } = useTranslation('pricing')
-  const { snapshot } = useSettings()
-  const configured = snapshot?.preferences.defaultPageSize ?? 25
-  const pageSize = Number.isSafeInteger(configured)
-    ? Math.max(1, Math.min(100, configured)) : 25
 
-  const canManage = hasNavigationPermission(workspace, {
-    code: PRICING_UI_PERMISSIONS.LISTS_MANAGE, scope: 'TENANT'
-  })
-  const canViewCurrencies = hasNavigationPermission(workspace, {
-    code: PRICING_UI_PERMISSIONS.CURRENCIES_VIEW, scope: 'TENANT'
-  })
-
-  const list = usePriceLists(identityKey, {
-    page: 1, pageSize, search: '', status: 'ALL', type: 'ALL'
-  })
-  const mutation = usePriceListMutation(list.refresh)
-  const [search, setSearch] = useState('')
-  const [editor, setEditor] = useState<Editor>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
-    list.setQuery((current) => current.pageSize === pageSize
-      ? current : { ...current, page: 1, pageSize }
+    const dialog = dialogRef.current
+
+    if (!dialog) return
+
+    if (!dialog.open) {
+      dialog.showModal()
+    }
+
+    return () => {
+      if (dialog.open) {
+        dialog.close()
+      }
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="price-list-editor-title"
+      onCancel={(event) => event.preventDefault()}
+      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
+    >
+      <header className="flex items-center gap-3 border-b border-line px-5 py-4 sm:px-6">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+          <Tags size={22} aria-hidden="true" />
+        </div>
+
+        <h2 id="price-list-editor-title" className="text-lg font-semibold text-content">
+          {t(editor.mode === 'create' ? 'actions.newList' : 'actions.edit')}
+        </h2>
+      </header>
+
+      <div className="p-5 sm:p-6">
+        <PriceListForm
+          key={
+            editor.mode === 'create'
+              ? `${identityKey}:new`
+              : `${identityKey}:${editor.row.id}:${editor.row.version}`
+          }
+
+          priceList={editor.mode === 'edit' ? editor.row : null}
+
+          identityKey={identityKey}
+          workspace={workspace}
+          canManage={canManage}
+          onSaved={onSaved}
+          onCancel={onCancel}
+        />
+      </div>
+    </dialog>
+  )
+}
+
+function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.Element {
+  const { t } = useTranslation('pricing')
+
+  const { snapshot } = useSettings()
+
+  const configured =
+    snapshot?.tenant.id === workspace.tenant.id && snapshot.userId === workspace.user.id
+      ? snapshot.preferences.defaultPageSize
+      : 25
+
+  const pageSize = Number.isSafeInteger(configured) ? Math.max(1, Math.min(100, configured)) : 25
+
+  const canManage = hasNavigationPermission(workspace, {
+    code: PRICING_UI_PERMISSIONS.LISTS_MANAGE,
+    scope: 'TENANT'
+  })
+
+  const canViewCurrencies = hasNavigationPermission(workspace, {
+    code: PRICING_UI_PERMISSIONS.CURRENCIES_VIEW,
+    scope: 'TENANT'
+  })
+
+  const list = usePriceLists(
+    identityKey,
+    {
+      page: 1,
+      pageSize,
+      search: '',
+      status: 'ALL',
+      type: 'ALL'
+    },
+    workspace.tenant.id
+  )
+
+  const mutation = usePriceListMutation(list.refresh)
+
+  const [search, setSearch] = useState('')
+
+  const [editor, setEditor] = useState<Editor>(null)
+
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const statusLock = useRef(false)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    list.setQuery((current) =>
+      current.pageSize === pageSize
+        ? current
+        : {
+            ...current,
+            page: 1,
+            pageSize
+          }
     )
   }, [pageSize, list.setQuery])
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      const value = search.trim()
-      list.setQuery((current) => current.search === value
-        ? current : { ...current, search: value, page: 1 }
+    const timer = window.setTimeout(() => {
+      const normalized = search.trim()
+
+      list.setQuery((current) =>
+        current.search === normalized
+          ? current
+          : {
+              ...current,
+              search: normalized,
+              page: 1
+            }
       )
-    }, 300)
-    return () => window.clearTimeout(timeout)
+    }, 250)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
   }, [search, list.setQuery])
 
-  const handleSaved = (_saved: PriceListRecord): void => {
+  useEffect(() => {
+    if (!canManage || list.error === 'errors.accessDenied') {
+      setEditor(null)
+    }
+  }, [canManage, list.error])
+
+  useEffect(() => {
+    if (canViewCurrencies) return
+
+    list.setQuery((current) => {
+      if (current.currencyCode === undefined) {
+        return current
+      }
+
+      const { currencyCode: _currencyCode, ...remaining } = current
+
+      return {
+        ...remaining,
+        page: 1
+      }
+    })
+  }, [canViewCurrencies, list.setQuery])
+
+  const busy = editor !== null || mutation.saving
+
+  const blocked = busy || list.loading || list.refreshing || Boolean(list.error)
+
+  const filtered =
+    Boolean(search.trim()) ||
+    (list.query.status !== undefined && list.query.status !== 'ALL') ||
+    (list.query.type !== undefined && list.query.type !== 'ALL') ||
+    list.query.currencyCode !== undefined
+
+  function openCreate(): void {
+    if (!canManage || blocked) return
+
+    mutation.clearError()
+    setNotice(null)
+
+    setEditor({
+      mode: 'create'
+    })
+  }
+
+  function openEdit(row: PriceListRecord): void {
+    if (
+      !canManage ||
+      blocked ||
+      row.isSystemProtected ||
+      row.status === 'ARCHIVED' ||
+      row.status === 'EXPIRED' ||
+      row.tenantId !== workspace.tenant.id
+    )
+      return
+
+    mutation.clearError()
+    setNotice(null)
+
+    setEditor({
+      mode: 'edit',
+      row
+    })
+  }
+
+  function handleSaved(saved: PriceListRecord): void {
+    if (!mounted.current || saved.tenantId !== workspace.tenant.id) return
+
+    const creating = editor?.mode === 'create'
+
     setEditor(null)
-    setNotice(editor?.mode === 'create' ? 'messages.created' : 'messages.saved')
+
+    setNotice(creating ? 'messages.created' : 'messages.saved')
+
     list.refresh()
   }
 
-  const changeStatus = async (
-    row: PriceListRecord,
-    status: PriceListStatus
-  ): Promise<void> => {
-    if (!canManage || mutation.saving) return
-    if (!window.confirm(t('messages.confirmation'))) return
+  async function changeStatus(row: PriceListRecord, status: PriceListStatus): Promise<void> {
+    if (
+      !canManage ||
+      blocked ||
+      statusLock.current ||
+      row.isSystemProtected ||
+      row.tenantId !== workspace.tenant.id ||
+      !allowedListStatuses(row.status).includes(status)
+    )
+      return
+
+    if (!window.confirm(`${row.name}\n${t(`statuses.${status}`)}\n${t('messages.confirmation')}`))
+      return
+
+    statusLock.current = true
     setNotice(null)
+
     try {
-      await mutation.execute(() => priceListsApi.changeStatus({
-        priceListId: row.id,
-        version: row.version,
-        status,
-        reasonCode: null
-      }))
-      setNotice('messages.statusChanged')
+      await mutation.execute(async () => {
+        const result = await priceListsApi.changeStatus({
+          priceListId: row.id,
+          version: row.version,
+          status,
+          reasonCode: null
+        })
+
+        if (
+          !isExpectedPriceList(result, workspace.tenant.id) ||
+          result.id !== row.id ||
+          result.status !== status ||
+          result.version !== row.version + 1
+        ) {
+          throw new Error('INVALID_REQUEST')
+        }
+
+        return result
+      })
+
+      if (mounted.current) {
+        setNotice('messages.statusChanged')
+      }
     } catch {
-      // Mutation owns the RPC error; existing data remains visible.
+      if (mounted.current) {
+        list.refresh()
+      }
+    } finally {
+      statusLock.current = false
     }
   }
 
-  const clearFilters = (): void => {
+  function clearFilters(): void {
+    if (busy) return
+
     setSearch('')
-    list.setQuery((current) => ({
-      ...current, page: 1, search: '', status: 'ALL',
-      type: 'ALL', currencyCode: undefined
-    }))
+
+    list.setQuery({
+      page: 1,
+      pageSize: list.query.pageSize,
+      search: '',
+      status: 'ALL',
+      type: 'ALL'
+    })
+
+    mutation.clearError()
+    setNotice(null)
+  }
+
+  function changeCurrency(currencyCode: string | null): void {
+    if (busy) return
+
+    list.setQuery((current) => {
+      const { currencyCode: _previous, ...remaining } = current
+
+      return {
+        ...remaining,
+        page: 1,
+
+        ...(currencyCode !== null ? { currencyCode } : {})
+      }
+    })
   }
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-4">
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-3">
           <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-            <ListFilter size={24} aria-hidden="true"/>
+            <Tags size={24} aria-hidden="true" />
           </div>
-          <div>
+
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold tracking-tight text-content">
               {t('sections.priceLists')}
             </h1>
-            <p className="mt-2 text-sm leading-7 text-content-secondary">
-              {t('subtitle')}
-            </p>
+
+            <p className="mt-1 text-sm leading-6 text-content-secondary">{t('subtitle')}</p>
           </div>
         </div>
+
         {canManage && (
-          <button type="button" onClick={() => {
-            setEditor({ mode: 'create' })
-            setNotice(null)
-          }} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white">
-            <Plus size={18} aria-hidden="true"/>{t('actions.newList')}
+          <button type="button" disabled={blocked} onClick={openCreate} className={primaryButton}>
+            <Plus size={18} aria-hidden="true" />
+
+            {t('actions.newList')}
           </button>
         )}
       </header>
 
-      {notice && (
-        <p role="status" className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-content">
-          {t(notice)}
-        </p>
-      )}
-      {mutation.error && (
-        <p role="alert" className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-danger">
-          {t(mutation.error)}
-        </p>
-      )}
+      <div aria-live="polite" className="min-h-5 text-xs">
+        {mutation.error ? (
+          <p role="alert" className="text-danger">
+            {t(mutation.error)}
+          </p>
+        ) : notice ? (
+          <p className="font-medium text-emerald-600 dark:text-emerald-300">{t(notice)}</p>
+        ) : null}
+      </div>
 
-      {editor && (
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6" aria-label={t('sections.priceLists')}>
-          <h2 className="mb-6 text-lg font-bold text-content">
-            {t(editor.mode === 'create' ? 'actions.newList' : 'actions.edit')}
-          </h2>
-          <PriceListForm
-            key={editor.mode === 'create' ? 'new' : `${editor.row.id}:${editor.row.version}`}
-            priceList={editor.mode === 'edit' ? editor.row : null}
-            identityKey={identityKey}
-            canManage={canManage}
-            onSaved={handleSaved}
-            onCancel={() => setEditor(null)}
-          />
-        </section>
-      )}
+      <section
+        aria-label={t('actions.search')}
+        className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      >
+        <fieldset disabled={busy} className="space-y-3">
+          <div role="group" aria-label={t('fields.type')} className="flex flex-wrap gap-1.5">
+            {(['ALL', ...PRICE_LIST_TYPES] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={(list.query.type ?? 'ALL') === type}
+                onClick={() =>
+                  list.setQuery((current) => ({
+                    ...current,
+                    page: 1,
+                    type
+                  }))
+                }
+                className={`min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
+                  (list.query.type ?? 'ALL') === type
+                    ? 'bg-brand-soft text-brand'
+                    : 'text-content-secondary hover:bg-surface-secondary'
+                }`}
+              >
+                {t(`types.${type}`)}
+              </button>
+            ))}
+          </div>
 
-      <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <label className="block xl:col-span-2">
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">{t('actions.search')}</span>
-            <div className="relative">
-              <Search size={17} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-muted"/>
-              <input className={`${inputClass} ps-10`} type="search"
-                maxLength={120} value={search} onChange={(event) => setSearch(event.target.value)}
-                placeholder={`${t('fields.code')} / ${t('fields.name')}`}/>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-48 flex-1">
+              <Search
+                size={17}
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-muted"
+                aria-hidden="true"
+              />
+
+              <input
+                type="search"
+                maxLength={120}
+                value={search}
+                aria-label={t('actions.search')}
+                placeholder={`${t('fields.name')} / ${t('fields.code')}`}
+                onChange={(event) => {
+                  setSearch(event.target.value)
+                  setNotice(null)
+                }}
+                className={`${inputClass} ps-10`}
+              />
             </div>
-          </label>
-          <label className="block">
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">{t('fields.status')}</span>
-            <select className={inputClass} value={list.query.status ?? 'ALL'}
-              onChange={(event) => list.setQuery((current) => ({
-                ...current, page: 1,
-                status: event.target.value as PriceListStatus | 'ALL'
-              }))}>
-              <option value="ALL">{t('statuses.ALL')}</option>
-              {PRICE_LIST_STATUSES.map((status) => (
-                <option key={status} value={status}>{t(`statuses.${status}`)}</option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="mb-2 block text-xs font-semibold text-content-secondary">{t('fields.type')}</span>
-            <select className={inputClass} value={list.query.type ?? 'ALL'}
-              onChange={(event) => list.setQuery((current) => ({
-                ...current, page: 1,
-                type: event.target.value as PriceListType | 'ALL'
-              }))}>
-              <option value="ALL">{t('types.ALL')}</option>
-              {PRICE_LIST_TYPES.map((type) => (
-                <option key={type} value={type}>{t(`types.${type}`)}</option>
-              ))}
-            </select>
-          </label>
-          {canViewCurrencies && (
-            <CurrencyPicker
-              identityKey={identityKey}
-              value={list.query.currencyCode ?? null}
-              onChange={(currencyCode) => list.setQuery((current) => ({
-                ...current, page: 1, currencyCode: currencyCode ?? undefined
-              }))}
-              onlyActive={false}
-              label={t('fields.currency')}
-            />
-          )}
-        </div>
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={clearFilters}
-            className="min-h-10 rounded-xl border border-line px-4 text-xs font-semibold text-content">
-            {t('actions.clear')}
-          </button>
-          <button type="button" onClick={list.refresh}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line px-4 text-xs font-semibold text-content">
-            <RefreshCw size={15} aria-hidden="true"/>{t('actions.refresh')}
-          </button>
-        </div>
+
+            {filtered && (
+              <button type="button" onClick={clearFilters} className={secondaryButton}>
+                <X size={15} aria-hidden="true" />
+
+                {t('actions.clear')}
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-2 block text-xs font-semibold text-content-secondary">
+                {t('fields.status')}
+              </span>
+
+              <select
+                value={list.query.status ?? 'ALL'}
+                className={inputClass}
+                onChange={(event) =>
+                  list.setQuery((current) => ({
+                    ...current,
+                    page: 1,
+
+                    status: event.target.value as PriceListStatus | 'ALL'
+                  }))
+                }
+              >
+                <option value="ALL">{t('statuses.ALL')}</option>
+
+                {PRICE_LIST_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {t(`statuses.${status}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {canViewCurrencies && (
+              <CurrencyPicker
+                identityKey={identityKey}
+                value={list.query.currencyCode ?? null}
+                onChange={changeCurrency}
+                disabled={busy}
+                onlyActive={false}
+                label={t('fields.currency')}
+              />
+            )}
+          </div>
+        </fieldset>
       </section>
 
       <PriceListTable
         items={list.items}
+        legalEntities={workspace.legalEntities}
         total={list.total}
         page={list.query.page}
         pageSize={list.query.pageSize}
         loading={list.loading}
+        refreshing={list.refreshing}
         error={list.error}
-        busy={mutation.saving}
+        busy={busy}
         canManage={canManage}
         onRefresh={list.refresh}
-        onPageChange={(page) => list.setQuery((current) => ({ ...current, page }))}
-        onEdit={(row) => {
-          setEditor({ mode: 'edit', row })
-          setNotice(null)
+
+        onPageChange={(page) => {
+          if (blocked) return
+
+          list.setQuery((current) => ({
+            ...current,
+            page: Math.max(1, page)
+          }))
         }}
+
+        onEdit={openEdit}
         onChangeStatus={(row, status) => void changeStatus(row, status)}
       />
+
+      {editor && canManage && (
+        <PriceListEditorDialog
+          editor={editor}
+          identityKey={identityKey}
+          workspace={workspace}
+          canManage={canManage}
+          onSaved={handleSaved}
+          onCancel={() => setEditor(null)}
+        />
+      )}
     </div>
   )
 }
 
-export default function PriceListsPage(): React.JSX.Element | null {
-  const [ready, setReady] = useState(false)
-  useEffect(() => {
-    ensurePricingTranslations()
-    setReady(true)
-  }, [])
-  if (!ready) return null
-
+export default function PriceListsPage(): React.JSX.Element {
   return (
-    <WorkspaceLayout requiredPermission={{
-      code: PRICING_UI_PERMISSIONS.VIEW, scope: 'TENANT'
-    }}>
-      {({ auth, workspace }) => (
-        <PageContent
-          key={`${auth.identity.tenantId}:${auth.identity.userId}`}
-          identityKey={`${auth.identity.tenantId}:${auth.identity.userId}`}
-          workspace={workspace}
-        />
-      )}
+    <WorkspaceLayout
+      requiredPermission={{
+        code: PRICING_UI_PERMISSIONS.VIEW,
+        scope: 'TENANT'
+      }}
+    >
+      {({ auth, workspace }) => {
+        const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}`
+
+        return <PageContent key={identityKey} identityKey={identityKey} workspace={workspace} />
+      }}
     </WorkspaceLayout>
   )
 }

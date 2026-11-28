@@ -1,538 +1,1399 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+// src/renderer/src/features/pricing/pages/ProductFiscalPage.tsx
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+
 import { Calculator, RefreshCw, Save, ShieldCheck } from 'lucide-react'
+
 import { useTranslation } from 'react-i18next'
-import { PRODUCT_METHODS } from '../../../../../shared/contracts/products'
-import {
-  PRICE_LIST_TYPES,
-  isPriceQuoteRequest
-} from '../../../../../shared/contracts/pricing'
-import type {
-  PriceListRecord,
-  PriceListType,
-  PriceQuoteRequest
-} from '../../../../../shared/contracts/pricing'
+
+import { PRODUCT_METHODS, isProductId } from '../../../../../shared/contracts/products'
+
+import type { ProductRecord } from '../../../../../shared/contracts/products'
+
+import type { ProductUnitRecord } from '../../../../../shared/contracts/product-details'
+
+import type { ProductVariantRecord } from '../../../../../shared/contracts/product-variants'
+
+import type { PriceListRecord, PriceListType } from '../../../../../shared/contracts/pricing'
+
 import {
   PRODUCT_FISCAL_METHODS,
-  isProductFiscalPreviewRequest
+  isProductFiscalPreviewRequest,
+  isProductFiscalSetRequest
 } from '../../../../../shared/contracts/product-fiscal'
+
 import type {
-  ProductFiscalRecord,
-  ProductFiscalPreviewResult,
-  ProductFiscalPreviewRequest
+  ProductFiscalPreviewRequest,
+  ProductFiscalPreviewResult
 } from '../../../../../shared/contracts/product-fiscal'
-import type { TaxCategoryRecord, TaxMovement } from '../../../../../shared/contracts/tax'
+
+import {
+  isMatchingFiscalRecord,
+  isMatchingFiscalPreview
+} from '../../../../../shared/contracts/product-fiscal-preview'
+
+import { isCurrencyCode, isMoneyScale } from '../../../../../shared/contracts/money'
+
+import { parseLocalizedMoney, formatExactMoney } from '../../../../../shared/contracts/money-input'
+
+import {
+  currencyDisplayName,
+  currencyLanguage
+} from '../../../../../shared/contracts/currency-reference'
+
+import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
+
+import { selectDefaultPriceUnit } from '../../../../../shared/contracts/price-item-entry'
+
+import { isWorkbenchQuantity } from '../../../../../shared/contracts/price-workbench'
+
+import type { TaxMovement } from '../../../../../shared/contracts/tax'
+
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
+
 import { hasNavigationPermission } from '../../../app/navigation/registry'
+
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
-import CurrencyPicker from '../components/CurrencyPicker'
-import { priceListsApi } from '../hooks/usePriceLists'
-import { decimalToScaled } from '../hooks/usePriceItems'
+import { useSettings } from '../../settings/SettingsProvider'
+
+import { ensureTaxTranslations } from '../../tax/routes'
+
+import {
+  TaxReferencePicker,
+  TaxField,
+  TaxText,
+  TaxDate,
+  taxInput,
+  taxButton,
+  taxPrimary,
+  taxPolicyLabels,
+  optionalTaxText
+} from '../../tax/components/TaxPolicyFields'
+
+import { isScopedTaxRecord } from '../../tax/hooks/useTax'
+
+import { usePricingRead, readPricingPage, readAllPricingReferences } from '../hooks/usePricingRead'
+
+import { priceListsApi, isExpectedPriceList } from '../hooks/usePriceLists'
+
 import { pricingErrorKey } from '../hooks/usePricing'
-import { taxApi } from '../../tax/hooks/useTax'
 import { ensurePricingTranslations } from '../routes'
 import { PRICING_UI_PERMISSIONS } from '../navigation'
 
-interface ProductChoice {
-  readonly id: string
-  readonly name: string
-  readonly code: string
-  readonly status: string
+ensurePricingTranslations()
+ensureTaxTranslations()
+
+const saleTypes: readonly PriceListType[] = ['RETAIL', 'WHOLESALE', 'OTHER']
+
+const listSize = 20
+
+function validUnit(value: unknown, productId: string): value is ProductUnitRecord {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+
+  const row = value as Partial<ProductUnitRecord>
+
+  return (
+    isProductId(row.id) &&
+    row.productId === productId &&
+    isProductId(row.unitId) &&
+    typeof row.unitOwnerKey === 'string' &&
+    typeof row.unitName === 'string' &&
+    typeof row.status === 'string' &&
+    (row.productVariantId === null || isProductId(row.productVariantId)) &&
+    typeof row.isSalesUnit === 'boolean' &&
+    typeof row.isPurchaseUnit === 'boolean' &&
+    typeof row.isDefaultSalesUnit === 'boolean' &&
+    typeof row.isDefaultPurchaseUnit === 'boolean' &&
+    typeof row.allowFractionalQuantity === 'boolean' &&
+    isMoneyScale(row.quantityScale) &&
+    typeof row.version === 'number' &&
+    Number.isSafeInteger(row.version) &&
+    row.version > 0
+  )
 }
 
-interface VariantChoice {
-  readonly id: string
-  readonly name: string | null
-  readonly displayName: string | null
-  readonly variantKey: string
-  readonly status: string
+function validVariant(
+  value: unknown,
+  tenantId: string,
+  productId: string
+): value is ProductVariantRecord {
+  if (!isScopedTaxRecord(value, tenantId)) {
+    return false
+  }
+
+  const row = value as unknown as Partial<ProductVariantRecord>
+
+  return (
+    row.productId === productId &&
+    typeof row.variantKey === 'string' &&
+    typeof row.status === 'string' &&
+    typeof row.isSellable === 'boolean' &&
+    typeof row.isPurchasable === 'boolean'
+  )
 }
 
-interface UnitChoice {
-  readonly id: string
-  readonly unitId: string
-  readonly unitOwnerKey: string
-  readonly unitName: string
-  readonly unitSymbol: string | null
-  readonly quantityScale: number
-  readonly productVariantId: string | null
-  readonly status: string
+function defaultEntity(workspace: WorkspaceContextResult): string | null {
+  const id =
+    workspace.branches.find((row) => row.id === workspace.activeBranchId)?.legalEntityId ??
+    workspace.device.legalEntityId
+
+  return workspace.legalEntities.some((row) => row.id === id) ? id : null
 }
 
-const field = 'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
-const label = 'mb-2 block text-xs font-semibold text-content-secondary'
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-function localNow(): string {
-  const now = new Date()
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-    .toISOString().slice(0, 16)
+type Props = {
+  identityKey: string
+  workspace: WorkspaceContextResult
+  productId: string
+  onBusyChange: (busy: boolean) => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
-function money(minorText: string, digits: number): string {
-  const minor = BigInt(minorText)
-  const sign = minor < 0n ? '-' : ''
-  const value = minor < 0n ? -minor : minor
-  const factor = 10n ** BigInt(digits)
-  const fraction = digits > 0 ? `.${(value % factor).toString().padStart(digits, '0')}` : ''
-  return `${sign}${(value / factor).toString()}${fraction}`
-}
+function FiscalContent({
+  identityKey,
+  workspace,
+  productId,
+  onBusyChange,
+  onDirtyChange
+}: Props): React.JSX.Element {
+  const { t, i18n } = useTranslation('pricing')
+  const { t: taxT } = useTranslation('tax')
 
-function unitKey(item: UnitChoice): string {
-  return `${item.unitOwnerKey}\u001f${item.unitId}`
+  const language = currencyLanguage(i18n.language)
+  const common = taxPolicyLabels(i18n.language)
+
+  const labels = {
+    fa: {
+      noExemption: 'نبود دسته‌بندی یا قانون فعال به معنی معافیت نیست.',
+      advanced: 'تنظیمات تکمیلی',
+      manual: 'انتخاب لیست مشخص',
+      globalLists: 'لیست‌های عمومی',
+      companyLists: 'لیست‌های شرکت',
+      noUnit: 'واحد معتبر را انتخاب کنید.',
+      net: 'مبلغ خالص',
+      relief: 'معافیت',
+      before: 'پیش از معافیت',
+      past: 'تاریخ گذشته براساس رکوردهای فعلی محاسبه می‌شود.',
+      clear: 'دسته‌بندی مالیاتی این جنس حذف شود؟ این عمل معافیت ایجاد نمی‌کند.',
+      noSettings: 'تنظیمات ارز در دسترس نیست.',
+      stale: 'اطلاعات تغییر کرده‌اند؛ دوباره بررسی و تازه‌سازی کنید.',
+      unsupported: 'محاسبه انجام نشد؛ تنظیمات قیمت، مالیات و مجوزها را بررسی کنید.'
+    },
+
+    ps: {
+      noExemption: 'د کټګورۍ یا فعال قانون نشتوالی د مالیې معافیت نه دی.',
+      advanced: 'اضافي تنظیمات',
+      manual: 'مشخص لېست وټاکئ',
+      globalLists: 'عمومي لېستونه',
+      companyLists: 'د شرکت لېستونه',
+      noUnit: 'معتبر واحد وټاکئ.',
+      net: 'خالص مبلغ',
+      relief: 'معافیت',
+      before: 'له معافیت مخکې',
+      past: 'تېره نېټه د اوسنیو ریکارډونو پر بنسټ محاسبه کېږي.',
+      clear: 'د جنس مالیاتي کټګوري لرې شي؟ دا معافیت نه جوړوي.',
+      noSettings: 'د اسعارو تنظیمات نشته.',
+      stale: 'معلومات بدل شوي؛ بیا یې وګورئ او نوي کړئ.',
+      unsupported: 'محاسبه ونه شوه؛ د بیې، مالیې او اجازو تنظیمات وګورئ.'
+    },
+
+    en: {
+      noExemption: 'No category or active rule does not establish tax exemption.',
+      advanced: 'Additional settings',
+      manual: 'Select a specific list',
+      globalLists: 'General lists',
+      companyLists: 'Company lists',
+      noUnit: 'Select a valid unit.',
+      net: 'Net amount',
+      relief: 'Exemption',
+      before: 'Before exemption',
+      past: 'Past-date calculations use current records.',
+      clear: 'Remove this product tax category? This does not create an exemption.',
+      noSettings: 'Currency settings are unavailable.',
+      stale: 'Records have changed. Review and refresh.',
+      unsupported: 'Calculation failed. Review pricing, tax configuration and permissions.'
+    }
+  }[language]
+
+  const settings = useSettings()
+  const tenantId = workspace.tenant.id
+
+  const allowed = (code: string): boolean =>
+    hasNavigationPermission(workspace, {
+      code,
+      scope: 'TENANT'
+    })
+
+  const canEdit = allowed('catalog.products.manage') && allowed('tax.categories.view')
+
+  const canQuote = allowed(PRICING_UI_PERMISSIONS.QUOTE) && allowed('tax.calculate')
+
+  const snapshot =
+    settings.snapshot?.tenant.id === tenantId && settings.snapshot.userId === workspace.user.id
+      ? settings.snapshot
+      : null
+
+  const [draft, setDraft] = useState<{
+    version: number
+    id: string | null
+    name: string | null
+  } | null>(null)
+
+  const [entity, setEntity] = useState(() => defaultEntity(workspace))
+
+  const [currencySelection, setCurrencySelection] = useState<string | null>(null)
+
+  const [transaction, setTransaction] = useState<'SALE' | 'PURCHASE'>('SALE')
+
+  const [saleType, setSaleType] = useState<PriceListType>('RETAIL')
+
+  const [variantId, setVariantId] = useState('')
+  const [unitId, setUnitId] = useState('')
+  const [quantity, setQuantity] = useState('1')
+
+  const [partyId, setPartyId] = useState<string | null>(null)
+
+  const [manual, setManual] = useState(false)
+  const [generalLists, setGeneralLists] = useState(false)
+  const [listId, setListId] = useState('')
+  const [listPage, setListPage] = useState(1)
+
+  const [at, setAt] = useState<string | null>(null)
+
+  const [initialTime] = useState(() => new Date().toISOString())
+
+  const [movement, setMovement] = useState<TaxMovement>('DOMESTIC')
+
+  const [country, setCountry] = useState('AF')
+  const [region, setRegion] = useState('')
+  const [city, setCity] = useState('')
+  const [jurisdiction, setJurisdiction] = useState('')
+
+  const [busy, setBusy] = useState(false)
+
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const [error, setError] = useState<{
+    key: string | null
+    message: string
+  } | null>(null)
+
+  const [preview, setPreview] = useState<{
+    key: string
+    result: ProductFiscalPreviewResult
+  } | null>(null)
+
+  const lock = useRef(false)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
+      onBusyChange(false)
+      onDirtyChange(false)
+    }
+  }, [onBusyChange, onDirtyChange])
+
+  const details = usePricingRead(
+    JSON.stringify([identityKey, productId]),
+
+    async () => {
+      const [fiscal, product] = await Promise.all([
+        window.api.rpc.invoke<unknown>(PRODUCT_FISCAL_METHODS.GET, { productId }),
+
+        window.api.rpc.invoke<ProductRecord | null>(PRODUCT_METHODS.GET, { productId })
+      ])
+
+      if (!fiscal || !product) {
+        throw new Error('NOT_FOUND')
+      }
+
+      if (
+        !isMatchingFiscalRecord(fiscal, productId) ||
+        !isScopedTaxRecord(product, tenantId) ||
+        product.id !== productId ||
+        fiscal.version !== product.version ||
+        fiscal.status !== product.status
+      ) {
+        throw new Error('CONFLICT')
+      }
+
+      return {
+        fiscal,
+        product
+      }
+    }
+  )
+
+  const fiscal = details.value?.fiscal ?? null
+  const product = details.value?.product ?? null
+
+  const categoryId = draft ? draft.id : (fiscal?.taxCategoryId ?? null)
+
+  const categoryChanged = fiscal !== null && categoryId !== fiscal.taxCategoryId
+
+  const draftStale = draft !== null && draft.version !== fiscal?.version
+
+  useEffect(() => {
+    onDirtyChange(categoryChanged || draftStale)
+  }, [categoryChanged, draftStale, onDirtyChange])
+
+  const ready = !!fiscal && !!product && !details.loading && !details.refreshing && !details.error
+
+  const purchase = transaction === 'PURCHASE'
+
+  const type = purchase ? 'PURCHASE_REFERENCE' : saleType
+
+  const eligible =
+    product?.status === 'ACTIVE' && (purchase ? product.isPurchasable : product.isSellable)
+
+  const refs = usePricingRead(
+    canQuote && product?.status === 'ACTIVE'
+      ? JSON.stringify([identityKey, productId, product.version])
+      : null,
+
+    async (current) => {
+      if (!product) {
+        throw new Error('INVALID_REQUEST')
+      }
+
+      const [units, variants] = await Promise.all([
+        readAllPricingReferences(
+          PRODUCT_METHODS.UNITS_LIST,
+          productId,
+
+          (row): row is ProductUnitRecord => validUnit(row, productId),
+
+          current
+        ),
+
+        product.hasVariants
+          ? readAllPricingReferences(
+              PRODUCT_METHODS.VARIANTS_LIST,
+              productId,
+
+              (row): row is ProductVariantRecord => validVariant(row, tenantId, productId),
+
+              current
+            )
+          : Promise.resolve([] as readonly ProductVariantRecord[])
+      ])
+
+      return {
+        units,
+        variants
+      }
+    }
+  )
+
+  const variants = (refs.value?.variants ?? []).filter(
+    (row) => row.status === 'ACTIVE' && (purchase ? row.isPurchasable : row.isSellable)
+  )
+
+  const variant = product?.hasVariants
+    ? (variants.find((row) => row.id === variantId) ?? (variants.length === 1 ? variants[0] : null))
+    : null
+
+  const units = (refs.value?.units ?? []).filter(
+    (row) =>
+      row.status === 'ACTIVE' &&
+      (purchase ? row.isPurchaseUnit : row.isSalesUnit) &&
+      (row.productVariantId === null || row.productVariantId === variant?.id)
+  )
+
+  const selectable = units.filter((row) => {
+    const same = units.filter(
+      (other) => other.unitId === row.unitId && other.unitOwnerKey === row.unitOwnerKey
+    )
+
+    const specific = same.filter((other) => other.productVariantId !== null)
+
+    const chosen = specific.length
+      ? specific
+      : same.filter((other) => other.productVariantId === null)
+
+    return chosen.length === 1 && chosen[0].id === row.id
+  })
+
+  const defaultUnit = selectDefaultPriceUnit(selectable, variant?.id ?? null, purchase)
+
+  const unit = unitId ? (selectable.find((row) => row.id === unitId) ?? null) : defaultUnit
+
+  const scaled = unit ? parseLocalizedMoney(quantity, unit.quantityScale) : null
+
+  const quantityValid =
+    unit !== null &&
+    scaled !== null &&
+    isWorkbenchQuantity(scaled, unit, purchase) &&
+    (!!product?.allowFractionalQuantity ||
+      BigInt(scaled) % 10n ** BigInt(unit.quantityScale) === 0n)
+
+  const currencies = [...new Set((snapshot?.activeCurrencies ?? []).filter(isCurrencyCode))].sort()
+
+  const configured =
+    entity === null
+      ? snapshot?.configuration.defaultCurrencyCode
+      : snapshot?.legalEntity?.id === entity
+        ? snapshot.legalEntityConfiguration?.defaultCurrencyCode
+        : undefined
+
+  const currency =
+    currencySelection && currencies.includes(currencySelection)
+      ? currencySelection
+      : configured && currencies.includes(configured)
+        ? configured
+        : currencies.length === 1
+          ? currencies[0]
+          : ''
+
+  const entityValid = entity === null || workspace.legalEntities.some((row) => row.id === entity)
+
+  const listEntity = generalLists ? null : entity
+
+  const lists = usePricingRead(
+    manual && currency && canQuote && entityValid
+      ? JSON.stringify([identityKey, listEntity, type, currency, listPage])
+      : null,
+
+    async () =>
+      readPricingPage(
+        await priceListsApi.list({
+          page: listPage,
+          pageSize: listSize,
+          status: 'ACTIVE',
+          type,
+          currencyCode: currency,
+          legalEntityId: listEntity
+        }),
+
+        listPage,
+        listSize,
+
+        (row): row is PriceListRecord =>
+          isExpectedPriceList(row, tenantId) &&
+          row.legalEntityId === listEntity &&
+          row.type === type &&
+          row.status === 'ACTIVE' &&
+          row.currencyCode === currency
+      )
+  )
+
+  const listRows = lists.value?.items ?? []
+
+  const selectedList = listRows.find((row) => row.id === listId) ?? null
+
+  const listPages = Math.max(1, Math.ceil((lists.value?.total ?? 0) / listSize))
+
+  useEffect(() => {
+    if (
+      lists.value &&
+      !lists.loading &&
+      !lists.refreshing &&
+      !lists.error &&
+      listPage > listPages
+    ) {
+      setListPage(listPages)
+      setListId('')
+    }
+  }, [lists.value, lists.loading, lists.refreshing, lists.error, listPage, listPages])
+
+  let request: ProductFiscalPreviewRequest | null = null
+
+  if (
+    canQuote &&
+    ready &&
+    fiscal &&
+    eligible &&
+    !categoryChanged &&
+    !draftStale &&
+    unit &&
+    scaled !== null &&
+    quantityValid &&
+    (!product?.hasVariants || variant) &&
+    !refs.loading &&
+    !refs.refreshing &&
+    !refs.error &&
+    currency &&
+    entityValid &&
+    (!manual || (selectedList && !lists.loading && !lists.refreshing && !lists.error))
+  ) {
+    const candidate: ProductFiscalPreviewRequest = {
+      quote: {
+        productId,
+        productVariantId: variant?.id ?? null,
+        unitId: unit.unitId,
+        unitOwnerKey: unit.unitOwnerKey,
+        currencyCode: currency,
+        quantityScaled: scaled,
+        quantityScale: unit.quantityScale,
+        at: at ?? initialTime,
+
+        priceListId: manual ? (selectedList?.id ?? null) : null,
+
+        legalEntityId: entity,
+        type
+      },
+
+      tax: {
+        partyId,
+        transactionType: transaction,
+        movement,
+        countryCode: country.trim().toUpperCase(),
+        regionCode: optionalTaxText(region),
+        cityCode: optionalTaxText(city),
+        jurisdictionCode: optionalTaxText(jurisdiction)
+      }
+    }
+
+    if (isProductFiscalPreviewRequest(candidate)) {
+      request = candidate
+    }
+  }
+
+  const key = JSON.stringify([
+    identityKey,
+    request,
+    fiscal?.version,
+    fiscal?.taxCategoryId,
+    unit?.version,
+    selectedList?.version
+  ])
+
+  const keyRef = useRef(key)
+  keyRef.current = key
+
+  useEffect(() => {
+    setPreview((old) => (old?.key === key ? old : null))
+  }, [key])
+
+  const visibleError = error && (error.key === null || error.key === key) ? error.message : null
+
+  const result = preview?.key === key ? preview.result : null
+
+  function resetList(): void {
+    setListId('')
+    setListPage(1)
+  }
+
+  function refresh(): void {
+    setDraft(null)
+    setPreview(null)
+    setNotice(null)
+    setError(null)
+
+    details.refresh()
+    refs.refresh()
+    lists.refresh()
+  }
+
+  function unitName(row: ProductUnitRecord): string {
+    const base = product?.baseUnit
+
+    return base && base.id === row.unitId && base.ownerKey === row.unitOwnerKey
+      ? (findPresetUnit(base.code)?.names[language] ?? row.unitName)
+      : row.unitName
+  }
+
+  async function saveCategory(): Promise<void> {
+    if (
+      !canEdit ||
+      !ready ||
+      !fiscal ||
+      fiscal.isSystemProtected ||
+      fiscal.status === 'ARCHIVED' ||
+      !categoryChanged ||
+      draftStale ||
+      lock.current
+    )
+      return
+
+    if (categoryId === null && !window.confirm(labels.clear)) return
+
+    const payload = {
+      productId,
+      version: fiscal.version,
+      taxCategoryId: categoryId
+    }
+
+    if (!isProductFiscalSetRequest(payload)) {
+      return
+    }
+
+    lock.current = true
+    setBusy(true)
+    onBusyChange(true)
+    setPreview(null)
+    setError(null)
+    setNotice(null)
+
+    try {
+      const saved = await window.api.rpc.invoke<unknown>(PRODUCT_FISCAL_METHODS.SET, payload)
+
+      if (
+        !isMatchingFiscalRecord(saved, productId) ||
+        saved.version !== fiscal.version + 1 ||
+        saved.taxCategoryId !== categoryId
+      ) {
+        throw new Error('INVALID_REQUEST')
+      }
+
+      if (mounted.current) {
+        refresh()
+        setNotice('fiscal.categorySaved')
+      }
+    } catch (caught: unknown) {
+      if (mounted.current) {
+        setError({
+          key: null,
+          message: pricingErrorKey(caught)
+        })
+
+        details.refresh()
+      }
+    } finally {
+      lock.current = false
+
+      if (mounted.current) {
+        setBusy(false)
+        onBusyChange(false)
+      }
+    }
+  }
+
+  async function calculate(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+
+    if (!request || !fiscal || lock.current) {
+      return
+    }
+
+    const actual = {
+      ...request,
+      quote: {
+        ...request.quote,
+        at: at ?? new Date().toISOString()
+      }
+    }
+
+    const expectedCategory = fiscal.taxCategoryId
+
+    lock.current = true
+    setBusy(true)
+    onBusyChange(true)
+    setPreview(null)
+    setError(null)
+    setNotice(null)
+
+    try {
+      const response = await window.api.rpc.invoke<unknown>(PRODUCT_FISCAL_METHODS.PREVIEW, actual)
+
+      if (!isMatchingFiscalPreview(response, actual, expectedCategory)) {
+        throw new Error('INVALID_REQUEST')
+      }
+
+      if (mounted.current && keyRef.current === key) {
+        setPreview({
+          key,
+          result: response
+        })
+      }
+    } catch (caught: unknown) {
+      if (mounted.current && keyRef.current === key) {
+        setError({
+          key,
+          message: pricingErrorKey(caught)
+        })
+      }
+    } finally {
+      lock.current = false
+
+      if (mounted.current) {
+        setBusy(false)
+        onBusyChange(false)
+      }
+    }
+  }
+
+  const readError = details.error ?? refs.error ?? (manual ? lists.error : null)
+
+  const money = (value: string, scale: number, code: string): string =>
+    `${formatExactMoney(value, scale) ?? '—'} ${code}`
+
+  const price = result?.price
+
+  const tax = result?.status === 'CALCULATED' ? result.tax : null
+
+  return (
+    <div className="space-y-4">
+      <section className="space-y-4 rounded-2xl border border-line bg-surface p-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <ShieldCheck size={19} aria-hidden="true" />
+            {t('fiscal.classification')}
+          </h2>
+
+          <button
+            type="button"
+            disabled={busy || details.loading || details.refreshing}
+            className={taxButton}
+            onClick={refresh}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            {t('actions.refresh')}
+          </button>
+        </header>
+
+        {details.loading && <p role="status">{t('table.loading')}</p>}
+
+        {fiscal && (
+          <>
+            <p className="font-semibold">
+              {fiscal.name} · <bdi>{fiscal.code}</bdi>
+            </p>
+
+            <p className="text-sm text-content-secondary">
+              {t('fiscal.taxCategory')}: {fiscal.taxCategoryName ?? t('fiscal.unassigned')}
+            </p>
+          </>
+        )}
+
+        {fiscal && canEdit && !fiscal.isSystemProtected && fiscal.status !== 'ARCHIVED' && (
+          <fieldset disabled={busy || !ready || draftStale} className="space-y-3">
+            <TaxReferencePicker
+              identityKey={identityKey}
+              kind="category"
+              name={t('fiscal.taxCategory')}
+              value={categoryId}
+              selectedName={draft ? draft.name : fiscal.taxCategoryName}
+              onChange={(row) =>
+                setDraft({
+                  version: fiscal.version,
+                  id: row?.id ?? null,
+                  name: row?.name ?? null
+                })
+              }
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!categoryChanged || busy || !ready || draftStale}
+                onClick={() => void saveCategory()}
+                className={taxPrimary}
+              >
+                <Save size={16} aria-hidden="true" />
+                {t('fiscal.saveCategory')}
+              </button>
+
+              {draft && (
+                <button type="button" className={taxButton} onClick={() => setDraft(null)}>
+                  {t('actions.cancel')}
+                </button>
+              )}
+            </div>
+          </fieldset>
+        )}
+
+        {draftStale ? (
+          <p role="alert" className="text-sm text-danger">
+            {labels.stale}
+          </p>
+        ) : (
+          categoryChanged && <p className="text-sm text-danger">{t('fiscal.unsavedCategory')}</p>
+        )}
+
+        {notice && (
+          <p role="status" className="text-sm text-content">
+            {t(notice, {
+              defaultValue: notice
+            })}
+          </p>
+        )}
+
+        <p className="text-xs text-content-secondary">{labels.noExemption}</p>
+      </section>
+
+      {(readError || visibleError) && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-xl border border-line p-3 text-sm text-danger"
+        >
+          <p>
+            {t(readError ?? visibleError ?? 'errors.unknown', {
+              defaultValue: t('errors.unknown')
+            })}
+          </p>
+
+          {visibleError && <p className="text-xs">{labels.unsupported}</p>}
+
+          <button type="button" disabled={busy} className={taxButton} onClick={refresh}>
+            {t('actions.retry')}
+          </button>
+        </div>
+      )}
+
+      {canQuote && (
+        <form
+          onSubmit={(event) => void calculate(event)}
+          className="space-y-4 rounded-2xl border border-line bg-surface p-4"
+        >
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Calculator size={19} aria-hidden="true" />
+            {t('fiscal.previewTitle')}
+          </h2>
+
+          <fieldset disabled={busy || !ready} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TaxField name={common.company}>
+                <select
+                  className={taxInput}
+                  value={entity ?? ''}
+                  onChange={(event) => {
+                    setEntity(event.target.value || null)
+                    setCurrencySelection(null)
+                    resetList()
+                  }}
+                >
+                  <option value="">{labels.globalLists}</option>
+
+                  {workspace.legalEntities.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </TaxField>
+
+              <TaxField name={t('fiscal.transaction')}>
+                <select
+                  className={taxInput}
+                  value={transaction}
+                  onChange={(event) => {
+                    setTransaction(event.target.value === 'PURCHASE' ? 'PURCHASE' : 'SALE')
+
+                    setVariantId('')
+                    setUnitId('')
+                    resetList()
+                  }}
+                >
+                  <option value="SALE">{t('fiscal.sale')}</option>
+
+                  <option value="PURCHASE">{t('fiscal.purchase')}</option>
+                </select>
+              </TaxField>
+
+              <TaxField name={t('fields.type')}>
+                <select
+                  className={taxInput}
+                  disabled={purchase}
+                  value={type}
+                  onChange={(event) => {
+                    const value = saleTypes.find((row) => row === event.target.value)
+
+                    if (value) {
+                      setSaleType(value)
+                      resetList()
+                    }
+                  }}
+                >
+                  {(purchase ? (['PURCHASE_REFERENCE'] as const) : saleTypes).map((row) => (
+                    <option key={row} value={row}>
+                      {t(`types.${row}`, {
+                        defaultValue: row
+                      })}
+                    </option>
+                  ))}
+                </select>
+              </TaxField>
+
+              <TaxField name={t('fields.currency')}>
+                <select
+                  className={taxInput}
+                  value={currency}
+                  onChange={(event) => {
+                    setCurrencySelection(event.target.value || null)
+
+                    resetList()
+                  }}
+                >
+                  <option value="">—</option>
+
+                  {currencies.map((code) => (
+                    <option key={code} value={code}>
+                      {code} ·{' '}
+                      {currencyDisplayName(
+                        {
+                          code,
+                          name: code,
+                          nativeName: null
+                        },
+                        language
+                      )}
+                    </option>
+                  ))}
+                </select>
+              </TaxField>
+
+              {product?.hasVariants && (
+                <TaxField name={t('fields.variant')}>
+                  <select
+                    className={taxInput}
+                    value={variant?.id ?? ''}
+                    onChange={(event) => {
+                      setVariantId(event.target.value)
+                      setUnitId('')
+                    }}
+                  >
+                    <option value="">{t('actions.select')}</option>
+
+                    {variants.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.displayName ?? row.name ?? row.variantKey}
+                      </option>
+                    ))}
+                  </select>
+                </TaxField>
+              )}
+
+              <TaxField name={t('fields.unit')}>
+                <select
+                  className={taxInput}
+                  value={unit?.id ?? ''}
+                  onChange={(event) => {
+                    setUnitId(event.target.value)
+                    setQuantity('1')
+                  }}
+                >
+                  <option value="">{t('actions.select')}</option>
+
+                  {selectable.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {unitName(row)}
+                      {row.displayName ? ` · ${row.displayName}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </TaxField>
+
+              <TaxField name={t('fields.quantity')}>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  dir="ltr"
+                  maxLength={48}
+                  className={taxInput}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                />
+              </TaxField>
+            </div>
+
+            {!snapshot && (
+              <p className="text-xs text-content-secondary">
+                {labels.noSettings}{' '}
+                <button type="button" className={taxButton} onClick={() => void settings.reload()}>
+                  {t('actions.retry')}
+                </button>
+              </p>
+            )}
+
+            {refs.loading && (
+              <p role="status" className="text-xs">
+                {t('table.loading')}
+              </p>
+            )}
+
+            {!refs.loading && ready && (!unit || !eligible) && (
+              <p className="text-xs text-danger">{labels.noUnit}</p>
+            )}
+
+            {unit && !quantityValid && (
+              <p className="text-xs text-danger">{t('errors.invalidAmount')}</p>
+            )}
+
+            <TaxReferencePicker
+              identityKey={identityKey}
+              kind="party"
+              name={`${common.party} (${common.optional})`}
+              value={partyId}
+              onChange={(row) => setPartyId(row?.id ?? null)}
+            />
+
+            <details className="rounded-xl border border-line p-3">
+              <summary className="cursor-pointer text-sm font-medium">{labels.advanced}</summary>
+
+              <div className="mt-3 space-y-3">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={manual}
+                    onChange={(event) => {
+                      setManual(event.target.checked)
+                      resetList()
+                    }}
+                  />
+
+                  {labels.manual}
+                </label>
+
+                {!manual ? (
+                  <p className="text-xs text-content-secondary">{t('fiscal.automaticList')}</p>
+                ) : (
+                  <>
+                    <TaxField name={t('fields.priceList')}>
+                      <select
+                        className={taxInput}
+                        value={listId}
+                        disabled={lists.loading || lists.refreshing || !!lists.error}
+                        onChange={(event) => setListId(event.target.value)}
+                      >
+                        <option value="">{t('actions.select')}</option>
+
+                        {listRows.map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {row.name} · {row.code}
+                          </option>
+                        ))}
+                      </select>
+                    </TaxField>
+
+                    {entity !== null && (
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={generalLists}
+                          onChange={(event) => {
+                            setGeneralLists(event.target.checked)
+
+                            resetList()
+                          }}
+                        />
+
+                        {generalLists ? labels.globalLists : labels.companyLists}
+                      </label>
+                    )}
+
+                    <div className="flex items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        className={taxButton}
+                        disabled={lists.loading || lists.refreshing || listPage <= 1}
+                        onClick={() => {
+                          setListId('')
+                          setListPage((old) => old - 1)
+                        }}
+                      >
+                        {t('table.previous')}
+                      </button>
+                      {listPage} / {listPages}
+                      <button
+                        type="button"
+                        className={taxButton}
+                        disabled={lists.loading || lists.refreshing || listPage >= listPages}
+                        onClick={() => {
+                          setListId('')
+                          setListPage((old) => old + 1)
+                        }}
+                      >
+                        {t('table.next')}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TaxDate name={t('fiscal.date')} value={at} onChange={setAt} />
+
+                  <TaxText
+                    name={t('fiscal.country')}
+                    value={country}
+                    maxLength={2}
+                    required
+                    onChange={setCountry}
+                  />
+
+                  <TaxField name={t('fiscal.movement')}>
+                    <select
+                      className={taxInput}
+                      value={movement}
+                      onChange={(event) => {
+                        const v = event.target.value
+
+                        if (v === 'DOMESTIC' || v === 'IMPORT' || v === 'EXPORT') {
+                          setMovement(v)
+                        }
+                      }}
+                    >
+                      <option value="DOMESTIC">{t('fiscal.domestic')}</option>
+
+                      <option value="IMPORT">{t('fiscal.import')}</option>
+
+                      <option value="EXPORT">{t('fiscal.export')}</option>
+                    </select>
+                  </TaxField>
+
+                  <TaxText
+                    name={t('fiscal.region')}
+                    value={region}
+                    maxLength={40}
+                    onChange={setRegion}
+                  />
+
+                  <TaxText name={t('fiscal.city')} value={city} maxLength={40} onChange={setCity} />
+
+                  <TaxText
+                    name={t('fiscal.jurisdiction')}
+                    value={jurisdiction}
+                    maxLength={40}
+                    onChange={setJurisdiction}
+                  />
+                </div>
+
+                {at && <p className="text-xs text-content-secondary">{labels.past}</p>}
+              </div>
+            </details>
+          </fieldset>
+
+          <button type="submit" className={taxPrimary} disabled={busy || request === null}>
+            <Calculator size={16} aria-hidden="true" />
+
+            {t(busy ? 'actions.saving' : 'fiscal.calculate')}
+          </button>
+
+          {!request && (
+            <p className="text-xs text-content-secondary">{t('fiscal.requiredFields')}</p>
+          )}
+        </form>
+      )}
+
+      {!canQuote && <p className="text-sm text-content-secondary">{t('errors.accessDenied')}</p>}
+
+      {result && (
+        <section
+          aria-live="polite"
+          className="space-y-4 rounded-2xl border border-line bg-surface p-4"
+        >
+          <h2 className="font-semibold">{t('fiscal.previewResult')}</h2>
+
+          <p className="text-sm text-content-secondary">
+            {t(`fiscal.status.${result.status}`, {
+              defaultValue: result.status
+            })}
+          </p>
+
+          {price && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-line p-3">
+                <p className="text-xs text-content-secondary">{t('fields.unitPrice')}</p>
+
+                <bdi className="mt-2 block font-semibold tabular-nums">
+                  {money(price.unitPriceScaled, price.unitPriceScale, price.currencyCode)}
+                </bdi>
+              </div>
+
+              <div className="rounded-xl border border-line p-3">
+                <p className="text-xs text-content-secondary">{t('fiscal.lineTotal')}</p>
+
+                <bdi className="mt-2 block font-semibold tabular-nums">
+                  {money(price.subtotalMinor, price.currencyMinorUnits, price.currencyCode)}
+                </bdi>
+
+                {price.taxIncluded && <p className="text-xs">{t('fields.taxIncluded')}</p>}
+              </div>
+            </div>
+          )}
+
+          {tax && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    [labels.net, tax.netAmountMinor],
+
+                    [t('fiscal.taxTotal'), tax.totalTaxMinor],
+
+                    [t('fiscal.withholding'), tax.totalWithholdingMinor],
+
+                    [t('fiscal.payable'), tax.payableAmountMinor]
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="rounded-xl border border-line p-3">
+                    <p className="text-xs text-content-secondary">{label}</p>
+
+                    <bdi className="mt-2 block text-lg font-semibold tabular-nums">
+                      {money(value, tax.currencyMinorUnits, tax.currencyCode)}
+                    </bdi>
+                  </div>
+                ))}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead className="border-b border-line">
+                    <tr>
+                      {[
+                        t('fiscal.taxRule'),
+                        labels.before,
+                        labels.relief,
+                        t('fiscal.taxAmount')
+                      ].map((label) => (
+                        <th key={label} scope="col" className="p-3 text-start text-xs">
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+
+                  <tbody className="divide-y divide-line">
+                    {tax.lines.map((line) => (
+                      <tr key={`${line.taxRuleId}:${line.rateKey ?? ''}`}>
+                        <td className="p-3">
+                          <bdi>{line.taxRuleCode}</bdi>
+
+                          <p className="text-xs text-content-secondary">
+                            {taxT(`mechanisms.${line.mechanism}`, {
+                              defaultValue: line.mechanism
+                            })}
+
+                            {' · '}
+
+                            {taxT(`treatments.${line.treatment}`, {
+                              defaultValue: line.treatment
+                            })}
+                          </p>
+                        </td>
+
+                        <td className="p-3">
+                          <bdi>
+                            {money(
+                              line.taxBeforeExemptionMinor,
+                              tax.currencyMinorUnits,
+                              tax.currencyCode
+                            )}
+                          </bdi>
+                        </td>
+
+                        <td className="p-3">
+                          <bdi>
+                            {line.exemptionId
+                              ? `${formatExactMoney(String(line.exemptPercentageBasisPoints), 2)}%`
+                              : '—'}
+                          </bdi>
+                        </td>
+
+                        <td className="p-3">
+                          <bdi>
+                            {money(line.taxMinor, tax.currencyMinorUnits, tax.currencyCode)}
+                          </bdi>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {result.status !== 'CALCULATED' && result.status !== 'NO_PRICE' && (
+            <p className="text-sm text-content-secondary">{labels.noExemption}</p>
+          )}
+
+          <p className="text-xs leading-6 text-content-secondary">{t('fiscal.disclaimer')}</p>
+        </section>
+      )}
+    </div>
+  )
 }
 
 function ProductFiscalContent({
   identityKey,
   workspace
-}: {
-  readonly identityKey: string
-  readonly workspace: WorkspaceContextResult
-}): React.JSX.Element {
+}: Pick<Props, 'identityKey' | 'workspace'>): React.JSX.Element {
   const { t } = useTranslation('pricing')
-  const canEdit = hasNavigationPermission(workspace, {
-    code: 'catalog.products.manage', scope: 'TENANT'
-  })
-  const canQuote = hasNavigationPermission(workspace, {
-    code: PRICING_UI_PERMISSIONS.QUOTE, scope: 'TENANT'
-  }) && hasNavigationPermission(workspace, {
-    code: 'tax.calculate', scope: 'TENANT'
-  })
-  const canListPrices = hasNavigationPermission(workspace, {
-    code: PRICING_UI_PERMISSIONS.VIEW, scope: 'TENANT'
-  })
 
-  const [search, setSearch] = useState('')
-  const [products, setProducts] = useState<readonly ProductChoice[]>([])
-  const [productId, setProductId] = useState('')
-  const [product, setProduct] = useState<ProductFiscalRecord | null>(null)
-  const [categorySearch, setCategorySearch] = useState('')
-  const [categories, setCategories] = useState<readonly TaxCategoryRecord[]>([])
-  const [taxCategoryId, setTaxCategoryId] = useState('')
-  const [variants, setVariants] = useState<readonly VariantChoice[]>([])
-  const [units, setUnits] = useState<readonly UnitChoice[]>([])
-  const [variantId, setVariantId] = useState('')
-  const [selectedUnitKey, setSelectedUnitKey] = useState('')
-  const [currencyCode, setCurrencyCode] = useState<string | null>(null)
-  const [priceLists, setPriceLists] = useState<readonly PriceListRecord[]>([])
-  const [priceListId, setPriceListId] = useState('')
-  const [priceListType, setPriceListType] = useState<PriceListType>('RETAIL')
-  const [quantity, setQuantity] = useState('1')
-  const [effectiveAt, setEffectiveAt] = useState(localNow)
-  const [transactionType, setTransactionType] = useState<'SALE' | 'PURCHASE'>('SALE')
-  const [movement, setMovement] = useState<TaxMovement>('DOMESTIC')
-  const [countryCode, setCountryCode] = useState('')
-  const [regionCode, setRegionCode] = useState('')
-  const [cityCode, setCityCode] = useState('')
-  const [jurisdictionCode, setJurisdictionCode] = useState('')
-  const [partyId, setPartyId] = useState('')
-  const [pending, setPending] = useState(false)
-  const [loadingProduct, setLoadingProduct] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [preview, setPreview] = useState<ProductFiscalPreviewResult | null>(null)
-  const [revision, setRevision] = useState(0)
+  const [productId, setProductId] = useState<string | null>(null)
 
-  const refresh = useCallback((): void => setRevision((current) => current + 1), [])
+  const [busy, setBusy] = useState(false)
+  const [dirty, setDirty] = useState(false)
 
-  useEffect(() => {
-    let active = true
-    const timeout = window.setTimeout(() => {
-      void window.api.rpc.invoke<{ items: ProductChoice[] }>(
-        PRODUCT_METHODS.LIST,
-        { page: 1, pageSize: 100, search: search.trim(), status: 'ALL', kind: 'ALL' }
-      ).then((result) => {
-        if (active) setProducts(result.items)
-      }).catch((cause: unknown) => {
-        if (active) setError(pricingErrorKey(cause))
-      })
-    }, 250)
-    return () => { active = false; window.clearTimeout(timeout) }
-  }, [identityKey, search, revision])
-
-  useEffect(() => {
-    let active = true
-    setCategories([])
-    const timeout = window.setTimeout(() => {
-      void taxApi.categories.list({
-        page: 1, pageSize: 100, search: categorySearch.trim(), status: 'ACTIVE'
-      }).then((result) => {
-        if (active) setCategories(result.items)
-      }).catch((cause: unknown) => {
-        if (active) setError(pricingErrorKey(cause))
-      })
-    }, 250)
-    return () => { active = false; window.clearTimeout(timeout) }
-  }, [identityKey, categorySearch, revision])
-
-  useEffect(() => {
-    let active = true
-    setProduct(null)
-    setTaxCategoryId('')
-    setPreview(null)
-    setVariants([])
-    setUnits([])
-    setVariantId('')
-    setSelectedUnitKey('')
-    if (!productId) return () => { active = false }
-    setLoadingProduct(true)
-
-    void (async () => {
-      try {
-        const [record, variantResult, unitResult] = await Promise.all([
-          window.api.rpc.invoke<ProductFiscalRecord | null>(
-            PRODUCT_FISCAL_METHODS.GET, { productId }
-          ),
-          window.api.rpc.invoke<{ items: VariantChoice[] }>(
-            PRODUCT_METHODS.VARIANTS_LIST, { productId, page: 1, pageSize: 100 }
-          ),
-          window.api.rpc.invoke<{ items: UnitChoice[] }>(
-            PRODUCT_METHODS.UNITS_LIST, { productId, page: 1, pageSize: 100 }
-          )
-        ])
-        if (!active) return
-        setProduct(record)
-        setTaxCategoryId(record?.taxCategoryId ?? '')
-        setVariants(variantResult.items)
-        setUnits(unitResult.items)
-      } catch (cause: unknown) {
-        if (active) setError(pricingErrorKey(cause))
-      } finally {
-        if (active) setLoadingProduct(false)
-      }
-    })()
-    return () => { active = false }
-  }, [identityKey, productId, revision])
-
-  useEffect(() => {
-    let active = true
-    setPriceLists([])
-    setPriceListId('')
-    if (!currencyCode || !canListPrices) return () => { active = false }
-    void priceListsApi.list({
-      page: 1, pageSize: 100, status: 'ACTIVE', type: 'ALL', currencyCode
-    }).then((result) => {
-      if (active) setPriceLists(result.items)
-    }).catch((cause: unknown) => {
-      if (active) setError(pricingErrorKey(cause))
+  const canRead = ['catalog.products.view', 'tax.categories.view'].every((code) =>
+    hasNavigationPermission(workspace, {
+      code,
+      scope: 'TENANT'
     })
-    return () => { active = false }
-  }, [identityKey, currencyCode, revision, canListPrices])
-
-  const availableUnits = useMemo(() => units.filter((item) =>
-    item.status === 'ACTIVE' &&
-    (item.productVariantId === null || item.productVariantId === (variantId || null))
-  ).filter((item, index, all) =>
-    all.findIndex((other) => unitKey(other) === unitKey(item)) === index
-  ), [units, variantId])
-
-  const unit = availableUnits.find((item) => unitKey(item) === selectedUnitKey) ?? null
-  const selectedList = priceLists.find((item) => item.id === priceListId) ?? null
-  const selectedCategory = categories.find((item) => item.id === taxCategoryId) ?? null
-  const validSelectedCategory = taxCategoryId === '' || selectedCategory !== null ||
-    product?.taxCategoryId === taxCategoryId
-
-  const request = useMemo<ProductFiscalPreviewRequest | null>(() => {
-    if (!product || product.status !== 'ACTIVE' || !unit || !currencyCode ||
-        countryCode.trim().length !== 2 || !canQuote) return null
-    if (variantId && !variants.some((item) => item.id === variantId && item.status === 'ACTIVE')) return null
-    if (partyId.trim() && !UUID.test(partyId.trim())) return null
-    const scaled = decimalToScaled(quantity, unit.quantityScale)
-    if (scaled === null || BigInt(scaled) <= 0n) return null
-    const date = new Date(effectiveAt)
-    if (!Number.isFinite(date.getTime())) return null
-    const quote: PriceQuoteRequest = {
-      productId: product.id,
-      productVariantId: variantId || null,
-      unitId: unit.unitId,
-      unitOwnerKey: unit.unitOwnerKey,
-      currencyCode,
-      quantityScaled: scaled,
-      quantityScale: unit.quantityScale,
-      at: date.toISOString(),
-      priceListId: selectedList?.id ?? null,
-      legalEntityId: selectedList?.legalEntityId ?? null,
-      type: selectedList?.type ?? priceListType
-    }
-    if (!isPriceQuoteRequest(quote)) return null
-    const candidate: ProductFiscalPreviewRequest = {
-      quote,
-      tax: {
-        partyId: partyId.trim() || null,
-        transactionType,
-        movement,
-        countryCode: countryCode.trim().toUpperCase(),
-        regionCode: regionCode.trim() || null,
-        cityCode: cityCode.trim() || null,
-        jurisdictionCode: jurisdictionCode.trim() || null
-      }
-    }
-    return isProductFiscalPreviewRequest(candidate) ? candidate : null
-  }, [product, unit, currencyCode, countryCode, canQuote, variantId, variants,
-      partyId, quantity, effectiveAt, selectedList, priceListType, transactionType,
-      movement, regionCode, cityCode, jurisdictionCode])
-
-  useEffect(() => { setPreview(null) }, [request, taxCategoryId, identityKey])
-
-  const saveCategory = async (): Promise<void> => {
-    if (!product || !canEdit || pending || !validSelectedCategory || product.isSystemProtected) return
-    setPending(true)
-    setError(null)
-    setNotice(null)
-    setPreview(null)
-    try {
-      const next = await window.api.rpc.invoke<ProductFiscalRecord>(
-        PRODUCT_FISCAL_METHODS.SET,
-        { productId: product.id, version: product.version, taxCategoryId: taxCategoryId || null }
-      )
-      setProduct(next)
-      setTaxCategoryId(next.taxCategoryId ?? '')
-      setNotice(t('fiscal.categorySaved'))
-    } catch (cause: unknown) {
-      setError(pricingErrorKey(cause))
-    } finally {
-      setPending(false)
-    }
-  }
-
-  const calculate = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault()
-    if (!request || pending) return
-    setPending(true)
-    setError(null)
-    setNotice(null)
-    setPreview(null)
-    try {
-      const result = await window.api.rpc.invoke<ProductFiscalPreviewResult>(
-        PRODUCT_FISCAL_METHODS.PREVIEW,
-        request
-      )
-      setPreview(result)
-    } catch (cause: unknown) {
-      setError(pricingErrorKey(cause))
-    } finally {
-      setPending(false)
-    }
-  }
+  )
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <span className="flex size-12 items-center justify-center rounded-xl bg-brand-soft text-brand">
-            <ShieldCheck size={22}/>
-          </span>
-          <div>
-            <h1 className="text-2xl font-bold text-content">{t('fiscal.title')}</h1>
-            <p className="mt-1 text-sm text-content-secondary">{t('fiscal.subtitle')}</p>
-          </div>
-        </div>
-        <button type="button" onClick={refresh} disabled={pending}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-4 text-sm">
-          <RefreshCw size={16}/>{t('actions.refresh')}
-        </button>
+    <div className="space-y-5">
+      <header>
+        <h1 className="text-2xl font-bold text-content">{t('fiscal.title')}</h1>
+
+        <p className="mt-1 text-sm text-content-secondary">{t('fiscal.subtitle')}</p>
       </header>
 
-      {error && <p role="alert" className="rounded-xl border border-danger p-3 text-sm text-danger">{t(error)}</p>}
-      {notice && <p role="status" className="rounded-xl border border-line p-3 text-sm text-content">{notice}</p>}
+      {canRead ? (
+        <>
+          <fieldset disabled={busy} className="rounded-xl border border-line bg-surface p-4">
+            <TaxReferencePicker
+              identityKey={identityKey}
+              kind="product"
+              name={t('fields.product')}
+              required
+              includeInactive
+              value={productId}
+              onChange={(row) => {
+                if (busy || (dirty && !window.confirm(t('messages.confirmation')))) return
 
-      <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-        <h2 className="font-bold text-content">{t('fiscal.classification')}</h2>
-        <label className="block"><span className={label}>{t('fiscal.searchProduct')}</span>
-          <input className={field} type="search" maxLength={120} value={search}
-            onChange={(event) => setSearch(event.target.value)}/>
-        </label>
-        <label className="block"><span className={label}>{t('fields.product')}</span>
-          <select className={field} value={productId} disabled={pending} onChange={(event) => setProductId(event.target.value)}>
-            <option value="">{t('actions.select')}</option>
-            {product && !products.some((row) => row.id === product.id) &&
-              <option value={product.id}>{product.name} ({product.code})</option>}
-            {products.map((row) =>
-              <option key={row.id} value={row.id}>{row.name} ({row.code})</option>)}
-          </select>
-        </label>
-        {product && <div className="space-y-3">
-          <div className="text-xs text-content-secondary">{t('fiscal.productVersion')}: {product.version} · {product.status}</div>
-          <label className="block"><span className={label}>{t('fiscal.searchCategory')}</span>
-            <input className={field} value={categorySearch} maxLength={120}
-              onChange={(event) => setCategorySearch(event.target.value)}/>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.taxCategory')}</span>
-            <select className={field} value={taxCategoryId}
-              disabled={!canEdit || pending || product.isSystemProtected || product.status === 'ARCHIVED'}
-              onChange={(event) => { setTaxCategoryId(event.target.value); setPreview(null) }}>
-              <option value="">{t('fiscal.unassigned')}</option>
-              {taxCategoryId && !selectedCategory && product.taxCategoryId === taxCategoryId &&
-                <option value={taxCategoryId}>{product.taxCategoryName ?? product.taxCategoryCode ?? taxCategoryId}</option>}
-              {categories.map((row) =>
-                <option key={row.id} value={row.id}>{row.code} · {row.name}</option>)}
-            </select>
-          </label>
-          {product.taxCategoryId !== (taxCategoryId || null) &&
-            <button type="button" onClick={() => void saveCategory()}
-              disabled={!canEdit || pending || !validSelectedCategory || product.isSystemProtected || product.status === 'ARCHIVED'}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-40">
-              <Save size={16}/>{t('fiscal.saveCategory')}
-            </button>}
-          {product.taxCategoryId !== (taxCategoryId || null) &&
-            <p className="text-xs text-danger">{t('fiscal.unsavedCategory')}</p>}
-        </div>}
-        {loadingProduct && <p className="text-xs text-content-secondary">{t('table.loading')}</p>}
-      </section>
+                setDirty(false)
+                setProductId(row?.id ?? null)
+              }}
+            />
+          </fieldset>
 
-      <form onSubmit={(event) => void calculate(event)} className="space-y-5 rounded-2xl border border-line bg-surface p-5">
-        <h2 className="flex items-center gap-2 font-bold text-content"><Calculator size={18}/>{t('fiscal.previewTitle')}</h2>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <label className="block"><span className={label}>{t('fields.variant')}</span>
-            <select className={field} disabled={!product} value={variantId}
-              onChange={(event) => { setVariantId(event.target.value); setSelectedUnitKey('') }}>
-              <option value="">—</option>
-              {variants.filter((row) => row.status === 'ACTIVE').map((row) =>
-                <option key={row.id} value={row.id}>{row.displayName ?? row.name ?? row.variantKey}</option>)}
-            </select>
-          </label>
-          <label className="block"><span className={label}>{t('fields.unit')}</span>
-            <select className={field} disabled={!product} value={selectedUnitKey}
-              onChange={(event) => setSelectedUnitKey(event.target.value)}>
-              <option value="">{t('actions.select')}</option>
-              {availableUnits.map((item) =>
-                <option key={item.id} value={unitKey(item)}>
-                  {item.unitName} {item.unitSymbol ? `(${item.unitSymbol})` : ''}
-                </option>)}
-            </select>
-          </label>
-          <CurrencyPicker identityKey={identityKey} value={currencyCode}
-            onChange={setCurrencyCode} onlyActive required label={t('fields.currency')}/>
-          <label className="block"><span className={label}>{t('fields.priceList')}</span>
-            <select className={field} value={priceListId} disabled={!currencyCode || !canListPrices}
-              onChange={(event) => setPriceListId(event.target.value)}>
-              <option value="">{t('fiscal.automaticList')}</option>
-              {priceLists.map((row) =>
-                <option key={row.id} value={row.id}>{row.code} · {row.name}</option>)}
-            </select>
-          </label>
-          <label className="block"><span className={label}>{t('fields.type')}</span>
-            <select className={field} value={selectedList?.type ?? priceListType}
-              disabled={!!selectedList}
-              onChange={(event) => setPriceListType(event.target.value as PriceListType)}>
-              {PRICE_LIST_TYPES.map((type) =>
-                <option key={type} value={type}>{t(`types.${type}`)}</option>)}
-            </select>
-          </label>
-          <label className="block"><span className={label}>{t('fields.quantity')}</span>
-            <input className={field} inputMode="decimal" value={quantity}
-              onChange={(event) => setQuantity(event.target.value)}/>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.date')}</span>
-            <input className={field} type="datetime-local" value={effectiveAt}
-              onChange={(event) => setEffectiveAt(event.target.value)}/>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.country')}</span>
-            <input className={field} value={countryCode} maxLength={2} placeholder="AF"
-              onChange={(event) => setCountryCode(event.target.value.toUpperCase())}/>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.transaction')}</span>
-            <select className={field} value={transactionType}
-              onChange={(event) => setTransactionType(event.target.value as 'SALE' | 'PURCHASE')}>
-              <option value="SALE">{t('fiscal.sale')}</option>
-              <option value="PURCHASE">{t('fiscal.purchase')}</option>
-            </select>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.movement')}</span>
-            <select className={field} value={movement}
-              onChange={(event) => setMovement(event.target.value as TaxMovement)}>
-              <option value="DOMESTIC">{t('fiscal.domestic')}</option>
-              <option value="IMPORT">{t('fiscal.import')}</option>
-              <option value="EXPORT">{t('fiscal.export')}</option>
-            </select>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.party')}</span>
-            <input className={field} value={partyId} placeholder={t('fiscal.optionalUuid')}
-              onChange={(event) => setPartyId(event.target.value.trim())}/>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.region')}</span>
-            <input className={field} value={regionCode}
-              onChange={(event) => setRegionCode(event.target.value)}/>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.city')}</span>
-            <input className={field} value={cityCode}
-              onChange={(event) => setCityCode(event.target.value)}/>
-          </label>
-          <label className="block"><span className={label}>{t('fiscal.jurisdiction')}</span>
-            <input className={field} value={jurisdictionCode}
-              onChange={(event) => setJurisdictionCode(event.target.value)}/>
-          </label>
-        </div>
-        <button type="submit" disabled={!request || pending || product?.taxCategoryId !== (taxCategoryId || null)}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-40">
-          <Calculator size={16}/>{pending ? t('actions.saving') : t('fiscal.calculate')}
-        </button>
-        {!request && <p className="text-xs text-content-secondary">{t('fiscal.requiredFields')}</p>}
-      </form>
-
-      {preview && <section className="space-y-4 rounded-2xl border border-line bg-surface p-5" aria-live="polite">
-        <h2 className="font-bold text-content">{t('fiscal.previewResult')}</h2>
-        <p className="text-sm text-content-secondary">{t(`fiscal.status.${preview.status}`)}</p>
-        {preview.price && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-xl bg-surface-secondary p-4">
-            <p className="text-xs text-content-secondary">{t('fiscal.lineTotal')}</p>
-            <p className="mt-1 text-lg font-bold tabular-nums">
-              {money(preview.price.subtotalMinor, preview.price.currencyMinorUnits)} {preview.price.currencyCode}
-            </p>
-          </div>
-          {preview.tax && <>
-            <div className="rounded-xl bg-surface-secondary p-4">
-              <p className="text-xs text-content-secondary">{t('fiscal.taxTotal')}</p>
-              <p className="mt-1 text-lg font-bold tabular-nums">
-                {money(preview.tax.totalTaxMinor, preview.tax.currencyMinorUnits)} {preview.tax.currencyCode}
-              </p>
-            </div>
-            <div className="rounded-xl bg-surface-secondary p-4">
-              <p className="text-xs text-content-secondary">{t('fiscal.withholding')}</p>
-              <p className="mt-1 text-lg font-bold tabular-nums">
-                {money(preview.tax.totalWithholdingMinor, preview.tax.currencyMinorUnits)} {preview.tax.currencyCode}
-              </p>
-            </div>
-            <div className="rounded-xl bg-surface-secondary p-4">
-              <p className="text-xs text-content-secondary">{t('fiscal.payable')}</p>
-              <p className="mt-1 text-lg font-bold tabular-nums">
-                {money(preview.tax.payableAmountMinor, preview.tax.currencyMinorUnits)} {preview.tax.currencyCode}
-              </p>
-            </div>
-          </>}
-        </div>}
-        {preview.tax && preview.tax.lines.length > 0 &&
-          <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm">
-            <thead><tr className="border-b border-line text-start text-content-secondary">
-              <th className="p-3 text-start">{t('fiscal.taxRule')}</th>
-              <th className="p-3 text-start">{t('fiscal.taxMechanism')}</th>
-              <th className="p-3 text-start">{t('fiscal.taxAmount')}</th>
-            </tr></thead>
-            <tbody>{preview.tax.lines.map((line, index) =>
-              <tr className="border-b border-line" key={`${line.taxRuleId}-${line.taxRateId ?? 'none'}-${index}`}>
-                <td className="p-3">{line.taxRuleCode}</td>
-                <td className="p-3">{line.mechanism}</td>
-                <td className="p-3 tabular-nums">{money(line.taxMinor, preview.tax?.currencyMinorUnits ?? 0)}</td>
-              </tr>)}</tbody>
-          </table></div>}
-        <p className="text-xs font-medium text-content-secondary">{t('fiscal.disclaimer')}</p>
-      </section>}
+          {productId && (
+            <FiscalContent
+              key={productId}
+              identityKey={identityKey}
+              workspace={workspace}
+              productId={productId}
+              onBusyChange={setBusy}
+              onDirtyChange={setDirty}
+            />
+          )}
+        </>
+      ) : (
+        <p role="alert" className="text-sm text-danger">
+          {t('errors.accessDenied')}
+        </p>
+      )}
     </div>
   )
 }
 
-export default function ProductFiscalPage(): React.JSX.Element | null {
-  const [ready, setReady] = useState(false)
-  useEffect(() => { ensurePricingTranslations(); setReady(true) }, [])
-  if (!ready) return null
+export default function ProductFiscalPage(): React.JSX.Element {
   return (
-    <WorkspaceLayout requiredPermission={{ code: PRICING_UI_PERMISSIONS.VIEW, scope: 'TENANT' }}>
-      {({ auth, workspace }) => (
-        <ProductFiscalContent
-          identityKey={`${auth.identity.tenantId}:${auth.identity.userId}`}
-          workspace={workspace}
-        />
-      )}
+    <WorkspaceLayout
+      requiredPermission={{
+        code: PRICING_UI_PERMISSIONS.VIEW,
+        scope: 'TENANT'
+      }}
+    >
+      {({ auth, workspace }) => {
+        const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}`
+
+        const scope = JSON.stringify([
+          identityKey,
+          workspace.activeBranchId,
+          workspace.device.legalEntityId,
+
+          workspace.permissions.map((row) => JSON.stringify(row)).sort(),
+
+          workspace.legalEntities.map((row) => row.id).sort()
+        ])
+
+        return <ProductFiscalContent key={scope} identityKey={identityKey} workspace={workspace} />
+      }}
     </WorkspaceLayout>
   )
 }

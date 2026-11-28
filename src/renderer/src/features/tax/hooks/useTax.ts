@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+// src/renderer/src/features/tax/hooks/useTax.ts
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import { TAX_METHODS } from '../../../../../shared/contracts/tax'
+import { TAX_METHODS, isTaxCategoryId } from '../../../../../shared/contracts/tax'
 import type {
   ChangeTaxCategoryStatusRequest,
   ChangeTaxExemptionStatusRequest,
@@ -35,14 +36,25 @@ import type {
   UpdateTaxRuleRequest
 } from '../../../../../shared/contracts/tax'
 
+import { REGISTER_TAX_CATEGORY } from '../../../../../shared/contracts/tax-entry'
+import type { RegisterTaxCategoryRequest } from '../../../../../shared/contracts/tax-entry'
+
+function cleanQuery<T extends object>(query: T): T {
+  return Object.fromEntries(
+    Object.entries(query).filter(([, value]) => value !== undefined)
+  ) as T
+}
+
 export const taxApi = {
   categories: {
     list: (query: TaxCategoryListRequest): Promise<TaxCategoryListResult> =>
-      window.api.rpc.invoke<TaxCategoryListResult>(TAX_METHODS.CATEGORIES_LIST, query),
+      window.api.rpc.invoke<TaxCategoryListResult>(TAX_METHODS.CATEGORIES_LIST, cleanQuery(query)),
     get: (query: TaxCategoryIdRequest): Promise<TaxCategoryRecord | null> =>
-      window.api.rpc.invoke<TaxCategoryRecord | null>(TAX_METHODS.CATEGORIES_GET, query),
+      window.api.rpc.invoke<TaxCategoryRecord | null>(TAX_METHODS.CATEGORIES_GET, cleanQuery(query)),
     create: (values: CreateTaxCategoryRequest): Promise<TaxCategoryRecord> =>
       window.api.rpc.invoke<TaxCategoryRecord>(TAX_METHODS.CATEGORIES_CREATE, values),
+    register: (values: RegisterTaxCategoryRequest): Promise<TaxCategoryRecord> =>
+      window.api.rpc.invoke<TaxCategoryRecord>(REGISTER_TAX_CATEGORY, values),
     update: (values: UpdateTaxCategoryRequest): Promise<TaxCategoryRecord> =>
       window.api.rpc.invoke<TaxCategoryRecord>(TAX_METHODS.CATEGORIES_UPDATE, values),
     changeStatus: (values: ChangeTaxCategoryStatusRequest): Promise<TaxCategoryRecord> =>
@@ -50,9 +62,9 @@ export const taxApi = {
   },
   rates: {
     list: (query: TaxRateListRequest): Promise<TaxRateListResult> =>
-      window.api.rpc.invoke<TaxRateListResult>(TAX_METHODS.RATES_LIST, query),
+      window.api.rpc.invoke<TaxRateListResult>(TAX_METHODS.RATES_LIST, cleanQuery(query)),
     ruleOptions: (query: TaxRateRuleOptionsRequest): Promise<TaxRateRuleOptionsResult> =>
-      window.api.rpc.invoke<TaxRateRuleOptionsResult>(TAX_METHODS.RATES_RULE_OPTIONS, query),
+      window.api.rpc.invoke<TaxRateRuleOptionsResult>(TAX_METHODS.RATES_RULE_OPTIONS, cleanQuery(query)),
     create: (values: CreateTaxRateRequest): Promise<TaxRateDetailRecord> =>
       window.api.rpc.invoke<TaxRateDetailRecord>(TAX_METHODS.RATES_CREATE, values),
     update: (values: UpdateTaxRateRequest): Promise<TaxRateDetailRecord> =>
@@ -65,7 +77,7 @@ export const taxApi = {
 export const taxOperations = {
   rules: {
     list: (query: TaxRuleListRequest): Promise<TaxRuleListResult> =>
-      window.api.rpc.invoke<TaxRuleListResult>(TAX_METHODS.RULES_LIST, query),
+      window.api.rpc.invoke<TaxRuleListResult>(TAX_METHODS.RULES_LIST, cleanQuery(query)),
     create: (values: CreateTaxRuleRequest): Promise<TaxRuleDetailRecord> =>
       window.api.rpc.invoke<TaxRuleDetailRecord>(TAX_METHODS.RULES_CREATE, values),
     update: (values: UpdateTaxRuleRequest): Promise<TaxRuleDetailRecord> =>
@@ -75,7 +87,7 @@ export const taxOperations = {
   },
   exemptions: {
     list: (query: TaxExemptionListRequest): Promise<TaxExemptionListResult> =>
-      window.api.rpc.invoke<TaxExemptionListResult>(TAX_METHODS.EXEMPTIONS_LIST, query),
+      window.api.rpc.invoke<TaxExemptionListResult>(TAX_METHODS.EXEMPTIONS_LIST, cleanQuery(query)),
     create: (values: CreateTaxExemptionRequest): Promise<TaxExemptionDetailRecord> =>
       window.api.rpc.invoke<TaxExemptionDetailRecord>(TAX_METHODS.EXEMPTIONS_CREATE, values),
     update: (values: UpdateTaxExemptionRequest): Promise<TaxExemptionDetailRecord> =>
@@ -88,21 +100,70 @@ export const taxOperations = {
 } as const
 
 export function taxErrorKey(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error)
+  const candidate = error as { code?: unknown; message?: unknown } | null
+  const message = [
+    typeof candidate?.code === 'string' ? candidate.code : '',
+    typeof candidate?.message === 'string' ? candidate.message : ''
+  ].join(' ')
 
-  if (/ACCESS_DENIED|AUTH_REQUIRED|AUTH_EXPIRED|SETUP_REQUIRED|LICENSE_/.test(message)) {
-    return 'errors.accessDenied'
-  }
-
-  if (/INVALID_PAYLOAD|VALIDATION_ERROR/.test(message)) {
-    return 'errors.invalidPayload'
-  }
-
-  if (/INVALID_REQUEST|VERSION_CONFLICT|P2002|P2025|P2034/.test(message)) {
-    return 'errors.conflict'
-  }
+  if (/ACCESS_DENIED|AUTH_REQUIRED|AUTH_EXPIRED|SETUP_REQUIRED|LICENSE_/.test(message)) return 'errors.accessDenied'
+  if (/INVALID_TAX_RESPONSE/.test(message)) return 'errors.invalidRequest'
+  if (/INVALID_PAYLOAD|VALIDATION_ERROR/.test(message)) return 'errors.invalidPayload'
+  if (/NOT_FOUND/.test(message)) return 'errors.notFound'
+  if (/INVALID_REQUEST|CONFLICT|P2002|P2025|P2034/.test(message)) return 'errors.conflict'
 
   return 'errors.unknown'
+}
+
+interface ScopedRecord {
+  readonly id: string
+  readonly tenantId: string
+  readonly version: number
+}
+
+export function isScopedTaxRecord(
+  value: unknown,
+  tenantId: string
+): value is ScopedRecord {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+
+  const row = value as Partial<ScopedRecord>
+
+  return row.tenantId === tenantId &&
+    isTaxCategoryId(row.id) &&
+    typeof row.version === 'number' &&
+    Number.isSafeInteger(row.version) &&
+    row.version > 0
+}
+
+function validTaxPage(
+  value: unknown,
+  request: TaxPageRequest,
+  tenantId: string
+): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+
+  const page = value as Partial<TaxPageResult<unknown>>
+  const items = page.items
+
+  return Array.isArray(items) &&
+    items.length <= request.pageSize &&
+    typeof page.total === 'number' &&
+    Number.isSafeInteger(page.total) &&
+    page.total >= 0 &&
+    page.page === request.page &&
+    page.pageSize === request.pageSize &&
+    items.every(row => isScopedTaxRecord(row, tenantId)) &&
+    new Set(items.map(row => row.id)).size === items.length
+}
+
+interface Snapshot<T> {
+  readonly key: string
+  readonly items: readonly T[]
+  readonly total: number
+  readonly loaded: boolean
+  readonly pending: boolean
+  readonly error: string | null
 }
 
 export interface TaxQueryState<T, Q> {
@@ -111,89 +172,132 @@ export interface TaxQueryState<T, Q> {
   readonly query: Q
   readonly setQuery: Dispatch<SetStateAction<Q>>
   readonly loading: boolean
+  readonly refreshing: boolean
   readonly error: string | null
   readonly refresh: () => void
 }
 
-function usePagedTax<T, Q extends TaxPageRequest>(
+function usePagedTax<T extends ScopedRecord, Q extends TaxPageRequest>(
   identityKey: string,
   initialQuery: Q,
   load: (query: Q) => Promise<TaxPageResult<T>>
 ): TaxQueryState<T, Q> {
-  const [query, setQuery] = useState<Q>(() => initialQuery)
-  const [items, setItems] = useState<readonly T[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState<Q>(() => cleanQuery(initialQuery))
+  const [snapshot, setSnapshot] = useState<Snapshot<T> | null>(null)
   const [revision, setRevision] = useState(0)
 
+  const tenantId = identityKey.split(':')[0]
+  const payload = JSON.stringify(cleanQuery(query))
+  const key = JSON.stringify([identityKey, payload])
+
+  const currentKey = useRef(key)
+  currentKey.current = key
+
+  const generation = useRef(0)
+
   const refresh = useCallback((): void => {
-    setRevision((current) => current + 1)
+    generation.current += 1
+
+    setSnapshot(previous =>
+      previous?.key === currentKey.current
+        ? { ...previous, pending: true, error: null }
+        : previous
+    )
+
+    setRevision(value => value + 1)
   }, [])
 
   useEffect(() => {
-    let active = true
+    let cancelled = false
+    const serial = ++generation.current
+    const request = JSON.parse(payload) as Q
 
-    setItems([])
-    setTotal(0)
-    setLoading(true)
-    setError(null)
+    const current = (): boolean =>
+      !cancelled &&
+      currentKey.current === key &&
+      generation.current === serial
 
-    const request = async (): Promise<void> => {
-      try {
-        const result = await load(query)
+    setSnapshot(previous =>
+      previous?.key === key && previous.loaded
+        ? { ...previous, pending: true, error: null }
+        : {
+            key,
+            items: [],
+            total: 0,
+            loaded: false,
+            pending: true,
+            error: null
+          }
+    )
 
-        if (!active) {
-          return
-        }
+    void load(request).then(result => {
+      if (!current()) return
 
-        if (
-          !Array.isArray(result.items) ||
-          !Number.isSafeInteger(result.total) ||
-          result.total < 0 ||
-          result.page !== query.page ||
-          result.pageSize !== query.pageSize
-        ) {
-          throw new Error('INVALID_TAX_RESPONSE')
-        }
-
-        setItems(result.items)
-        setTotal(result.total)
-      } catch (caught: unknown) {
-        if (active) {
-          setItems([])
-          setTotal(0)
-          setError(taxErrorKey(caught))
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
+      if (!validTaxPage(result, request, tenantId)) {
+        throw new Error('INVALID_TAX_RESPONSE')
       }
-    }
 
-    void request()
+      setSnapshot({
+        key,
+        items: result.items,
+        total: result.total,
+        loaded: true,
+        pending: false,
+        error: null
+      })
 
-    return () => {
-      active = false
-    }
-  }, [identityKey, query, revision, load])
+      const lastPage = Math.max(1, Math.ceil(result.total / request.pageSize))
+
+      if (request.page > lastPage) {
+        setQuery(previous =>
+          previous.page === request.page
+            ? { ...previous, page: lastPage }
+            : previous
+        )
+      }
+    }).catch((caught: unknown) => {
+      if (!current()) return
+
+      const error = taxErrorKey(caught)
+
+      const clear = [
+        'errors.accessDenied',
+        'errors.invalidRequest',
+        'errors.notFound'
+      ].includes(error)
+
+      setSnapshot(previous => {
+        const keep = !clear && previous?.key === key && previous.loaded
+
+        return {
+          key,
+          items: keep ? previous.items : [],
+          total: keep ? previous.total : 0,
+          loaded: Boolean(keep),
+          pending: false,
+          error
+        }
+      })
+    })
+
+    return () => { cancelled = true }
+  }, [key, payload, revision, tenantId, load])
+
+  const state = snapshot?.key === key ? snapshot : null
 
   return {
-    items,
-    total,
+    items: state?.items ?? [],
+    total: state?.total ?? 0,
     query,
     setQuery,
-    loading,
-    error,
+    loading: state === null || (state.pending && !state.loaded),
+    refreshing: state?.pending === true && state.loaded,
+    error: state?.error ?? null,
     refresh
   }
 }
 
-export function useTaxCategories(
-  identityKey: string,
-  pageSize = 25
-): TaxQueryState<TaxCategoryRecord, TaxCategoryListRequest> {
+export function useTaxCategories(identityKey: string, pageSize = 25) {
   return usePagedTax<TaxCategoryRecord, TaxCategoryListRequest>(
     identityKey,
     { page: 1, pageSize, search: '', status: 'ALL' },
@@ -201,10 +305,7 @@ export function useTaxCategories(
   )
 }
 
-export function useTaxRates(
-  identityKey: string,
-  pageSize = 25
-): TaxQueryState<TaxRateDetailRecord, TaxRateListRequest> {
+export function useTaxRates(identityKey: string, pageSize = 25) {
   return usePagedTax<TaxRateDetailRecord, TaxRateListRequest>(
     identityKey,
     { page: 1, pageSize, search: '', status: 'ALL' },
@@ -212,10 +313,7 @@ export function useTaxRates(
   )
 }
 
-export function useTaxRules(
-  identityKey: string,
-  pageSize = 25
-): TaxQueryState<TaxRuleDetailRecord, TaxRuleListRequest> {
+export function useTaxRules(identityKey: string, pageSize = 25) {
   return usePagedTax<TaxRuleDetailRecord, TaxRuleListRequest>(
     identityKey,
     { page: 1, pageSize, search: '', status: 'ALL' },
@@ -223,10 +321,7 @@ export function useTaxRules(
   )
 }
 
-export function useTaxExemptions(
-  identityKey: string,
-  pageSize = 25
-): TaxQueryState<TaxExemptionDetailRecord, TaxExemptionListRequest> {
+export function useTaxExemptions(identityKey: string, pageSize = 25) {
   return usePagedTax<TaxExemptionDetailRecord, TaxExemptionListRequest>(
     identityKey,
     { page: 1, pageSize, search: '', status: 'ALL' },

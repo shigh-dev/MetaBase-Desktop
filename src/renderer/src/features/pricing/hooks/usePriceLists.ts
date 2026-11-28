@@ -1,7 +1,15 @@
 // src/renderer/src/features/pricing/hooks/usePriceLists.ts
+
 import { useCallback, useEffect, useRef, useState } from 'react'
+
 import type { Dispatch, SetStateAction } from 'react'
-import { PRICING_METHODS } from '../../../../../shared/contracts/pricing'
+
+import {
+  PRICING_METHODS,
+  PRICE_LIST_TYPES,
+  PRICE_LIST_STATUSES
+} from '../../../../../shared/contracts/pricing'
+
 import type {
   ChangePriceListStatusRequest,
   CreatePriceListRequest,
@@ -11,33 +19,74 @@ import type {
   PriceListRecord,
   UpdatePriceListRequest
 } from '../../../../../shared/contracts/pricing'
+
+import { REGISTER_PRICE_LIST } from '../../../../../shared/contracts/price-list-registration'
+
+import type { RegisterPriceListRequest } from '../../../../../shared/contracts/price-list-registration'
+
 import { pricingErrorKey } from './usePricing'
+
+function cleanQuery(request: PriceListListRequest): PriceListListRequest {
+  return {
+    page: request.page,
+    pageSize: request.pageSize,
+
+    ...(request.search !== undefined ? { search: request.search } : {}),
+
+    ...(request.type !== undefined ? { type: request.type } : {}),
+
+    ...(request.status !== undefined ? { status: request.status } : {}),
+
+    ...(request.currencyCode !== undefined ? { currencyCode: request.currencyCode } : {}),
+
+    ...(request.legalEntityId !== undefined ? { legalEntityId: request.legalEntityId } : {})
+  }
+}
+
+export function priceListErrorKey(error: unknown): string {
+  if (typeof error === 'object' && error !== null) {
+    const value = error as {
+      code?: unknown
+      message?: unknown
+    }
+
+    if (
+      value.code === 'CONFLICT' ||
+      (typeof value.message === 'string' && /\bCONFLICT\b/.test(value.message))
+    ) {
+      return 'errors.conflict'
+    }
+  }
+
+  return pricingErrorKey(error)
+}
 
 export const priceListsApi = {
   list(request: PriceListListRequest): Promise<PriceListListResult> {
     return window.api.rpc.invoke<PriceListListResult>(
-      PRICING_METHODS.LISTS_LIST, request
+      PRICING_METHODS.LISTS_LIST,
+      cleanQuery(request)
     )
   },
+
   get(request: PriceListIdRequest): Promise<PriceListRecord | null> {
-    return window.api.rpc.invoke<PriceListRecord | null>(
-      PRICING_METHODS.LISTS_GET, request
-    )
+    return window.api.rpc.invoke<PriceListRecord | null>(PRICING_METHODS.LISTS_GET, request)
   },
+
   create(request: CreatePriceListRequest): Promise<PriceListRecord> {
-    return window.api.rpc.invoke<PriceListRecord>(
-      PRICING_METHODS.LISTS_CREATE, request
-    )
+    return window.api.rpc.invoke<PriceListRecord>(PRICING_METHODS.LISTS_CREATE, request)
   },
+
+  register(request: RegisterPriceListRequest): Promise<PriceListRecord> {
+    return window.api.rpc.invoke<PriceListRecord>(REGISTER_PRICE_LIST, request)
+  },
+
   update(request: UpdatePriceListRequest): Promise<PriceListRecord> {
-    return window.api.rpc.invoke<PriceListRecord>(
-      PRICING_METHODS.LISTS_UPDATE, request
-    )
+    return window.api.rpc.invoke<PriceListRecord>(PRICING_METHODS.LISTS_UPDATE, request)
   },
+
   changeStatus(request: ChangePriceListStatusRequest): Promise<PriceListRecord> {
-    return window.api.rpc.invoke<PriceListRecord>(
-      PRICING_METHODS.LISTS_STATUS, request
-    )
+    return window.api.rpc.invoke<PriceListRecord>(PRICING_METHODS.LISTS_STATUS, request)
   }
 } as const
 
@@ -49,62 +98,197 @@ export const DEFAULT_PRICE_LIST_QUERY: PriceListListRequest = {
   type: 'ALL'
 }
 
+interface Snapshot {
+  readonly key: string
+  readonly items: readonly PriceListRecord[]
+  readonly total: number
+  readonly loaded: boolean
+  readonly pending: boolean
+  readonly error: string | null
+}
+
 export interface PriceListsState {
   readonly items: readonly PriceListRecord[]
   readonly total: number
   readonly query: PriceListListRequest
   readonly loading: boolean
+  readonly refreshing: boolean
   readonly error: string | null
   readonly setQuery: Dispatch<SetStateAction<PriceListListRequest>>
   readonly refresh: () => void
 }
 
-/** The caller must remount this hook when the authenticated identity changes. */
+export function isExpectedPriceList(value: unknown, tenantId: string): value is PriceListRecord {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+
+  const row = value as Partial<PriceListRecord>
+
+  return (
+    row.tenantId === tenantId &&
+    typeof row.id === 'string' &&
+    typeof row.code === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.currencyCode === 'string' &&
+    /^[A-Z]{3}$/.test(row.currencyCode) &&
+    PRICE_LIST_TYPES.some((type) => type === row.type) &&
+    PRICE_LIST_STATUSES.some((status) => status === row.status) &&
+    typeof row.version === 'number' &&
+    Number.isSafeInteger(row.version) &&
+    row.version > 0 &&
+    typeof row.itemCount === 'number' &&
+    Number.isSafeInteger(row.itemCount) &&
+    row.itemCount >= 0 &&
+    typeof row.isSystemProtected === 'boolean' &&
+    typeof row.isDefault === 'boolean'
+  )
+}
+
 export function usePriceLists(
   identityKey: string,
-  initialQuery: PriceListListRequest = DEFAULT_PRICE_LIST_QUERY
+  initialQuery: PriceListListRequest = DEFAULT_PRICE_LIST_QUERY,
+  tenantId = identityKey.split(':')[0]
 ): PriceListsState {
-  const [query, setQuery] = useState<PriceListListRequest>(() => ({ ...initialQuery }))
-  const [items, setItems] = useState<readonly PriceListRecord[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState<PriceListListRequest>(() => ({
+    ...initialQuery
+  }))
+
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+
   const [revision, setRevision] = useState(0)
 
-  const refresh = useCallback(() => setRevision((value) => value + 1), [])
+  const requestKey = JSON.stringify(cleanQuery(query))
+
+  const key = JSON.stringify([identityKey, tenantId, requestKey])
+
+  const keyRef = useRef(key)
+  keyRef.current = key
+
+  const generation = useRef(0)
+
+  const refresh = useCallback((): void => {
+    generation.current += 1
+
+    setSnapshot((previous) =>
+      previous?.key === keyRef.current
+        ? {
+            ...previous,
+            pending: true,
+            error: null
+          }
+        : previous
+    )
+
+    setRevision((value) => value + 1)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
-    setItems([])
-    setTotal(0)
-    setError(null)
-    setLoading(true)
 
-    void priceListsApi.list(query).then((result) => {
-      if (cancelled) return
-      if (
-        !result || !Array.isArray(result.items) ||
-        !Number.isSafeInteger(result.total) || result.total < 0 ||
-        result.page !== query.page || result.pageSize !== query.pageSize
-      ) {
-        throw new Error('INVALID_PRICE_LIST_RESPONSE')
-      }
-      setItems(result.items)
-      setTotal(result.total)
-    }).catch((caught: unknown) => {
-      if (!cancelled) {
-        setItems([])
-        setTotal(0)
-        setError(pricingErrorKey(caught))
-      }
-    }).finally(() => {
-      if (!cancelled) setLoading(false)
-    })
+    const currentGeneration = ++generation.current
 
-    return () => { cancelled = true }
-  }, [identityKey, query, revision])
+    const request = JSON.parse(requestKey) as PriceListListRequest
 
-  return { items, total, query, loading, error, setQuery, refresh }
+    const isCurrent = (): boolean =>
+      !cancelled && keyRef.current === key && generation.current === currentGeneration
+
+    setSnapshot((previous) =>
+      previous?.key === key && previous.loaded
+        ? {
+            ...previous,
+            pending: true,
+            error: null
+          }
+        : {
+            key,
+            items: [],
+            total: 0,
+            loaded: false,
+            pending: true,
+            error: null
+          }
+    )
+
+    void priceListsApi
+      .list(request)
+      .then((result) => {
+        if (!isCurrent()) return
+
+        if (
+          !result ||
+          !Array.isArray(result.items) ||
+          result.items.length > request.pageSize ||
+          !Number.isSafeInteger(result.total) ||
+          result.total < 0 ||
+          result.page !== request.page ||
+          result.pageSize !== request.pageSize ||
+          !result.items.every((item) => isExpectedPriceList(item, tenantId))
+        ) {
+          throw new Error('INVALID_REQUEST')
+        }
+
+        setSnapshot({
+          key,
+          items: result.items,
+          total: result.total,
+          loaded: true,
+          pending: false,
+          error: null
+        })
+
+        const lastPage = Math.max(1, Math.ceil(result.total / request.pageSize))
+
+        if (request.page > lastPage) {
+          setQuery((previous) =>
+            previous.page === request.page
+              ? {
+                  ...previous,
+                  page: lastPage
+                }
+              : previous
+          )
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!isCurrent()) return
+
+        const error = priceListErrorKey(caught)
+
+        const clear = error === 'errors.accessDenied' || error === 'errors.invalidRequest'
+
+        setSnapshot((previous) => {
+          const keep = !clear && previous?.key === key && previous.loaded
+
+          return {
+            key,
+            items: keep ? previous.items : [],
+            total: keep ? previous.total : 0,
+            loaded: Boolean(keep),
+            pending: false,
+            error
+          }
+        })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [key, requestKey, revision, tenantId])
+
+  const current = snapshot?.key === key ? snapshot : null
+
+  return {
+    items: current?.items ?? [],
+    total: current?.total ?? 0,
+    query,
+
+    loading: current === null || (current.pending && !current.loaded),
+
+    refreshing: current?.pending === true && current.loaded,
+
+    error: current?.error ?? null,
+    setQuery,
+    refresh
+  }
 }
 
 export interface PriceListMutationState {
@@ -116,30 +300,63 @@ export interface PriceListMutationState {
 
 export function usePriceListMutation(onCompleted?: () => void): PriceListMutationState {
   const busyRef = useRef(false)
+  const mounted = useRef(false)
+
   const callbackRef = useRef(onCompleted)
   callbackRef.current = onCompleted
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const clearError = useCallback(() => setError(null), [])
 
-  const execute = useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
-    if (busyRef.current) throw new Error('PRICING_MUTATION_BUSY')
-    busyRef.current = true
-    setSaving(true)
-    setError(null)
-    try {
-      const result = await operation()
-      callbackRef.current?.()
-      return result
-    } catch (caught: unknown) {
-      setError(pricingErrorKey(caught))
-      throw caught
-    } finally {
-      busyRef.current = false
-      setSaving(false)
+  useEffect(() => {
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
     }
   }, [])
 
-  return { saving, error, clearError, execute }
+  const clearError = useCallback((): void => {
+    setError(null)
+  }, [])
+
+  const execute = useCallback(async <T>(operation: () => Promise<T>): Promise<T> => {
+    if (busyRef.current) {
+      throw new Error('BUSY')
+    }
+
+    busyRef.current = true
+
+    setSaving(true)
+    setError(null)
+
+    try {
+      const result = await operation()
+
+      if (mounted.current) {
+        callbackRef.current?.()
+      }
+
+      return result
+    } catch (caught: unknown) {
+      if (mounted.current) {
+        setError(priceListErrorKey(caught))
+      }
+
+      throw caught
+    } finally {
+      busyRef.current = false
+
+      if (mounted.current) {
+        setSaving(false)
+      }
+    }
+  }, [])
+
+  return {
+    saving,
+    error,
+    clearError,
+    execute
+  }
 }

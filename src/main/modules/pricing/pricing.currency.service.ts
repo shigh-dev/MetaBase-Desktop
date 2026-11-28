@@ -1,20 +1,31 @@
 // src/main/modules/pricing/pricing.currency.service.ts
-// Currency is a GLOBAL reference table, not tenant-owned mutable data.
-// This service authorizes the tenant's access but never modifies Currency.
 
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
+import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
+
+import {
+  isCurrencyGetRequest,
+  isCurrencyListRequest
+} from '../../../shared/contracts/pricing'
+
 import type {
   CurrencyGetRequest,
   CurrencyListRequest,
   CurrencyListResult,
   CurrencyRecord
 } from '../../../shared/contracts/pricing'
+
 import {
-  isCurrencyGetRequest,
-  isCurrencyListRequest
-} from '../../../shared/contracts/pricing'
+  currencySearchCodes,
+  isCurrencyReference
+} from '../../../shared/contracts/currency-reference'
+
+import {
+  normalizeMoneyDigits
+} from '../../../shared/contracts/money-input'
+
 import {
   authorizePricingOperation,
   PRICING_PERMISSIONS
@@ -41,7 +52,7 @@ type CurrencyRow = Prisma.CurrencyGetPayload<{
 }>
 
 function toRecord(row: CurrencyRow): CurrencyRecord {
-  return {
+  const record: CurrencyRecord = {
     id: row.id,
     code: row.code,
     numericCode: row.numericCode,
@@ -56,6 +67,12 @@ function toRecord(row: CurrencyRow): CurrencyRecord {
     description: row.description,
     version: row.version
   }
+
+  if (!isCurrencyReference(record)) {
+    throw new RpcFault('INTERNAL_ERROR')
+  }
+
+  return record
 }
 
 export class PricingCurrencyService {
@@ -64,8 +81,7 @@ export class PricingCurrencyService {
     request: CurrencyListRequest
   ): Promise<CurrencyListResult> {
     if (!isCurrencyListRequest(request)) {
-      // Also checked by the RPC validator. Fail closed if called directly.
-      throw new Error('PRICING_INVALID_CURRENCY_LIST_REQUEST')
+      throw new RpcFault('INVALID_PAYLOAD')
     }
 
     await authorizePricingOperation(
@@ -74,10 +90,13 @@ export class PricingCurrencyService {
     )
 
     const search = request.search?.trim() ?? ''
+    const localCodes = currencySearchCodes(search)
+
     const where: Prisma.CurrencyWhereInput = {
       ...(request.status && request.status !== 'ALL'
         ? { status: request.status }
         : {}),
+
       ...(search
         ? {
             OR: [
@@ -85,14 +104,23 @@ export class PricingCurrencyService {
               { name: { contains: search } },
               { nativeName: { contains: search } },
               { symbol: { contains: search } },
-              { numericCode: { contains: search } }
+              { narrowSymbol: { contains: search } },
+              {
+                numericCode: {
+                  contains: normalizeMoneyDigits(search)
+                }
+              },
+              ...(localCodes.length > 0
+                ? [{ code: { in: localCodes } }]
+                : [])
             ]
           }
         : {})
     }
 
     const db = await connectDatabase()
-    const [items, total] = await Promise.all([
+
+    const [items, total] = await db.$transaction([
       db.currency.findMany({
         where,
         select: currencySelect,
@@ -100,6 +128,7 @@ export class PricingCurrencyService {
         skip: (request.page - 1) * request.pageSize,
         take: request.pageSize
       }),
+
       db.currency.count({ where })
     ])
 
@@ -116,7 +145,7 @@ export class PricingCurrencyService {
     request: CurrencyGetRequest
   ): Promise<CurrencyRecord | null> {
     if (!isCurrencyGetRequest(request)) {
-      throw new Error('PRICING_INVALID_CURRENCY_GET_REQUEST')
+      throw new RpcFault('INVALID_PAYLOAD')
     }
 
     await authorizePricingOperation(
@@ -125,14 +154,15 @@ export class PricingCurrencyService {
     )
 
     const db = await connectDatabase()
+
     const found = await db.currency.findUnique({
       where: { code: request.currencyCode },
       select: currencySelect
     })
 
-    // null is intentional: an unknown code must not become INTERNAL_ERROR.
     return found ? toRecord(found) : null
   }
 }
 
-export const pricingCurrencyService = new PricingCurrencyService()
+export const pricingCurrencyService =
+  new PricingCurrencyService()

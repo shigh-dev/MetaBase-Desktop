@@ -1,8 +1,7 @@
 // src/main/modules/tax/tax.categories.rpc.ts
-// Discovered by tax.module.ts; each operation is validated and session-guarded.
-
 import { defineRpcOperation } from '../../platform/ipc/rpc-router'
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
+
 import {
   TAX_METHODS,
   isTaxCategoryListRequest,
@@ -11,10 +10,23 @@ import {
   isUpdateTaxCategoryRequest,
   isChangeTaxCategoryStatusRequest
 } from '../../../shared/contracts/tax'
+
+import {
+  REGISTER_TAX_CATEGORY,
+  isRegisterTaxCategoryRequest
+} from '../../../shared/contracts/tax-entry'
+
 import { TAX_PERMISSIONS } from './tax.permissions'
 import { taxCategoriesService } from './tax.categories.service'
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({
+    method: REGISTER_TAX_CATEGORY,
+    access: 'session',
+    policy: TAX_PERMISSIONS.CATEGORIES_MANAGE,
+    validate: isRegisterTaxCategoryRequest,
+    handle: (context, request) => taxCategoriesService.register(context, request)
+  }),
   defineRpcOperation({
     method: TAX_METHODS.CATEGORIES_LIST,
     access: 'session',

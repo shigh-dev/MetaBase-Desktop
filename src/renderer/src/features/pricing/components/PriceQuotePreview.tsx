@@ -1,129 +1,263 @@
 // src/renderer/src/features/pricing/components/PriceQuotePreview.tsx
-// Live server-calculated subtotal. No client-side price resolution or tax.
 
 import { useEffect, useRef, useState } from 'react'
 import { Calculator, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+
 import { PRICING_METHODS } from '../../../../../shared/contracts/pricing'
-import type { PriceQuoteRequest, PriceQuoteResult } from '../../../../../shared/contracts/pricing'
-import { pricingErrorKey } from '../hooks/usePricing'
+
+import type {
+  PriceQuoteRequest,
+  PriceQuoteResult,
+  PriceListRecord
+} from '../../../../../shared/contracts/pricing'
+
+import { isMatchingPriceQuote } from '../../../../../shared/contracts/price-workbench'
+
+import { priceListErrorKey } from '../hooks/usePriceLists'
 import { scaledToDecimal } from '../hooks/usePriceItems'
 
 export interface PriceQuotePreviewProps {
   readonly identityKey: string
   readonly request: PriceQuoteRequest | null
   readonly canCalculate: boolean
+  readonly priceLists?: readonly PriceListRecord[]
+  readonly live?: boolean
+  readonly revision?: number
 }
 
-const caveats = {
-  en: 'This is a price/subtotal preview, not the final invoice total. A listed price may include tax, but tax breakdown, additional tax rules and discounts are not calculated here.',
-  fa: 'این پیش‌نمایش قیمت و جمع خط است، نه مبلغ نهایی فاکتور. ممکن است قیمت ثبت‌شده شامل مالیات باشد؛ اما تفکیک مالیات، قوانین اضافی و تخفیف در این مرحله محاسبه نمی‌شوند.',
-  ps: 'دا د بیې او فرعي مجموعې مخکتنه ده، نه د فاکتور وروستۍ مجموعه. ثبت شوې بیه ښايي مالیه ولري، خو د مالیې تفصیل، نور قوانین او تخفیفونه دلته نه محاسبه کېږي.'
-} as const
+interface QuoteState {
+  readonly key: string
+  readonly result: PriceQuoteResult | null
+  readonly calculated: boolean
+  readonly pending: boolean
+  readonly error: string | null
+}
 
 export default function PriceQuotePreview({
-  identityKey, request, canCalculate
+  identityKey,
+  request,
+  canCalculate,
+  priceLists = [],
+  live = false,
+  revision = 0
 }: PriceQuotePreviewProps): React.JSX.Element {
   const { t, i18n } = useTranslation('pricing')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<PriceQuoteResult | null>(null)
-  const [calculated, setCalculated] = useState(false)
+
+  const [state, setState] = useState<QuoteState | null>(null)
+
   const serial = useRef(0)
-  const key = request === null ? '' : JSON.stringify(request)
+  const lock = useRef<string | null>(null)
+  const mounted = useRef(false)
+
+  const key = JSON.stringify([identityKey, request, canCalculate, live, revision])
+
   const currentKey = useRef(key)
-  currentKey.current = `${identityKey}:${key}`
-  const warning = i18n.language.startsWith('en') ? caveats.en :
-    i18n.language.startsWith('ps') ? caveats.ps : caveats.fa
+  currentKey.current = key
 
   useEffect(() => {
-    serial.current += 1
-    setResult(null)
-    setError(null)
-    setCalculated(false)
-    setLoading(false)
-  }, [identityKey, key, canCalculate])
+    mounted.current = true
 
-  const calculate = async (): Promise<void> => {
-    if (!canCalculate || request === null || loading) return
+    return () => {
+      mounted.current = false
+      serial.current += 1
+      lock.current = null
+    }
+  }, [])
+
+  const current = canCalculate && state?.key === key ? state : null
+
+  const language = i18n.language.startsWith('en')
+    ? 'en'
+    : i18n.language.startsWith('ps')
+      ? 'ps'
+      : 'fa'
+
+  const labels = {
+    fa: {
+      complete: 'ابتدا جنس، واحد، ارز و مقدار معتبر را تعیین کنید.',
+      automatic: 'لیست انتخاب‌شده توسط سیستم',
+      warning:
+        'این مبلغ پیش‌نمایش قیمت است، نه مجموع نهایی فاکتور. مالیات اضافی، تخفیف و هزینه‌های دیگر در آن محاسبه نمی‌شوند.',
+      historical:
+        'پیش‌نمایش تاریخ گذشته براساس رکوردهای فعلی است و بازسازی قطعی فاکتور تاریخی محسوب نمی‌شود.',
+      included: 'قیمت ثبت‌شده شامل مالیات است.'
+    },
+    ps: {
+      complete: 'لومړی جنس، واحد، اسعار او معتبر مقدار وټاکئ.',
+      automatic: 'د سیسټم له خوا ټاکل شوی لېست',
+      warning:
+        'دا د بیې مخکتنه ده، نه د وروستي فاکتور مجموعه. اضافي مالیه، تخفیف او نور لګښتونه نه محاسبه کېږي.',
+      historical: 'د تېرې نېټې مخکتنه پر اوسنیو ریکارډونو ولاړه ده، نه د پخواني فاکتور بیا جوړول.',
+      included: 'مالیه په ثبت شوې بیه کې شامله ده.'
+    },
+    en: {
+      complete: 'Select a product, valid unit, currency and quantity first.',
+      automatic: 'List selected by the server',
+      warning:
+        'This is a price preview, not a final invoice total. Additional tax, discounts and other charges are not calculated here.',
+      historical:
+        'Past-date previews use current records and do not reconstruct historical invoices.',
+      included: 'The stored price includes tax.'
+    }
+  }[language]
+
+  async function calculate(): Promise<void> {
+    if (!request || !canCalculate || lock.current === key) {
+      return
+    }
+
+    const actualRequest: PriceQuoteRequest = live
+      ? { ...request, at: new Date().toISOString() }
+      : request
+
     const id = ++serial.current
-    const capturedKey = currentKey.current
-    setLoading(true)
-    setError(null)
-    setResult(null)
-    setCalculated(false)
+    lock.current = key
+
+    const active = (): boolean =>
+      mounted.current && serial.current === id && currentKey.current === key
+
+    setState((previous) => ({
+      key,
+      result: previous?.key === key ? previous.result : null,
+      calculated: previous?.key === key && previous.calculated,
+      pending: true,
+      error: null
+    }))
+
     try {
-      const quote = await window.api.rpc.invoke<PriceQuoteResult | null>(
+      const quote = await window.api.rpc.invoke<unknown>(
         PRICING_METHODS.QUOTE_CALCULATE,
-        request
+        actualRequest
       )
-      if (id !== serial.current || capturedKey !== currentKey.current) return
-      if (quote !== null && (
-        quote.productId !== request.productId ||
-        quote.currencyCode !== request.currencyCode ||
-        quote.quantityScaled !== request.quantityScaled ||
-        !/^-?\d+$/.test(quote.subtotalMinor)
-      )) throw new Error('INVALID_PRICE_QUOTE_RESPONSE')
-      setResult(quote)
-      setCalculated(true)
-    } catch (cause: unknown) {
-      if (id === serial.current && capturedKey === currentKey.current) {
-        setError(pricingErrorKey(cause))
+
+      if (!active()) return
+
+      if (quote !== null && !isMatchingPriceQuote(quote, actualRequest)) {
+        throw new Error('INVALID_REQUEST')
       }
+
+      setState({
+        key,
+        result: quote,
+        calculated: true,
+        pending: false,
+        error: null
+      })
+    } catch (caught: unknown) {
+      if (!active()) return
+
+      setState({
+        key,
+        result: null,
+        calculated: false,
+        pending: false,
+        error: priceListErrorKey(caught)
+      })
     } finally {
-      if (id === serial.current && capturedKey === currentKey.current) setLoading(false)
+      if (serial.current === id) {
+        lock.current = null
+      }
     }
   }
 
+  const quote = current?.result ?? null
+
+  const list = quote ? priceLists.find((row) => row.id === quote.priceListId) : null
+
   return (
-    <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-content">
-          <Calculator size={19} aria-hidden="true"/>{t('sections.quote')}
+    <section
+      aria-busy={current?.pending === true}
+      className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-content">
+          <Calculator size={20} aria-hidden="true" />
+          {t('sections.quote')}
         </h2>
-        <button type="button" disabled={!canCalculate || request === null || loading}
+
+        <button
+          type="button"
+          disabled={!request || !canCalculate || current?.pending}
           onClick={() => void calculate()}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50">
-          {loading ? <RefreshCw size={16} className="animate-spin" aria-hidden="true"/> : <Calculator size={16} aria-hidden="true"/>}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40"
+        >
+          {current?.pending ? (
+            <RefreshCw size={16} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Calculator size={16} aria-hidden="true" />
+          )}
+
           {t('actions.calculate')}
         </button>
-      </div>
+      </header>
 
-      {!canCalculate && <p role="alert" className="mt-4 text-sm text-danger">{t('errors.accessDenied')}</p>}
-      {canCalculate && request === null && <p className="mt-4 text-sm text-content-secondary">{t('errors.invalidAmount')}</p>}
-      {error && <p role="alert" className="mt-4 rounded-lg border border-line p-3 text-sm text-danger">{t(error)}</p>}
-      {calculated && result === null && !error && (
-        <p role="status" className="mt-4 rounded-xl border border-line bg-surface-secondary p-4 text-sm text-content-secondary">{t('messages.noPrice')}</p>
+      {!canCalculate ? (
+        <p className="text-sm text-danger">{t('errors.accessDenied')}</p>
+      ) : !request ? (
+        <p className="text-sm text-content-secondary">{labels.complete}</p>
+      ) : null}
+
+      {current?.error && (
+        <p role="alert" className="text-sm text-danger">
+          {t(current.error)}
+        </p>
       )}
-      {calculated && result !== null && (
-        <div role="status" aria-live="polite" className="mt-5 space-y-4">
+
+      {current?.calculated && quote === null && (
+        <p
+          role="status"
+          className="rounded-xl border border-line bg-surface-secondary p-4 text-sm text-content-secondary"
+        >
+          {t('messages.noPrice')}
+        </p>
+      )}
+
+      {quote && (
+        <div aria-live="polite" className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-line bg-surface-secondary p-4">
+            <div className="rounded-xl border border-line p-4">
               <p className="text-xs text-content-secondary">{t('fields.unitPrice')}</p>
-              <p dir="ltr" className="mt-2 text-xl font-bold tabular-nums text-content">
-                {scaledToDecimal(result.unitPriceScaled, result.unitPriceScale)} {result.currencyCode}
-              </p>
+
+              <bdi className="mt-2 block text-xl font-bold tabular-nums text-content">
+                {scaledToDecimal(quote.unitPriceScaled, quote.unitPriceScale)} {quote.currencyCode}
+              </bdi>
             </div>
+
             <div className="rounded-xl border border-line bg-surface-secondary p-4">
               <p className="text-xs text-content-secondary">{t('fields.subtotal')}</p>
-              <p dir="ltr" className="mt-2 text-xl font-bold tabular-nums text-content">
-                {scaledToDecimal(result.subtotalMinor, result.currencyMinorUnits)} {result.currencyCode}
-              </p>
+
+              <bdi className="mt-2 block text-2xl font-bold tabular-nums text-content">
+                {scaledToDecimal(quote.subtotalMinor, quote.currencyMinorUnits)}{' '}
+                {quote.currencyCode}
+              </bdi>
             </div>
           </div>
-          <dl className="grid gap-4 text-xs sm:grid-cols-2">
-            <div><dt className="text-content-secondary">{t('fields.priceList')}</dt>
-              <dd dir="ltr" className="mt-1 break-all font-mono text-content">{result.priceListId}</dd></div>
-            <div><dt className="text-content-secondary">{t('fields.source')}</dt>
-              <dd dir="ltr" className="mt-1 break-all font-mono text-content">{result.priceListItemId}</dd></div>
-            <div><dt className="text-content-secondary">{t('fields.quantity')}</dt>
-              <dd className="mt-1 text-content">{scaledToDecimal(result.quantityScaled, result.quantityScale)}</dd></div>
-            <div><dt className="text-content-secondary">{t('fields.taxIncluded')}</dt>
-              <dd className="mt-1 text-content">{result.taxIncluded ? '✓' : '—'}</dd></div>
+
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-content-secondary">{t('fields.priceList')}</dt>
+
+              <dd className="mt-1 font-medium text-content">{list?.name ?? labels.automatic}</dd>
+            </div>
+
+            <div>
+              <dt className="text-xs text-content-secondary">{t('fields.quantity')}</dt>
+
+              <dd className="mt-1 text-content">
+                <bdi>{scaledToDecimal(quote.quantityScaled, quote.quantityScale)}</bdi>
+              </dd>
+            </div>
           </dl>
+
+          {quote.taxIncluded && <p className="text-xs text-content-secondary">{labels.included}</p>}
         </div>
       )}
-      <p className="mt-4 text-xs leading-6 text-content-secondary">{warning}</p>
+
+      <p className="border-t border-line pt-3 text-xs leading-6 text-content-secondary">
+        {labels.warning}
+        {!live && <> {labels.historical}</>}
+      </p>
     </section>
   )
 }

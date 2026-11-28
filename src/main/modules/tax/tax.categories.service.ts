@@ -3,6 +3,7 @@ import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
+
 import type {
   TaxCategoryListRequest,
   TaxCategoryListResult,
@@ -14,6 +15,7 @@ import type {
   TaxCategoryStatus,
   TaxCategoryValues
 } from '../../../shared/contracts/tax'
+
 import {
   isTaxCategoryListRequest,
   isTaxCategoryIdRequest,
@@ -21,6 +23,14 @@ import {
   isUpdateTaxCategoryRequest,
   isChangeTaxCategoryStatusRequest
 } from '../../../shared/contracts/tax'
+
+import {
+  isRegisterTaxCategoryRequest,
+  nextTaxCategoryCode,
+  taxCategoryValues
+} from '../../../shared/contracts/tax-entry'
+
+import type { RegisterTaxCategoryRequest } from '../../../shared/contracts/tax-entry'
 import { authorizeTaxOperation, TAX_PERMISSIONS } from './tax.permissions'
 
 type Tx = Prisma.TransactionClient
@@ -38,16 +48,19 @@ type CategoryRow = Prisma.TaxCategoryGetPayload<{
 function invalid(): never {
   throw new RpcFault('INVALID_PAYLOAD')
 }
+
 function conflict(): never {
-  // The existing RPC error protocol does not expose a domain conflict code.
-  throw new RpcFault('INVALID_REQUEST')
+  throw new RpcFault('CONFLICT')
 }
+
 function missing(): never {
   throw new RpcFault('INVALID_REQUEST')
 }
+
 function dateIso(value: Date | null): string | null {
   return value === null ? null : value.toISOString()
 }
+
 function toRecord(row: CategoryRow): TaxCategoryRecord {
   return {
     id: row.id,
@@ -72,9 +85,11 @@ function toRecord(row: CategoryRow): TaxCategoryRecord {
     updatedAt: row.updatedAt.toISOString()
   }
 }
+
 function textOrNull(value: string | null): string | null {
   return value === null ? null : value.trim() || null
 }
+
 function valuesOf(request: TaxCategoryValues) {
   return {
     code: request.code,
@@ -86,20 +101,24 @@ function valuesOf(request: TaxCategoryValues) {
     sortOrder: request.sortOrder
   }
 }
+
 function handlePrismaError(error: unknown): never {
   if (error instanceof RpcFault) throw error
+
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (['P2002', 'P2003', 'P2025', 'P2034'].includes(error.code)) {
       conflict()
     }
   }
+
   throw error
 }
 
 async function releaseOtherDefault(
   tx: Tx,
   tenantId: string,
-  keepId: string | null
+  keepId: string | null,
+  userId: string
 ): Promise<void> {
   const existing = await tx.taxCategory.findMany({
     where: {
@@ -110,18 +129,26 @@ async function releaseOtherDefault(
     },
     select: { id: true, isSystemProtected: true }
   })
-  if (existing.some((row) => row.isSystemProtected)) conflict()
+
+  if (existing.some(row => row.isSystemProtected)) conflict()
   if (existing.length === 0) return
 
-  await tx.taxCategory.updateMany({
+  const changed = await tx.taxCategory.updateMany({
     where: {
       tenantId,
-      id: { in: existing.map((row) => row.id) },
+      id: { in: existing.map(row => row.id) },
       status: 'ACTIVE',
+      isDefault: true,
       isSystemProtected: false
     },
-    data: { isDefault: false, version: { increment: 1 } }
+    data: {
+      isDefault: false,
+      updatedById: userId,
+      version: { increment: 1 }
+    }
   })
+
+  if (changed.count !== existing.length) conflict()
 }
 
 async function requireCategory(
@@ -133,8 +160,26 @@ async function requireCategory(
     where: { tenantId, id: categoryId },
     include: detailInclude
   })
+
   if (!found) missing()
+
   return found
+}
+
+async function allocateCode(tx: Tx, tenantId: string): Promise<string> {
+  const rows = await tx.taxCategory.findMany({
+    where: {
+      tenantId,
+      code: { startsWith: 'TXC-' }
+    },
+    select: { code: true }
+  })
+
+  const code = nextTaxCategoryCode(rows.map(row => row.code))
+
+  if (code === null) conflict()
+
+  return code
 }
 
 export class TaxCategoriesService {
@@ -143,11 +188,14 @@ export class TaxCategoriesService {
     request: TaxCategoryListRequest
   ): Promise<TaxCategoryListResult> {
     if (!isTaxCategoryListRequest(request)) invalid()
+
     const actor = await authorizeTaxOperation(
       context, TAX_PERMISSIONS.CATEGORIES_VIEW
     )
+
     const db = await connectDatabase()
     const term = request.search?.trim()
+
     const where: Prisma.TaxCategoryWhereInput = {
       tenantId: actor.tenantId,
       ...(request.status && request.status !== 'ALL'
@@ -161,16 +209,23 @@ export class TaxCategoriesService {
         ]
       } : {})
     }
+
     const [total, rows] = await db.$transaction([
       db.taxCategory.count({ where }),
       db.taxCategory.findMany({
         where,
-        orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+        orderBy: [
+          { isDefault: 'desc' },
+          { sortOrder: 'asc' },
+          { name: 'asc' },
+          { id: 'asc' }
+        ],
         skip: (request.page - 1) * request.pageSize,
         take: request.pageSize,
         include: detailInclude
       })
     ])
+
     return {
       page: request.page,
       pageSize: request.pageSize,
@@ -184,14 +239,18 @@ export class TaxCategoriesService {
     request: TaxCategoryIdRequest
   ): Promise<TaxCategoryRecord | null> {
     if (!isTaxCategoryIdRequest(request)) invalid()
+
     const actor = await authorizeTaxOperation(
       context, TAX_PERMISSIONS.CATEGORIES_VIEW
     )
+
     const db = await connectDatabase()
+
     const row = await db.taxCategory.findFirst({
       where: { tenantId: actor.tenantId, id: request.categoryId },
       include: detailInclude
     })
+
     return row ? toRecord(row) : null
   }
 
@@ -200,15 +259,46 @@ export class TaxCategoriesService {
     request: CreateTaxCategoryRequest
   ): Promise<TaxCategoryRecord> {
     if (!isCreateTaxCategoryRequest(request)) invalid()
+
+    return this.createRecord(context, () => request)
+  }
+
+  async register(
+    context: RpcContext,
+    request: RegisterTaxCategoryRequest
+  ): Promise<TaxCategoryRecord> {
+    if (!isRegisterTaxCategoryRequest(request)) invalid()
+
+    return this.createRecord(context, async (tx, tenantId) =>
+      taxCategoryValues(request, await allocateCode(tx, tenantId))
+    )
+  }
+
+  private async createRecord(
+    context: RpcContext,
+    makeValues: (
+      tx: Tx,
+      tenantId: string
+    ) => TaxCategoryValues | Promise<TaxCategoryValues>
+  ): Promise<TaxCategoryRecord> {
     const actor = await authorizeTaxOperation(
       context, TAX_PERMISSIONS.CATEGORIES_MANAGE
     )
+
     const db = await connectDatabase()
+
     try {
       return await db.$transaction(async (tx: Tx) => {
+        const request = await makeValues(tx, actor.tenantId)
+
+        if (!isCreateTaxCategoryRequest(request)) invalid()
+
         if (request.isDefault) {
-          await releaseOtherDefault(tx, actor.tenantId, null)
+          await releaseOtherDefault(
+            tx, actor.tenantId, null, actor.userId
+          )
         }
+
         const row = await tx.taxCategory.create({
           data: {
             ...valuesOf(request),
@@ -222,8 +312,11 @@ export class TaxCategoriesService {
           },
           include: detailInclude
         })
+
         return toRecord(row)
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+      }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+      })
     } catch (error: unknown) {
       handlePrismaError(error)
     }
@@ -234,31 +327,42 @@ export class TaxCategoriesService {
     request: UpdateTaxCategoryRequest
   ): Promise<TaxCategoryRecord> {
     if (!isUpdateTaxCategoryRequest(request)) invalid()
+
     const actor = await authorizeTaxOperation(
       context, TAX_PERMISSIONS.CATEGORIES_MANAGE
     )
+
     const db = await connectDatabase()
+
     try {
       return await db.$transaction(async (tx: Tx) => {
-        const previous = await requireCategory(tx, actor.tenantId, request.categoryId)
+        const previous = await requireCategory(
+          tx, actor.tenantId, request.categoryId
+        )
+
         if (
           previous.version !== request.version ||
           previous.status === 'ARCHIVED' ||
           previous.isSystemProtected ||
           (request.isDefault && previous.status !== 'ACTIVE')
         ) conflict()
-        // Do not rewrite a tax classification code used by linked records.
+
         if (
           previous.code !== request.code &&
-          (previous._count.products > 0 ||
+          (
+            previous._count.products > 0 ||
             previous._count.taxRules > 0 ||
-            previous._count.exemptions > 0)
+            previous._count.exemptions > 0
+          )
         ) conflict()
 
         if (request.isDefault) {
-          await releaseOtherDefault(tx, actor.tenantId, request.categoryId)
+          await releaseOtherDefault(
+            tx, actor.tenantId, request.categoryId, actor.userId
+          )
         }
-        const count = await tx.taxCategory.updateMany({
+
+        const result = await tx.taxCategory.updateMany({
           where: {
             tenantId: actor.tenantId,
             id: request.categoryId,
@@ -272,9 +376,15 @@ export class TaxCategoriesService {
             version: { increment: 1 }
           }
         })
-        if (count.count !== 1) conflict()
-        return toRecord(await requireCategory(tx, actor.tenantId, request.categoryId))
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+
+        if (result.count !== 1) conflict()
+
+        return toRecord(
+          await requireCategory(tx, actor.tenantId, request.categoryId)
+        )
+      }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+      })
     } catch (error: unknown) {
       handlePrismaError(error)
     }
@@ -285,33 +395,47 @@ export class TaxCategoriesService {
     request: ChangeTaxCategoryStatusRequest
   ): Promise<TaxCategoryRecord> {
     if (!isChangeTaxCategoryStatusRequest(request)) invalid()
+
     const actor = await authorizeTaxOperation(
       context, TAX_PERMISSIONS.CATEGORIES_MANAGE
     )
+
     const db = await connectDatabase()
+
     try {
       return await db.$transaction(async (tx: Tx) => {
-        const previous = await requireCategory(tx, actor.tenantId, request.categoryId)
+        const previous = await requireCategory(
+          tx, actor.tenantId, request.categoryId
+        )
+
         if (
           previous.version !== request.version ||
           previous.isSystemProtected ||
           previous.status === 'ARCHIVED'
         ) conflict()
-        const allowed: Record<Exclude<TaxCategoryStatus, 'ARCHIVED'>, readonly TaxCategoryStatus[]> = {
+
+        const allowed: Record<
+          Exclude<TaxCategoryStatus, 'ARCHIVED'>,
+          readonly TaxCategoryStatus[]
+        > = {
           ACTIVE: ['INACTIVE', 'ARCHIVED'],
           INACTIVE: ['ACTIVE', 'ARCHIVED']
         }
+
         if (!allowed[previous.status].includes(request.status)) conflict()
-        // Existing product/rule/exemption references must remain usable:
-        // changing to INACTIVE/ARCHIVED is blocked until reassigned.
+
         if (
           request.status !== 'ACTIVE' &&
-          (previous._count.products > 0 ||
+          (
+            previous._count.products > 0 ||
             previous._count.taxRules > 0 ||
-            previous._count.exemptions > 0)
+            previous._count.exemptions > 0
+          )
         ) conflict()
+
         const now = new Date()
-        const count = await tx.taxCategory.updateMany({
+
+        const result = await tx.taxCategory.updateMany({
           where: {
             tenantId: actor.tenantId,
             id: request.categoryId,
@@ -329,9 +453,15 @@ export class TaxCategoriesService {
             version: { increment: 1 }
           }
         })
-        if (count.count !== 1) conflict()
-        return toRecord(await requireCategory(tx, actor.tenantId, request.categoryId))
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+
+        if (result.count !== 1) conflict()
+
+        return toRecord(
+          await requireCategory(tx, actor.tenantId, request.categoryId)
+        )
+      }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+      })
     } catch (error: unknown) {
       handlePrismaError(error)
     }

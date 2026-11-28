@@ -1,11 +1,10 @@
 // src/renderer/src/features/pricing/hooks/usePricing.ts
-// Shared, typed Renderer RPC client and race-safe currency queries.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import {
-  PRICING_METHODS
-} from '../../../../../shared/contracts/pricing'
+
+import { PRICING_METHODS } from '../../../../../shared/contracts/pricing'
+
 import type {
   CurrencyGetRequest,
   CurrencyListRequest,
@@ -13,48 +12,110 @@ import type {
   CurrencyRecord
 } from '../../../../../shared/contracts/pricing'
 
+import { isCurrencyReference } from '../../../../../shared/contracts/currency-reference'
+
+function cleanQuery(request: CurrencyListRequest): CurrencyListRequest {
+  return {
+    page: request.page,
+    pageSize: request.pageSize,
+    ...(request.search !== undefined ? { search: request.search.trim() } : {}),
+    ...(request.status !== undefined ? { status: request.status } : {})
+  }
+}
+
 export const pricingApi = {
   currencies: {
-    list(request: CurrencyListRequest): Promise<CurrencyListResult> {
-      return window.api.rpc.invoke<CurrencyListResult>(
+    async list(request: CurrencyListRequest): Promise<CurrencyListResult> {
+      const query = cleanQuery(request)
+
+      const result = await window.api.rpc.invoke<CurrencyListResult>(
         PRICING_METHODS.CURRENCIES_LIST,
-        request
+        query
       )
+
+      if (
+        !result ||
+        !Array.isArray(result.items) ||
+        result.page !== query.page ||
+        result.pageSize !== query.pageSize ||
+        !Number.isSafeInteger(result.total) ||
+        result.total < 0 ||
+        result.items.length > query.pageSize ||
+        !result.items.every(
+          (row) =>
+            isCurrencyReference(row) &&
+            (!query.status || query.status === 'ALL' || row.status === query.status)
+        ) ||
+        new Set(result.items.map((row) => row.code)).size !== result.items.length
+      ) {
+        throw new Error('INVALID_REQUEST')
+      }
+
+      return result
     },
-    get(request: CurrencyGetRequest): Promise<CurrencyRecord | null> {
-      return window.api.rpc.invoke<CurrencyRecord | null>(
+
+    async get(request: CurrencyGetRequest): Promise<CurrencyRecord | null> {
+      const result = await window.api.rpc.invoke<CurrencyRecord | null>(
         PRICING_METHODS.CURRENCIES_GET,
         request
       )
+
+      if (
+        result !== null &&
+        (!isCurrencyReference(result) || result.code !== request.currencyCode)
+      ) {
+        throw new Error('INVALID_REQUEST')
+      }
+
+      return result
     }
   }
 } as const
 
-const knownErrors: Record<string, string> = {
+const knownErrors: Readonly<Record<string, string>> = {
   AUTH_REQUIRED: 'errors.accessDenied',
   ACCESS_DENIED: 'errors.accessDenied',
   SETUP_REQUIRED: 'errors.accessDenied',
   INVALID_REQUEST: 'errors.invalidRequest',
   INVALID_PAYLOAD: 'errors.invalidRequest',
+  CONFLICT: 'errors.conflict',
+  NOT_FOUND: 'errors.notFound',
+  LICENSE_REQUIRED: 'errors.licenseUnavailable',
+  LICENSE_UNAVAILABLE: 'errors.licenseUnavailable',
+  MONEY_SCALE_INVALID: 'errors.precisionExceeded',
+  MONEY_DECIMAL_PRECISION_EXCEEDED: 'errors.precisionExceeded',
+  MONEY_DECIMAL_INVALID: 'errors.invalidAmount',
+  MONEY_INTEGER_INVALID: 'errors.invalidAmount',
+  MONEY_PRICE_OR_QUANTITY_INVALID: 'errors.invalidAmount',
+  MONEY_INT64_OUT_OF_RANGE: 'errors.int64Overflow',
+  MONEY_DIVISION_BY_ZERO: 'errors.divisionByZero',
   RATE_LIMITED: 'errors.unknown',
   BUSY: 'errors.unknown',
   INTERNAL_ERROR: 'errors.unknown'
 }
 
 export function pricingErrorKey(error: unknown): string {
-  if (typeof error !== 'object' || error === null) {
+  if (!error || typeof error !== 'object') {
     return 'errors.unknown'
   }
 
-  const candidate = error as { code?: unknown; message?: unknown }
-  if (typeof candidate.code === 'string' && knownErrors[candidate.code]) {
+  const candidate = error as {
+    code?: unknown
+    message?: unknown
+  }
+
+  if (typeof candidate.code === 'string' && Object.hasOwn(knownErrors, candidate.code)) {
     return knownErrors[candidate.code]
   }
+
   if (typeof candidate.message === 'string') {
     for (const code of Object.keys(knownErrors)) {
-      if (candidate.message.includes(code)) return knownErrors[code]
+      if (new RegExp(`\\b${code}\\b`).test(candidate.message)) {
+        return knownErrors[code]
+      }
     }
   }
+
   return 'errors.unknown'
 }
 
@@ -65,80 +126,159 @@ export const DEFAULT_CURRENCY_QUERY: CurrencyListRequest = {
   status: 'ALL'
 }
 
+interface CurrencySnapshot {
+  readonly key: string
+  readonly items: readonly CurrencyRecord[]
+  readonly total: number
+  readonly loaded: boolean
+  readonly pending: boolean
+  readonly error: string | null
+}
+
 export interface CurrenciesState {
   readonly items: readonly CurrencyRecord[]
   readonly total: number
   readonly query: CurrencyListRequest
   readonly loading: boolean
+  readonly refreshing: boolean
   readonly error: string | null
   readonly setQuery: Dispatch<SetStateAction<CurrencyListRequest>>
   readonly refresh: () => void
 }
 
-/** identityKey MUST change when the authenticated tenant/user changes. */
 export function useCurrencies(
   identityKey: string,
   initialQuery: CurrencyListRequest = DEFAULT_CURRENCY_QUERY,
   enabled = true
 ): CurrenciesState {
-  const [query, setQuery] = useState<CurrencyListRequest>(
-    () => ({ ...initialQuery })
-  )
-  const [items, setItems] = useState<readonly CurrencyRecord[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(enabled)
-  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState<CurrencyListRequest>(() => cleanQuery(initialQuery))
+
+  const [snapshot, setSnapshot] = useState<CurrencySnapshot | null>(null)
+
   const [revision, setRevision] = useState(0)
 
+  const requestKey = JSON.stringify(cleanQuery(query))
+
+  const key = JSON.stringify([identityKey, enabled, requestKey])
+
+  const keyRef = useRef(key)
+  keyRef.current = key
+
+  const generation = useRef(0)
+
   const refresh = useCallback((): void => {
-    setRevision((current) => current + 1)
+    generation.current += 1
+
+    setSnapshot((previous) =>
+      previous?.key === keyRef.current
+        ? {
+            ...previous,
+            pending: true,
+            error: null
+          }
+        : previous
+    )
+
+    setRevision((value) => value + 1)
   }, [])
 
   useEffect(() => {
-    let cancelled = false
-    setItems([])
-    setTotal(0)
-    setError(null)
+    const serial = ++generation.current
 
     if (!enabled) {
-      setLoading(false)
-      return () => { cancelled = true }
+      setSnapshot(null)
+      return
     }
 
-    setLoading(true)
-    void pricingApi.currencies.list(query).then((result) => {
-      if (cancelled) return
-      if (
-        !result ||
-        !Array.isArray(result.items) ||
-        !Number.isSafeInteger(result.total) ||
-        result.total < 0 ||
-        result.page !== query.page ||
-        result.pageSize !== query.pageSize
-      ) {
-        throw new Error('INVALID_CURRENCY_LIST_RESPONSE')
-      }
-      setItems(result.items)
-      setTotal(result.total)
-    }).catch((caught: unknown) => {
-      if (!cancelled) {
-        setItems([])
-        setTotal(0)
-        setError(pricingErrorKey(caught))
-      }
-    }).finally(() => {
-      if (!cancelled) setLoading(false)
-    })
+    let cancelled = false
 
-    return () => { cancelled = true }
-  }, [identityKey, query, revision, enabled])
+    const request = JSON.parse(requestKey) as CurrencyListRequest
+
+    const current = (): boolean =>
+      !cancelled && generation.current === serial && keyRef.current === key
+
+    setSnapshot((previous) =>
+      previous?.key === key && previous.loaded
+        ? {
+            ...previous,
+            pending: true,
+            error: null
+          }
+        : {
+            key,
+            items: [],
+            total: 0,
+            loaded: false,
+            pending: true,
+            error: null
+          }
+    )
+
+    void pricingApi.currencies
+      .list(request)
+      .then((result) => {
+        if (!current()) return
+
+        setSnapshot({
+          key,
+          items: result.items,
+          total: result.total,
+          loaded: true,
+          pending: false,
+          error: null
+        })
+
+        const lastPage = Math.max(1, Math.ceil(result.total / request.pageSize))
+
+        if (request.page > lastPage) {
+          setQuery((previous) =>
+            previous.page === request.page ? { ...previous, page: lastPage } : previous
+          )
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!current()) return
+
+        const error = pricingErrorKey(caught)
+
+        const clear = [
+          'errors.accessDenied',
+          'errors.invalidRequest',
+          'errors.notFound',
+          'errors.licenseUnavailable'
+        ].includes(error)
+
+        setSnapshot((previous) => {
+          const keep = !clear && previous?.key === key && previous.loaded
+
+          return {
+            key,
+            items: keep ? previous.items : [],
+            total: keep ? previous.total : 0,
+            loaded: Boolean(keep),
+            pending: false,
+            error
+          }
+        })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [key, requestKey, revision, enabled])
+
+  const current = enabled && snapshot?.key === key ? snapshot : null
 
   return {
-    items,
-    total,
+    items: current?.items ?? [],
+    total: current?.total ?? 0,
     query,
-    loading,
-    error,
+
+    loading: enabled && (current === null || (current.pending && !current.loaded)),
+
+    refreshing: current?.pending === true && current.loaded,
+
+    error: current?.error ?? null,
     setQuery,
     refresh
   }
