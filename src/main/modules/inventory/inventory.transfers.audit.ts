@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.transfers.audit.ts
 import { createHash, randomUUID } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { AuthorizedInventoryActor } from './inventory.permission-definitions'
@@ -27,7 +28,7 @@ function stable(x: unknown): string {
 }
 const sha = (value: unknown): string => createHash('sha256').update(stable(value)).digest('hex')
 
-/** Sensitive quantities, transport identifiers and personal data NEVER enter payload. */
+
 export async function appendInventoryTransferAudit(
   tx: Prisma.TransactionClient, actor: AuthorizedInventoryActor, change: TransferAuditChange
 ): Promise<void> {
@@ -81,6 +82,7 @@ export async function appendInventoryTransferAudit(
     resourceVersionAfter: change.after.version,
     resourceLegalEntityId: change.legalEntityId, resourceBranchId: change.branchId,
     hasFieldChanges: true, beforeStateHash: beforeSnapshot ? sha(beforeSnapshot) : null,
+    ...(beforeSnapshot ? { beforeSnapshot } : {}), afterSnapshot, changedFieldsSnapshot,
     afterStateHash: sha(afterSnapshot), changeSetHash,
     containsPersonalData: false, containsSensitiveData: false,
     sensitivity: 'CONFIDENTIAL', retentionClass: 'BUSINESS',

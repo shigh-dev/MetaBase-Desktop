@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.transfers.rpc.ts
 import { defineRpcOperation } from '../../platform/ipc/rpc-router'
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
 import {
@@ -5,13 +6,22 @@ import {
   isInventoryTransferIdRequest, isInventoryTransferLineListRequest,
   isInventoryTransferCreateRequest, isInventoryTransferAddLineRequest,
   isInventoryTransferVersionRequest, isInventoryTransferShipRequest,
-  isInventoryTransferReceiveRequest
+  isInventoryTransferReceiveRequest, isInventoryTransferSource, isInventoryTransferOptionsRequest,
+  isInventoryLocalTransferRequest, isInventoryLocalReceiveRequest
 } from '../../../shared/contracts/inventory-transfers'
 import { INVENTORY_RPC_GATE_PERMISSION } from './inventory.rpc-policy'
 import { inventoryTransfersService } from './inventory.transfers.service'
 
 const policy = INVENTORY_RPC_GATE_PERMISSION
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({ method: INVENTORY_TRANSFER_METHODS.PREVIEW, access: 'session', policy,
+    validate: isInventoryTransferSource, handle: (c, v) => inventoryTransfersService.preview(c, v) }),
+  defineRpcOperation({ method: INVENTORY_TRANSFER_METHODS.OPTIONS, access: 'session', policy,
+    validate: isInventoryTransferOptionsRequest, handle: (c, v) => inventoryTransfersService.options(c, v) }),
+  defineRpcOperation({ method: INVENTORY_TRANSFER_METHODS.LOCAL_EXECUTE, access: 'session', policy,
+    validate: isInventoryLocalTransferRequest, handle: (c, v) => inventoryTransfersService.localExecute(c, v) }),
+  defineRpcOperation({ method: INVENTORY_TRANSFER_METHODS.LOCAL_RECEIVE, access: 'session', policy,
+    validate: isInventoryLocalReceiveRequest, handle: (c, v) => inventoryTransfersService.localReceive(c, v) }),
   defineRpcOperation({ method: INVENTORY_TRANSFER_METHODS.LIST, access: 'session', policy,
     validate: isInventoryTransferListRequest, handle: (c, v) => inventoryTransfersService.list(c, v) }),
   defineRpcOperation({ method: INVENTORY_TRANSFER_METHODS.GET, access: 'session', policy,

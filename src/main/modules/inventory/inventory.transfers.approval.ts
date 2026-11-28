@@ -1,9 +1,10 @@
+// src/main/modules/inventory/inventory.transfers.approval.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { AuthorizedInventoryActor } from './inventory.permission-definitions'
 import { appendInventoryTransferAudit } from './inventory.transfers.audit'
 
-/** Exact, verified ONLINE_APPROVAL of the current StockTransfer version. No UI boolean. */
+
 export async function applyApprovedStockTransfer(
   tx: Prisma.TransactionClient,
   actor: AuthorizedInventoryActor,
@@ -69,4 +70,35 @@ export async function applyApprovedStockTransfer(
     fields: ['status', 'appliedAt', 'resultDocumentId']
   })
   return request.finalApprovalReference ?? request.requestKey
+}
+
+export async function assertLocalTransferOwner(
+  tx: Prisma.TransactionClient, actor: AuthorizedInventoryActor,
+  scope: { legalEntityId: string; fromBranchId: string; toBranchId: string }
+): Promise<void> {
+  const now = new Date()
+  const [member, members, role, settings, branchSettings] = await Promise.all([
+    tx.userMembership.findFirst({ where: { tenantId: actor.tenantId, id: actor.membershipId,
+      userId: actor.userId, status: 'ACTIVE', archivedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true } }),
+    tx.userMembership.findMany({ where: { tenantId: actor.tenantId,
+      status: { notIn: ['REVOKED', 'LEFT'] } }, select: { id: true }, take: 2 }),
+    tx.role.findFirst({ where: { tenantId: actor.tenantId, ownerKey: actor.tenantId,
+      code: 'OWNER', kind: 'TENANT', status: 'ACTIVE', archivedAt: null,
+      isSystemProtected: true, isAssignable: false }, select: { id: true } }),
+    tx.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId,
+      legalEntityId: scope.legalEntityId }, select: { allowCrossBranchTransfers: true } }),
+    tx.branchSettings.findMany({ where: { tenantId: actor.tenantId, legalEntityId: scope.legalEntityId,
+      branchId: { in: [...new Set([scope.fromBranchId, scope.toBranchId])] } },
+      select: { branchId: true, allowOfflineStockMovements: true } })
+  ])
+  if (!member || members.length !== 1 || members[0].id !== member.id || !role || !settings ||
+    (scope.fromBranchId !== scope.toBranchId && !settings.allowCrossBranchTransfers) ||
+    branchSettings.length !== new Set([scope.fromBranchId, scope.toBranchId]).size ||
+    branchSettings.some(row => !row.allowOfflineStockMovements)) throw new RpcFault('ACCESS_DENIED')
+  const assignment = await tx.roleAssignment.findFirst({ where: { tenantId: actor.tenantId,
+    membershipId: actor.membershipId, roleId: role.id, scope: 'TENANT',
+    targetKey: `TENANT:${actor.tenantId}`, status: 'ACTIVE', revokedAt: null,
+    validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] }, select: { id: true } })
+  if (!assignment) throw new RpcFault('ACCESS_DENIED')
 }

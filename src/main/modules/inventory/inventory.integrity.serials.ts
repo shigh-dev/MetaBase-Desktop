@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.integrity.serials.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { InventoryIntegrityRequest, InventoryIntegrityIssue } from '../../../shared/contracts/inventory-integrity'
 
@@ -7,14 +8,14 @@ export interface SerialIntegrityReport {
   readonly issues: readonly InventoryIntegrityIssue[]
 }
 
-/** Bounded read-only crosscheck; no serial status is inferred from unposted documents. */
 export async function verifyInventoryWarehouseSerials(
   tx: Prisma.TransactionClient, tenantId: string, request: InventoryIntegrityRequest
 ): Promise<SerialIntegrityReport> {
   const scope = { tenantId, legalEntityId: request.legalEntityId,
     branchId: request.branchId, warehouseId: request.warehouseId }
   const [warehouse, serials] = await Promise.all([
-    tx.warehouse.findFirst({ where: { ...scope, id: request.warehouseId },
+    tx.warehouse.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId,
+        branchId: scope.branchId, id: request.warehouseId },
       select: { requireLocationTracking: true, requireBinTracking: true,
         isQuarantineWarehouse: true } }),
     tx.serialNumber.findMany({ where: scope,

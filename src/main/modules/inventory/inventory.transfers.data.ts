@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.transfers.data.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import type { InventoryTransferRecord, InventoryTransferLineRecord } from '../../../shared/contracts/inventory-transfers'
 
@@ -7,7 +8,9 @@ export const transferSelect = {
   transferCode: true, description: true, type: true, status: true, version: true,
   expectedLineCount: true, approvedLineCount: true, shippedLineCount: true,
   receivedLineCount: true, shipmentCount: true, receiptCount: true,
-  approvalReference: true, createdAt: true, updatedAt: true
+  approvalReference: true, requiresApproval: true, createdAt: true, updatedAt: true,
+  fromWarehouse: { select: { name: true } }, toWarehouse: { select: { name: true } },
+  fromBranch: { select: { name: true } }, toBranch: { select: { name: true } }
 } as const satisfies Prisma.StockTransferSelect
 export const transferLineSelect = {
   id: true, tenantId: true, legalEntityId: true, stockTransferId: true,
@@ -25,7 +28,9 @@ export const transferLineSelect = {
 export type TransferRow = Prisma.StockTransferGetPayload<{ select: typeof transferSelect }>
 export type TransferLineRow = Prisma.StockTransferLineGetPayload<{ select: typeof transferLineSelect }>
 
-export function transferToRecord(row: TransferRow): InventoryTransferRecord {
+type EndpointRelations = 'fromWarehouse' | 'toWarehouse' | 'fromBranch' | 'toBranch'
+
+export function transferToRecord(row: Omit<TransferRow, EndpointRelations> & Partial<Pick<TransferRow, EndpointRelations>>): InventoryTransferRecord {
   return {
     id: row.id, legalEntityId: row.legalEntityId, fromBranchId: row.fromBranchId,
     fromWarehouseId: row.fromWarehouseId, toBranchId: row.toBranchId,
@@ -34,7 +39,11 @@ export function transferToRecord(row: TransferRow): InventoryTransferRecord {
     expectedLineCount: row.expectedLineCount, approvedLineCount: row.approvedLineCount,
     shippedLineCount: row.shippedLineCount, receivedLineCount: row.receivedLineCount,
     shipmentCount: row.shipmentCount, receiptCount: row.receiptCount,
-    approvalReference: row.approvalReference,
+    approvalReference: row.approvalReference, requiresApproval: row.requiresApproval, description: row.description,
+    ...(row.fromWarehouse ? { fromWarehouseName: row.fromWarehouse.name } : {}),
+    ...(row.toWarehouse ? { toWarehouseName: row.toWarehouse.name } : {}),
+    ...(row.fromBranch ? { fromBranchName: row.fromBranch.name } : {}),
+    ...(row.toBranch ? { toBranchName: row.toBranch.name } : {}),
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString()
   }
 }
@@ -48,5 +57,5 @@ export function transferLineToRecord(row: TransferLineRow): InventoryTransferLin
     approvedQuantityScaled: row.approvedQuantityScaled?.toString() ?? null,
     shippedQuantityScaled: row.shippedQuantityScaled.toString(),
     receivedQuantityScaled: row.receivedQuantityScaled.toString(),
-    sourceLotId: row.sourceLotId }
+    sourceLotId: row.sourceLotId, productName: row.productNameSnapshot, unitCode: row.unitCodeSnapshot }
 }

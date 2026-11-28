@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.permission-definitions.ts
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 
 export const INVENTORY_PERMISSIONS = {
@@ -15,6 +16,7 @@ export const INVENTORY_PERMISSIONS = {
   COUNTS_MANAGE: 'inventory.counts.manage',
   TRANSFERS_VIEW: 'inventory.transfers.view',
   TRANSFERS_MANAGE: 'inventory.transfers.manage',
+  TRANSFERS_LOCAL: 'inventory.transfers.local',
   APPROVAL_APPLY: 'inventory.approvals.apply',
   INTEGRITY_VIEW: 'inventory.integrity.view'
 } as const
@@ -36,6 +38,7 @@ const permissions = [
   { code: INVENTORY_PERMISSIONS.COUNTS_VIEW, resource: 'stock-counts', action: 'view', riskLevel: 'LOW', canUseOffline: true },
   { code: INVENTORY_PERMISSIONS.COUNTS_MANAGE, resource: 'stock-counts', action: 'manage', riskLevel: 'HIGH', canUseOffline: false },
   { code: INVENTORY_PERMISSIONS.TRANSFERS_VIEW, resource: 'stock-transfers', action: 'view', riskLevel: 'LOW', canUseOffline: true },
+  { code: INVENTORY_PERMISSIONS.TRANSFERS_LOCAL, resource: 'stock-transfers', action: 'local', riskLevel: 'CRITICAL', canUseOffline: true },
   { code: INVENTORY_PERMISSIONS.TRANSFERS_MANAGE, resource: 'stock-transfers', action: 'manage', riskLevel: 'CRITICAL', canUseOffline: false },
   { code: INVENTORY_PERMISSIONS.APPROVAL_APPLY, resource: 'inventory-approvals', action: 'apply', riskLevel: 'CRITICAL', canUseOffline: false },
   { code: INVENTORY_PERMISSIONS.INTEGRITY_VIEW, resource: 'inventory-integrity', action: 'view', riskLevel: 'HIGH', canUseOffline: false }

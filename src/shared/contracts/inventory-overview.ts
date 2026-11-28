@@ -1,6 +1,6 @@
 // src/shared/contracts/inventory-overview.ts
 import {
-  hasExactInventoryKeys,
+  hasOnlyInventoryKeys,
   isInventoryPage,
   isInventoryRecord,
   isInventoryWarehouseScope,
@@ -8,27 +8,30 @@ import {
   isInventoryScale,
   isInventoryUnsignedInt64,
   isInventoryText,
+  isInventoryOptional,
   INVENTORY_INT64_MAX
 } from './inventory-validation'
-
-import type { InventoryPagedResult, InventoryWarehouseScope } from './inventory-validation'
-
+import type {
+  InventoryPagedResult,
+  InventoryWarehouseScope,
+  InventoryBranchScope
+} from './inventory-validation'
 import { isProductStatus } from './products'
 import type { ProductStatus } from './products'
 
 export const INVENTORY_OVERVIEW_METHOD = 'inventory.balances.overview'
-
 export const OVERVIEW_FILTERS = ['ALL', 'REGISTERED', 'UNREGISTERED'] as const
-
 export const OVERVIEW_MAX_BALANCES = 200
 
 export type OverviewFilter = (typeof OVERVIEW_FILTERS)[number]
+export type OverviewScopeMode = 'WAREHOUSE' | 'BRANCH'
 
 export interface InventoryOverviewRequest extends InventoryWarehouseScope {
   readonly page: number
   readonly pageSize: number
   readonly search: string
   readonly filter: OverviewFilter
+  readonly scopeMode?: OverviewScopeMode
 }
 
 export const OVERVIEW_REVIEW_REASONS = [
@@ -63,7 +66,8 @@ export type InventoryQuantitySummary =
       readonly damaged: null
     }
 
-export interface InventoryOverviewRow extends InventoryWarehouseScope {
+export interface InventoryOverviewRow extends InventoryBranchScope {
+  readonly warehouseId: string | null
   readonly id: string
   readonly tenantId: string
   readonly code: string
@@ -82,25 +86,28 @@ export interface InventoryOverviewRow extends InventoryWarehouseScope {
 
 export interface InventoryOverviewResult extends InventoryPagedResult<InventoryOverviewRow> {
   readonly catalogIncluded: boolean
+  readonly scopeMode: OverviewScopeMode
 }
 
 export function isInventoryOverviewRequest(value: unknown): value is InventoryOverviewRequest {
   return (
     isInventoryRecord(value) &&
-    hasExactInventoryKeys(value, [
+    hasOnlyInventoryKeys(value, [
       'legalEntityId',
       'branchId',
       'warehouseId',
       'page',
       'pageSize',
       'search',
-      'filter'
+      'filter',
+      'scopeMode'
     ]) &&
     isInventoryWarehouseScope(value) &&
     isInventoryPage(value) &&
     value.pageSize <= 50 &&
     isInventoryText(value.search, 120) &&
-    OVERVIEW_FILTERS.some((filter) => filter === value.filter)
+    OVERVIEW_FILTERS.some((filter) => filter === value.filter) &&
+    isInventoryOptional(value, 'scopeMode', (mode) => mode === 'WAREHOUSE' || mode === 'BRANCH')
   )
 }
 
@@ -202,7 +209,6 @@ export function summarizeInventoryProduct(
     available += values[2] * factor
     quarantined += values[3] * factor
     damaged += values[4] * factor
-
     movements += row.sourceMovementCount
   }
 
@@ -240,8 +246,9 @@ function validSummary(value: unknown, row: Record<string, unknown>): boolean {
       !isInventoryUnsignedInt64(value.available) ||
       !isInventoryUnsignedInt64(value.quarantined) ||
       !isInventoryUnsignedInt64(value.damaged)
-    )
+    ) {
       return false
+    }
 
     return (
       BigInt(value.onHand) ===
@@ -259,8 +266,9 @@ function validSummary(value: unknown, row: Record<string, unknown>): boolean {
     value.available !== null ||
     value.quarantined !== null ||
     value.damaged !== null
-  )
+  ) {
     return false
+  }
 
   if (value.state === 'UNREGISTERED') {
     return value.reason === null && row.balanceCount === 0 && row.movementCount === 0
@@ -276,8 +284,12 @@ export function isMatchingInventoryOverview(
   request: InventoryOverviewRequest,
   tenantId: string
 ): value is InventoryOverviewResult {
+  const mode = request.scopeMode ?? 'WAREHOUSE'
+  const warehouseId = mode === 'BRANCH' ? null : request.warehouseId
+
   if (
     !isInventoryRecord(value) ||
+    value.scopeMode !== mode ||
     typeof value.catalogIncluded !== 'boolean' ||
     !validCount(value.total) ||
     value.page !== request.page ||
@@ -286,8 +298,9 @@ export function isMatchingInventoryOverview(
     !Array.isArray(value.items) ||
     value.items.length !==
       Math.min(request.pageSize, Math.max(0, value.total - (request.page - 1) * request.pageSize))
-  )
+  ) {
     return false
+  }
 
   const ids = new Set<string>()
 
@@ -299,7 +312,7 @@ export function isMatchingInventoryOverview(
       row.tenantId !== tenantId ||
       row.legalEntityId !== request.legalEntityId ||
       row.branchId !== request.branchId ||
-      row.warehouseId !== request.warehouseId ||
+      row.warehouseId !== warehouseId ||
       !isInventoryText(row.code, 64, true) ||
       !isInventoryText(row.name, 300, true) ||
       !isProductStatus(row.productStatus) ||
@@ -314,8 +327,9 @@ export function isMatchingInventoryOverview(
           isInventoryText(row.unit.name, 300, true))
       ) ||
       !validSummary(row.summary, row)
-    )
+    ) {
       return false
+    }
 
     const registered = row.balanceCount > 0 || row.movementCount > 0
 
@@ -323,8 +337,9 @@ export function isMatchingInventoryOverview(
       (!value.catalogIncluded && !registered) ||
       (request.filter === 'REGISTERED' && !registered) ||
       (request.filter === 'UNREGISTERED' && registered)
-    )
+    ) {
       return false
+    }
 
     ids.add(row.id)
   }

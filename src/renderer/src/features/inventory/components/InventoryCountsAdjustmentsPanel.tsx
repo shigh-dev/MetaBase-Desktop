@@ -56,62 +56,21 @@ export interface InventoryCountsAdjustmentsPanelProps extends InventoryPanelProp
   readonly canManageCounts: boolean
 
   readonly onCreateCount?: () => void
+  readonly onCreateOpening?: () => void
 
   readonly onCountSelect?: (record: StockCountRecord) => void
 
   readonly onAdjustmentSelect?: (record: StockAdjustmentRecord) => void
 }
 
-function useStablePage<
-  T extends {
-    readonly id: string
-  },
-  Q extends {
-    readonly page: number
-    readonly pageSize: number
-  }
->(
-  identity: string,
-  request: Q | null,
-
-  fetcher: (q: Q) => Promise<InventoryPagedResult<T>>,
-
-  verify: (row: T, q: Q) => boolean,
-
-  revision: number
+function useStablePage<T extends { readonly id: string }, Q extends { readonly page: number; readonly pageSize: number }>(
+  identity: string, request: Q | null, fetcher: (q: Q) => Promise<InventoryPagedResult<T>>,
+  verify: (row: T, q: Q) => boolean, revision: number
 ): InventoryPageState<T> {
-  const data = useInventoryPage(identity, request, fetcher, verify, revision)
-
-  const key = JSON.stringify([identity, request])
-
-  const cache = useRef<{
-    key: string
-    items: readonly T[]
-    total: number
-  } | null>(null)
-
-  useEffect(() => {
-    if (request === null || data.error) {
-      cache.current = null
-    } else if (!data.loading) {
-      cache.current = {
-        key,
-        items: data.items,
-        total: data.total
-      }
-    }
-  }, [key, data.loading, data.error, data.items, data.total, request])
-
-  return request && data.loading && cache.current?.key === key
-    ? {
-        ...data,
-        items: cache.current.items,
-        total: cache.current.total
-      }
-    : data
+  return useInventoryPage(identity, request, fetcher, verify, revision, true)
 }
 
-function OwnerActions({
+export function OwnerActions({
   count,
   disabled,
   onPosted
@@ -424,6 +383,7 @@ function Content({
   revision = 0,
   canManageCounts,
   onCreateCount,
+  onCreateOpening,
   onCountSelect,
   onAdjustmentSelect
 }: InventoryCountsAdjustmentsPanelProps): React.JSX.Element {
@@ -538,6 +498,14 @@ function Content({
 
   const pages = Math.max(1, Math.ceil(data.total / 25))
 
+  useEffect(() => {
+    if (!data.loading && !data.error && page > pages) {
+      setPage(pages)
+      setSelectedId(null)
+      setLinePage(1)
+    }
+  }, [data.loading, data.error, page, pages])
+
   const blind =
     selected?.isBlindCount && !['SUBMITTED', 'APPROVED', 'POSTED'].includes(selected.status)
 
@@ -574,6 +542,11 @@ function Content({
         <h2 className="text-lg font-bold">{t('sections.countsAndAdjustments')}</h2>
 
         <div className="flex gap-2">
+          {canManageCounts && canView && scope && onCreateOpening && tab === 'counts' && (
+            <button type="button" className={inventoryUiButton} onClick={onCreateOpening}>
+              {t('countTypes.OPENING')}
+            </button>
+          )}
           {canManageCounts && canView && scope && onCreateCount && tab === 'counts' && (
             <button type="button" className={inventoryUiButton} onClick={onCreateCount}>
               {t('actions.createCount')}
@@ -607,7 +580,7 @@ function Content({
                 type="button"
                 role="tab"
                 aria-selected={name === tab}
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} ${name === tab ? 'bg-brand-soft text-brand' : ''}`}
                 key={name}
                 onClick={() => {
                   setTab(name)
@@ -769,7 +742,7 @@ function Content({
             </div>
           </footer>
 
-          {selected && tab === 'counts' && (
+          {selected && tab === 'counts' && !onCountSelect && (
             <section
               className="space-y-3 border-t border-line pt-4"
               aria-label={t('sections.countLines')}

@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.reservations.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { convertInventoryQuantityExact } from '../../../shared/contracts/inventory-validation'
@@ -5,7 +6,6 @@ import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
 import type { TransferHoldSource } from './inventory.reservations.sources'
 import { lotIsPickable } from './inventory.tracking.policies'
 
-/** Exact location/lot balance and allowed unit; never validate by product-wide aggregate. */
 export async function assertInventoryHoldEligibility(
   tx: Prisma.TransactionClient, input: TransferHoldSource
 ): Promise<void> {
@@ -26,7 +26,8 @@ export async function assertInventoryHoldEligibility(
     tx.branch.findFirst({ where: { tenantId: input.tenantId,
       legalEntityId: input.legalEntityId, id: input.branchId,
       status: 'ACTIVE', archivedAt: null }, select: { id: true } }),
-    tx.warehouse.findFirst({ where: { ...where, id: input.warehouseId },
+    tx.warehouse.findFirst({ where: { tenantId: where.tenantId, legalEntityId: where.legalEntityId,
+        branchId: where.branchId, id: input.warehouseId },
       select: { status: true, allowReservations: true, allowTransfers: true,
         isQuarantineWarehouse: true, requireLocationTracking: true, requireBinTracking: true } }),
     input.storageLocationId ? tx.storageLocation.findFirst({

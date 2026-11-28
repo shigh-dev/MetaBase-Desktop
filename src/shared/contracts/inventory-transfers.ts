@@ -1,4 +1,4 @@
-// src\shared\contracts\inventory-transfers.ts
+// src/shared/contracts/inventory-transfers.ts
 import {
   hasOnlyInventoryKeys, isInventoryCode, isInventoryInteger, isInventoryOneOf,
   isInventoryOptional, isInventoryPage, isInventoryPositiveInt64, isInventoryRecord,
@@ -20,7 +20,11 @@ export const INVENTORY_TRANSFER_METHODS = {
   LINES: 'inventory.transfers.lines', CREATE: 'inventory.transfers.create',
   ADD_LINE: 'inventory.transfers.add-line', SUBMIT: 'inventory.transfers.submit',
   APPROVE: 'inventory.transfers.approve', SHIP: 'inventory.transfers.ship',
-  RECEIVE: 'inventory.transfers.receive'
+  RECEIVE: 'inventory.transfers.receive',
+  PREVIEW: 'inventory.transfers.preview',
+  OPTIONS: 'inventory.transfers.options',
+  LOCAL_EXECUTE: 'inventory.transfers.local-execute',
+  LOCAL_RECEIVE: 'inventory.transfers.local-receive'
 } as const
 
 export interface InventoryTransferListRequest {
@@ -42,7 +46,7 @@ export interface InventoryTransferCreateRequest {
   readonly fromWarehouseId: string
   readonly toBranchId: string
   readonly toWarehouseId: string
-  readonly transferCode: string
+  readonly transferCode?: string
   readonly description?: string
   readonly idempotencyKey: string
 }
@@ -85,6 +89,12 @@ export interface InventoryTransferRecord {
   readonly shippedLineCount: number; readonly receivedLineCount: number
   readonly shipmentCount: number; readonly receiptCount: number
   readonly approvalReference: string | null
+  readonly requiresApproval?: boolean
+  readonly description?: string | null
+  readonly fromWarehouseName?: string
+  readonly toWarehouseName?: string
+  readonly fromBranchName?: string
+  readonly toBranchName?: string
   readonly createdAt: string; readonly updatedAt: string
 }
 export interface InventoryTransferLineRecord {
@@ -95,6 +105,8 @@ export interface InventoryTransferLineRecord {
   readonly requestedBaseQuantityScaled: string; readonly approvedQuantityScaled: string | null
   readonly shippedQuantityScaled: string; readonly receivedQuantityScaled: string
   readonly sourceLotId: string | null
+  readonly productName?: string | null
+  readonly unitCode?: string | null
 }
 export type InventoryTransferListResult = InventoryPagedResult<InventoryTransferRecord>
 export type InventoryTransferLineListResult = InventoryPagedResult<InventoryTransferLineRecord>
@@ -119,7 +131,7 @@ export function isInventoryTransferCreateRequest(v: unknown): v is InventoryTran
     ['legalEntityId', 'fromBranchId', 'fromWarehouseId', 'toBranchId', 'toWarehouseId',
       'transferCode', 'description', 'idempotencyKey']) &&
     uuid(v.legalEntityId) && uuid(v.fromBranchId) && uuid(v.fromWarehouseId) &&
-    uuid(v.toBranchId) && uuid(v.toWarehouseId) && isInventoryCode(v.transferCode) &&
+    uuid(v.toBranchId) && uuid(v.toWarehouseId) && isInventoryOptional(v, 'transferCode', isInventoryCode) &&
     isInventoryOptional(v, 'description', (x) => isInventoryText(x, 500)) &&
     typeof v.idempotencyKey === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$/.test(v.idempotencyKey) &&
     !(v.fromBranchId === v.toBranchId && v.fromWarehouseId === v.toWarehouseId)
@@ -155,4 +167,105 @@ export function isInventoryTransferReceiveRequest(v: unknown): v is InventoryTra
     ['storageLocationId', 'storageBinId'].every((key) =>
       isInventoryOptional(v, key, (x) => x === null || uuid(x))) &&
     (!v.storageBinId || !!v.storageLocationId)
+}
+
+export const MAX_LOCAL_TRANSFER_LINES = 50
+export const MAX_TRANSFER_CODE_ROWS = 100_000
+
+export interface InventoryTransferSource {
+  readonly legalEntityId: string
+  readonly fromBranchId: string
+  readonly fromWarehouseId: string
+}
+export interface InventoryTransferOptionsRequest extends InventoryTransferSource {
+  readonly page: number
+  readonly pageSize: number
+  readonly search?: string
+}
+export interface InventoryTransferOption {
+  readonly balanceId: string
+  readonly productId: string
+  readonly productVariantId: string
+  readonly unitId: string
+  readonly productName: string
+  readonly productCode: string
+  readonly variantName: string | null
+  readonly unitName: string
+  readonly unitCode: string
+  readonly availableQuantityScaled: string
+  readonly quantityScale: number
+}
+export type InventoryTransferOptionsResult = InventoryPagedResult<InventoryTransferOption>
+export interface InventoryTransferPreview {
+  readonly legalEntityId: string
+  readonly fromBranchId: string
+  readonly fromWarehouseId: string
+  readonly transferCode: string
+}
+export interface InventoryLocalTransferLine {
+  readonly balanceId: string
+  readonly quantity: string
+}
+export interface InventoryLocalTransferRequest extends InventoryTransferSource {
+  readonly toBranchId: string
+  readonly toWarehouseId: string
+  readonly idempotencyKey: string
+  readonly description?: string
+  readonly mode: 'DIRECT' | 'DISPATCH'
+  readonly confirmed: true
+  readonly lines: readonly InventoryLocalTransferLine[]
+}
+export interface InventoryLocalReceiveRequest extends InventoryTransferVersionRequest {
+  readonly confirmed: true
+}
+const sourceKeys = ['legalEntityId', 'fromBranchId', 'fromWarehouseId'] as const
+function hasSource(v: Record<string, unknown>): boolean {
+  return uuid(v.legalEntityId) && uuid(v.fromBranchId) && uuid(v.fromWarehouseId)
+}
+export function isInventoryTransferSource(v: unknown): v is InventoryTransferSource {
+  return isInventoryRecord(v) && hasOnlyInventoryKeys(v, sourceKeys) && hasSource(v)
+}
+export function isInventoryTransferOptionsRequest(v: unknown): v is InventoryTransferOptionsRequest {
+  return isInventoryRecord(v) && hasOnlyInventoryKeys(v, [...sourceKeys, 'page', 'pageSize', 'search']) &&
+    hasSource(v) && isInventoryPage(v) && isInventoryOptional(v, 'search', x => isInventoryText(x, 120))
+}
+export function decimalTransferQuantity(value: unknown, scale: number): string | null {
+  if (typeof value !== 'string' || !isInventoryInteger(scale, 0, 18) ||
+    !/^(?:0|[1-9][0-9]{0,18})(?:\.[0-9]{1,18})?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  if (fraction.length > scale) return null
+  const scaled = (BigInt(whole) * 10n ** BigInt(scale) + BigInt(fraction.padEnd(scale, '0') || '0')).toString()
+  return isInventoryPositiveInt64(scaled) ? scaled : null
+}
+export function isInventoryLocalTransferRequest(v: unknown): v is InventoryLocalTransferRequest {
+  if (!isInventoryRecord(v) || !hasOnlyInventoryKeys(v, [...sourceKeys, 'toBranchId', 'toWarehouseId',
+    'idempotencyKey', 'description', 'mode', 'confirmed', 'lines']) || !hasSource(v) ||
+    !uuid(v.toBranchId) || !uuid(v.toWarehouseId) || v.fromWarehouseId === v.toWarehouseId ||
+    !isInventoryOneOf(v.mode, ['DIRECT', 'DISPATCH'] as const) || v.confirmed !== true ||
+    typeof v.idempotencyKey !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$/.test(v.idempotencyKey) ||
+    !isInventoryOptional(v, 'description', x => isInventoryText(x, 500)) ||
+    !Array.isArray(v.lines) || v.lines.length < 1 || v.lines.length > MAX_LOCAL_TRANSFER_LINES) return false
+  const ids = new Set<string>()
+  for (const line of v.lines) {
+    if (!isInventoryRecord(line) || !hasOnlyInventoryKeys(line, ['balanceId', 'quantity']) ||
+      !uuid(line.balanceId) || ids.has(line.balanceId) || typeof line.quantity !== 'string' ||
+      !/^(?:0|[1-9][0-9]{0,18})(?:\.[0-9]{1,18})?$/.test(line.quantity) ||
+      !/[1-9]/.test(line.quantity)) return false
+    ids.add(line.balanceId)
+  }
+  return true
+}
+export function isInventoryLocalReceiveRequest(v: unknown): v is InventoryLocalReceiveRequest {
+  return isInventoryRecord(v) && hasOnlyInventoryKeys(v, ['transferId', 'expectedVersion', 'confirmed']) &&
+    uuid(v.transferId) && isInventoryVersion(v.expectedVersion) && v.confirmed === true
+}
+export function nextInventoryTransferCode(codes: readonly string[]): string | null {
+  if (codes.length > MAX_TRANSFER_CODE_ROWS) return null
+  let maximum = 0n
+  for (const code of codes) {
+    const match = /^TRF-([0-9]{1,18})$/i.exec(code)
+    if (match && BigInt(match[1]) > maximum) maximum = BigInt(match[1])
+  }
+  const next = maximum + 1n
+  return next > 999999999999999999n ? null : `TRF-${next.toString().padStart(6, '0')}`
 }

@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.transfers.workflow.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { convertInventoryQuantityExact } from '../../../shared/contracts/inventory-validation'
@@ -5,22 +6,26 @@ import type { InventoryTransferCreateRequest, InventoryTransferAddLineRequest } 
 import type { AuthorizedInventoryActor } from './inventory.permission-definitions'
 import { transferSelect, transferLineSelect, transferToRecord, transferLineToRecord } from './inventory.transfers.data'
 import { appendInventoryTransferAudit } from './inventory.transfers.audit'
-import { applyApprovedStockTransfer } from './inventory.transfers.approval'
+import { nextInventoryTransferCode, MAX_TRANSFER_CODE_ROWS } from '../../../shared/contracts/inventory-transfers'
+import { applyApprovedStockTransfer, assertLocalTransferOwner } from './inventory.transfers.approval'
 
 export async function findActiveTransferWarehouses(
   tx: Prisma.TransactionClient, tenantId: string, legalEntityId: string,
   fromBranchId: string, fromWarehouseId: string,
   toBranchId: string, toWarehouseId: string
 ): Promise<void> {
+  const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId, legalEntityId },
+    select: { allowCrossBranchTransfers: true } })
+  if (!settings || (fromBranchId !== toBranchId && !settings.allowCrossBranchTransfers)) throw new RpcFault('ACCESS_DENIED')
   const [tenant, entity, sourceBranch, targetBranch, source, target] = await Promise.all([
     tx.tenant.findFirst({ where: { id: tenantId, status: 'ACTIVE', archivedAt: null }, select: { id: true } }),
     tx.legalEntity.findFirst({ where: { tenantId, id: legalEntityId, status: 'ACTIVE', archivedAt: null }, select: { id: true } }),
     tx.branch.findFirst({ where: { tenantId, legalEntityId, id: fromBranchId, status: 'ACTIVE', archivedAt: null }, select: { id: true } }),
     tx.branch.findFirst({ where: { tenantId, legalEntityId, id: toBranchId, status: 'ACTIVE', archivedAt: null }, select: { id: true } }),
     tx.warehouse.findFirst({ where: { tenantId, legalEntityId, branchId: fromBranchId,
-      id: fromWarehouseId, status: 'ACTIVE', allowTransfers: true, allowShipping: true }, select: { id: true } }),
+      id: fromWarehouseId, status: 'ACTIVE', archivedAt: null, isVirtualWarehouse: false, isQuarantineWarehouse: false, allowTransfers: true, allowShipping: true }, select: { id: true } }),
     tx.warehouse.findFirst({ where: { tenantId, legalEntityId, branchId: toBranchId,
-      id: toWarehouseId, status: 'ACTIVE', allowTransfers: true, allowReceiving: true }, select: { id: true } })
+      id: toWarehouseId, status: 'ACTIVE', archivedAt: null, isVirtualWarehouse: false, isQuarantineWarehouse: false, allowTransfers: true, allowReceiving: true }, select: { id: true } })
   ])
   if (!tenant || !entity || !sourceBranch || !targetBranch || !source || !target ||
     fromBranchId === toBranchId && fromWarehouseId === toWarehouseId) {
@@ -35,9 +40,18 @@ async function getTransfer(tx: Prisma.TransactionClient, tenantId: string,
   return row
 }
 
+export async function allocateTransferCode(tx: Prisma.TransactionClient, tenantId: string,
+  legalEntityId: string, fromBranchId: string): Promise<string> {
+  const rows = await tx.stockTransfer.findMany({ where: { tenantId, legalEntityId, fromBranchId,
+    transferCode: { startsWith: 'TRF-' } }, select: { transferCode: true }, take: MAX_TRANSFER_CODE_ROWS + 1 })
+  const code = nextInventoryTransferCode(rows.map(row => row.transferCode))
+  if (code === null) throw new RpcFault('CONFLICT')
+  return code
+}
+
 export async function createInventoryTransfer(
   tx: Prisma.TransactionClient, actor: AuthorizedInventoryActor,
-  input: InventoryTransferCreateRequest
+  input: InventoryTransferCreateRequest, localFingerprint?: string
 ) {
   const previous = await tx.stockTransfer.findFirst({ where: {
     tenantId: actor.tenantId, fromBranchId: input.fromBranchId,
@@ -47,19 +61,23 @@ export async function createInventoryTransfer(
       previous.fromWarehouseId !== input.fromWarehouseId ||
       previous.toBranchId !== input.toBranchId ||
       previous.toWarehouseId !== input.toWarehouseId ||
-      previous.transferCode !== input.transferCode ||
+      previous.requiresApproval !== (localFingerprint === undefined) ||
       previous.description !== (input.description ?? null)) throw new RpcFault('CONFLICT')
+    if (localFingerprint !== undefined) throw new RpcFault('CONFLICT')
     return transferToRecord(previous)
   }
   await findActiveTransferWarehouses(tx, actor.tenantId, input.legalEntityId,
     input.fromBranchId, input.fromWarehouseId, input.toBranchId, input.toWarehouseId)
+  if (localFingerprint !== undefined) await assertLocalTransferOwner(tx, actor, input)
+  const transferCode = await allocateTransferCode(tx, actor.tenantId, input.legalEntityId, input.fromBranchId)
   const created = await tx.stockTransfer.create({ data: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     fromBranchId: input.fromBranchId, fromWarehouseId: input.fromWarehouseId,
     toBranchId: input.toBranchId, toWarehouseId: input.toWarehouseId,
-    transferCode: input.transferCode, idempotencyKey: input.idempotencyKey,
+    transferCode, idempotencyKey: input.idempotencyKey,
     type: input.fromBranchId === input.toBranchId ? 'WAREHOUSE' : 'INTER_BRANCH',
-    status: 'DRAFT', requiresApproval: true,
+    status: 'DRAFT', requiresApproval: localFingerprint === undefined,
+    ...(localFingerprint === undefined ? {} : { correlationId: localFingerprint }),
     description: input.description ?? null,
     requestedById: actor.userId, createdById: actor.userId,
     originDeviceId: actor.deviceId
@@ -84,16 +102,16 @@ export async function addInventoryTransferLine(
     transfer.toBranchId, transfer.toWarehouseId)
   const [product, variant, unit, productUnits] = await Promise.all([
     tx.product.findFirst({ where: { tenantId: actor.tenantId,
-      id: input.productId, status: 'ACTIVE', trackInventory: true },
-      select: { id: true, name: true, baseUnitId: true, allowFractionalQuantity: true, trackLots: true,
+      id: input.productId, status: 'ACTIVE', archivedAt: null, trackInventory: true },
+      select: { id: true, name: true, code: true, baseUnitId: true, allowFractionalQuantity: true, trackLots: true,
         trackSerialNumbers: true, requiresExpiryDate: true, kind: true } }),
     tx.productVariant.findFirst({ where: { tenantId: actor.tenantId,
-      productId: input.productId, id: input.productVariantId, status: 'ACTIVE' },
+      productId: input.productId, id: input.productVariantId, status: 'ACTIVE', archivedAt: null },
       select: { id: true } }),
-    tx.unit.findFirst({ where: { id: input.unitId, status: 'ACTIVE' },
-      select: { id: true, ownerKey: true, tenantId: true, code: true } }),
+    tx.unit.findFirst({ where: { id: input.unitId, status: 'ACTIVE', archivedAt: null },
+      select: { id: true, ownerKey: true, tenantId: true, code: true, name: true } }),
     tx.productUnit.findMany({ where: { tenantId: actor.tenantId,
-      productId: input.productId, unitId: input.unitId, status: 'ACTIVE',
+      productId: input.productId, unitId: input.unitId, status: 'ACTIVE', archivedAt: null,
       isStockUnit: true, OR: [{ productVariantId: input.productVariantId },
         { productVariantId: null }] }, select: { id: true, productVariantId: true, unitOwnerKey: true,
         quantityScale: true, allowFractionalQuantity: true, quantityStepScaled: true }, take: 3 })
@@ -102,7 +120,7 @@ export async function addInventoryTransferLine(
   const selectedUnits = exactProductUnits.length ? exactProductUnits :
     productUnits.filter((item) => item.productVariantId === null)
   const productUnit = selectedUnits.length === 1 ? selectedUnits[0] : null
-  if (!product || product.kind !== 'STOCK_ITEM' || !variant || !unit || !productUnit ||
+  if (!product || product.kind !== 'STOCK_ITEM' || !variant || !unit || !productUnit || productUnits.length > 2 ||
     productUnit.unitOwnerKey !== unit.ownerKey ||
     unit.tenantId !== null && unit.tenantId !== actor.tenantId ||
     input.quantityScale !== productUnit.quantityScale ||
@@ -114,12 +132,11 @@ export async function addInventoryTransferLine(
     product.trackSerialNumbers || product.requiresExpiryDate && !input.sourceLotId ||
     product.trackLots && !input.sourceLotId ||
     !product.trackLots && input.sourceLotId) throw new RpcFault('INVALID_REQUEST')
-  // Serialized variants have a dedicated per-unit shipping workflow; do not invent it.
   if (product.trackSerialNumbers) throw new RpcFault('INVALID_REQUEST')
   let numerator = 1n
   let denominator = 1n
   const baseUnit = await tx.unit.findFirst({ where: { id: product.baseUnitId,
-    status: 'ACTIVE' }, select: { id: true, ownerKey: true, quantityScale: true } })
+    status: 'ACTIVE', archivedAt: null, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] }, select: { id: true, ownerKey: true, quantityScale: true } })
   if (!baseUnit) throw new RpcFault('INVALID_REQUEST')
   if (unit.id !== baseUnit.id) {
     const conversions = await tx.unitConversion.findMany({ where: {
@@ -135,7 +152,7 @@ export async function addInventoryTransferLine(
     denominator = conversions[0].denominator
   }
   if (numerator <= 0n || denominator <= 0n) throw new RpcFault('INVALID_REQUEST')
-  const baseScale = baseUnit.quantityScale
+  const baseScale = unit.id === baseUnit.id ? productUnit.quantityScale : baseUnit.quantityScale
   const baseQuantity = convertInventoryQuantityExact({
     quantityScaled: input.quantityScaled, quantityScale: input.quantityScale,
     baseQuantityScale: baseScale, numerator: numerator.toString(),
@@ -161,7 +178,8 @@ export async function addInventoryTransferLine(
     lineKey: input.lineKey, lineNumber: transfer.expectedLineCount + 1,
     productId: input.productId, productVariantId: input.productVariantId,
     unitId: input.unitId, unitOwnerKey: unit.ownerKey,
-    productNameSnapshot: product.name, unitCodeSnapshot: unit.code,
+    productNameSnapshot: product.name, productCodeSnapshot: product.code,
+    unitCodeSnapshot: unit.code, unitNameSnapshot: unit.name,
     status: 'DRAFT', requestedQuantityScaled: BigInt(input.quantityScaled),
     quantityScale: input.quantityScale, requestedBaseQuantityScaled: BigInt(baseQuantity),
     baseQuantityScale: baseScale, conversionNumerator: numerator,
@@ -195,7 +213,7 @@ export async function submitInventoryTransfer(
 ) {
   const transfer = await getTransfer(tx, actor.tenantId, transferId)
   if (transfer.status !== 'DRAFT' || transfer.version !== expectedVersion ||
-    !transfer.requiresApproval || transfer.expectedLineCount < 1 ||
+    transfer.expectedLineCount < 1 ||
     transfer.expectedLineCount > 500 ||
     await tx.stockTransferLine.count({ where: {
       tenantId: actor.tenantId, stockTransferId: transfer.id, status: 'DRAFT'
@@ -220,7 +238,7 @@ export async function submitInventoryTransfer(
 
 export async function approveInventoryTransfer(
   tx: Prisma.TransactionClient, actor: AuthorizedInventoryActor,
-  transferId: string, expectedVersion: number
+  transferId: string, expectedVersion: number, localOwner = false
 ) {
   const transfer = await getTransfer(tx, actor.tenantId, transferId)
   if (transfer.status !== 'PENDING_APPROVAL' || transfer.version !== expectedVersion ||
@@ -232,7 +250,9 @@ export async function approveInventoryTransfer(
   await findActiveTransferWarehouses(tx, actor.tenantId, transfer.legalEntityId,
     transfer.fromBranchId, transfer.fromWarehouseId,
     transfer.toBranchId, transfer.toWarehouseId)
-  const reference = await applyApprovedStockTransfer(tx, actor, transfer)
+  if (localOwner === transfer.requiresApproval) throw new RpcFault('ACCESS_DENIED')
+  if (localOwner) await assertLocalTransferOwner(tx, actor, transfer)
+  const reference = localOwner ? `LOCAL_OWNER:${transfer.id}` : await applyApprovedStockTransfer(tx, actor, transfer)
   const lines = await tx.stockTransferLine.findMany({ where: { tenantId: actor.tenantId,
     stockTransferId: transfer.id, status: 'DRAFT' }, select: { id: true, version: true,
       status: true, requestedQuantityScaled: true, requestedBaseQuantityScaled: true } })
@@ -259,7 +279,7 @@ export async function approveInventoryTransfer(
   if (bump.count !== 1) throw new RpcFault('CONFLICT')
   await appendInventoryTransferAudit(tx, actor, { legalEntityId: transfer.legalEntityId,
     branchId: transfer.fromBranchId, resourceType: 'STOCK_TRANSFER',
-    actionCode: 'TRANSFER_APPROVE', before: transfer,
+    actionCode: localOwner ? 'TRANSFER_LOCAL_OWNER_CONFIRM' : 'TRANSFER_APPROVE', before: transfer,
     after: { id: transfer.id, status: 'APPROVED', version: transfer.version + 1 },
     fields: ['status', 'approvalReference', 'approvedLineCount'] })
   const after = await tx.stockTransfer.findFirst({ where: { tenantId: actor.tenantId,

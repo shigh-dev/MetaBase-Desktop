@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+// src/renderer/src/features/inventory/components/InventoryTransferWorkflowForm.tsx
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { InventoryTransferRecord, InventoryTransferLineListRequest, InventoryTransferLineRecord } from '../../../../../shared/contracts/inventory-transfers'
 import {
   isInventoryTransferAddLineRequest, isInventoryTransferShipRequest,
-  isInventoryTransferReceiveRequest, isInventoryTransferVersionRequest
+  isInventoryTransferReceiveRequest, isInventoryTransferVersionRequest, isInventoryLocalReceiveRequest
 } from '../../../../../shared/contracts/inventory-transfers'
 import { inventoryApi, inventoryRpc, inventoryFormatScaled, inventoryUiButton, inventoryUiControl, useInventoryMutation, useInventoryPage } from '../hooks/useInventoryResources'
 import { INVENTORY_TRANSFER_SHIPMENTS_METHOD } from '../../../../../shared/contracts/inventory-shipments'
 import type { InventoryTransferShipmentListRequest, InventoryTransferShipmentListResult } from '../../../../../shared/contracts/inventory-shipments'
 import InventoryWorkflowFeedback, { InventoryExplicitConfirmation } from './InventoryWorkflowFeedback'
+import { transferText } from '../navigation'
 
 export interface InventoryTransferWorkflowFormProps {
   readonly identityKey: string
@@ -17,11 +19,12 @@ export interface InventoryTransferWorkflowFormProps {
   readonly canManageSource: boolean
   readonly canManageDestination: boolean
   readonly canApprove: boolean
+  readonly canLocalReceive?: boolean
   readonly onSaved: (record: InventoryTransferRecord) => void
   readonly onCancel: () => void
 }
 type TransferAction = 'ADD_LINE' | 'SUBMIT' | 'APPROVE' | 'SHIP' | 'RECEIVE'
-export default function InventoryTransferWorkflowForm({ identityKey, transfer, canManageSource,
+function SpecialistWorkflow({ identityKey, transfer, canManageSource,
   canManageDestination, canApprove, onSaved, onCancel }: InventoryTransferWorkflowFormProps): React.JSX.Element {
   const { t } = useTranslation('inventory')
   const [mode, setMode] = useState<TransferAction>('ADD_LINE')
@@ -70,7 +73,6 @@ export default function InventoryTransferWorkflowForm({ identityKey, transfer, c
   const allowed: readonly TransferAction[] = transfer.status === 'DRAFT' ? ['ADD_LINE', 'SUBMIT'] :
     transfer.status === 'PENDING_APPROVAL' ? ['APPROVE'] :
       ['APPROVED', 'PARTIALLY_SHIPPED', 'IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(transfer.status) ? ['SHIP', 'RECEIVE'] : []
-  // A refreshed transfer may move from DRAFT to APPROVED: keep the action in sync.
   useEffect(() => {
     if (allowed.length > 0 && !allowed.includes(mode)) {
       setMode(allowed[0]); setConfirmed(false); setValidationError(null)
@@ -113,7 +115,7 @@ export default function InventoryTransferWorkflowForm({ identityKey, transfer, c
       }
       if (!updated || updated.id !== transfer.id) { setValidationError('errors.invalidResponse'); return }
       setConfirmed(false); setEntryKey(''); setQuantity(''); setLineId(''); setShipmentId(''); lines.refresh(); shipments.refresh(); onSaved(updated)
-    } catch { /* hook exposes any failed remote operation */ }
+    } catch { }
   }
   return <form onSubmit={(event) => void commit(event)} className="space-y-4 rounded-2xl border border-line bg-surface p-4" aria-label={t('forms.transferWorkflow')}>
     <h2 className="text-lg font-bold">{t('forms.transferWorkflow')} · <span dir="ltr">{transfer.transferCode}</span></h2>
@@ -131,7 +133,7 @@ export default function InventoryTransferWorkflowForm({ identityKey, transfer, c
         <label className="text-sm">{t('fields.unitId')}<input className={inventoryUiControl} dir="ltr" value={unitId} maxLength={36} onChange={(e) => setUnitId(e.target.value)} /></label>
       </div>}
       {mode === 'SHIP' && <label className="block text-sm">{t('fields.transferLine')}<select className={inventoryUiControl} value={lineId} onChange={(e) => { setLineId(e.target.value); setQuantity('') }}>
-        <option value="">{t('placeholders.selectLine')}</option>{lines.items.map((row) => <option key={row.id} value={row.id}>{row.lineKey} · {row.productId} · {inventoryFormatScaled(row.requestedQuantityScaled, row.quantityScale)}</option>)}
+        <option value="">{t('placeholders.selectLine')}</option>{lines.items.map((row) => <option key={row.id} value={row.id}>{row.lineKey} · {row.productName ?? '—'} · {inventoryFormatScaled(row.requestedQuantityScaled, row.quantityScale)}</option>)}
       </select></label>}
       {mode === 'RECEIVE' && <div className="space-y-2">
         <label className="block text-sm">{t('fields.shipmentId')} *
@@ -140,7 +142,7 @@ export default function InventoryTransferWorkflowForm({ identityKey, transfer, c
             <option value="">{t('placeholders.selectLine')}</option>
             {shipments.items.filter((item) => item.remainingQuantityScaled !== '0').map((item) =>
               <option key={item.id} value={item.id}>
-                {item.shipmentLineKey} · {item.id} · {inventoryFormatScaled(item.remainingQuantityScaled, item.quantityScale)}
+                {item.shipmentLineKey} · {inventoryFormatScaled(item.remainingQuantityScaled, item.quantityScale)}
               </option>)}
           </select>
         </label>
@@ -182,6 +184,84 @@ export default function InventoryTransferWorkflowForm({ identityKey, transfer, c
       <span>{page} / {Math.max(1, Math.ceil(lines.total / 25))}</span><button type="button" className={inventoryUiButton}
         disabled={page * 25 >= lines.total} onClick={() => { setPage((p) => p + 1); setLineId('') }}>{t('actions.next')}</button></div>
     <InventoryWorkflowFeedback saving={mutation.saving} error={validationError ?? mutation.error}/>
-    <button type="button" className={inventoryUiButton} onClick={onCancel}>{t('actions.close')}</button>
+    <button type="button" className={inventoryUiButton} disabled={mutation.saving} onClick={onCancel}>{t('actions.close')}</button>
   </form>
+}
+
+export function isLocalTransfer(row: InventoryTransferRecord): boolean {
+  return row.requiresApproval === false && row.approvalReference === `LOCAL_OWNER:${row.id}`
+}
+
+function TransferDetails({ identityKey, transfer, canLocalReceive = false, canManageSource, canManageDestination, canApprove, onSaved, onCancel }: InventoryTransferWorkflowFormProps): React.JSX.Element {
+  const { t, i18n } = useTranslation('inventory')
+  const text = transferText(i18n.language)
+  const [page, setPage] = useState(1)
+  const [confirmed, setConfirmed] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const mutation = useInventoryMutation()
+  const mounted = useRef(false)
+  const busy = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const local = isLocalTransfer(transfer)
+  const receivable = local && canLocalReceive && ['IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(transfer.status) &&
+    transfer.approvedLineCount > 0 && transfer.shippedLineCount === transfer.approvedLineCount
+  const lines = useInventoryPage(identityKey, { transferId: transfer.id, page, pageSize: 25 }, inventoryApi.transferLines,
+    row => !!row.id && !!row.productId && !!row.unitId, transfer.version + revision, true)
+  async function receive(): Promise<void> {
+    if (!receivable || !confirmed || busy.current || lines.loading || lines.error) return
+    const request = { transferId: transfer.id, expectedVersion: transfer.version, confirmed: true as const }
+    if (!isInventoryLocalReceiveRequest(request)) return
+    busy.current = true
+    try {
+      const row = await mutation.execute(async () => {
+        const result = await inventoryApi.localReceiveTransfer(request)
+        if (!result || result.id !== transfer.id || result.legalEntityId !== transfer.legalEntityId ||
+          result.fromBranchId !== transfer.fromBranchId || result.fromWarehouseId !== transfer.fromWarehouseId ||
+          result.toBranchId !== transfer.toBranchId || result.toWarehouseId !== transfer.toWarehouseId ||
+          result.transferCode !== transfer.transferCode || !isLocalTransfer(result) || result.status !== 'RECEIVED' ||
+          result.receivedLineCount !== transfer.approvedLineCount || result.version <= transfer.version) throw new Error('INVALID_RESPONSE')
+        return result
+      })
+      if (mounted.current) onSaved(row)
+    } catch { }
+    finally { busy.current = false }
+  }
+  async function refresh(): Promise<void> {
+    if (busy.current || mutation.saving) return
+    busy.current = true
+    try {
+      const row = await mutation.execute(async () => {
+        const result = await inventoryApi.transfer(transfer.id)
+        if (!result || result.id !== transfer.id || result.legalEntityId !== transfer.legalEntityId ||
+          result.fromBranchId !== transfer.fromBranchId || result.fromWarehouseId !== transfer.fromWarehouseId ||
+          result.toBranchId !== transfer.toBranchId || result.toWarehouseId !== transfer.toWarehouseId ||
+          result.transferCode !== transfer.transferCode || result.version < transfer.version) throw new Error('INVALID_RESPONSE')
+        return result
+      })
+      if (mounted.current) { setConfirmed(false); setRevision(n => n + 1); onSaved(row) }
+    } catch { }
+    finally { busy.current = false }
+  }
+  return <section className="space-y-4" aria-label={t('forms.transferWorkflow')}>
+    <header className="flex flex-wrap justify-between gap-2"><div><h2 className="text-lg font-bold"><bdi>{transfer.transferCode}</bdi></h2><p className="text-sm text-content-secondary">{t(`transferStatuses.${transfer.status}`)}</p></div><button type="button" className={inventoryUiButton} disabled={mutation.saving || advanced} onClick={() => void refresh()}>{t('actions.refresh')}</button></header>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-xl border border-line p-3"><p className="text-xs text-content-secondary">{text.source}</p><p className="font-semibold">{transfer.fromWarehouseName ?? text.unknown}</p><p className="text-sm">{transfer.fromBranchName ?? ''}</p></div>
+      <div className="rounded-xl border border-line p-3"><p className="text-xs text-content-secondary">{text.destination}</p><p className="font-semibold">{transfer.toWarehouseName ?? text.unknown}</p><p className="text-sm">{transfer.toBranchName ?? ''}</p></div>
+    </div>
+    {transfer.description && <p className="whitespace-pre-wrap break-words text-sm">{transfer.description}</p>}
+    <div className="grid grid-cols-3 gap-2 text-sm">{[[t('fields.requested'),transfer.expectedLineCount],[t('fields.shipped'),transfer.shippedLineCount],[t('fields.received'),transfer.receivedLineCount]].map(([label,count]) => <div className="rounded-xl border border-line p-3" key={label}><p className="text-content-secondary">{label}</p><p className="text-lg font-semibold">{count}</p></div>)}</div>
+    <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-sm"><thead><tr>{['product','requested','shipped','received'].map(key => <th key={key} className="p-2 text-start">{t(`fields.${key}`)}</th>)}</tr></thead><tbody>{lines.items.map(row => <tr key={row.id} className="border-t border-line"><td className="p-2">{row.productName ?? `${text.unknown} (${row.lineNumber})`}<p className="text-xs text-content-secondary">{row.unitCode ?? ''}</p></td><td className="p-2"><bdi>{inventoryFormatScaled(row.requestedQuantityScaled,row.quantityScale)}</bdi></td><td className="p-2"><bdi>{inventoryFormatScaled(row.shippedQuantityScaled,row.quantityScale)}</bdi></td><td className="p-2"><bdi>{inventoryFormatScaled(row.receivedQuantityScaled,row.quantityScale)}</bdi></td></tr>)}</tbody></table></div>
+    {lines.loading && <p role="status">{t('messages.loading')}</p>}{lines.error && <p role="alert" className="text-danger">{t(lines.error)}</p>}
+    {!lines.loading && !lines.error && !lines.items.length && <p>{t('messages.empty')}</p>}
+    {lines.total > 25 && <div className="flex gap-2"><button type="button" className={inventoryUiButton} disabled={page <= 1 || lines.loading || mutation.saving} onClick={() => setPage(n => n - 1)}>{t('actions.previous')}</button><span>{page}/{Math.max(1,Math.ceil(lines.total/25))}</span><button type="button" className={inventoryUiButton} disabled={page*25 >= lines.total || lines.loading || mutation.saving} onClick={() => setPage(n => n+1)}>{t('actions.next')}</button></div>}
+    {receivable && <div className="space-y-3 rounded-xl border border-line p-3"><p className="text-sm">{text.receiveHelp}</p><InventoryExplicitConfirmation checked={confirmed} onChange={setConfirmed} disabled={mutation.saving}/><button type="button" className={`${inventoryUiButton} bg-brand text-white`} disabled={!confirmed || mutation.saving || lines.loading || !!lines.error} onClick={() => void receive()}>{text.receive}</button></div>}
+    <InventoryWorkflowFeedback saving={mutation.saving} error={mutation.error}/>
+    {!local && !advanced && (canManageSource || canManageDestination || canApprove) && <button type="button" className={inventoryUiButton} aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}>{text.advanced}</button>}
+    {!local && advanced && <SpecialistWorkflow identityKey={identityKey} transfer={transfer} canManageSource={canManageSource} canManageDestination={canManageDestination} canApprove={canApprove} onSaved={onSaved} onCancel={() => setAdvanced(false)}/>}
+    <button type="button" className={inventoryUiButton} disabled={mutation.saving || advanced} onClick={onCancel}>{t('actions.close')}</button>
+  </section>
+}
+export default function InventoryTransferWorkflowForm(props: InventoryTransferWorkflowFormProps): React.JSX.Element {
+  return <TransferDetails key={JSON.stringify([props.identityKey, props.transfer.id, props.transfer.version, props.canLocalReceive])} {...props}/>
 }

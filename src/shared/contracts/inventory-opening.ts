@@ -7,22 +7,25 @@ import {
   isInventoryText,
   isInventoryScale,
   isInventoryPositiveInt64,
+  isInventoryPage,
   INVENTORY_INT64_MAX
 } from './inventory-validation'
-
-import type {
-  InventoryWarehouseScope
-} from './inventory-validation'
-
+import type { InventoryWarehouseScope, InventoryPagedResult } from './inventory-validation'
 import { normalizeMoneyDigits } from './money-input'
 import { isInventoryCountCreateRequest } from './inventory-count-workflow'
+import type { InventoryCountCreateRequest } from './inventory-count-workflow'
+import type { StockCountRecord } from './stock-adjustments-counts'
 
-import type {
-  InventoryCountCreateRequest
-} from './inventory-count-workflow'
+export const INVENTORY_OPENING_METHODS = {
+  OPTIONS: 'inventory.opening.options',
+  CREATE_BATCH: 'inventory.opening.create-batch'
+} as const
 
-export interface InventoryOpeningRequest
-  extends InventoryWarehouseScope {
+export const MAX_OPENING_PRODUCTS = 20
+
+const scopeKeys = ['legalEntityId', 'branchId', 'warehouseId'] as const
+
+export interface InventoryOpeningRequest extends InventoryWarehouseScope {
   readonly type: 'OPENING'
   readonly productId: string
   readonly quantity: string
@@ -30,44 +33,66 @@ export interface InventoryOpeningRequest
   readonly ownerConfirmed?: true
 }
 
-export function openingQuantityText(
-  value: string
-): string | null {
-  if (!isInventoryText(value, 48, true)) return null
-
-  const text = normalizeMoneyDigits(
-    value.trim()
-  ).replace(/٫/g, '.')
-
-  return /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text) &&
-    /[1-9]/.test(text)
-      ? text
-      : null
+export interface InventoryOpeningOptionsRequest extends InventoryWarehouseScope {
+  readonly page: number
+  readonly pageSize: number
+  readonly search: string
 }
 
-export function parseOpeningQuantity(
-  value: string,
-  scale: number
-): string | null {
+export interface InventoryOpeningOption extends InventoryWarehouseScope {
+  readonly id: string
+  readonly tenantId: string
+  readonly name: string
+  readonly code: string
+  readonly unitId: string
+  readonly unitName: string
+  readonly unitCode: string
+  readonly quantityScale: number
+  readonly fractional: boolean
+  readonly step: string | null
+}
+
+export type InventoryOpeningOptionsResult = InventoryPagedResult<InventoryOpeningOption>
+
+export interface InventoryOpeningBatchLine {
+  readonly productId: string
+  readonly unitId: string
+  readonly quantityScale: number
+  readonly quantity: string
+}
+
+export interface InventoryOpeningBatchRequest extends InventoryWarehouseScope {
+  readonly items: readonly InventoryOpeningBatchLine[]
+  readonly description: string | null
+}
+
+export interface InventoryOpeningBatchResult {
+  readonly items: readonly {
+    readonly productId: string
+    readonly record: StockCountRecord
+  }[]
+}
+
+export function openingQuantityText(value: string): string | null {
+  if (!isInventoryText(value, 48, true)) return null
+
+  const text = normalizeMoneyDigits(value.trim()).replace(/٫/g, '.')
+
+  return /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text) && /[1-9]/.test(text) ? text : null
+}
+
+export function parseOpeningQuantity(value: string, scale: number): string | null {
   const text = openingQuantityText(value)
 
-  if (
-    text === null ||
-    !isInventoryScale(scale)
-  ) return null
+  if (text === null || !isInventoryScale(scale)) return null
 
   const [whole, fraction = ''] = text.split('.')
 
   if (fraction.length > scale) return null
 
-  const amount =
-    BigInt(whole) * 10n ** BigInt(scale) +
-    BigInt(fraction.padEnd(scale, '0') || '0')
+  const amount = BigInt(whole) * 10n ** BigInt(scale) + BigInt(fraction.padEnd(scale, '0') || '0')
 
-  return amount > 0n &&
-    amount <= INVENTORY_INT64_MAX
-      ? amount.toString()
-      : null
+  return amount > 0n && amount <= INVENTORY_INT64_MAX ? amount.toString() : null
 }
 
 export function validOpeningQuantity(
@@ -76,76 +101,168 @@ export function validOpeningQuantity(
   fractional: boolean,
   step: bigint | null
 ): boolean {
-  if (
-    !isInventoryPositiveInt64(value) ||
-    !isInventoryScale(scale)
-  ) return false
+  if (!isInventoryPositiveInt64(value) || !isInventoryScale(scale)) return false
 
   const amount = BigInt(value)
 
   return (
-    fractional ||
-    amount % (10n ** BigInt(scale)) === 0n
-  ) && (
-    step === null ||
-    (
-      step > 0n &&
-      amount % step === 0n
-    )
+    (fractional || amount % 10n ** BigInt(scale) === 0n) &&
+    (step === null || (step > 0n && amount % step === 0n))
   )
 }
 
-export function isInventoryOpeningRequest(
-  value: unknown
-): value is InventoryOpeningRequest {
+function validDescription(value: unknown): boolean {
+  return value === null || isInventoryText(value, 500, true)
+}
+
+export function isInventoryOpeningRequest(value: unknown): value is InventoryOpeningRequest {
   if (!isInventoryRecord(value)) return false
 
-  const keys = [
-    'legalEntityId',
-    'branchId',
-    'warehouseId',
-    'type',
-    'productId',
-    'quantity',
-    'description'
-  ]
+  const keys = [...scopeKeys, 'type', 'productId', 'quantity', 'description']
 
-  const explicit = Object.hasOwn(
-    value,
-    'ownerConfirmed'
-  )
+  const explicit = Object.hasOwn(value, 'ownerConfirmed')
 
-  return hasExactInventoryKeys(
-    value,
-    explicit
-      ? [...keys, 'ownerConfirmed']
-      : keys
-  ) &&
+  return (
+    hasExactInventoryKeys(value, explicit ? [...keys, 'ownerConfirmed'] : keys) &&
     (!explicit || value.ownerConfirmed === true) &&
     isInventoryWarehouseScope(value) &&
     value.type === 'OPENING' &&
     isInventoryUuid(value.productId) &&
     typeof value.quantity === 'string' &&
     openingQuantityText(value.quantity) !== null &&
-    (
-      value.description === null ||
-      isInventoryText(value.description, 500, true)
-    )
+    validDescription(value.description)
+  )
 }
 
 export function isInventoryCountIntakeRequest(
   value: unknown
 ): value is InventoryCountCreateRequest | InventoryOpeningRequest {
-  return isInventoryOpeningRequest(value) ||
-    (
-      isInventoryCountCreateRequest(value) &&
-      value.type !== 'OPENING'
-    )
+  return (
+    isInventoryOpeningRequest(value) ||
+    (isInventoryCountCreateRequest(value) && value.type !== 'OPENING')
+  )
 }
 
-export function nextOpeningCode(
-  codes: Iterable<string>
-): string | null {
+export function isInventoryOpeningOptionsRequest(
+  value: unknown
+): value is InventoryOpeningOptionsRequest {
+  return (
+    isInventoryRecord(value) &&
+    hasExactInventoryKeys(value, [...scopeKeys, 'page', 'pageSize', 'search']) &&
+    isInventoryWarehouseScope(value) &&
+    isInventoryPage(value) &&
+    value.pageSize <= 25 &&
+    isInventoryText(value.search, 120)
+  )
+}
+
+export function isInventoryOpeningOption(
+  value: unknown,
+  scope: InventoryWarehouseScope,
+  tenantId: string
+): value is InventoryOpeningOption {
+  return (
+    isInventoryRecord(value) &&
+    value.tenantId === tenantId &&
+    value.legalEntityId === scope.legalEntityId &&
+    value.branchId === scope.branchId &&
+    value.warehouseId === scope.warehouseId &&
+    isInventoryUuid(value.id) &&
+    isInventoryText(value.name, 300, true) &&
+    isInventoryText(value.code, 64, true) &&
+    isInventoryUuid(value.unitId) &&
+    isInventoryText(value.unitName, 300, true) &&
+    isInventoryText(value.unitCode, 64, true) &&
+    isInventoryScale(value.quantityScale) &&
+    typeof value.fractional === 'boolean' &&
+    (value.step === null || isInventoryPositiveInt64(value.step))
+  )
+}
+
+function isBatchLine(value: unknown): value is InventoryOpeningBatchLine {
+  return (
+    isInventoryRecord(value) &&
+    hasExactInventoryKeys(value, ['productId', 'unitId', 'quantityScale', 'quantity']) &&
+    isInventoryUuid(value.productId) &&
+    isInventoryUuid(value.unitId) &&
+    isInventoryScale(value.quantityScale) &&
+    typeof value.quantity === 'string' &&
+    parseOpeningQuantity(value.quantity, value.quantityScale) !== null
+  )
+}
+
+export function isInventoryOpeningBatchRequest(
+  value: unknown
+): value is InventoryOpeningBatchRequest {
+  return (
+    isInventoryRecord(value) &&
+    hasExactInventoryKeys(value, [...scopeKeys, 'items', 'description']) &&
+    isInventoryWarehouseScope(value) &&
+    validDescription(value.description) &&
+    Array.isArray(value.items) &&
+    value.items.length > 0 &&
+    value.items.length <= MAX_OPENING_PRODUCTS &&
+    value.items.every(isBatchLine) &&
+    new Set(value.items.map((row) => row.productId.toLowerCase())).size === value.items.length
+  )
+}
+
+export function isMatchingOpeningBatch(
+  value: unknown,
+  request: InventoryOpeningBatchRequest,
+  tenantId: string
+): value is InventoryOpeningBatchResult {
+  if (
+    !isInventoryRecord(value) ||
+    !Array.isArray(value.items) ||
+    value.items.length !== request.items.length
+  )
+    return false
+
+  const ids = new Set<string>()
+
+  for (let i = 0; i < request.items.length; i++) {
+    const row: unknown = value.items[i]
+
+    if (
+      !isInventoryRecord(row) ||
+      row.productId !== request.items[i].productId ||
+      !isInventoryRecord(row.record)
+    )
+      return false
+
+    const record = row.record
+
+    if (
+      !isInventoryUuid(record.id) ||
+      ids.has(record.id) ||
+      record.tenantId !== tenantId ||
+      record.legalEntityId !== request.legalEntityId ||
+      record.branchId !== request.branchId ||
+      record.warehouseId !== request.warehouseId ||
+      record.type !== 'OPENING' ||
+      typeof record.countCode !== 'string' ||
+      !/^OPN-[0-9]{6,60}$/.test(record.countCode) ||
+      record.expectedLineCount !== 1 ||
+      typeof record.requiresApproval !== 'boolean' ||
+      !['IN_PROGRESS', 'SUBMITTED', 'APPROVED', 'POSTED'].some(
+        (status) => status === record.status
+      ) ||
+      (!record.requiresApproval && record.status !== 'POSTED') ||
+      record.storageLocationId !== null ||
+      typeof record.version !== 'number' ||
+      !Number.isSafeInteger(record.version) ||
+      record.version < 1
+    )
+      return false
+
+    ids.add(record.id)
+  }
+
+  return true
+}
+
+export function nextOpeningCode(codes: Iterable<string>): string | null {
   let max = 0n
 
   for (const code of codes) {
@@ -156,10 +273,7 @@ export function nextOpeningCode(
     if (n > max) max = n
   }
 
-  const code =
-    `OPN-${(max + 1n).toString().padStart(6, '0')}`
+  const code = `OPN-${(max + 1n).toString().padStart(6, '0')}`
 
-  return code.length <= 64
-    ? code
-    : null
+  return code.length <= 64 ? code : null
 }

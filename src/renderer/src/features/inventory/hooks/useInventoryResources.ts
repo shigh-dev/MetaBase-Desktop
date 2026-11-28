@@ -1,3 +1,4 @@
+// src/renderer/src/features/inventory/hooks/useInventoryResources.ts
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InventoryPagedResult, InventoryWarehouseScope } from '../../../../../shared/contracts/inventory-validation'
 import { STOCK_MOVEMENT_METHODS } from '../../../../../shared/contracts/stock-movements'
@@ -15,6 +16,7 @@ import type { StockReservationListRequest, StockReservationListResult, StockRese
 import type { StockAdjustmentListRequest, StockAdjustmentListResult, StockAdjustmentRecord, StockCountListRequest, StockCountListResult, StockCountRecord, StockCountLineListRequest, StockCountLineListResult } from '../../../../../shared/contracts/stock-adjustments-counts'
 import type { InventoryCountCreateRequest, InventoryCountMeasureRequest, InventoryCountReviewRequest, InventoryCountVersionRequest } from '../../../../../shared/contracts/inventory-count-workflow'
 import type { InventoryTransferListRequest, InventoryTransferListResult, InventoryTransferRecord, InventoryTransferLineListRequest, InventoryTransferLineListResult, InventoryTransferCreateRequest, InventoryTransferAddLineRequest, InventoryTransferVersionRequest, InventoryTransferShipRequest, InventoryTransferReceiveRequest, InventoryTransferLineRecord } from '../../../../../shared/contracts/inventory-transfers'
+import type { InventoryTransferSource, InventoryTransferPreview, InventoryTransferOptionsRequest, InventoryTransferOption, InventoryTransferOptionsResult, InventoryLocalTransferRequest, InventoryLocalReceiveRequest } from '../../../../../shared/contracts/inventory-transfers'
 import type { InventoryIntegrityRequest, InventoryIntegrityResult } from '../../../../../shared/contracts/inventory-integrity'
 
 export type InventoryScope = InventoryWarehouseScope
@@ -67,6 +69,14 @@ export const inventoryApi = {
   submitCount: (q: InventoryCountVersionRequest): Promise<StockCountRecord> => inventoryRpc(INVENTORY_COUNT_WORKFLOW_METHODS.SUBMIT, q),
   approveCount: (q: InventoryCountVersionRequest): Promise<StockCountRecord> => inventoryRpc(INVENTORY_COUNT_WORKFLOW_METHODS.APPROVE, q),
   postCount: (q: InventoryCountVersionRequest): Promise<StockCountRecord> => inventoryRpc(INVENTORY_COUNT_WORKFLOW_METHODS.POST, q),
+  transferPreview: (q: InventoryTransferSource): Promise<InventoryTransferPreview> => inventoryRpc(INVENTORY_TRANSFER_METHODS.PREVIEW, q),
+  transferOptions: async (q: InventoryTransferOptionsRequest): Promise<InventoryPagedResult<InventoryTransferOption & { readonly id: string }>> => {
+    const result = await inventoryRpc<InventoryTransferOptionsResult>(INVENTORY_TRANSFER_METHODS.OPTIONS, q)
+    if (!result || !Array.isArray(result.items)) throw new Error('INVALID_RESPONSE')
+    return { ...result, items: result.items.map(row => ({ ...row, id: row.balanceId })) }
+  },
+  localTransfer: (q: InventoryLocalTransferRequest): Promise<InventoryTransferRecord> => inventoryRpc(INVENTORY_TRANSFER_METHODS.LOCAL_EXECUTE, q),
+  localReceiveTransfer: (q: InventoryLocalReceiveRequest): Promise<InventoryTransferRecord> => inventoryRpc(INVENTORY_TRANSFER_METHODS.LOCAL_RECEIVE, q),
   transfers: (q: InventoryTransferListRequest): Promise<InventoryTransferListResult> => inventoryRpc(INVENTORY_TRANSFER_METHODS.LIST, q),
   transfer: (transferId: string): Promise<InventoryTransferRecord | null> => inventoryRpc(INVENTORY_TRANSFER_METHODS.GET, { transferId }),
   transferLines: (q: InventoryTransferLineListRequest): Promise<InventoryTransferLineListResult> => inventoryRpc(INVENTORY_TRANSFER_METHODS.LINES, q),
@@ -100,61 +110,81 @@ export interface InventoryPageState<T> {
   readonly refresh: () => void
 }
 
-/** Do not expose stale records when branch, warehouse, permissions, filters or pagination change. */
 export function useInventoryPage<T extends { readonly id: string }, Q extends { readonly page: number; readonly pageSize: number }>(
   identityKey: string,
   request: Q | null,
   fetcher: (request: Q) => Promise<InventoryPagedResult<T>>,
   verify: (record: T, request: Q) => boolean,
-  revision = 0
+  revision = 0,
+  retainWhileLoading = false
 ): InventoryPageState<T> {
   const [refreshCount, setRefreshCount] = useState(0)
   const refresh = useCallback(() => setRefreshCount((n) => n + 1), [])
   const queryKey = request === null ? null : JSON.stringify(request)
-  const key = `${identityKey}:${queryKey ?? 'disabled'}:${revision}:${refreshCount}`
-  const [snapshot, setSnapshot] = useState<{ key: string; items: readonly T[]; total: number; loading: boolean; error: string | null }>({
-    key: '', items: [], total: 0, loading: false, error: null
-  })
+  const scopeKey = queryKey === null ? null : JSON.stringify([identityKey, queryKey])
+  const key = JSON.stringify([scopeKey, revision, refreshCount])
+  const [snapshot, setSnapshot] = useState<{
+    scopeKey: string; key: string; items: readonly T[]; total: number; error: string | null
+  } | null>(null)
   const fetchRef = useRef(fetcher)
   const verifyRef = useRef(verify)
+  const currentKey = useRef(key)
   fetchRef.current = fetcher
   verifyRef.current = verify
+  currentKey.current = key
   useEffect(() => {
-    if (queryKey === null) return
+    if (queryKey === null || scopeKey === null) {
+      setSnapshot(null)
+      return
+    }
     let active = true
     const currentRequest = JSON.parse(queryKey) as Q
-    setSnapshot({ key, items: [], total: 0, loading: true, error: null })
-    void fetchRef.current(currentRequest).then((result) => {
-      if (!active) return
+    const fetch = fetchRef.current
+    const check = verifyRef.current
+    void Promise.resolve().then(() => fetch(currentRequest)).then((result) => {
+      if (!active || currentKey.current !== key) return
       if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.total) || result.total < 0 ||
         result.page !== currentRequest.page || result.pageSize !== currentRequest.pageSize ||
-        result.items.length > currentRequest.pageSize || !result.items.every((item) =>
-          !!item && typeof item.id === 'string' && !!item.id && verifyRef.current(item, currentRequest))) {
+        result.totalPages !== Math.ceil(result.total / currentRequest.pageSize) ||
+        result.items.length > currentRequest.pageSize || result.items.length > result.total ||
+        !result.items.every((item) => !!item && typeof item.id === 'string' && !!item.id &&
+          (!('tenantId' in item) || item.tenantId === identityKey.split(':')[0]) && check(item, currentRequest)) ||
+        new Set(result.items.map((item) => item.id)).size !== result.items.length) {
         throw new Error('INVALID_RESPONSE')
       }
-      setSnapshot({ key, items: result.items, total: result.total, loading: false, error: null })
+      setSnapshot({ scopeKey, key, items: result.items, total: result.total, error: null })
     }).catch((error: unknown) => {
-      if (active) setSnapshot({ key, items: [], total: 0, loading: false, error: inventoryErrorKey(error) })
+      if (active && currentKey.current === key) {
+        setSnapshot({ scopeKey, key, items: [], total: 0, error: inventoryErrorKey(error) })
+      }
     })
     return () => { active = false }
-  }, [key, queryKey])
+  }, [key, queryKey, scopeKey, identityKey])
   if (request === null) return { items: [], total: 0, page: 1, pageSize: 25, loading: false, error: null, refresh }
-  if (snapshot.key !== key) return { items: [], total: 0, page: request.page, pageSize: request.pageSize, loading: true, error: null, refresh }
-  return { ...snapshot, page: request.page, pageSize: request.pageSize, refresh }
+  const same = snapshot !== null && snapshot.scopeKey === scopeKey
+  const ready = same && snapshot.key === key
+  const visible = same && !snapshot.error && (ready || retainWhileLoading)
+  return {
+    items: visible ? snapshot.items : [], total: visible ? snapshot.total : 0,
+    page: request.page, pageSize: request.pageSize, loading: !ready,
+    error: ready ? snapshot.error : null, refresh
+  }
 }
 
 export function useInventoryMutation() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busyRef = useRef(false)
+  const mounted = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const clearError = useCallback(() => setError(null), [])
   const execute = useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
     if (busyRef.current) throw new Error('BUSY')
     busyRef.current = true
     setSaving(true)
     setError(null)
-    try { return await operation() } catch (failure: unknown) { setError(inventoryErrorKey(failure)); throw failure }
-    finally { busyRef.current = false; setSaving(false) }
+    try { return await operation() } catch (failure: unknown) { if (mounted.current) setError(inventoryErrorKey(failure)); throw failure }
+    finally { busyRef.current = false; if (mounted.current) setSaving(false) }
   }, [])
   return { saving, error, clearError, execute }
 }

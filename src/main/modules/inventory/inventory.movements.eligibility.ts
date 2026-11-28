@@ -1,10 +1,10 @@
+// src/main/modules/inventory/inventory.movements.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import { checkInventoryPostingEligibility } from './inventory.policies'
 import type { InventoryPostingContext } from './inventory.policies'
 
-/** Load every eligibility input under the same tenant and concrete branch. */
 export async function assertInventoryPostingEligibility(
   tx: Prisma.TransactionClient, item: StockMovementDraft
 ): Promise<void> {
@@ -24,7 +24,8 @@ export async function assertInventoryPostingEligibility(
   if (!tenant || !legalEntity || !branch) throw new RpcFault('INVALID_REQUEST')
 
   const [warehouse, location, bin, product, variant, unit, lot, serial] = await Promise.all([
-    tx.warehouse.findFirst({ where: { ...scope, id: item.warehouseId },
+    tx.warehouse.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId,
+        branchId: scope.branchId, id: item.warehouseId },
       select: { id: true, tenantId: true, legalEntityId: true, branchId: true,
         status: true, allowReceiving: true, allowShipping: true, allowTransfers: true,
         allowReservations: true, requireLocationTracking: true, requireBinTracking: true,
@@ -72,7 +73,6 @@ export async function assertInventoryPostingEligibility(
     (item.serialNumberId && !serial) || !product.baseUnitId) {
     throw new RpcFault('INVALID_REQUEST')
   }
-  // Serial movement/status synchronization is owned by phase D. Never post half-tracked serials.
   if (product.trackSerialNumbers || item.serialNumberId) throw new RpcFault('INVALID_REQUEST')
 
   const baseUnit = await tx.unit.findFirst({

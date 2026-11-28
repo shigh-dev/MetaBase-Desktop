@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.transfers.posting.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { convertInventoryQuantityExact, isInventoryPositiveInt64 } from '../../../shared/contracts/inventory-validation'
@@ -14,8 +15,6 @@ import { appendInventoryTransferAudit } from './inventory.transfers.audit'
 import { transferSelect, transferToRecord } from './inventory.transfers.data'
 import { findActiveTransferWarehouses } from './inventory.transfers.workflow'
 
-/** Single transaction caller. B movement-source verification and C projection are reused.
- * Reject serial-based transfers until B+D serial lifecycle and per-unit shipping are wired. */
 async function appendVerifiedTransferMovement(
   tx: Prisma.TransactionClient, actor: AuthorizedInventoryActor,
   draft: StockMovementDraft
@@ -94,7 +93,6 @@ async function fetchTransfer(tx: Prisma.TransactionClient, actor: AuthorizedInve
   return row
 }
 
-/** A shipment is posted with its outbound immutable ledger event and Balance in ONE transaction. */
 export async function shipApprovedInventoryTransfer(
   tx: Prisma.TransactionClient, actor: AuthorizedInventoryActor,
   input: InventoryTransferShipRequest
@@ -124,10 +122,9 @@ export async function shipApprovedInventoryTransfer(
       quantity !== line.approvedQuantityScaled - line.shippedQuantityScaled) {
     throw new RpcFault('CONFLICT')
   }
-  // Active, authorized source dimensions are validated again in Eligibility.
-  const updatedLineStatus = line.receivedQuantityScaled > 0n ? 'PARTIALLY_RECEIVED' :
-    quantity === line.approvedQuantityScaled - line.shippedQuantityScaled
-      ? 'SHIPPED' : 'PARTIALLY_SHIPPED'
+  const updatedLineStatus = quantity === line.approvedQuantityScaled - line.shippedQuantityScaled
+      ? (line.receivedQuantityScaled > 0n ? 'PARTIALLY_RECEIVED' : 'SHIPPED')
+      : 'PARTIALLY_SHIPPED'
   const lineBump = await tx.stockTransferLine.updateMany({ where: {
     tenantId: actor.tenantId, id: line.id, version: line.version,
     status: line.status, shippedQuantityScaled: line.shippedQuantityScaled
@@ -150,10 +147,12 @@ export async function shipApprovedInventoryTransfer(
     shippedById: actor.userId, createdById: actor.userId,
     originDeviceId: actor.deviceId
   }, select: { id: true, eventId: true, status: true, version: true } })
-  const shippedLineCount = await tx.stockTransferLine.count({ where: {
-    tenantId: actor.tenantId, stockTransferId: transfer.id,
-    status: { in: ['SHIPPED', 'PARTIALLY_RECEIVED', 'RECEIVED'] }
-  } })
+  const shipmentLines = await tx.stockTransferLine.findMany({ where: {
+    tenantId: actor.tenantId, stockTransferId: transfer.id },
+    select: { approvedQuantityScaled: true, shippedQuantityScaled: true }, take: 501 })
+  if (shipmentLines.length !== transfer.approvedLineCount) throw new RpcFault('CONFLICT')
+  const shippedLineCount = shipmentLines.filter(row => row.approvedQuantityScaled !== null &&
+    row.shippedQuantityScaled === row.approvedQuantityScaled).length
   const nextStatus = shippedLineCount === transfer.approvedLineCount ? 'IN_TRANSIT' : 'PARTIALLY_SHIPPED'
   const headerNextStatus = transfer.status === 'PARTIALLY_RECEIVED' ? 'PARTIALLY_RECEIVED' : nextStatus
   const bump = await tx.stockTransfer.updateMany({ where: {
@@ -203,7 +202,6 @@ export async function shipApprovedInventoryTransfer(
   return transferToRecord(after)
 }
 
-/** Only physically accepted GOOD quantities enter the destination ledger. */
 export async function receivePostedInventoryTransfer(
   tx: Prisma.TransactionClient, actor: AuthorizedInventoryActor,
   input: InventoryTransferReceiveRequest
@@ -230,14 +228,13 @@ export async function receivePostedInventoryTransfer(
       select: { acceptedQuantityScaled: true }, take: 1001 })
   ])
   if (!line || !issue || postedReceipts.length > 1000 ||
-    !['SHIPPED', 'PARTIALLY_RECEIVED', 'RECEIVED'].includes(line.status)) throw new RpcFault('CONFLICT')
-  // This GOOD-only receipt flow never silently bypasses required quality inspection.
-  // Inspected/quarantined/damaged receipts need their own reviewed source workflow.
+    !['PARTIALLY_SHIPPED', 'SHIPPED', 'PARTIALLY_RECEIVED'].includes(line.status)) throw new RpcFault('CONFLICT')
   const destinationScope = { tenantId: actor.tenantId,
     legalEntityId: transfer.legalEntityId, branchId: transfer.toBranchId,
     warehouseId: transfer.toWarehouseId }
   const [destinationWarehouse, destinationLocation, destinationBin, lot] = await Promise.all([
-    tx.warehouse.findFirst({ where: { ...destinationScope, id: transfer.toWarehouseId },
+    tx.warehouse.findFirst({ where: { tenantId: destinationScope.tenantId, legalEntityId: destinationScope.legalEntityId,
+        branchId: destinationScope.branchId, id: transfer.toWarehouseId },
       select: { isQuarantineWarehouse: true } }),
     input.storageLocationId ? tx.storageLocation.findFirst({ where: {
       ...destinationScope, id: input.storageLocationId },
@@ -278,6 +275,7 @@ export async function receivePostedInventoryTransfer(
   })
   if (!baseText || !isInventoryPositiveInt64(baseText)) throw new RpcFault('CONFLICT')
   const baseQty = BigInt(baseText)
+  if (baseQty > line.shippedBaseQuantityScaled - line.receivedBaseQuantityScaled) throw new RpcFault('CONFLICT')
   const lineNext = line.receivedQuantityScaled + qty === line.approvedQuantityScaled
     ? 'RECEIVED' : 'PARTIALLY_RECEIVED'
   const updated = await tx.stockTransferLine.updateMany({ where: {

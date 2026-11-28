@@ -1,7 +1,7 @@
 // src/renderer/src/features/inventory/pages/InventoryPage.tsx
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { PackageSearch, X } from 'lucide-react'
+import { PackageSearch } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type {
@@ -19,9 +19,7 @@ import type { InventoryTransferRecord } from '../../../../../shared/contracts/in
 
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 
-import WarehouseListPanel from '../../warehouses/components/WarehouseListPanel'
-
-import { warehousesApi } from '../../warehouses/hooks/useWarehouseCore'
+import { warehousesApi, useWarehouses } from '../../warehouses/hooks/useWarehouseCore'
 
 import { useWarehouseDetail } from '../../warehouses/hooks/useWarehouseResources'
 
@@ -31,7 +29,7 @@ import InventoryMovementsPanel from '../components/InventoryMovementsPanel'
 import InventoryOverviewPanel from '../components/InventoryOverviewPanel'
 import InventoryTrackingPanel from '../components/InventoryTrackingPanel'
 import InventoryReservationsPanel from '../components/InventoryReservationsPanel'
-import InventoryCountsAdjustmentsPanel from '../components/InventoryCountsAdjustmentsPanel'
+import InventoryCountsAdjustmentsPanel, { OwnerActions } from '../components/InventoryCountsAdjustmentsPanel'
 import InventoryTransfersPanel from '../components/InventoryTransfersPanel'
 import InventoryIntegrityPanel from '../components/InventoryIntegrityPanel'
 
@@ -40,17 +38,20 @@ import InventoryCountWorkflowForm from '../components/InventoryCountWorkflowForm
 import InventoryTransferCreateForm from '../components/InventoryTransferCreateForm'
 import InventoryTransferWorkflowForm from '../components/InventoryTransferWorkflowForm'
 
-import { inventoryUiButton } from '../hooks/useInventoryResources'
+import { inventoryUiButton, inventoryUiControl } from '../hooks/useInventoryResources'
+import type { InventoryOverviewRow } from '../../../../../shared/contracts/inventory-overview'
 
 import type { InventoryScope } from '../hooks/useInventoryResources'
 
 import { ensureInventoryTranslations } from '../routes'
 
-import { INVENTORY_UI_PERMISSIONS as P } from '../navigation'
+import { INVENTORY_UI_PERMISSIONS as P, transferText } from '../navigation'
 
 type Editor =
   | {
       readonly kind: 'createCount'
+      readonly initialType: 'OPENING' | 'CYCLE'
+      readonly initialSearch?: string
     }
   | {
       readonly kind: 'editCount'
@@ -153,7 +154,8 @@ function InventoryWorkspace({
   initialWarehouseId,
   initialTab
 }: WorkspaceProps): React.JSX.Element {
-  const { t } = useTranslation('inventory')
+  const { t, i18n } = useTranslation('inventory')
+  const branchLabel = i18n.language.startsWith('ps') ? 'څانګه' : i18n.language.startsWith('en') ? 'Branch' : 'شعبه'
 
   const branches = useMemo(
     () => context.branches.filter((branch) => permitted(context, P.VIEW, branch)),
@@ -165,6 +167,7 @@ function InventoryWorkspace({
   )
 
   const [useInitial, setUseInitial] = useState(true)
+  const [editorOpen, setEditorOpen] = useState(false)
 
   const invalidBranch =
     useInitial &&
@@ -196,11 +199,12 @@ function InventoryWorkspace({
 
         {branches.length > 0 && (
           <label className="block min-w-[220px] text-sm text-content-secondary">
-            <span className="mb-1 block font-semibold">{t('navigation')}</span>
+            <span className="mb-1 block font-semibold">{branchLabel}</span>
 
             <select
               className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-content"
 
+              disabled={editorOpen}
               value={invalidBranch ? '' : (activeBranch?.id ?? '')}
 
               onChange={(event) => {
@@ -242,6 +246,7 @@ function InventoryWorkspace({
           }
 
           initialTab={useInitial ? initialTab : 'balances'}
+          onEditorChange={setEditorOpen}
         />
       )}
     </main>
@@ -249,6 +254,7 @@ function InventoryWorkspace({
 }
 
 interface BranchProps {
+  readonly onEditorChange: (open: boolean) => void
   readonly context: WorkspaceContextResult
   readonly identityKey: string
   readonly branch: WorkspaceBranch
@@ -261,15 +267,31 @@ function InventoryBranchWorkspace({
   identityKey,
   branch,
   initialWarehouseId,
-  initialTab
+  initialTab,
+  onEditorChange
 }: BranchProps): React.JSX.Element {
-  const { t } = useTranslation('inventory')
-
-  const [warehouse, setWarehouse] = useState<WarehouseRecord | null>(null)
+  const { t, i18n } = useTranslation('inventory')
+  const { t: tw } = useTranslation('warehouses')
+  const labels = i18n.language.startsWith('ps') ? {
+    warehouse: 'ګودام', opening: 'لومړنۍ زېرمه ثبتول', count: 'شمېرنه او سمون',
+    advanced: 'نور عملیات', allWarehouses: 'غیرفعال ګودامونه هم', success: 'زېرمه ثبت شوه.',
+    transfer: 'د توکو لېږد', history: 'د حرکتونو تاریخچه', noWarehouse: 'ګودام وټاکئ'
+  } : i18n.language.startsWith('en') ? {
+    warehouse: 'Warehouse', opening: 'Record opening stock', count: 'Count and adjust',
+    advanced: 'More operations', allWarehouses: 'Include inactive warehouses', success: 'Inventory posted.',
+    transfer: 'Transfer stock', history: 'Movement history', noWarehouse: 'Select warehouse'
+  } : {
+    warehouse: 'گدام', opening: 'ثبت موجودی اولیه', count: 'شمارش و اصلاح',
+    advanced: 'عملیات بیشتر', allWarehouses: 'نمایش گدام‌های غیرفعال', success: 'موجودی ثبت شد.',
+    transfer: 'انتقال اجناس', history: 'تاریخچه گردش', noWarehouse: 'گدام را انتخاب کنید'
+  }
+  const [warehousePage, setWarehousePage] = useState(1)
+  const [showAll, setShowAll] = useState(false)
+  const [notice, setNotice] = useState<false | 'STOCK' | 'TRANSFER'>(false)
+  const [automaticSelection, setAutomaticSelection] = useState(initialWarehouseId === null)
 
   const [tab, setTab] = useState<Tab>(initialTab)
-
-  const [choosingWarehouse, setChoosingWarehouse] = useState(false)
+  const [transferDirection, setTransferDirection] = useState<'OUTBOUND' | 'INBOUND'>('OUTBOUND')
 
   const [editor, setEditor] = useState<Editor>(null)
 
@@ -278,6 +300,18 @@ function InventoryBranchWorkspace({
   const [linkedId, setLinkedId] = useState<string | null>(initialWarehouseId)
 
   const editorRef = useRef<HTMLElement | null>(null)
+  const latestEditor = useRef(editor)
+  latestEditor.current = editor
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const editorOpen = editor !== null
+  useEffect(() => {
+    onEditorChange(editorOpen)
+    return () => onEditorChange(false)
+  }, [editorOpen, onEditorChange])
 
   const can = (code: string): boolean => permitted(context, code, branch)
 
@@ -292,6 +326,14 @@ function InventoryBranchWorkspace({
   const canManageCounts = can(P.COUNTS_MANAGE)
 
   const canManageTransfers = can(P.TRANSFERS_MANAGE)
+  const ownerHint = context.roles.some(role => role.code === 'OWNER' && role.scope === 'TENANT') &&
+    context.permissions.some(permission => permission.code === 'settings.manage' && permission.scope === 'TENANT')
+  const localBranchAllowed = (item: WorkspaceBranch): boolean => ownerHint && item.legalEntityId === branch.legalEntityId &&
+    permitted(context, P.TRANSFERS_LOCAL, item) && permitted(context, P.TRANSFERS_VIEW, item)
+  const localBranches = context.branches.filter(item => localBranchAllowed(item) && permitted(context, P.WAREHOUSES_VIEW, item))
+  const legacyBranches = context.branches.filter(item => item.legalEntityId === branch.legalEntityId &&
+    permitted(context, P.TRANSFERS_MANAGE, item) && permitted(context, P.WAREHOUSES_VIEW, item))
+  const canLocal = localBranchAllowed(branch) && can(P.BALANCES_VIEW)
 
   const canApprove = can(P.APPROVAL_APPLY)
 
@@ -324,35 +366,47 @@ function InventoryBranchWorkspace({
     ? tab
     : (visibleTabs[0]?.key ?? null)
 
+  const warehouseOptions = useWarehouses(identityKey, allowedWarehouses ? {
+    legalEntityId: branch.legalEntityId, branchId: branch.id,
+    page: warehousePage, pageSize: 50, status: showAll ? 'ALL' : 'ACTIVE'
+  } : null)
+  const warehousePages = Math.max(1, Math.ceil(warehouseOptions.total / 50))
+  useEffect(() => {
+    if (!warehouseOptions.loading && !warehouseOptions.error && warehousePage > warehousePages) {
+      setWarehousePage(warehousePages)
+    }
+  }, [warehouseOptions.loading, warehouseOptions.error, warehousePage, warehousePages])
+  useEffect(() => {
+    if (!automaticSelection || linkedId || warehouseOptions.loading || warehouseOptions.error || !allowedWarehouses) return
+    const active = warehouseOptions.items.filter(row => row.status === 'ACTIVE' && row.archivedAt === null)
+    const first = active.find(row => row.isDefault) ?? active[0]
+    if (first) {
+      setLinkedId(first.id)
+      setAutomaticSelection(false)
+    }
+  }, [automaticSelection, linkedId, warehouseOptions.loading, warehouseOptions.error, warehouseOptions.items, allowedWarehouses])
+
   const linked = useWarehouseDetail<WarehouseRecord>(
-    identityKey,
-
-    allowedWarehouses ? linkedId : null,
-
-    (id) =>
-      warehousesApi.get({
-        warehouseId: id
-      }),
-
-    (row) =>
-      row.tenantId === context.tenant.id &&
-      row.legalEntityId === branch.legalEntityId &&
-      row.branchId === branch.id &&
-      row.status !== 'ARCHIVED'
+    identityKey, allowedWarehouses ? linkedId : null,
+    id => warehousesApi.get({ warehouseId: id }),
+    row => row.tenantId === context.tenant.id && row.legalEntityId === branch.legalEntityId &&
+      row.branchId === branch.id && row.status !== 'ARCHIVED' && row.archivedAt === null
   )
-
-  const candidate = linkedId ? (!linked.loading && !linked.error ? linked.record : null) : warehouse
-
-  const selectedWarehouse =
-    allowedWarehouses &&
-    candidate &&
-    candidate.tenantId === context.tenant.id &&
-    candidate.legalEntityId === branch.legalEntityId &&
-    candidate.branchId === branch.id
-      ? candidate
-      : null
-
-  const activeWarehouse = selectedWarehouse?.status === 'ACTIVE'
+  const selectedWarehouse = allowedWarehouses && !linked.error ? linked.record : null
+  const activeWarehouse = selectedWarehouse?.status === 'ACTIVE' && !linked.loading
+  const canLocalTransfer = canLocal && activeWarehouse && selectedWarehouse?.allowShipping === true &&
+    selectedWarehouse.allowTransfers && !selectedWarehouse.isVirtualWarehouse && !selectedWarehouse.isQuarantineWarehouse &&
+    !selectedWarehouse.requireLocationTracking && !selectedWarehouse.requireBinTracking
+  const canCreateTransfer = canTransfers && activeWarehouse && selectedWarehouse?.allowTransfers === true &&
+    selectedWarehouse.allowShipping && (canLocalTransfer || canManageTransfers)
+  const canCreateCount = activeWarehouse && canManageCounts && canCounts && canAdjustments
+  const productPermission = (code: string) => context.permissions.some(entry => entry.code === code && entry.scope === 'TENANT')
+  const canCreateOpening = canCreateCount && productPermission('catalog.products.view') &&
+    !selectedWarehouse?.requireLocationTracking && !selectedWarehouse?.requireBinTracking &&
+    !selectedWarehouse?.isVirtualWarehouse && !selectedWarehouse?.isQuarantineWarehouse && selectedWarehouse?.allowReceiving === true
+  const canPostOpening = canCreateOpening && productPermission('catalog.products.manage') &&
+    can('inventory.adjustments.manage') && can('inventory.movements.post') &&
+    context.roles.some(role => role.code === 'OWNER' && role.scope === 'TENANT')
 
   const scope: InventoryScope | null = selectedWarehouse
     ? {
@@ -365,7 +419,27 @@ function InventoryBranchWorkspace({
   const scopedKey = `${identityKey}:${selectedWarehouse?.id ?? 'no-warehouse'}`
 
   function closeEditor(): void {
+    latestEditor.current = null
     setEditor(null)
+    setRevision(value => value + 1)
+  }
+
+  function openCount(initialType: 'OPENING' | 'CYCLE', row?: InventoryOverviewRow): void {
+    if (editor || !scope || !canCreateCount || (initialType === 'OPENING' && !canCreateOpening)) return
+    if (row && (row.tenantId !== context.tenant.id || row.legalEntityId !== scope.legalEntityId ||
+        row.branchId !== scope.branchId || row.warehouseId !== scope.warehouseId || row.productStatus !== 'ACTIVE' ||
+        (initialType === 'OPENING' ? row.summary.state !== 'UNREGISTERED' || row.hasVariants : row.summary.state !== 'CURRENT'))) return
+    setNotice(false)
+    setEditor({ kind: 'createCount', initialType, initialSearch: row?.code })
+  }
+
+  function openTransfer(): void {
+    if (!editor && scope && canCreateTransfer) {
+      setNotice(false)
+      setTab('transfers')
+      setTransferDirection('OUTBOUND')
+      setEditor({ kind: 'createTransfer' })
+    }
   }
 
   function afterCountSaved(count: StockCountRecord): void {
@@ -376,16 +450,20 @@ function InventoryBranchWorkspace({
       count.branchId !== scope.branchId ||
       count.warehouseId !== scope.warehouseId
     ) {
-      closeEditor()
       return
     }
 
-    setEditor({
-      kind: 'editCount',
-      count
-    })
-
-    setRevision((value) => value + 1)
+    if (!mounted.current) return
+    if (latestEditor.current !== editor) { setRevision(value => value + 1); return }
+    if (count.status === 'POSTED') {
+      setNotice('STOCK')
+      setTab(can(P.BALANCES_VIEW) ? 'balances' : 'countsAndAdjustments')
+      closeEditor()
+      return
+    }
+    setRevision(value => value + 1)
+    setTab('countsAndAdjustments')
+    setEditor({ kind: 'editCount', count })
   }
 
   function afterTransferSaved(transfer: InventoryTransferRecord): void {
@@ -398,16 +476,20 @@ function InventoryBranchWorkspace({
         (transfer.toBranchId === scope.branchId && transfer.toWarehouseId === scope.warehouseId)
       )
     ) {
-      closeEditor()
       return
     }
 
-    setEditor({
-      kind: 'editTransfer',
-      transfer
-    })
-
-    setRevision((value) => value + 1)
+    if (!mounted.current) return
+    setRevision(value => value + 1)
+    if (latestEditor.current !== editor) return
+    if (transfer.requiresApproval === false && transfer.approvalReference === `LOCAL_OWNER:${transfer.id}` &&
+      (editor?.kind === 'createTransfer' || (editor?.kind === 'editTransfer' && editor.transfer.status !== 'RECEIVED' && transfer.status === 'RECEIVED'))) {
+      setNotice('TRANSFER')
+      setTab('transfers')
+      closeEditor()
+      return
+    }
+    setEditor({ kind: 'editTransfer', transfer })
   }
 
   useEffect(() => {
@@ -418,61 +500,52 @@ function InventoryBranchWorkspace({
 
   return (
     <div className="space-y-5">
-      {allowedWarehouses && selectedWarehouse && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4">
-          <p className="font-semibold">
-            {selectedWarehouse.name}
-            {' · '}
-            <bdi>{selectedWarehouse.code}</bdi>
-          </p>
-
-          <button
-            type="button"
-            className={inventoryUiButton}
-            aria-expanded={choosingWarehouse}
-            onClick={() => setChoosingWarehouse((value) => !value)}
-          >
-            {t(choosingWarehouse ? 'actions.close' : 'actions.view')}
-          </button>
-        </div>
+      {allowedWarehouses && (
+        <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="min-w-56 flex-1 text-sm font-semibold">
+              {labels.warehouse}
+              <select className={inventoryUiControl} value={linkedId ?? ''}
+                disabled={!!editor || warehouseOptions.loading}
+                onChange={event => {
+                  const id = event.target.value
+                  if (!id || !warehouseOptions.items.some(row => row.id === id && row.status !== 'ARCHIVED')) return
+                  setAutomaticSelection(false)
+                  setLinkedId(id)
+                  setNotice(false)
+                }}>
+                <option value="" disabled>{labels.noWarehouse}</option>
+                {linkedId && !warehouseOptions.items.some(row => row.id === linkedId && row.status !== 'ARCHIVED') && (
+                  <option value={linkedId}>{selectedWarehouse?.name ?? labels.noWarehouse}</option>
+                )}
+                {warehouseOptions.items.filter(row => row.status !== 'ARCHIVED').map(row => (
+                  <option key={row.id} value={row.id}>{row.name} · {row.code} {row.status !== 'ACTIVE' ? `(${tw(`statuses.${row.status}`)})` : ''}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className={inventoryUiButton} disabled={!!editor || warehouseOptions.loading}
+              onClick={() => { warehouseOptions.refresh(); linked.refresh(); setRevision(n => n + 1) }}>
+              {t('actions.refresh')}
+            </button>
+            <label className="flex items-center gap-2 text-sm pb-2">
+              <input type="checkbox" checked={showAll} disabled={!!editor}
+                onChange={event => { setShowAll(event.target.checked); setWarehousePage(1) }} />
+              {labels.allWarehouses}
+            </label>
+          </div>
+          {warehousePages > 1 && <div className="flex items-center gap-2 text-sm">
+            <button type="button" className={inventoryUiButton} disabled={!!editor || warehouseOptions.loading || warehousePage <= 1}
+              onClick={() => setWarehousePage(n => n - 1)}>{t('actions.previous')}</button>
+            <span>{warehousePage} / {warehousePages}</span>
+            <button type="button" className={inventoryUiButton} disabled={!!editor || warehouseOptions.loading || warehousePage >= warehousePages}
+              onClick={() => setWarehousePage(n => n + 1)}>{t('actions.next')}</button>
+          </div>}
+          {(warehouseOptions.loading || linked.loading) && <p role="status" className="text-sm">{t('messages.loading')}</p>}
+          {(warehouseOptions.error || linked.error) && <p role="alert" className="text-sm text-danger">{t('errors.INVALID_REQUEST')}</p>}
+          {selectedWarehouse && <p className="text-xs text-content-secondary"><bdi>{selectedWarehouse.code}</bdi> · {selectedWarehouse.name}</p>}
+        </section>
       )}
-
-      {linkedId && linked.loading && <p role="status">{t('messages.loading')}</p>}
-
-      {linkedId && linked.error && (
-        <p role="alert" className="text-danger">
-          {t(linked.error === 'errors.NOT_FOUND' ? 'errors.INVALID_REQUEST' : linked.error)}
-        </p>
-      )}
-
-      {allowedWarehouses && (!selectedWarehouse || choosingWarehouse) && (
-        <WarehouseListPanel
-          identityKey={identityKey}
-
-          scope={{
-            legalEntityId: branch.legalEntityId,
-            branchId: branch.id
-          }}
-
-          selectedId={selectedWarehouse?.id}
-          canManage={false}
-          canManageStatus={false}
-
-          onSelect={(record) => {
-            if (
-              record.tenantId !== context.tenant.id ||
-              record.legalEntityId !== branch.legalEntityId ||
-              record.branchId !== branch.id
-            )
-              return
-
-            setLinkedId(null)
-            setWarehouse(record)
-            setChoosingWarehouse(false)
-            setEditor(null)
-          }}
-        />
-      )}
+      {notice && <p role="status" className="rounded-xl border border-line p-3 text-sm">{notice === 'TRANSFER' ? transferText(i18n.language).success : labels.success}</p>}
 
       {!allowedWarehouses && (
         <p role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm">
@@ -481,40 +554,33 @@ function InventoryBranchWorkspace({
         </p>
       )}
 
-      {scope && (
-        <section className="rounded-2xl border border-line bg-surface p-4">
-          <div role="tablist" aria-label={t('navigation')} className="mt-3 flex flex-wrap gap-2">
-            {visibleTabs.map((item) => (
-              <button
-                key={item.key}
-                role="tab"
-                type="button"
-
-                className={`${inventoryUiButton} ${
-                  selectedTab === item.key ? 'bg-brand-soft text-brand' : ''
-                }`}
-
-                aria-selected={selectedTab === item.key}
-
-                onClick={() => {
-                  setTab(item.key)
-                  closeEditor()
-                }}
-              >
-                {t(item.label)}
-              </button>
-            ))}
+      {scope && !editor && (
+        <section className="space-y-3 rounded-xl border border-line bg-surface p-3">
+          <div className="flex flex-wrap gap-2">
+            {canCreateOpening && <button type="button" className={`${inventoryUiButton} bg-brand text-white hover:bg-brand/90`}
+              onClick={() => openCount('OPENING')}>{labels.opening}</button>}
+            {canCreateCount && <button type="button" className={inventoryUiButton} onClick={() => openCount('CYCLE')}>{labels.count}</button>}
+            {canCreateTransfer &&
+              <button type="button" className={inventoryUiButton} onClick={openTransfer}>{labels.transfer}</button>}
           </div>
-
-          {visibleTabs.length === 0 && (
-            <p role="alert" className="pt-3 text-sm">
-              {t('errors.ACCESS_DENIED')}
-            </p>
-          )}
+          <div role="tablist" aria-label={t('navigation')} className="flex flex-wrap items-center gap-2">
+            {visibleTabs.filter(item => ['balances', 'countsAndAdjustments', 'transfers', 'movements'].includes(item.key)).map(item => (
+              <button key={item.key} role="tab" type="button" className={`${inventoryUiButton} ${selectedTab === item.key ? 'bg-brand-soft text-brand' : ''}`}
+                aria-selected={selectedTab === item.key} onClick={() => { setTab(item.key); setNotice(false) }}>{item.key === 'movements' ? labels.history : t(item.label)}</button>
+            ))}
+            {visibleTabs.some(item => ['tracking', 'holds', 'integrity'].includes(item.key)) && <select
+              className={`${inventoryUiControl} max-w-56`} aria-label={labels.advanced}
+              value={selectedTab && ['tracking', 'holds', 'integrity'].includes(selectedTab) ? selectedTab : ''}
+              onChange={event => { const option = visibleTabs.find(item => item.key === event.target.value); if (option) { setTab(option.key); setNotice(false) } }}>
+              <option value="" disabled>{labels.advanced}</option>
+              {visibleTabs.filter(item => ['tracking', 'holds', 'integrity'].includes(item.key)).map(item => <option key={item.key} value={item.key}>{t(item.label)}</option>)}
+            </select>}
+          </div>
+          {!visibleTabs.length && <p role="alert">{t('errors.ACCESS_DENIED')}</p>}
         </section>
       )}
 
-      {selectedTab === 'movements' && (
+      {scope && !editor && selectedTab === 'movements' && (
         <InventoryMovementsPanel
           identityKey={scopedKey}
           scope={scope}
@@ -523,17 +589,21 @@ function InventoryBranchWorkspace({
         />
       )}
 
-      {selectedTab === 'balances' && (
+      {scope && selectedTab === 'balances' && (
+        <div hidden={!!editor}>
         <InventoryOverviewPanel
           key={scopedKey}
           identityKey={scopedKey}
           scope={scope}
           canView={can(P.BALANCES_VIEW)}
           revision={revision}
+          onOpenStock={canCreateOpening ? row => openCount('OPENING', row) : undefined}
+          onCountProduct={canCreateCount && can(P.BALANCES_VIEW) ? row => openCount('CYCLE', row) : undefined}
         />
+        </div>
       )}
 
-      {selectedTab === 'tracking' && (
+      {scope && !editor && selectedTab === 'tracking' && (
         <InventoryTrackingPanel
           identityKey={scopedKey}
           scope={scope}
@@ -542,7 +612,7 @@ function InventoryBranchWorkspace({
         />
       )}
 
-      {selectedTab === 'holds' && (
+      {scope && !editor && selectedTab === 'holds' && (
         <InventoryReservationsPanel
           identityKey={scopedKey}
           scope={scope}
@@ -551,7 +621,7 @@ function InventoryBranchWorkspace({
         />
       )}
 
-      {selectedTab === 'countsAndAdjustments' && (
+      {scope && !editor && selectedTab === 'countsAndAdjustments' && (
         <InventoryCountsAdjustmentsPanel
           identityKey={scopedKey}
           scope={scope}
@@ -561,17 +631,12 @@ function InventoryBranchWorkspace({
 
           revision={revision}
 
-          onCreateCount={() => {
-            if (scope && canManageCounts && activeWarehouse) {
-              setEditor({
-                kind: 'createCount'
-              })
-            }
-          }}
+          onCreateCount={canCreateCount ? () => openCount('CYCLE') : undefined}
+          onCreateOpening={canCreateOpening ? () => openCount('OPENING') : undefined}
 
           onCountSelect={(count) => {
             if (
-              scope &&
+              scope && count.tenantId === context.tenant.id && count.legalEntityId === scope.legalEntityId &&
               count.warehouseId === scope.warehouseId &&
               count.branchId === scope.branchId
             ) {
@@ -584,23 +649,19 @@ function InventoryBranchWorkspace({
         />
       )}
 
-      {selectedTab === 'transfers' && (
+      {scope && !editor && selectedTab === 'transfers' && (
         <InventoryTransfersPanel
           identityKey={scopedKey}
           scope={scope}
           canView={canTransfers}
 
-          canManageTransfers={canManageTransfers && activeWarehouse}
+          canManageTransfers={canCreateTransfer}
+          initialDirection={transferDirection}
+          onDirectionChange={setTransferDirection}
 
           revision={revision}
 
-          onCreateTransfer={() => {
-            if (scope && canManageTransfers && activeWarehouse) {
-              setEditor({
-                kind: 'createTransfer'
-              })
-            }
-          }}
+          onCreateTransfer={openTransfer}
 
           onTransferSelect={(transfer) => {
             if (
@@ -623,7 +684,7 @@ function InventoryBranchWorkspace({
         />
       )}
 
-      {selectedTab === 'integrity' && (
+      {scope && !editor && selectedTab === 'integrity' && (
         <InventoryIntegrityPanel
           identityKey={scopedKey}
           scope={scope}
@@ -641,46 +702,52 @@ function InventoryBranchWorkspace({
           className="rounded-2xl border border-line bg-surface p-4 focus:outline-none"
           aria-label={t('navigation')}
         >
-          <div className="mb-3 flex justify-end">
-            <button
-              type="button"
-              className={inventoryUiButton}
-              onClick={closeEditor}
-              aria-label={t('actions.close')}
-            >
-              <X size={16} aria-hidden="true" />
-
-              {t('actions.close')}
-            </button>
-          </div>
-
           {editor.kind === 'createCount' && (
             <InventoryCountCreateForm
               identityKey={scopedKey}
               scope={scope}
-              canManage={canManageCounts}
+              canManage={canCreateCount}
+              initialType={editor.initialType}
+              initialSearch={editor.initialSearch}
+              canCreateOpening={canCreateOpening}
+              canPostOpening={canPostOpening}
+              canBrowseOpening={can(P.BALANCES_VIEW)}
+              initialBlind={false}
+              initialSelectionMode={can(P.BALANCES_VIEW)}
+              allowLocationSelection={!!(selectedWarehouse?.requireLocationTracking || selectedWarehouse?.requireBinTracking)}
               onSaved={afterCountSaved}
               onCancel={closeEditor}
             />
           )}
 
           {editor.kind === 'editCount' && (
+            <>
             <InventoryCountWorkflowForm
               key={`${editor.count.id}:${editor.count.version}`}
               identityKey={scopedKey}
               count={editor.count}
-              canManage={canManageCounts}
+              canManage={canManageCounts && activeWarehouse}
               canApprove={canApprove}
               onSaved={afterCountSaved}
               onCancel={closeEditor}
             />
+            {canManageCounts && activeWarehouse && editor.count.type !== 'OPENING' && !editor.count.isBlindCount &&
+              editor.count.status === 'IN_PROGRESS' && (
+              <OwnerActions key={`owner:${editor.count.id}:${editor.count.version}`} count={editor.count}
+                disabled={false} onPosted={afterCountSaved} />
+            )}
+            </>
           )}
 
           {editor.kind === 'createTransfer' && (
             <InventoryTransferCreateForm
               identityKey={scopedKey}
               source={scope}
-              canManage={canManageTransfers}
+              canManage={canManageTransfers && activeWarehouse}
+              canLocal={canLocalTransfer}
+              sourceName={selectedWarehouse?.name ?? ''}
+              localBranches={localBranches}
+              legacyBranches={legacyBranches}
               onSaved={afterTransferSaved}
               onCancel={closeEditor}
             />
@@ -691,6 +758,9 @@ function InventoryBranchWorkspace({
               key={`${editor.transfer.id}:${editor.transfer.version}`}
               identityKey={scopedKey}
               transfer={editor.transfer}
+              canLocalReceive={activeWarehouse && editor.transfer.toWarehouseId === scope.warehouseId &&
+                editor.transfer.toBranchId === scope.branchId && localBranchAllowed(branch) &&
+                context.branches.some(item => item.id === editor.transfer.fromBranchId && localBranchAllowed(item))}
 
               canManageSource={permissionForBranch(
                 context,
