@@ -10,7 +10,8 @@ import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import { salesErrorKey, salesUiButton, salesUiControl, salesUiCard, formatSalesScaled } from '../hooks/useSalesOrderResources'
 import SalesCustomerPicker from './SalesCustomerPicker'
 import type { SalesCustomerAccess } from './SalesCustomerPicker'
-import SalesResourcePicker, { SalesLineEditor } from './SalesResourcePicker'
+import SalesResourcePicker, { SalesLineEditor, directStockRequest, validSalesStockResponse, ordinarySalesStock, salesStockEnough } from './SalesResourcePicker'
+import { STOCK_BALANCE_METHODS } from '../../../../../shared/contracts/stock-balances'
 import { parseSalesReceiptAmount } from './SalesSettlementPanel'
 interface Props { readonly identityKey:string; readonly scope:SalesBranchScope; readonly customerAccess:SalesCustomerAccess; readonly canSell:boolean; readonly canSetup:boolean; readonly onPosted:(result:DirectSaleResult)=>void }
 function blank():SalesOrderLineDraft {return {lineKey:crypto.randomUUID(),productId:'',productVariantId:'',unitId:'',currencyCode:'AFN',orderedQuantityScaled:'',quantityScale:0,baseQuantityScale:0,conversionNumerator:'1',conversionDenominator:'1'}}
@@ -36,7 +37,7 @@ function Form({identityKey,scope,customerAccess,canSell,canSetup,onPosted}:Props
   async function run(task:()=>Promise<void>):Promise<void>{
     if(pending.current)return
     pending.current=true;setBusy(true);setError(null);setCopyFailed(false)
-    try{await task()}catch(e:unknown){if(mounted.current)setError(salesErrorKey(e))}finally{pending.current=false;if(mounted.current)setBusy(false)}
+    try{await task()}catch(e:unknown){if(mounted.current)setError(e instanceof Error&&['STOCK_INSUFFICIENT','STOCK_UNVERIFIED'].includes(e.message)?e.message:salesErrorKey(e))}finally{pending.current=false;if(mounted.current)setBusy(false)}
   }
   async function calculate():Promise<void>{
     if(!edit||!ready)return
@@ -44,6 +45,24 @@ function Form({identityKey,scope,customerAccess,canSell,canSetup,onPosted}:Props
     await run(async()=>{
       const draft=order()
       if(!isCreateSalesOrderRequest(draft)||lines.some(l=>l.currencyCode!==lines[0].currencyCode||l.conversionNumerator!=='1'||l.conversionDenominator!=='1'))throw new Error('INVALID_FORM')
+      const demands=new Map<string,SalesOrderLineDraft>()
+      for(const line of draft.lines){
+        const key=JSON.stringify([line.productId,line.productVariantId,line.unitId])
+        const previous=demands.get(key)
+        const scale=Math.max(previous?.quantityScale??0,line.quantityScale)
+        const amount=BigInt(line.orderedQuantityScaled)*10n**BigInt(scale-line.quantityScale)+(previous?BigInt(previous.orderedQuantityScaled)*10n**BigInt(scale-previous.quantityScale):0n)
+        if(amount>9223372036854775807n)throw new Error('STOCK_INSUFFICIENT')
+        demands.set(key,{...line,quantityScale:scale,orderedQuantityScaled:amount.toString()})
+      }
+      for(const line of demands.values()){
+        const request=directStockRequest(scope,warehouse,line)
+        const response:unknown=await window.api.rpc.invoke(STOCK_BALANCE_METHODS.LIST,request)
+        if(!validSalesStockResponse(response,request,customerAccess.tenantId))throw new Error('INVALID_RESPONSE')
+        if(response.total===0)throw new Error('STOCK_INSUFFICIENT')
+        const stock=ordinarySalesStock(response,line.unitId)
+        if(!stock)throw new Error('STOCK_UNVERIFIED')
+        if(!salesStockEnough(stock,line))throw new Error('STOCK_INSUFFICIENT')
+      }
       let total=0n,minorUnits:number|null=null
       for(const line of draft.lines){
         const q={...scope,line},response:unknown=await window.api.rpc.invoke(SALES_ORDER_METHODS.QUOTE,q)
@@ -74,7 +93,7 @@ function Form({identityKey,scope,customerAccess,canSell,canSetup,onPosted}:Props
       <SalesCustomerPicker access={customerAccess} value={customer} disabled={!edit} onValidated={setValidated} onChange={id=>{setCustomer(id);setValidated('');invalidate()}}/>
       <SalesResourcePicker identityKey={identityKey} tenantId={customerAccess.tenantId} scope={scope} kind="WAREHOUSE" label={tr('گدام فروش','د پلور ګدام','Sales warehouse')} value={warehouse} disabled={!edit} onSelect={row=>{setWarehouse(row.id);invalidate()}}/>
     </div>
-    {lines.map((line,index)=><SalesLineEditor key={line.lineKey} identityKey={identityKey} tenantId={customerAccess.tenantId} scope={scope} line={line} index={index} disabled={!edit} canRemove={lines.length>1} onChange={updated=>{setLines(old=>old.map(l=>l.lineKey===updated.lineKey?updated:l));invalidate()}} onRemove={()=>{setLines(old=>old.filter(l=>l.lineKey!==line.lineKey));invalidate()}}/>)}
+    {lines.map((line,index)=><SalesLineEditor key={line.lineKey} identityKey={identityKey} tenantId={customerAccess.tenantId} scope={scope} warehouseId={warehouse} line={line} index={index} disabled={!edit} canRemove={lines.length>1} onChange={updated=>{setLines(old=>old.map(l=>l.lineKey===updated.lineKey?updated:l));invalidate()}} onRemove={()=>{setLines(old=>old.filter(l=>l.lineKey!==line.lineKey));invalidate()}}/>)}
     <button type="button" className={salesUiButton} disabled={!edit||lines.length>=50} onClick={()=>{setLines(old=>[...old,blank()]);invalidate()}}>{tr('افزودن قلم','توکی زیاتول','Add item')}</button>
     <button type="button" className={salesUiButton} disabled={!edit||!ready} onClick={()=>void calculate()}>{tr('محاسبه مجموع فروش','د پلور ټول مبلغ حسابول','Calculate total')}</button>
     {quote&&<div className="space-y-2"><p className="font-semibold"><bdi>{formatSalesScaled(quote.totalMinor,quote.minorUnits)} {quote.currencyCode}</bdi></p>
@@ -84,7 +103,7 @@ function Form({identityKey,scope,customerAccess,canSell,canSetup,onPosted}:Props
       {canSetup&&<label className="flex gap-2 text-sm"><input type="checkbox" disabled={!edit} checked={setup} onChange={e=>{setSetup(e.target.checked);setConfirmed(false)}}/>{tr('اجازه ایجاد حساب‌ها و قواعد استانداردِ لازم در همین تراکنش','په همدې تراکنش کې د اړینو معیاري حسابونو او قواعدو جوړولو اجازه','Allow required standard accounts and rules in this transaction')}</label>}
       <label className="flex gap-2 text-sm"><input type="checkbox" disabled={!edit||!valid} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{tr('تحویل واقعی اجناس، مبلغ دریافت‌شده و مانده قرض را تأیید می‌کنم.','د توکو حقیقي سپارل، ترلاسه شوې پیسې او پاتې پور تاییدوم.','I confirm actual goods handover, cash received and outstanding credit.')}</label>
     </div>}
-    {error&&<div role="alert" className="space-y-1 text-sm text-danger"><p>{t(error,{defaultValue:error})}</p><p dir="ltr" className="break-all">{diagnostic}</p><button type="button" className={salesUiButton} onClick={()=>void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}>{tr('کپی خطا','تېروتنه کاپي کړئ','Copy error')}</button>{copyFailed&&<p>{tr('کپی ناموفق بود؛ کد را دستی کپی کنید.','کاپي ناکامه شوه.','Copy failed; copy manually.')}</p>}</div>}
+    {error&&<div role="alert" className="space-y-1 text-sm text-danger"><p>{error==='STOCK_INSUFFICIENT'?tr('موجودی قابل فروش در گدام انتخاب‌شده کافی نیست؛ ابتدا موجودی را از مسیر خرید معتبر افزایش دهید.','په ټاکلي ګدام کې د خرڅلاو وړ زېرمه کافي نه ده؛ لومړی معتبر پېرود ثبت کړئ.','Insufficient available stock in the selected warehouse. Record a valid purchase first.'):error==='STOCK_UNVERIFIED'?tr('موجودی این قلم یا واحد قابل تأیید نیست. گردش موجودی گدام را بررسی کنید.','د دې توکي یا واحد زېرمه نه شي تاییدېدای؛ د ګدام گردش وګورئ.','Stock for this item or unit cannot be verified. Review warehouse movements.'):t(error,{defaultValue:error})}</p><p dir="ltr" className="break-all">{diagnostic}</p><button type="button" className={salesUiButton} onClick={()=>void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}>{tr('کپی خطا','تېروتنه کاپي کړئ','Copy error')}</button>{copyFailed&&<p>{tr('کپی ناموفق بود؛ کد را دستی کپی کنید.','کاپي ناکامه شوه.','Copy failed; copy manually.')}</p>}</div>}
     {retry&&<p role="status" className="text-sm">{tr('نتیجه ثبت هنوز تأیید نشده است. فقط همان درخواست را تکرار کنید؛ فروش جدید ایجاد نکنید.','پایله لا نه ده تایید شوې؛ هماغه غوښتنه بیا واستوئ.','Posting result is not confirmed. Retry the identical request only; do not create another sale.')}</p>}
     {result?<div role="status" className="space-y-2"><p>{tr('فروش ثبت شد','پلور ثبت شو','Sale posted')} · <bdi>{result.invoiceCode} / {result.journalCode} {result.receiptCode??''}</bdi></p><button type="button" className={salesUiButton} onClick={()=>onPosted(result)}>{tr('نمایش فاکتور','بل وګورئ','View invoice')}</button></div>:<button type="button" className={salesUiButton} disabled={!canSell||busy||(!retry&&(!confirmed||!valid||!ready))} onClick={()=>void submit()}>{busy?tr('در حال پردازش','د پروسس په حال کې','Processing'):retry?tr('تکرار همان درخواست','هماغه غوښتنه بیا','Retry same request'):tr('ثبت نهایی فروش','پلور ثبتول','Post sale')}</button>}
   </section>

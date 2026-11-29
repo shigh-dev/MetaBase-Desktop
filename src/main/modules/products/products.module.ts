@@ -7,7 +7,9 @@ import {
   isProductIdRequest,
   isCreateProductRequest,
   isUpdateProductRequest,
-  isChangeProductStatusRequest
+  isChangeProductStatusRequest,
+  isDeleteProductRequest,
+  isProductStockRequest
 } from '../../../shared/contracts/products'
 
 import {
@@ -59,6 +61,10 @@ export default defineBackendModule({
   id: 'products',
 
   operations: [
+    defineRpcOperation({ method: PRODUCT_METHODS.DELETE, access: 'session', policy: PRODUCT_PERMISSIONS.MANAGE,
+      validate: isDeleteProductRequest, handle: (context, payload) => productsService.deleteUnused(context, payload) }),
+    defineRpcOperation({ method: PRODUCT_METHODS.STOCK, access: 'session', policy: PRODUCT_PERMISSIONS.VIEW,
+      validate: isProductStockRequest, handle: (context, payload) => productsService.stock(context, payload) }),
     defineRpcOperation({
       method: PRODUCT_METHODS.LIST,
       access: 'session',

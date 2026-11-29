@@ -37,8 +37,9 @@ const labels = {
 } as const
 
 interface Props { readonly identityKey: string; readonly scope: PurchasingBranchScope;
+  readonly initialProduct?: {readonly id:string; readonly code:string; readonly name:string};
   readonly onSaved: (result: DirectPurchaseResult) => void; readonly onCancel: () => void }
-export default function DirectPurchaseForm({ identityKey, scope, onSaved, onCancel }: Props): React.JSX.Element {
+export default function DirectPurchaseForm({ identityKey, scope, initialProduct, onSaved, onCancel }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('purchasing')
   const text = labels[i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa']
   const [supplier, setSupplier] = useState('')
@@ -62,6 +63,17 @@ export default function DirectPurchaseForm({ identityKey, scope, onSaved, onCanc
   const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', baseOnly: true })
   const currency = !currencies.loading && !currencies.error ? currencies.items[0] : undefined
   const [lines, setLines] = useState<readonly PurchaseOrderLineDraft[]>(() => [newPurchaseOrderLine()])
+  const initialOptions = usePurchaseResources(identityKey, initialProduct ? {...scope,kind:'PRODUCT',page:1,pageSize:25,search:initialProduct.code} : null)
+  useEffect(()=>{
+    if(!initialProduct||initialOptions.loading||initialOptions.error)return
+    const matching=initialOptions.items.filter(row=>row.productId===initialProduct.id)
+    if(matching.length!==1)return
+    const row=matching[0]
+    setLines(old=>old.length===1&&!old[0].productId?[{...old[0],productId:initialProduct.id,productVariantId:row.productVariantId}]:old)
+  },[initialProduct,initialOptions.loading,initialOptions.error,initialOptions.items])
+  const selectedProductValid = !initialProduct || lines.every(line=>line.productId===initialProduct.id)
+  const replenishmentText = i18n.language.startsWith('en')?'Choose only the selected product; select its variant if needed.':i18n.language.startsWith('ps')?'یوازې ټاکل شوی محصول وټاکئ؛ که اړتیا وي ډول یې وټاکئ.':'فقط محصول انتخاب‌شده را ثبت کنید؛ در صورت نیاز نوع آن را انتخاب کنید.'
+
   const [confirmed, setConfirmed] = useState(false)
   const [attempt, setAttempt] = useState<DirectPurchaseRequest | null>(null)
   const [invalid, setInvalid] = useState(false)
@@ -92,7 +104,7 @@ export default function DirectPurchaseForm({ identityKey, scope, onSaved, onCanc
   async function save(e: FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault()
     if (busy.current) return
-    if (!pending.current && (basisPoints === null || !validPayment)) { setInvalid(true); return }
+    if (!pending.current && (basisPoints === null || !validPayment || !selectedProductValid)) { setInvalid(true); return }
     const request = pending.current ?? { order: { ...scope, supplierPartyId: supplier, receivingWarehouseId: warehouse,
       description: notes.trim() || null, lines, idempotencyKey: token }, confirmed: true as const, ...(basisPoints ? { discountBasisPoints: basisPoints } : {}), ...(payment ? { payment } : {}) }
     if ((!pending.current && !confirmed) || !isDirectPurchaseRequest(request)) { setInvalid(true); return }
@@ -108,7 +120,10 @@ export default function DirectPurchaseForm({ identityKey, scope, onSaved, onCanc
     finally { busy.current = false }
   }
   return <form onSubmit={e => void save(e)} className={`${purchasingUiCard} space-y-4`}>
-    <h2 className="text-lg font-bold">{text.title}</h2>
+    <h2 className="text-lg font-bold">{text.title}{initialProduct ? ` · ${initialProduct.name}`:''}</h2>
+    {initialProduct&&<p className="text-xs text-content-secondary"><bdi>{initialProduct.code}</bdi> · {replenishmentText}</p>}
+    {initialProduct&&initialOptions.error&&<p role="alert" className="text-xs text-danger">{t(initialOptions.error)} · <bdi>{initialProduct.code}</bdi></p>}
+    {initialProduct&&!selectedProductValid&&lines.some(line=>line.productId&&line.productId!==initialProduct.id)&&<p role="alert" className="text-sm text-danger">{replenishmentText}</p>}
     <p className="text-sm text-content-secondary">{text.hint}</p><p className="text-sm text-content-secondary">{paymentText.hint}</p>
     <fieldset disabled={locked} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -118,7 +133,7 @@ export default function DirectPurchaseForm({ identityKey, scope, onSaved, onCanc
           value={warehouse} disabled={locked} onSelect={row => { setWarehouse(row?.id ?? ''); changed() }}/>
       </div>
       <PurchaseOrderLineEditor identityKey={identityKey} scope={scope} lines={lines} disabled={locked}
-        maxLines={MAX_DIRECT_PURCHASE_LINES} baseCurrencyOnly onChange={value => { setLines(value); changed() }}/>
+        maxLines={initialProduct ? 1 : MAX_DIRECT_PURCHASE_LINES} baseCurrencyOnly onChange={value => { setLines(value); changed() }}/>
       <label className="block text-sm">{discountLabel}<input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={12}
         value={discount} aria-invalid={basisPoints === null} onChange={e => { setDiscount(e.target.value); changed() }}/></label>
       <label className="block text-sm">{paymentText.mode}
@@ -148,7 +163,7 @@ export default function DirectPurchaseForm({ identityKey, scope, onSaved, onCanc
       <button type="button" className={purchasingUiButton} disabled={mutation.saving} onClick={onCancel}>
         {attempt ? text.close : t('actions.cancel')}</button>
       <button type="submit" className={`${purchasingUiButton} bg-brand text-white`}
-        disabled={mutation.saving || (!attempt && (!confirmed || !supplier || !warehouse || basisPoints === null || !validPayment))}>
+        disabled={mutation.saving || (!attempt && (!confirmed || !supplier || !warehouse || basisPoints === null || !validPayment || !selectedProductValid))}>
         {attempt ? text.retry : text.save}</button>
     </div>
   </form>

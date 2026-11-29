@@ -10,6 +10,8 @@ export const PRODUCT_METHODS = {
   NEXT_CODE: 'products.next-code',
   UPDATE: 'products.update',
   CHANGE_STATUS: 'products.status',
+  DELETE: 'products.delete',
+  STOCK: 'products.stock',
 
   VARIANTS_LIST: 'products.variants.list',
   VARIANTS_CREATE: 'products.variants.create',
@@ -619,4 +621,39 @@ export function isChangeProductStatusRequest(
     isProductVersion(value.version) &&
     isProductStatus(value.status)
   )
+}
+
+export interface DeleteProductRequest { readonly productId: string; readonly version: number; readonly confirmed: true }
+export function isDeleteProductRequest(value: unknown): value is DeleteProductRequest {
+  return isProductObject(value) && hasProductKeys(value, ['productId','version','confirmed']) &&
+    isProductId(value.productId) && isProductVersion(value.version) && value.confirmed === true
+}
+export interface ProductStockRequest { readonly legalEntityId: string; readonly branchId: string; readonly productIds: readonly string[] }
+export interface ProductStockRow { readonly productId: string; readonly summary: import('./inventory-overview').InventoryQuantitySummary }
+export interface ProductStockResult { readonly tenantId: string; readonly legalEntityId: string; readonly branchId: string; readonly items: readonly ProductStockRow[] }
+export function isProductStockRequest(value: unknown): value is ProductStockRequest {
+  return isProductObject(value) && hasProductKeys(value, ['legalEntityId','branchId','productIds']) &&
+    isProductId(value.legalEntityId) && isProductId(value.branchId) && Array.isArray(value.productIds) &&
+    value.productIds.length > 0 && value.productIds.length <= 100 && value.productIds.every(isProductId) &&
+    new Set(value.productIds).size === value.productIds.length
+}
+export function isMatchingProductStock(value: unknown, request: ProductStockRequest, tenantId: string): value is ProductStockResult {
+  if (!isProductObject(value) || value.tenantId !== tenantId || value.legalEntityId !== request.legalEntityId ||
+    value.branchId !== request.branchId || !Array.isArray(value.items) || value.items.length !== request.productIds.length) return false
+  const ids = new Set<string>()
+  for (const row of value.items) {
+    if (!isProductObject(row) || !isProductId(row.productId) || !request.productIds.includes(row.productId) || ids.has(row.productId) || !isProductObject(row.summary)) return false
+    ids.add(row.productId)
+    const a = row.summary
+    if (a.state === 'CURRENT') {
+      if (a.reason !== null || typeof a.scale !== 'number' || !Number.isInteger(a.scale) || a.scale < 0 || a.scale > 18) return false
+      const values = [a.onHand, a.reserved, a.available, a.quarantined, a.damaged]
+      if (!values.every((v): v is string => typeof v === 'string' && /^(0|[1-9]\d{0,18})$/.test(v))) return false
+      const [onHand,reserved,available,quarantined,damaged] = values.map(v => BigInt(v))
+      if (onHand > 9223372036854775807n || onHand !== reserved + available + quarantined + damaged) return false
+    } else if ((a.state !== 'UNREGISTERED' && a.state !== 'REVIEW') ||
+      a.scale !== null || a.onHand !== null || a.reserved !== null || a.available !== null || a.quarantined !== null || a.damaged !== null ||
+      (a.state === 'UNREGISTERED' ? a.reason !== null : !['MISSING_PROJECTION','LIMIT','UNIT_MISMATCH','STALE','INCONSISTENT'].some(v=>v===a.reason))) return false
+  }
+  return true
 }

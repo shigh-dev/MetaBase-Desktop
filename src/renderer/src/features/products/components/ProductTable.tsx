@@ -18,9 +18,13 @@ import type {
 } from '../../../../../shared/contracts/products'
 
 import { productUnitLabel } from '../product-presentation'
+import type { ProductStockRow } from '../../../../../shared/contracts/products'
+import { inventoryFormatScaled } from '../../inventory/hooks/useInventoryResources'
 
 export interface ProductTableProps {
   title?: string
+  stock?: readonly ProductStockRow[]
+  stockLoading?: boolean
   items: readonly ProductRecord[]
   loading: boolean
   error: string | null
@@ -40,7 +44,7 @@ export interface ProductTableProps {
 const actionClass =
   'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
-const cellClass = 'px-4 py-3.5 align-middle'
+const cellClass = 'px-3 py-2 align-middle'
 
 const statusStyles: Record<ProductStatus, string> = {
   ACTIVE:
@@ -61,6 +65,8 @@ const statusStyles: Record<ProductStatus, string> = {
 
 export default function ProductTable({
   title,
+  stock,
+  stockLoading = false,
   items,
   loading,
   error,
@@ -99,6 +105,7 @@ export default function ProductTable({
   const headings = [
     'table.product',
     'fields.baseUnit',
+    'stock.available',
     'table.category',
     'table.status',
     'table.actions'
@@ -188,7 +195,7 @@ export default function ProductTable({
                     scope="col"
                     className="whitespace-nowrap px-4 py-3 text-start text-xs font-semibold text-content-secondary"
                   >
-                    {t(key)}
+                    {key === 'stock.available' ? (i18n.language.startsWith('en') ? 'Free stock (branch)' : i18n.language.startsWith('ps') ? 'ازاده زېرمه (څانګه)' : 'موجودی آزاد (شعبه)') : t(key)}
                   </th>
                 ))}
               </tr>
@@ -196,6 +203,7 @@ export default function ProductTable({
 
             <tbody className="divide-y divide-line">
               {items.map((product) => {
+                const summary = stock?.find(row=>row.productId===product.id)?.summary
                 const selected =
                   selectedProductId === product.id
 
@@ -208,10 +216,13 @@ export default function ProductTable({
                   <tr
                     key={product.id}
                     aria-selected={onSelect ? selected : undefined}
+                    onClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest('button,a,input,select,textarea')) onOpen(product) }}
+                    tabIndex={0}
+                    onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen(product) } }}
                     className={
                       selected
-                        ? 'bg-brand-soft'
-                        : 'hover:bg-surface-secondary/60'
+                        ? 'cursor-pointer bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand'
+                        : 'cursor-pointer hover:bg-surface-secondary/60 focus-visible:outline-2 focus-visible:outline-brand'
                     }
                   >
                     <td className={`${cellClass} min-w-48`}>
@@ -235,6 +246,9 @@ export default function ProductTable({
                       )}
                     </td>
 
+                    <td className={`${cellClass} whitespace-nowrap tabular-nums`}>
+                      {!product.trackInventory ? '—' : stockLoading ? '…' : summary?.state === 'CURRENT' ? <bdi className={summary.available === '0' ? 'text-danger' : 'font-medium'}>{inventoryFormatScaled(summary.available,summary.scale)}</bdi> : summary?.state === 'UNREGISTERED' ? <bdi className="text-danger">0</bdi> : <span title={summary?.reason ?? ''}>—</span>}
+                    </td>
                     <td className={`${cellClass} min-w-28 text-xs text-content-secondary`}>
                       <div className="break-words text-content">
                         {product.category?.name ?? '—'}

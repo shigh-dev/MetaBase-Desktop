@@ -13,7 +13,7 @@ import { authorizePaymentMethodManage } from '../payments/payments.access'
 import { createSalesDraft } from './sales.orders.workflow'
 import { confirmLocalSalesOrder } from './sales.orders.lifecycle.workflow'
 import { localSalesOwnerBlocker } from './sales.orders.lifecycle.approval'
-import { verifySalesScope, verifySalesCustomer } from './sales.orders.eligibility'
+import { verifySalesScope, verifySalesCustomer, verifySalesWarehouse } from './sales.orders.eligibility'
 import { createSalesDeliveryDraft } from './sales.deliveries.draft.workflow'
 import { postSalesDeliveryStock } from './sales.deliveries.posting.workflow'
 import { createSalesInvoiceDraft } from './sales.invoices.draft.workflow'
@@ -24,6 +24,9 @@ import { authorize as authorizeReceipt, requireScope as requireReceiptScope, loa
 import { prepareSalesReceiptSetup } from './sales.settlement.setup'
 import { isDirectSaleRequest, isMatchingDirectSaleResult } from '../../../shared/contracts/sales/sales-direct'
 import type { DirectSaleRequest, DirectSaleResult } from '../../../shared/contracts/sales/sales-direct'
+
+import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
+import { balanceIdentityWhere, rescaleStockQuantity, assertInventoryInt64 } from '../inventory/inventory.balances.projection'
 
 type Tx=Prisma.TransactionClient
 const fail=():never=>{throw new RpcFault('CONFLICT')}
@@ -92,6 +95,24 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
       if(!payment||payment.amountMinor.toString()!==r.receivedMinor||payment.paymentCode!==r.receiptCode||payment.journalEntries[0]?.entryCode!==r.receiptJournalCode)return fail()
     }
     return r
+  }
+  markStage('stock-preflight')
+  await verifySalesWarehouse(tx,actor,legalEntityId,branchId,q.order.fulfillmentWarehouseId)
+  const groups=new Map<string,typeof q.order.lines[number][]>()
+  for(const line of q.order.lines){
+    const identity={...dbScope,warehouseId:q.order.fulfillmentWarehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,serialNumberId:null}
+    const key=deriveStockBalanceKey(identity)
+    const rows=groups.get(key)??[]
+    rows.push(line);groups.set(key,rows)
+  }
+  for(const [balanceKey,lines] of groups){
+    const line=lines[0]
+    const identity={...dbScope,warehouseId:q.order.fulfillmentWarehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null}
+    const balance=await tx.stockBalance.findFirst({where:{...balanceIdentityWhere(identity),balanceKey},select:{status:true,availableQuantityScaled:true,quantityScale:true}})
+    if(!balance||balance.status!=='CURRENT')return fail()
+    let required=0n
+    for(const item of lines)required=assertInventoryInt64(required+rescaleStockQuantity(BigInt(item.orderedQuantityScaled),item.quantityScale,balance.quantityScale))
+    if(required<=0n||balance.availableQuantityScaled<required)return fail()
   }
   markStage('order-create')
   const order=await createSalesDraft(tx,actor,{...q.order,idempotencyKey:keys.order},true)

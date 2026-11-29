@@ -38,6 +38,12 @@ import {
   createDefaultProductUnit
 } from './products.presets.service'
 
+import { isDeleteProductRequest, isProductStockRequest } from '../../../shared/contracts/products'
+import type { DeleteProductRequest, ProductStockRequest, ProductStockResult } from '../../../shared/contracts/products'
+import { summarizeInventoryProduct, OVERVIEW_MAX_BALANCES } from '../../../shared/contracts/inventory-overview'
+import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
+import { authorizeWarehouseOperation, WAREHOUSE_PERMISSIONS } from '../warehouses/warehouses.permission-definitions'
+
 type Transaction = Prisma.TransactionClient
 
 const productInclude = {
@@ -455,6 +461,61 @@ function productData(values: ProductValues) {
 }
 
 export class ProductsService {
+  async stock(context: RpcContext, request: ProductStockRequest): Promise<ProductStockResult> {
+    if (!isProductStockRequest(request)) productError('PRODUCT_INVALID_REQUEST')
+    const actor = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.VIEW)
+    const [inventory, warehouse] = await Promise.all([
+      authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.BALANCES_VIEW, request.legalEntityId, request.branchId),
+      authorizeWarehouseOperation(context, WAREHOUSE_PERMISSIONS.VIEW, request.legalEntityId, request.branchId)
+    ])
+    if ([inventory, warehouse].some(a=>a.tenantId!==actor.tenantId || a.userId!==actor.userId || a.deviceId!==actor.deviceId)) throw new RpcFault('ACCESS_DENIED')
+    const scope = { tenantId: actor.tenantId, legalEntityId: request.legalEntityId, branchId: request.branchId }
+    const db = await connectDatabase()
+    return db.$transaction(async tx => {
+      const products = await tx.product.findMany({ where: { tenantId: actor.tenantId, id: { in: [...request.productIds] } }, select: {
+        id: true, baseUnitId: true,
+        _count: { select: { stockBalances: { where: scope }, stockMovements: { where: scope } } },
+        stockBalances: { where: scope, orderBy: { id: 'asc' }, take: OVERVIEW_MAX_BALANCES, select: {
+          unitId: true, status: true, quantityScale: true, onHandQuantityScaled: true, reservedQuantityScaled: true,
+          availableQuantityScaled: true, quarantinedQuantityScaled: true, damagedQuantityScaled: true, sourceMovementCount: true
+        } }
+      } })
+      if (products.length !== request.productIds.length) productError('PRODUCT_NOT_FOUND')
+      return { ...scope, items: products.map(p=>({productId:p.id,summary:summarizeInventoryProduct(p.baseUnitId,p._count.stockBalances,p._count.stockMovements,p.stockBalances)})) }
+    })
+  }
+
+  async deleteUnused(context: RpcContext, request: DeleteProductRequest): Promise<{ deleted: true; productId: string }> {
+    if (!isDeleteProductRequest(request)) productError('PRODUCT_INVALID_REQUEST')
+    const actor = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.MANAGE)
+    const db = await connectDatabase()
+    const scope = { tenantId: actor.tenantId, productId: request.productId }
+    try {
+      return await db.$transaction(async tx => {
+        const row = await tx.product.findFirst({ where: { tenantId: actor.tenantId, id: request.productId }, select: {
+          id: true, version: true, isSystemProtected: true,
+          _count: { select: { mediaAssets: true, priceListItems: true, branchPrices: true, priceChanges: true,
+            discountRules: true, taxRules: true, stockMovements: true, stockBalances: true, stockReservations: true,
+            stockCountLines: true, stockLots: true, serialNumbers: true, stockAllocations: true, stockTransferLines: true,
+            purchaseOrderLines: true, goodsReceiptLines: true, purchaseInvoiceLines: true, purchaseReturnLines: true,
+            salesOrderLines: true, deliveryNoteLines: true, salesInvoiceLines: true, salesReturnLines: true } }
+        } })
+        if (!row) productError('PRODUCT_NOT_FOUND')
+        if (row.isSystemProtected) productError('PRODUCT_READ_ONLY')
+        if (row.version !== request.version) productError('PRODUCT_VERSION_CONFLICT')
+        if (Object.values(row._count).some(count=>count>0)) productError('PRODUCT_DEPENDENCIES_EXIST')
+        await tx.productBarcode.deleteMany({where:scope})
+        await tx.productAttributeValue.deleteMany({where:scope})
+        await tx.unitConversion.deleteMany({where:scope})
+        await tx.productUnit.deleteMany({where:scope})
+        await tx.productVariant.deleteMany({where:scope})
+        const deleted = await tx.product.deleteMany({where:{tenantId:actor.tenantId,id:request.productId,version:request.version,isSystemProtected:false}})
+        if (deleted.count!==1) productError('PRODUCT_VERSION_CONFLICT')
+        return {deleted:true as const,productId:row.id}
+      }, {isolationLevel: Prisma.TransactionIsolationLevel.Serializable,maxWait:5000,timeout:15000})
+    } catch (error: unknown) { return handleProductWriteError(error) }
+  }
+
   async nextCode(
     context: RpcContext
   ): Promise<string> {

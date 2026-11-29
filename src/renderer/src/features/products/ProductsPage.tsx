@@ -15,7 +15,7 @@ import type { CatalogCategory, CatalogBrand } from '../../../../shared/contracts
 
 import type { ProductKind, ProductStatus } from '../../../../shared/contracts/products'
 
-import { PRODUCT_KINDS, PRODUCT_STATUSES } from '../../../../shared/contracts/products'
+import { PRODUCT_KINDS, PRODUCT_STATUSES, PRODUCT_METHODS, isMatchingProductStock } from '../../../../shared/contracts/products'
 
 import { hasNavigationPermission } from '../../app/navigation/registry'
 
@@ -23,9 +23,10 @@ import { useSettings } from '../settings/SettingsProvider'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
 import { catalogApi } from '../catalog/hooks/useCatalog'
 
-import { DEFAULT_PRODUCT_PAGE_SIZE, useProductsList } from './hooks/useProducts'
+import { DEFAULT_PRODUCT_PAGE_SIZE, useProductsList, invokeProductRpc, productErrorKey } from './hooks/useProducts'
 
 import ProductTable from './components/ProductTable'
+import type { ProductStockResult, ProductStockRequest } from '../../../../shared/contracts/products'
 import { PRODUCT_UI_PERMISSIONS } from './navigation'
 import { ensureProductsTranslations } from './routes'
 
@@ -96,6 +97,25 @@ function ProductsContent({
   })
 
   const { setQuery, refresh } = list
+  const branch = workspace.branches.find(b=>b.id===workspace.activeBranchId)
+  const canReadStock = !!branch && ['inventory.balances.view','warehouses.view'].every(code=>workspace.permissions.some(p=>p.code===code && (p.scope==='TENANT' || p.legalEntityId===branch.legalEntityId && (p.scope==='LEGAL_ENTITY' || p.scope==='BRANCH' && p.branchId===branch.id))))
+  const productIds = list.items.map(row=>row.id).join(',')
+  const stockKey = branch && canReadStock && productIds && !list.loading && !list.error ? JSON.stringify({legalEntityId:branch.legalEntityId,branchId:branch.id,productIds:productIds.split(',')}) : null
+  const [stockState,setStockState] = useState<{key:string;data:ProductStockResult|null;error:string|null}>({key:'',data:null,error:null})
+  const [stockRevision,setStockRevision] = useState(0)
+  const currentStockKey = `${identityKey}:${stockRevision}:${stockKey}`
+  useEffect(()=>{
+    if (!stockKey) return
+    let active=true
+    const request=JSON.parse(stockKey) as ProductStockRequest
+    void invokeProductRpc<unknown>(PRODUCT_METHODS.STOCK,request).then(result=>{
+      if(!isMatchingProductStock(result,request,auth.identity.tenantId))throw new Error('INVALID_RESPONSE')
+      if(active)setStockState({key:currentStockKey,data:result,error:null})
+    }).catch((error:unknown)=>{if(active)setStockState({key:currentStockKey,data:null,error:productErrorKey(error)})})
+    return ()=>{active=false}
+  },[stockKey,currentStockKey,auth.identity.tenantId])
+  const stockCurrent=stockState.key===currentStockKey && stockKey!==null
+
 
   const [search, setSearch] = useState('')
 
@@ -215,6 +235,7 @@ function ProductsContent({
 
   function reload(): void {
     refresh()
+    setStockRevision(value=>value+1)
     setRevision((value) => value + 1)
   }
 
@@ -232,7 +253,7 @@ function ProductsContent({
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-content">{t('title')}</h1>
 
-          <p className="mt-1 text-sm text-content-secondary">{t('subtitle')}</p>
+          {branch && <p className="text-xs text-content-secondary">{branch.name}</p>}
         </div>
 
         {canManage && (
@@ -418,7 +439,10 @@ function ProductsContent({
         )}
       </section>
 
+      {stockCurrent && stockState.error && <p role="alert" className="text-xs text-danger">{t(stockState.error)} · <bdi>products.stock</bdi> <button type="button" className="underline" onClick={()=>setStockRevision(v=>v+1)}>{t('actions.retry')}</button></p>}
       <ProductTable
+        stock={stockCurrent ? stockState.data?.items : undefined}
+        stockLoading={!!stockKey&&!stockCurrent}
         items={list.items}
         total={list.total}
         page={list.query.page}
@@ -426,7 +450,7 @@ function ProductsContent({
         loading={list.loading}
         error={list.error}
         canEdit={canManage}
-        onRetry={refresh}
+        onRetry={reload}
         onPageChange={(page) =>
           setQuery((current) => ({
             ...current,

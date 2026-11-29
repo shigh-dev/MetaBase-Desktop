@@ -9,6 +9,36 @@ import type { SalesResourceRequest, SalesResourceResult, SalesResourceOption, Sa
   SalesUnitsRequest, SalesUnitsResult, SalesUnitOption, SalesLineQuoteRequest, SalesLineQuoteResult } from '../../../../../shared/contracts/sales/sales-order-options'
 import { formatSalesScaled, salesErrorKey, salesUiButton, salesUiControl } from '../hooks/useSalesOrderResources'
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
+import { STOCK_BALANCE_METHODS } from '../../../../../shared/contracts/stock-balances'
+import type { StockBalanceListRequest, StockBalanceListResult } from '../../../../../shared/contracts/stock-balances'
+import { isInventoryRecord, isInventoryUuid, isInventoryUnsignedInt64, isInventoryScale } from '../../../../../shared/contracts/inventory-validation'
+
+export function validSalesStockResponse(value:unknown,request:StockBalanceListRequest,tenantId:string):value is StockBalanceListResult {
+  return isInventoryRecord(value)&&value.page===request.page&&value.pageSize===request.pageSize&&
+    typeof value.total==='number'&&Number.isSafeInteger(value.total)&&value.total>=0&&
+    Array.isArray(value.items)&&value.items.length===Math.min(request.pageSize,Math.max(0,value.total-(request.page-1)*request.pageSize))&&
+    value.items.every(row=>isInventoryRecord(row)&&isInventoryUuid(row.id)&&row.tenantId===tenantId&&row.legalEntityId===request.legalEntityId&&
+      row.branchId===request.branchId&&row.warehouseId===request.warehouseId&&row.productId===request.productId&&row.productVariantId===request.productVariantId&&
+      isInventoryUuid(row.unitId)&&isInventoryScale(row.quantityScale)&&isInventoryUnsignedInt64(row.availableQuantityScaled)&&
+      ['CURRENT','STALE','REBUILDING','FAILED'].some(x=>x===row.status)&&
+      [row.storageLocationId,row.storageBinId,row.lotId].every(x=>x===null||isInventoryUuid(x)))&&
+    new Set(value.items.map(row=>row.id)).size===value.items.length
+}
+export function directStockRequest(scope:SalesBranchScope,warehouseId:string,line:SalesOrderLineDraft):StockBalanceListRequest {
+  return {...scope,warehouseId,productId:line.productId,productVariantId:line.productVariantId,page:1,pageSize:100}
+}
+export function ordinarySalesStock(result:StockBalanceListResult,unitId:string):{available:string;scale:number}|null {
+  if(result.total!==result.items.length)return null
+  const rows=result.items.filter(r=>r.unitId===unitId&&r.storageLocationId===null&&r.storageBinId===null&&r.lotId===null)
+  if(rows.length!==1||rows[0].status!=='CURRENT')return null
+  return {available:rows[0].availableQuantityScaled,scale:rows[0].quantityScale}
+}
+export function salesStockEnough(stock:{available:string;scale:number},line:SalesOrderLineDraft):boolean {
+  if(!isInventoryUnsignedInt64(stock.available)||!isInventoryUnsignedInt64(line.orderedQuantityScaled)||!isInventoryScale(stock.scale)||!isInventoryScale(line.quantityScale)||
+    line.conversionNumerator!=='1'||line.conversionDenominator!=='1')return false
+  return BigInt(stock.available)*10n**BigInt(line.quantityScale)>=BigInt(line.orderedQuantityScaled)*10n**BigInt(stock.scale)
+}
+
 
 const labels = {
   fa: { choose:'انتخاب',search:'جستجوی نام یا کد', previous:'قبلی',next:'بعدی',loading:'در حال دریافت...',empty:'موردی یافت نشد.',unavailable:'انتخاب قبلی در دسترس نیست.',retry:'تلاش مجدد',product:'جنس',unit:'واحد فروش',currency:'ارز',quantity:'مقدار',invalid:'مقدار با واحد یا محدودیت فروش سازگار نیست.',noUnits:'واحد معتبر فروش برای این جنس یافت نشد.',changed:'واحد قبلی تغییر کرده است؛ دوباره انتخاب کنید.',copy:'کپی خطا',remove:'حذف قلم',price:'قیمت واحد',subtotal:'مبلغ قبل از مالیات',estimate:'پیش‌نمایش قیمت؛ هنگام ذخیره دوباره محاسبه می‌شود.',copyFailed:'کپی ممکن نشد؛ کد را دستی کپی کنید.' },
@@ -92,15 +122,22 @@ export default function SalesResourcePicker({identityKey,tenantId,scope,kind,lab
 }
 interface LineProps {
   readonly identityKey:string; readonly tenantId:string; readonly scope:SalesBranchScope;
-  readonly line:SalesOrderLineDraft; readonly disabled:boolean; readonly index:number; readonly canRemove:boolean;
+  readonly warehouseId?:string; readonly line:SalesOrderLineDraft; readonly disabled:boolean; readonly index:number; readonly canRemove:boolean;
   readonly onChange:(line:SalesOrderLineDraft)=>void; readonly onRemove:()=>void
 }
-export function SalesLineEditor({identityKey,tenantId,scope,line,disabled,index,canRemove,onChange,onRemove}:LineProps):React.JSX.Element {
+export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,disabled,index,canRemove,onChange,onRemove}:LineProps):React.JSX.Element {
   const text=useLabels()
   const [quantity,setQuantity]=useState(()=>line.orderedQuantityScaled?formatSalesScaled(line.orderedQuantityScaled,line.quantityScale):'1')
   const units=useLookup<SalesUnitsResult,SalesUnitsRequest>(identityKey,tenantId,SALES_ORDER_METHODS.UNITS,
     line.productId&&line.productVariantId?{...scope,productId:line.productId,productVariantId:line.productVariantId}:null,isMatchingSalesUnits)
   const selected=units.data?.items.find(row=>row.id===line.unitId)
+  const {i18n}=useTranslation('sales')
+  const stockText=(fa:string,ps:string,en:string)=>i18n.language.startsWith('ps')?ps:i18n.language.startsWith('en')?en:fa
+  const stockLookup=useLookup<StockBalanceListResult,StockBalanceListRequest>(identityKey,tenantId,STOCK_BALANCE_METHODS.LIST,
+    warehouseId&&line.productId&&line.productVariantId?directStockRequest(scope,warehouseId,line):null,validSalesStockResponse)
+  const stock=stockLookup.data&&line.unitId?ordinarySalesStock(stockLookup.data,line.unitId):null
+  const insufficient=!!stock&&!!line.orderedQuantityScaled&&line.conversionNumerator==='1'&&line.conversionDenominator==='1'&&!salesStockEnough(stock,line)
+
   const unitMatches=!!selected&&selected.quantityScale===line.quantityScale&&selected.baseQuantityScale===line.baseQuantityScale&&selected.numerator===line.conversionNumerator&&selected.denominator===line.conversionDenominator
   const candidate:SalesLineQuoteRequest|null = selected&&unitMatches&&validSalesUnitQuantity(line.orderedQuantityScaled,selected)?{...scope,line}:null
   const candidateText = candidate?JSON.stringify(candidate):null
@@ -131,6 +168,11 @@ export function SalesLineEditor({identityKey,tenantId,scope,line,disabled,index,
       onChange={e=>{const raw=e.target.value;setQuantity(raw);const scaled=selected?parseSalesQuantity(raw,selected.quantityScale):null;onChange({...line,orderedQuantityScaled:selected&&scaled&&validSalesUnitQuantity(scaled,selected)?scaled:''})}}/></label>
     <SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="CURRENCY" label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row=>{if(isSalesCurrency(row.code))onChange({...line,currencyCode:row.code,priceListId:null})}}/>
     <div className="flex items-end"><button type="button" className={salesUiButton} disabled={disabled||!canRemove} onClick={onRemove}>{text.remove}</button></div>
+    {stockLookup.loading&&<p role="status" className="text-xs sm:col-span-2">{stockText('بررسی موجودی…','زېرمه کتل کېږي…','Checking stock…')}</p>}
+    {stockLookup.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={STOCK_BALANCE_METHODS.LIST} error={stockLookup.error} retry={stockLookup.retry}/></div>}
+    {stockLookup.data&&stockLookup.data.total===0&&<p role="alert" className="text-xs text-danger sm:col-span-2">{stockText('برای این محصول در گدام انتخاب‌شده موجودی ثبت نشده است.','په ټاکلي ګدام کې د دې توکي زېرمه نه ده ثبت شوې.','No stock is registered for this item in the selected warehouse.')}</p>}
+    {stockLookup.data&&stockLookup.data.total>0&&line.unitId&&!stock&&<p role="alert" className="text-xs text-danger sm:col-span-2">{stockText('موجودی عادی این واحد قابل تأیید نیست.','د دې واحد عادي زېرمه نه شي تاییدېدای.','Ordinary stock for this unit cannot be verified.')}</p>}
+    {stock&&<p role={insufficient?'alert':'status'} className={`text-xs sm:col-span-2 ${insufficient||stock.available==='0'?'text-danger':'text-content-secondary'}`}>{stockText('موجودی قابل فروش','د خرڅلاو وړ زېرمه','Available stock')}: <bdi>{formatSalesScaled(stock.available,stock.scale)} {selected?.name??''}</bdi>{insufficient&&<> · {stockText('مقدار درخواستی بیشتر از موجودی است.','غوښتل شوی مقدار له زېرمې زیات دی.','Requested quantity exceeds available stock.')}</>} <button type="button" className="underline" onClick={stockLookup.retry}>{stockText('تازه‌سازی','تازه کول','Refresh')}</button></p>}
     {quote.data&&<div className="text-sm sm:col-span-2 lg:col-span-4 rounded-md bg-surface-secondary p-2">
       <div className="flex flex-wrap gap-x-4 gap-y-1"><span>{text.price}: <bdi>{formatSalesScaled(quote.data.unitPriceScaled,quote.data.unitPriceScale)} {quote.data.currencyCode}</bdi></span>
         <span className="font-semibold">{text.subtotal}: <bdi>{formatSalesScaled(quote.data.grossAmountMinor,quote.data.minorUnits)} {quote.data.currencyCode}</bdi></span></div>
