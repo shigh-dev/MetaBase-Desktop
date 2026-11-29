@@ -1,0 +1,145 @@
+// src/renderer/src/features/sales/components/SalesResourcePicker.tsx
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { SALES_ORDER_METHODS } from '../../../../../shared/contracts/sales/sales-orders'
+import type { SalesOrderLineDraft } from '../../../../../shared/contracts/sales/sales-orders'
+import { isSalesCurrency } from '../../../../../shared/contracts/sales/sales-validation'
+import { isSalesResourceResult, isMatchingSalesUnits, isMatchingSalesLineQuote, parseSalesQuantity, validSalesUnitQuantity } from '../../../../../shared/contracts/sales/sales-order-options'
+import type { SalesResourceRequest, SalesResourceResult, SalesResourceOption, SalesResourceKind,
+  SalesUnitsRequest, SalesUnitsResult, SalesUnitOption, SalesLineQuoteRequest, SalesLineQuoteResult } from '../../../../../shared/contracts/sales/sales-order-options'
+import { formatSalesScaled, salesErrorKey, salesUiButton, salesUiControl } from '../hooks/useSalesOrderResources'
+import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
+
+const labels = {
+  fa: { choose:'انتخاب',search:'جستجوی نام یا کد', previous:'قبلی',next:'بعدی',loading:'در حال دریافت...',empty:'موردی یافت نشد.',unavailable:'انتخاب قبلی در دسترس نیست.',retry:'تلاش مجدد',product:'جنس',unit:'واحد فروش',currency:'ارز',quantity:'مقدار',invalid:'مقدار با واحد یا محدودیت فروش سازگار نیست.',noUnits:'واحد معتبر فروش برای این جنس یافت نشد.',changed:'واحد قبلی تغییر کرده است؛ دوباره انتخاب کنید.',copy:'کپی خطا',remove:'حذف قلم',price:'قیمت واحد',subtotal:'مبلغ قبل از مالیات',estimate:'پیش‌نمایش قیمت؛ هنگام ذخیره دوباره محاسبه می‌شود.',copyFailed:'کپی ممکن نشد؛ کد را دستی کپی کنید.' },
+  ps: { choose:'ټاکل',search:'نوم یا کوډ ولټوئ',previous:'مخکینی',next:'بل',loading:'د ترلاسه کولو په حال کې...',empty:'هیڅ پایله نشته.',unavailable:'مخکینی انتخاب شتون نه لري.',retry:'بیا هڅه',product:'توکی',unit:'د پلور واحد',currency:'اسعار',quantity:'مقدار',invalid:'مقدار د واحد یا پلور محدودیت سره سمون نه لري.',noUnits:'د دې توکي د پلور معتبر واحد نشته.',changed:'مخکینی واحد بدل شوی؛ بیا یې وټاکئ.',copy:'تېروتنه کاپي کړئ',remove:'توکی لرې کړئ',price:'د واحد بیه',subtotal:'له مالیې مخکې مبلغ',estimate:'د بیې اټکل؛ د ثبت پر مهال بیا حسابېږي.',copyFailed:'کاپي ممکنه نه وه؛ کوډ په لاس کاپي کړئ.' },
+  en: { choose:'Select',search:'Search by name or code',previous:'Previous',next:'Next',loading:'Loading...',empty:'No results.',unavailable:'Previous selection is unavailable.',retry:'Retry',product:'Product',unit:'Sales unit',currency:'Currency',quantity:'Quantity',invalid:'Quantity does not match the unit or sales limits.',noUnits:'No eligible sales units for this product.',changed:'The previous unit has changed; select it again.',copy:'Copy error',remove:'Remove line',price:'Unit price',subtotal:'Subtotal before tax',estimate:'Price preview; recalculated when saved.',copyFailed:'Copy failed; select and copy the code manually.' }
+} as const
+function useLabels() {
+  const {i18n} = useTranslation('sales')
+  return labels[i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa']
+}
+type State<T> = {key:string;data:T|null;loading:boolean;error:string|null}
+function useLookup<T,Q>(identityKey:string, tenantId:string, method:string, request:Q|null,
+  validate:(value:unknown,request:Q,tenantId:string)=>value is T) {
+  const requestText = request === null ? null : JSON.stringify(request)
+  const [revision,setRevision] = useState(0)
+  const key = `${identityKey}:${tenantId}:${method}:${revision}:${requestText ?? 'disabled'}`
+  const [state,setState] = useState<State<T>>({key:'',data:null,loading:false,error:null})
+  useEffect(() => {
+    if (requestText === null) return
+    let active = true
+    const payload = JSON.parse(requestText) as Q
+    setState({key,data:null,loading:true,error:null})
+    void window.api.rpc.invoke<unknown>(method,payload).then(result => {
+      if (!active) return
+      if (!validate(result,payload,tenantId)) throw new Error('INVALID_RESPONSE')
+      setState({key,data:result,loading:false,error:null})
+    }).catch((error:unknown) => {
+      if (active) setState({key,data:null,loading:false,error:salesErrorKey(error)})
+    })
+    return () => {active=false}
+  },[key,requestText,method,tenantId,validate])
+  return {...(requestText===null ? {data:null,loading:false,error:null} : state.key===key ? state : {data:null,loading:true,error:null}),
+    retry:()=>setRevision(n=>n+1)}
+}
+function Notice({method,error,retry}:{method:string;error:string;retry:()=>void}) {
+  const {t}=useTranslation('sales'); const text=useLabels(); const [copyFailed,setCopyFailed]=useState(false)
+  const diagnostic=`${method} · ${error.replace(/^errors\./,'')}`
+  return <div role="alert" className="space-y-1 text-xs text-danger">
+    <p>{t(error,{defaultValue:error})}</p><p dir="ltr" className="break-all">{diagnostic}</p>
+    <div className="flex gap-2"><button type="button" className={salesUiButton} onClick={retry}>{text.retry}</button>
+      <button type="button" className={salesUiButton} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button></div>
+    {copyFailed && <p>{text.copyFailed}</p>}
+  </div>
+}
+interface PickerProps {
+  readonly identityKey:string; readonly tenantId:string; readonly scope:SalesBranchScope;
+  readonly kind:SalesResourceKind; readonly label:string; readonly value:string;
+  readonly disabled:boolean; readonly onSelect:(row:SalesResourceOption)=>void
+}
+export default function SalesResourcePicker({identityKey,tenantId,scope,kind,label,value,disabled,onSelect}:PickerProps):React.JSX.Element {
+  const text=useLabels()
+  const [open,setOpen]=useState(false); const [search,setSearch]=useState(''); const [query,setQuery]=useState({search:'',page:1})
+  useEffect(()=>{
+    const timer=window.setTimeout(()=>setQuery(old=>old.search===search.trim()?old:{search:search.trim(),page:1}),250)
+    return ()=>window.clearTimeout(timer)
+  },[search])
+  const lookup=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,value?{
+    ...scope,kind,page:1,pageSize:1,search:'',...(kind==='CURRENCY'?{selectedCode:value}:{selectedId:value})}:null,isSalesResourceResult)
+  const list=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,
+    open&&!disabled?{...scope,kind,...query,pageSize:25}:null,isSalesResourceResult)
+  const selected=lookup.data?.items[0]; const pages=Math.max(1,list.data?.totalPages??1)
+  const blocked=list.loading||!!list.error||query.search!==search.trim()
+  return <div className="min-w-0 space-y-1">
+    <span className="text-sm font-medium">{label}</span>
+    <button type="button" className={`${salesUiControl} text-start`} disabled={disabled} aria-expanded={open&&!disabled}
+      onClick={()=>setOpen(v=>!v)}>{selected?<>{selected.name} · <bdi>{selected.code}</bdi></>:value?(lookup.loading?text.loading:text.unavailable):text.choose}</button>
+    {lookup.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={lookup.error} retry={lookup.retry}/>}
+    {open&&!disabled&&<div className="space-y-2 rounded-lg border border-line p-2">
+      <input type="search" className={salesUiControl} aria-label={text.search} placeholder={text.search} maxLength={120} value={search} onChange={e=>setSearch(e.target.value)}/>
+      {list.loading&&<p role="status" className="text-xs">{text.loading}</p>}
+      {list.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={list.error} retry={list.retry}/>}
+      <div className="max-h-48 overflow-y-auto divide-y divide-line">
+        {list.data?.items.map(row=><button type="button" key={row.id} disabled={blocked} className="block w-full rounded-lg p-2 text-start text-sm hover:bg-surface-secondary"
+          onClick={()=>{onSelect(row);setOpen(false)}}>{row.name} · <bdi className="text-content-secondary">{row.code}</bdi></button>)}
+        {!blocked&&!list.data?.items.length&&<p className="p-2 text-xs">{text.empty}</p>}
+      </div>
+      <div className="flex items-center justify-end gap-2"><button type="button" className={salesUiButton} disabled={blocked||query.page<=1} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{text.previous}</button>
+        <bdi className="text-xs">{query.page}/{pages}</bdi><button type="button" className={salesUiButton} disabled={blocked||query.page>=pages} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{text.next}</button></div>
+    </div>}
+  </div>
+}
+interface LineProps {
+  readonly identityKey:string; readonly tenantId:string; readonly scope:SalesBranchScope;
+  readonly line:SalesOrderLineDraft; readonly disabled:boolean; readonly index:number; readonly canRemove:boolean;
+  readonly onChange:(line:SalesOrderLineDraft)=>void; readonly onRemove:()=>void
+}
+export function SalesLineEditor({identityKey,tenantId,scope,line,disabled,index,canRemove,onChange,onRemove}:LineProps):React.JSX.Element {
+  const text=useLabels()
+  const [quantity,setQuantity]=useState(()=>line.orderedQuantityScaled?formatSalesScaled(line.orderedQuantityScaled,line.quantityScale):'1')
+  const units=useLookup<SalesUnitsResult,SalesUnitsRequest>(identityKey,tenantId,SALES_ORDER_METHODS.UNITS,
+    line.productId&&line.productVariantId?{...scope,productId:line.productId,productVariantId:line.productVariantId}:null,isMatchingSalesUnits)
+  const selected=units.data?.items.find(row=>row.id===line.unitId)
+  const unitMatches=!!selected&&selected.quantityScale===line.quantityScale&&selected.baseQuantityScale===line.baseQuantityScale&&selected.numerator===line.conversionNumerator&&selected.denominator===line.conversionDenominator
+  const candidate:SalesLineQuoteRequest|null = selected&&unitMatches&&validSalesUnitQuantity(line.orderedQuantityScaled,selected)?{...scope,line}:null
+  const candidateText = candidate?JSON.stringify(candidate):null
+  const [quoteText,setQuoteText]=useState<string|null>(null)
+  useEffect(()=>{
+    if(candidateText===null){setQuoteText(null);return}
+    const timer=window.setTimeout(()=>setQuoteText(candidateText),300)
+    return ()=>window.clearTimeout(timer)
+  },[candidateText])
+  const quote=useLookup<SalesLineQuoteResult,SalesLineQuoteRequest>(identityKey,tenantId,SALES_ORDER_METHODS.QUOTE,
+    quoteText&&quoteText===candidateText?JSON.parse(quoteText) as SalesLineQuoteRequest:null,isMatchingSalesLineQuote)
+  function applyUnit(unit:SalesUnitOption) {
+    const scaled=parseSalesQuantity(quantity,unit.quantityScale)
+    onChange({...line,unitId:unit.id,quantityScale:unit.quantityScale,baseQuantityScale:unit.baseQuantityScale,
+      conversionNumerator:unit.numerator,conversionDenominator:unit.denominator,
+      orderedQuantityScaled:scaled&&validSalesUnitQuantity(scaled,unit)?scaled:''})
+  }
+  return <fieldset className="grid min-w-0 gap-3 rounded-lg border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
+    <legend className="px-1 text-xs font-semibold"><bdi>{index+1}</bdi></legend>
+    <div className="sm:col-span-2"><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="PRODUCT" label={text.product} value={line.productVariantId} disabled={disabled}
+      onSelect={row=>{if(!row.productId||row.id===line.productVariantId)return;setQuantity('1');onChange({...line,productId:row.productId,productVariantId:row.id,unitId:'',orderedQuantityScaled:'',quantityScale:0,baseQuantityScale:0,conversionNumerator:'1',conversionDenominator:'1',priceListId:null})}}/></div>
+    <label className="min-w-0 text-sm">{text.unit}<select className={salesUiControl} value={unitMatches?selected?.id??'':''} disabled={disabled||units.loading||!!units.error||!units.data?.items.length}
+      onChange={e=>{const unit=units.data?.items.find(row=>row.id===e.target.value);if(unit)applyUnit(unit)}}>
+      <option value="">{text.choose}</option>{units.data?.items.map(row=><option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}</select>
+      {units.loading&&<span role="status" className="text-xs">{text.loading}</span>}
+    </label>
+    <label className="text-sm">{text.quantity}<input className={salesUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={quantity} disabled={disabled||!unitMatches} aria-invalid={!!selected&&unitMatches&&!validSalesUnitQuantity(line.orderedQuantityScaled,selected)}
+      onChange={e=>{const raw=e.target.value;setQuantity(raw);const scaled=selected?parseSalesQuantity(raw,selected.quantityScale):null;onChange({...line,orderedQuantityScaled:selected&&scaled&&validSalesUnitQuantity(scaled,selected)?scaled:''})}}/></label>
+    <SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="CURRENCY" label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row=>{if(isSalesCurrency(row.code))onChange({...line,currencyCode:row.code,priceListId:null})}}/>
+    <div className="flex items-end"><button type="button" className={salesUiButton} disabled={disabled||!canRemove} onClick={onRemove}>{text.remove}</button></div>
+    {quote.data&&<div className="text-sm sm:col-span-2 lg:col-span-4 rounded-md bg-surface-secondary p-2">
+      <div className="flex flex-wrap gap-x-4 gap-y-1"><span>{text.price}: <bdi>{formatSalesScaled(quote.data.unitPriceScaled,quote.data.unitPriceScale)} {quote.data.currencyCode}</bdi></span>
+        <span className="font-semibold">{text.subtotal}: <bdi>{formatSalesScaled(quote.data.grossAmountMinor,quote.data.minorUnits)} {quote.data.currencyCode}</bdi></span></div>
+      <p className="text-xs text-content-secondary">{text.estimate}</p></div>}
+    {(quote.loading||candidateText&&quoteText!==candidateText)&&<p role="status" className="text-xs sm:col-span-2">{text.loading}</p>}
+    {quote.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={SALES_ORDER_METHODS.QUOTE} error={quote.error} retry={quote.retry}/></div>}
+    {units.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={SALES_ORDER_METHODS.UNITS} error={units.error} retry={units.retry}/></div>}
+    {units.data&&!units.data.items.length&&<p role="alert" className="text-xs text-danger sm:col-span-2">{text.noUnits}</p>}
+    {units.data&&line.unitId&&!unitMatches&&<p role="alert" className="text-xs text-danger sm:col-span-2">{text.changed}</p>}
+    {selected&&unitMatches&&!validSalesUnitQuantity(line.orderedQuantityScaled,selected)&&<p role="alert" className="text-xs text-danger sm:col-span-2">{text.invalid}</p>}
+  </fieldset>
+}

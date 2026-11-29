@@ -30,6 +30,9 @@ type SubmitRequest = CreatePartyRequest | UpdatePartyRequest
 
 interface PartyFormProps {
   readonly party: PartyRecord | null
+  readonly customerOnly?: boolean
+  readonly initialName?: string
+  readonly submitDisabled?: boolean
   readonly canManageSensitive: boolean
   readonly canViewSensitive: boolean
   readonly saving: boolean
@@ -53,6 +56,9 @@ function normalizeDescription(value: string): string | null {
 
 export default function PartyForm({
   party,
+  customerOnly = false,
+  initialName = '',
+  submitDisabled = false,
   saving,
   onSave,
   onCancel
@@ -60,7 +66,7 @@ export default function PartyForm({
   const { t, i18n } = useTranslation('parties')
 
   const [type, setType] = useState<PartyType>(party?.type ?? 'PERSON')
-  const [displayName, setDisplayName] = useState(party?.displayName ?? '')
+  const [displayName, setDisplayName] = useState(party?.displayName ?? initialName)
   const [description, setDescription] = useState(party?.description ?? '')
   const [roles, setRoles] = useState<readonly PartyRoleType[]>(['CUSTOMER'])
   const [phone, setPhone] = useState('')
@@ -117,7 +123,7 @@ export default function PartyForm({
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (disabled || submitLock.current) return
+    if (disabled || submitDisabled || submitLock.current) return
 
     setLocalError(null)
     const name = normalizeName(displayName)
@@ -143,7 +149,7 @@ export default function PartyForm({
       const proposed = {
         type,
         displayName: name,
-        roleTypes: roles,
+        roleTypes: customerOnly ? ['CUSTOMER'] as const : roles,
         ...(normalizedPhone !== null ? { phone: normalizedPhone } : {}),
         ...(notes !== null ? { description: notes } : {})
       }
@@ -242,7 +248,7 @@ export default function PartyForm({
 
         {previewError && !party && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-danger">
-            <span>{t(previewError)}</span>
+            <span>{t(previewError)}{customerOnly && <span dir="ltr"> · {previewError.replace(/^errors\./, '')}</span>}</span>
             <button type="button" onClick={() => setPreviewRevision((value) => value + 1)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 py-2 hover:bg-surface-secondary">
               <RefreshCw size={14} aria-hidden="true" />
               {t('actions.refresh')}
@@ -276,11 +282,11 @@ export default function PartyForm({
                 {t('roles.fields.roleType')} <span className="text-danger">*</span>
               </legend>
               <div className="grid gap-2 sm:grid-cols-2">
-                {PARTY_ROLE_TYPES.map((role) => {
+                {(customerOnly ? PARTY_ROLE_TYPES.filter((role) => role === 'CUSTOMER') : PARTY_ROLE_TYPES).map((role) => {
                   const checked = roles.includes(role)
                   return (
                     <label key={role} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 text-sm font-medium ${checked ? 'border-brand bg-brand-soft text-brand' : 'border-line text-content hover:bg-surface-secondary'}`}>
-                      <input type="checkbox" checked={checked} onChange={() => toggleRole(role)} className="size-4 accent-current" />
+                      <input type="checkbox" checked={checked} disabled={customerOnly} onChange={() => toggleRole(role)} className="size-4 accent-current" />
                       {t(`roles.types.${role}`)}
                     </label>
                   )
@@ -345,7 +351,7 @@ export default function PartyForm({
       )}
 
       <div className="flex flex-wrap gap-3 border-t border-line pt-4">
-        <button type="submit" disabled={disabled || (!party && roles.length === 0)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+        <button type="submit" disabled={disabled || submitDisabled || (!party && roles.length === 0)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
           <Save size={17} aria-hidden="true" />
           {t(disabled ? 'actions.saving' : 'actions.save')}
         </button>

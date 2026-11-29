@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.orders.rpc.ts
+// src/main/modules/sales/sales.orders.rpc.ts
 import { defineRpcOperation } from '../../platform/ipc/rpc-router'
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
 import {
@@ -8,8 +8,22 @@ import {
 } from '../../../shared/contracts/sales/sales-orders'
 import { SALES_RPC_GATE_PERMISSION } from './sales.rpc-policy'
 import { salesOrdersService } from './sales.orders.service'
+import { isSalesResourceRequest, isSalesUnitsRequest, isSalesLineQuoteRequest } from '../../../shared/contracts/sales/sales-order-options'
+import { salesOrderOptionsService } from './sales.orders.options'
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({
+    method: SALES_ORDER_METHODS.QUOTE, access:'session', policy:SALES_RPC_GATE_PERMISSION,
+    validate:isSalesLineQuoteRequest, handle:(context,input)=>salesOrderOptionsService.quote(context,input)
+  }),
+  defineRpcOperation({
+    method: SALES_ORDER_METHODS.OPTIONS, access: 'session', policy: SALES_RPC_GATE_PERMISSION,
+    validate: isSalesResourceRequest, handle: (context, input) => salesOrderOptionsService.list(context,input)
+  }),
+  defineRpcOperation({
+    method: SALES_ORDER_METHODS.UNITS, access: 'session', policy: SALES_RPC_GATE_PERMISSION,
+    validate: isSalesUnitsRequest, handle: (context, input) => salesOrderOptionsService.units(context,input)
+  }),
   defineRpcOperation({
     method: SALES_ORDER_METHODS.LIST, access: 'session',
     policy: SALES_RPC_GATE_PERMISSION,

@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.deliveries.draft.workflow.ts
+// src/main/modules/sales/sales.deliveries.draft.workflow.ts
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -9,6 +9,21 @@ import { salesDeliveryRecord } from './sales.deliveries.data'
 import { verifyDeliveryDraftSource } from './sales.deliveries.eligibility'
 import { appendSalesDeliveryDraftAudit } from './sales.deliveries.audit'
 
+export async function nextSalesDeliveryCode(tx: Prisma.TransactionClient, actor: SalesActor, legalEntityId: string, branchId: string): Promise<string> {
+  const rows = await tx.$queryRaw<{maxNumber: bigint | number | null}[]>`
+    SELECT MAX(CAST(substr("deliveryCode", 4) AS INTEGER)) AS "maxNumber"
+    FROM "DeliveryNote" WHERE "tenantId" = ${actor.tenantId} AND "legalEntityId" = ${legalEntityId}
+      AND "branchId" = ${branchId} AND "deliveryCode" GLOB 'DN-[0-9]*'
+      AND length("deliveryCode") BETWEEN 4 AND 9 AND substr("deliveryCode", 4) NOT GLOB '*[^0-9]*'
+  `
+  if (rows.length !== 1) throw new RpcFault('CONFLICT')
+  const raw = rows[0].maxNumber
+  if (raw !== null && typeof raw !== 'bigint' && (typeof raw !== 'number' || !Number.isSafeInteger(raw))) throw new RpcFault('CONFLICT')
+  const previous = raw === null ? 0n : BigInt(raw)
+  if (previous < 0n || previous >= 999999n) throw new RpcFault('CONFLICT')
+  return `DN-${(previous + 1n).toString().padStart(6, '0')}`
+}
+
 export async function createSalesDeliveryDraft(
   tx: Prisma.TransactionClient, actor: SalesActor,
   input: CreateSalesDeliveryDraftRequest, sensitiveRead: boolean
@@ -16,14 +31,15 @@ export async function createSalesDeliveryDraft(
   const { verifySalesScope, verifySalesCustomer } = await import('./sales.orders.eligibility')
   await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
   const prior = await tx.deliveryNote.findFirst({ where: {
-    tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
+    tenantId: actor.tenantId,
     branchId: input.branchId, idempotencyKey: input.idempotencyKey
   }, include: { lines: true } })
   if (prior) {
+    if (prior.legalEntityId !== input.legalEntityId) throw new RpcFault('CONFLICT')
     await verifySalesCustomer(tx, actor, prior.customerPartyId, sensitiveRead)
     const matches = prior.legalEntityId === input.legalEntityId &&
       prior.salesOrderId === input.orderId && prior.warehouseId === input.warehouseId &&
-      prior.deliveryCode === input.deliveryCode && prior.deliveryMethod === input.deliveryMethod &&
+      prior.deliveryMethod === input.deliveryMethod &&
       prior.status === 'DRAFT' && prior.lines.length === input.lines.length &&
       input.lines.every((item) => prior.lines.some((line) =>
         line.salesOrderLineId === item.salesOrderLineId &&
@@ -43,7 +59,7 @@ export async function createSalesDeliveryDraft(
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, warehouseId: input.warehouseId,
     customerPartyId: order.customerPartyId, salesOrderId: order.id,
-    deliveryCode: input.deliveryCode, status: 'DRAFT', source: 'SALES_ORDER',
+    deliveryCode: await nextSalesDeliveryCode(tx, actor, input.legalEntityId, input.branchId), status: 'DRAFT', source: 'SALES_ORDER',
     deliveryMethod: input.deliveryMethod,
     customerCodeSnapshot: order.customerCodeSnapshot,
     customerNameSnapshot: order.customerNameSnapshot,

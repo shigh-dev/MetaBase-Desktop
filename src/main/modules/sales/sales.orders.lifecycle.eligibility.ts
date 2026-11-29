@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.orders.lifecycle.eligibility.ts
+// src/main/modules/sales/sales.orders.lifecycle.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesOrderLifecycleBlocker, SalesOrderLifecycleReadiness } from
   '../../../shared/contracts/sales/sales-orders/sales-order-lifecycle'
@@ -33,7 +33,7 @@ export async function inspectSalesOrderLifecycle(
     line.reservedQuantityScaled !== 0n || line.allocatedQuantityScaled !== 0n)) {
     blockers.push('ORDER_ALREADY_RESERVED')
   }
-  if (order.fulfillmentPolicy !== 'RESERVE_BEFORE_DELIVERY' || order.allowBackorder) {
+  if (!['RESERVE_BEFORE_DELIVERY', 'CHECK_ON_DELIVERY'].includes(order.fulfillmentPolicy) || order.allowBackorder) {
     blockers.push('UNSUPPORTED_FULFILLMENT_POLICY')
   }
   if (order.expiresAt && order.expiresAt <= new Date()) blockers.push('ORDER_EXPIRED')
@@ -50,7 +50,7 @@ export async function inspectSalesOrderLifecycle(
   if (order.lines.some((line) => line.requiresLotTracking ||
     line.requiresSerialTracking || line.requiresExpiryCheck)) blockers.push('STOCK_TRACKING_UNSUPPORTED')
   const approval = await salesOrderApprovalEvidence(tx, actor, order)
-  if (approval.kind !== 'APPLIED') blockers.push('APPROVAL_NOT_APPLIED')
+  if (approval.kind !== 'APPLIED' && approval.kind !== 'LOCAL') blockers.push('APPROVAL_NOT_APPLIED')
   if (approval.hasActive && order.status === 'DRAFT') blockers.push('ACTIVE_APPROVAL_EXISTS')
   const [notes, invoices, holds, allocations] = await Promise.all([
     tx.deliveryNote.count({ where: { tenantId: actor.tenantId,

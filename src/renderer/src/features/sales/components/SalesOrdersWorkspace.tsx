@@ -1,4 +1,4 @@
-// src\renderer\src\features\sales\components\SalesOrdersWorkspace.tsx
+// src/renderer/src/features/sales/components/SalesOrdersWorkspace.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SalesOrderSummary, SalesOrderRecord } from
@@ -9,6 +9,7 @@ import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import SalesOrderListPanel from './SalesOrderListPanel'
 import SalesOrderDetailPanel from './SalesOrderDetailPanel'
 import SalesOrderDraftForm from './SalesOrderDraftForm'
+import type { SalesCustomerAccess } from './SalesCustomerPicker'
 import SalesIntegrityPanel from './SalesIntegrityPanel'
 
 export interface SalesOrdersWorkspaceProps {
@@ -16,12 +17,13 @@ export interface SalesOrdersWorkspaceProps {
   readonly scope: SalesBranchScope
   readonly canView: boolean
   readonly canManage: boolean
+  readonly customerAccess: SalesCustomerAccess
   readonly canCheckStock: boolean
   readonly canCheckIntegrity: boolean
 }
 
 export default function SalesOrdersWorkspace({identityKey, scope, canView, canManage,
-  canCheckStock, canCheckIntegrity}: SalesOrdersWorkspaceProps): React.JSX.Element {
+  customerAccess, canCheckStock, canCheckIntegrity}: SalesOrdersWorkspaceProps): React.JSX.Element {
   const {t} = useTranslation('sales')
   const [selected, setSelected] = useState<SalesOrderSummary | null>(null)
   const [editor, setEditor] = useState<'create' | 'edit' | null>(null)
@@ -43,13 +45,13 @@ export default function SalesOrdersWorkspace({identityKey, scope, canView, canMa
       onCreate={() => {setSelected(null); setEditor('create')}}/>
     <div className="space-y-4">
       {editor === 'create' && <SalesOrderDraftForm key={`${identityKey}:new`} identityKey={identityKey}
-        scope={scope} initial={null} canManage={canManage} onSaved={saved}
+        scope={scope} initial={null} canManage={canManage} customerAccess={customerAccess} onSaved={saved}
         onCancel={() => setEditor(null)}/>}
       {editor === 'edit' && (!initial ? <section className={salesUiCard}>
         <p className="text-sm">{t('messages.staleRecord', {defaultValue: 'Order details changed. Refresh to continue.'})}</p>
         <button className={salesUiButton} onClick={() => setEditor(null)} type="button">{t('actions.close')}</button>
       </section> : <SalesOrderDraftForm key={`${identityKey}:${initial.id}:${initial.version}`}
-        identityKey={identityKey} scope={scope} initial={initial} canManage={canManage}
+        identityKey={identityKey} scope={scope} initial={initial} canManage={canManage} customerAccess={customerAccess}
         onSaved={saved} onCancel={() => setEditor(null)}/>)}
       {!editor && selected && <>
         <SalesOrderDetailPanel key={`${identityKey}:${selected.id}:${selected.version}`} identityKey={identityKey}

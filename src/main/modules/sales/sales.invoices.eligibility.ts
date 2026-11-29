@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.invoices.eligibility.ts
+// src/main/modules/sales/sales.invoices.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { SalesActor } from './sales.permission-definitions'
@@ -61,7 +61,7 @@ export async function resolvePostedInvoiceSource(
     throw new RpcFault('CONFLICT')
   }
   const evidence = await salesOrderApprovalEvidence(tx, actor, order)
-  if (evidence.kind !== 'APPLIED') throw new RpcFault('ACCESS_DENIED')
+  if (evidence.kind !== 'APPLIED' && evidence.kind !== 'LOCAL') throw new RpcFault('ACCESS_DENIED')
   const sourceLines = new Map(order.lines.map((line) => [line.id, line]))
   const seen = new Set<string>()
   const lines: DerivedInvoiceLine[] = []

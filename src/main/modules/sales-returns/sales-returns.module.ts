@@ -1,10 +1,15 @@
-// src\main\modules\sales-returns\sales-returns.module.ts
+// src/main/modules/sales-returns/sales-returns.module.ts
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
 import { defineBackendModule } from '../../platform/modules/registry'
 import { SALES_RETURNS_RPC_GATE } from './sales-returns.access'
 import { SALES_RETURN_METHODS } from '../../../shared/contracts/sales/sales-returns/sales-returns'
 import { SALES_RETURN_INSPECTION_METHODS } from '../../../shared/contracts/sales/sales-returns/sales-return-inspection'
 import { SALES_RETURN_READINESS_METHODS } from '../../../shared/contracts/sales/sales-returns/sales-return-readiness'
+
+import { SALES_RETURN_SOURCE_METHODS } from '../../../shared/contracts/sales/sales-returns/sales-return-sources'
+import { SALES_RETURN_CREDIT_METHODS } from '../../../shared/contracts/sales/sales-returns/sales-return-credit'
+
+import { SALES_RETURN_POSTING_METHODS } from '../../../shared/contracts/sales/sales-returns/sales-return-posting'
 
 const files = import.meta.glob<readonly RpcOperation[]>('./sales-returns*.rpc.ts', {
   eager: true, import: 'default'
@@ -16,7 +21,10 @@ const expectedFiles = new Set([
 const expectedMethods: readonly string[] = [
   ...Object.values(SALES_RETURN_METHODS),
   ...Object.values(SALES_RETURN_INSPECTION_METHODS),
-  ...Object.values(SALES_RETURN_READINESS_METHODS)
+  ...Object.values(SALES_RETURN_READINESS_METHODS),
+  ...Object.values(SALES_RETURN_SOURCE_METHODS),
+  ...Object.values(SALES_RETURN_CREDIT_METHODS),
+  ...Object.values(SALES_RETURN_POSTING_METHODS)
 ]
 const methods = new Set(expectedMethods)
 if (Object.keys(files).length !== expectedFiles.size || methods.size !== expectedMethods.length)

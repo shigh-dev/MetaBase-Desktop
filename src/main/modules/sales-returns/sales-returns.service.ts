@@ -1,4 +1,4 @@
-// src\main\modules\sales-returns\sales-returns.service.ts
+// src/main/modules/sales-returns/sales-returns.service.ts
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -12,6 +12,8 @@ import type { SalesReturnCreateRequest, SalesReturnIdRequest, SalesReturnListReq
 import { authorizeSalesReturn } from './sales-returns.access'
 import { appendSalesReturnDraftAudit } from './sales-returns.audit'
 import { verifySalesScope, verifySalesCustomer } from '../sales/sales.orders.eligibility'
+
+import { verifyPostedSalesJournal } from '../sales/sales.invoices.posting'
 
 const LIMIT = 9223372036854775807n
 const liveStates = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'POSTED'] as const
@@ -28,9 +30,10 @@ function errorMap(error: unknown): never {
 }
 function record(row: FullReturn): SalesReturnDraftRecord {
   const sorted = [...row.lines].sort((a, b) => a.lineNumber - b.lineNumber)
-  if (row.status !== 'DRAFT' || row.expectedLineCount !== row.lines.length ||
+  if ((row.status !== 'DRAFT' && row.status !== 'POSTED') || row.expectedLineCount !== row.lines.length ||
     row.lines.length < 1 || row.lines.length > 100 ||
-    sorted.some(l => l.status !== 'DRAFT' || l.disposition !== 'QUARANTINE' ||
+    sorted.some(l => l.status !== row.status || (l.disposition !== 'QUARANTINE' && l.disposition !== 'RESTOCK') ||
+      (row.status === 'POSTED' && (l.disposition !== 'RESTOCK' || !l.postedAt)) ||
       l.currencyCode !== sorted[0].currencyCode)) throw new RpcFault('CONFLICT')
   const currency = sorted[0].currencyCode
   if (currency !== 'AFN' && currency !== 'USD') throw new RpcFault('CONFLICT')
@@ -42,11 +45,11 @@ function record(row: FullReturn): SalesReturnDraftRecord {
   return {
     id: row.id, legalEntityId: row.legalEntityId, branchId: row.branchId,
     originalSalesInvoiceId: row.originalSalesInvoiceId, returnCode: row.returnCode,
-    status: 'DRAFT', reason: row.reason as SalesReturnReasonCode, version: row.version,
+    status: row.status, customerName: row.customerNameSnapshot, reason: row.reason as SalesReturnReasonCode, version: row.version,
     expectedLineCount: row.expectedLineCount, currencyCode: currency,
     grossAmountMinor: gross.toString(), taxAmountMinor: tax.toString(),
     totalAmountMinor: total.toString(), stockPostingEnabled: false,
-    refundPostingEnabled: false, taxReviewRequired: true, approvalRequired: true,
+    refundPostingEnabled: false, taxReviewRequired: row.status === 'DRAFT', approvalRequired: row.status === 'DRAFT',
     lines: sorted.map(line => ({
       id: line.id, originalSalesInvoiceLineId: line.originalSalesInvoiceLineId,
       productId: line.productId, productVariantId: line.productVariantId,
@@ -57,15 +60,18 @@ function record(row: FullReturn): SalesReturnDraftRecord {
       discountMinor: line.discountMinor.toString(),
       taxableAmountMinor: line.taxableAmountMinor.toString(),
       taxMinor: line.taxMinor.toString(),
-      lineTotalMinor: line.lineTotalMinor.toString(), disposition: 'QUARANTINE'
+      lineTotalMinor: line.lineTotalMinor.toString(),
+      disposition: line.disposition === 'RESTOCK' ? 'RESTOCK' : 'QUARANTINE',
+      productName: line.productNameSnapshot, unitName: line.unitNameSnapshot ?? line.unitCodeSnapshot ?? '',
+      quantityScale: line.quantityScale, inspected: line.inspectedAt !== null
     }))
   }
 }
-function sourceSignature(input: SalesReturnCreateRequest): string {
+function sourceSignature(input: SalesReturnCreateRequest, legacyCode = false): string {
   const stable = [...input.lines].sort((a, b) =>
     a.originalSalesInvoiceLineId.localeCompare(b.originalSalesInvoiceLineId))
   return createHash('sha256').update(JSON.stringify({
-    invoiceId: input.originalSalesInvoiceId, returnCode: input.returnCode,
+    invoiceId: input.originalSalesInvoiceId, ...(legacyCode ? { returnCode: input.returnCode } : {}),
     reason: input.reason, lines: stable
   })).digest('hex')
 }
@@ -83,6 +89,7 @@ export const salesReturnsService = {
     if (!isSalesReturnIdRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeSalesReturn(context, input, false)
     const db = await connectDatabase()
+    await db.$transaction(tx => verifySalesScope(tx, actor, input.legalEntityId, input.branchId))
     const row = await db.salesReturn.findFirst({ where: {
       tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId, id: input.salesReturnId
@@ -94,8 +101,9 @@ export const salesReturnsService = {
     if (!isSalesReturnListRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeSalesReturn(context, input, false)
     const db = await connectDatabase()
+    await db.$transaction(tx => verifySalesScope(tx, actor, input.legalEntityId, input.branchId))
     const where = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-      branchId: input.branchId, status: 'DRAFT' as const,
+      branchId: input.branchId, status: { in: ['DRAFT', 'POSTED'] as ('DRAFT' | 'POSTED')[] },
       ...(input.originalSalesInvoiceId ? { originalSalesInvoiceId: input.originalSalesInvoiceId } : {}) }
     const [rows, total] = await Promise.all([
       db.salesReturn.findMany({ where, include: { lines: true },
@@ -114,6 +122,7 @@ export const salesReturnsService = {
     const actor = await authorizeSalesReturn(context, input, true)
     const db = await connectDatabase()
     const digest = sourceSignature(input)
+    const legacyDigest = sourceSignature(input, true)
     try {
       return await db.$transaction(async (tx) => {
         await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
@@ -124,13 +133,14 @@ export const salesReturnsService = {
         if (replay) {
           if (replay.legalEntityId !== input.legalEntityId ||
             replay.originalSalesInvoiceId !== input.originalSalesInvoiceId ||
-            replay.sourceEventId !== digest || replay.createdById !== actor.userId ||
+            (replay.sourceEventId !== digest && replay.sourceEventId !== legacyDigest) || replay.createdById !== actor.userId ||
             replay.originDeviceId !== actor.deviceId || replay.status !== 'DRAFT') {
             throw new RpcFault('CONFLICT')
           }
           if (replay.customerPartyId) await verifySalesCustomer(tx, actor, replay.customerPartyId, true)
           return record(replay)
         }
+        if (await tx.salesReturn.count({ where: { tenantId: actor.tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId, originalSalesInvoiceId: input.originalSalesInvoiceId, status: { notIn: ['VOIDED', 'CANCELLED'] } } })) throw new RpcFault('CONFLICT')
         const invoice = await tx.salesInvoice.findFirst({ where: {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
           branchId: input.branchId, id: input.originalSalesInvoiceId,
@@ -147,6 +157,7 @@ export const salesReturnsService = {
             l.currencyCode !== invoice.currencyTotals[0].currencyCode)) {
           throw new RpcFault('CONFLICT')
         }
+        if (!await verifyPostedSalesJournal(tx, actor, invoice)) throw new RpcFault('CONFLICT')
         const customer = await verifySalesCustomer(tx, actor, invoice.customerPartyId, true)
         const wanted = new Map(input.lines.map(line => [line.originalSalesInvoiceLineId, line]))
         if (wanted.size !== input.lines.length) throw new RpcFault('INVALID_PAYLOAD')
@@ -231,16 +242,20 @@ export const salesReturnsService = {
           taxable: r.taxable + l.taxable, tax: r.tax + l.tax, total: r.total + l.total
         }), { gross: 0n, discount: 0n, taxable: 0n, tax: 0n, total: 0n })
         if (Object.values(sums).some(v => v < 0n || v > LIMIT)) throw new RpcFault('CONFLICT')
-        const locked = await tx.salesInvoice.updateMany({ where: {
-          tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-          branchId: input.branchId, id: invoice.id,
-          version: invoice.version, status: 'POSTED'
-        }, data: { version: { increment: 1 }, updatedById: actor.userId } })
-        if (locked.count !== 1) throw new RpcFault('CONFLICT')
+        const codes = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`
+          SELECT CAST(COALESCE(MAX(CAST(substr(returnCode, 5) AS INTEGER)), 0) AS TEXT) AS maximum
+          FROM SalesReturn WHERE tenantId = ${actor.tenantId} AND legalEntityId = ${input.legalEntityId}
+            AND branchId = ${input.branchId} AND returnCode GLOB 'SRT-*'
+            AND length(substr(returnCode, 5)) BETWEEN 1 AND 12
+            AND substr(returnCode, 5) NOT GLOB '*[^0-9]*'
+        `)
+        const maximum = codes[0]?.maximum
+        if (typeof maximum !== 'string' || !/^\d{1,12}$/.test(maximum) || BigInt(maximum) >= 999999999999n) throw new RpcFault('CONFLICT')
+        const returnCode = `SRT-${(BigInt(maximum) + 1n).toString().padStart(6, '0')}`
         const created = await tx.salesReturn.create({ data: {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
           branchId: input.branchId, originalSalesInvoiceId: invoice.id,
-          customerPartyId: invoice.customerPartyId, returnCode: input.returnCode,
+          customerPartyId: invoice.customerPartyId, returnCode,
           reason: input.reason, status: 'DRAFT', customerNameSnapshot: customer.displayName,
           expectedLineCount: lines.length, requiresApproval: true,
           requiresOriginalInvoice: true, allowPartialReturn: true,

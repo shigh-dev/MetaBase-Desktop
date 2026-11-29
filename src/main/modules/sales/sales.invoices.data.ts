@@ -1,11 +1,11 @@
-// src\main\modules\sales\sales.invoices.data.ts
+// src/main/modules/sales/sales.invoices.data.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesInvoiceSummary, SalesInvoiceRecord, SalesInvoiceCurrency } from
   '../../../shared/contracts/sales/sales-invoices/sales-invoices'
 
 export const salesInvoiceSummarySelect = {
   id: true, invoiceCode: true, legalEntityId: true, branchId: true,
-  salesOrderId: true, deliveryNoteId: true, status: true,
+  salesOrderId: true, deliveryNoteId: true, status: true, customerNameSnapshot: true,
   expectedLineCount: true, currencyTotalCount: true, version: true,
   createdAt: true, updatedAt: true
 } as const satisfies Prisma.SalesInvoiceSelect
@@ -19,13 +19,13 @@ export function salesInvoiceSummary(row: Summary): SalesInvoiceSummary {
   return { id: row.id, invoiceCode: row.invoiceCode,
     legalEntityId: row.legalEntityId, branchId: row.branchId,
     salesOrderId: row.salesOrderId, deliveryNoteId: row.deliveryNoteId,
-    status: row.status, expectedLineCount: row.expectedLineCount,
+    status: row.status, customerNameSnapshot: row.customerNameSnapshot, expectedLineCount: row.expectedLineCount,
     currencyTotalCount: row.currencyTotalCount, version: row.version,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() }
 }
 
 export function salesInvoiceRecord(row: Full): SalesInvoiceRecord {
-  if (row.status !== 'DRAFT' || row.source !== 'DELIVERY_NOTE' ||
+  if (!['DRAFT', 'APPROVED', 'POSTED'].includes(row.status) || row.source !== 'DELIVERY_NOTE' ||
     row.lines.length !== row.expectedLineCount ||
     row.currencyTotals.length !== row.currencyTotalCount ||
     row.currencyTotals.some((entry) => !['AFN', 'USD'].includes(entry.currencyCode)) ||
@@ -34,12 +34,12 @@ export function salesInvoiceRecord(row: Full): SalesInvoiceRecord {
   }
   return { ...salesInvoiceSummary(row), customerPartyId: row.customerPartyId,
     customerNameSnapshot: row.customerNameSnapshot,
-    taxCalculationStatus: 'SOURCE_VERIFIED_INVOICE_PENDING',
-    financialPostingEnabled: false,
+    taxCalculationStatus: ['APPROVED','POSTED'].includes(row.status) && row.currencyTotals.every(entry => entry.isFinalized) ? 'FINAL' : 'SOURCE_VERIFIED_INVOICE_PENDING',
+    financialPostingEnabled: row.status === 'POSTED',
     lines: [...row.lines].sort((a, b) => a.lineNumber - b.lineNumber).map((line) => ({
       id: line.id, deliveryNoteLineId: line.deliveryNoteLineId,
       salesOrderLineId: line.salesOrderLineId, productId: line.productId,
-      productVariantId: line.productVariantId, warehouseId: line.warehouseId,
+      productVariantId: line.productVariantId, productName: line.productNameSnapshot, unitName: line.unitNameSnapshot ?? line.unitCodeSnapshot ?? '', warehouseId: line.warehouseId,
       lineKey: line.lineKey, lineNumber: line.lineNumber,
       currencyCode: line.currencyCode as SalesInvoiceCurrency,
       quantityScale: line.quantityScale,

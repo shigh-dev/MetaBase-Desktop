@@ -1,4 +1,4 @@
-// src\shared\contracts\sales\sales-returns\sales-returns.ts
+// src/shared/contracts/sales/sales-returns/sales-returns.ts
 export const SALES_RETURN_METHODS = {
   LIST: 'sales-returns.drafts.list', GET: 'sales-returns.drafts.get',
   CREATE: 'sales-returns.drafts.create'
@@ -16,7 +16,7 @@ export interface SalesReturnCreateRequest {
   readonly legalEntityId: string
   readonly branchId: string
   readonly originalSalesInvoiceId: string
-  readonly returnCode: string
+  readonly returnCode?: string
   readonly reason: SalesReturnReasonCode
   readonly idempotencyKey: string
   readonly lines: readonly SalesReturnLineDraftInput[]
@@ -46,7 +46,11 @@ export interface SalesReturnDraftLine {
   readonly taxableAmountMinor: string
   readonly taxMinor: string
   readonly lineTotalMinor: string
-  readonly disposition: 'QUARANTINE'
+  readonly disposition: 'QUARANTINE' | 'RESTOCK'
+  readonly productName: string
+  readonly unitName: string
+  readonly quantityScale: number
+  readonly inspected: boolean
 }
 export interface SalesReturnDraftRecord {
   readonly id: string
@@ -54,7 +58,8 @@ export interface SalesReturnDraftRecord {
   readonly branchId: string
   readonly originalSalesInvoiceId: string
   readonly returnCode: string
-  readonly status: 'DRAFT'
+  readonly status: 'DRAFT' | 'POSTED'
+  readonly customerName: string
   readonly reason: SalesReturnReasonCode
   readonly version: number
   readonly expectedLineCount: number
@@ -65,8 +70,8 @@ export interface SalesReturnDraftRecord {
   readonly lines: readonly SalesReturnDraftLine[]
   readonly stockPostingEnabled: false
   readonly refundPostingEnabled: false
-  readonly taxReviewRequired: true
-  readonly approvalRequired: true
+  readonly taxReviewRequired: boolean
+  readonly approvalRequired: boolean
 }
 export interface SalesReturnDraftListResult {
   readonly items: readonly Omit<SalesReturnDraftRecord, 'lines'>[]
@@ -86,9 +91,9 @@ const positive = (v: unknown): v is string =>
   typeof v === 'string' && /^[1-9][0-9]{0,18}$/.test(v) && BigInt(v) <= 9223372036854775807n
 export function isSalesReturnCreateRequest(v: unknown): v is SalesReturnCreateRequest {
   if (!obj(v) || !exact(v, ['legalEntityId', 'branchId', 'originalSalesInvoiceId',
-    'returnCode', 'reason', 'idempotencyKey', 'lines']) || !scope(v) ||
-    !uuid(v.originalSalesInvoiceId) || typeof v.returnCode !== 'string' ||
-    !/^[A-Z][A-Z0-9_-]{1,39}$/.test(v.returnCode) ||
+    'reason', 'idempotencyKey', 'lines'], ['returnCode']) || !scope(v) ||
+    !uuid(v.originalSalesInvoiceId) || (v.returnCode !== undefined && (typeof v.returnCode !== 'string' ||
+    !/^[A-Z][A-Z0-9_-]{1,39}$/.test(v.returnCode))) ||
     !SALES_RETURN_REASONS.some(r => r === v.reason) ||
     typeof v.idempotencyKey !== 'string' ||
     !/^[A-Za-z0-9][A-Za-z0-9_-]{11,95}$/.test(v.idempotencyKey) ||

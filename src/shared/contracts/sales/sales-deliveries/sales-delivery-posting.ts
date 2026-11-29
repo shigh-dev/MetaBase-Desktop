@@ -1,4 +1,4 @@
-// src\shared\contracts\sales\sales-deliveries\sales-delivery-posting.ts
+// src/shared/contracts/sales/sales-deliveries/sales-delivery-posting.ts
 import { hasOnlyInventoryKeys, isInventoryBranchScope,
   isInventoryRecord, isInventoryUuid, isInventoryVersion } from '../../inventory-validation'
 
@@ -11,6 +11,7 @@ export interface PostSalesDeliveryRequest {
   readonly branchId: string
   readonly deliveryId: string
   readonly version: number
+  readonly confirmed?: true
 }
 
 export interface PostSalesDeliveryResult {
@@ -23,7 +24,7 @@ export interface PostSalesDeliveryResult {
 export function isPostSalesDeliveryRequest(value: unknown):
   value is PostSalesDeliveryRequest {
   return isInventoryRecord(value) && hasOnlyInventoryKeys(value, [
-    'legalEntityId', 'branchId', 'deliveryId', 'version'
+    'legalEntityId', 'branchId', 'deliveryId', 'version', 'confirmed'
   ]) && isInventoryBranchScope(value) && isInventoryUuid(value.deliveryId) &&
-    isInventoryVersion(value.version)
+    isInventoryVersion(value.version) && (value.confirmed === undefined || value.confirmed === true)
 }

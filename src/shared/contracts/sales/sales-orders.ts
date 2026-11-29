@@ -1,4 +1,4 @@
-// src\shared\contracts\sales-orders.ts
+// src/shared/contracts/sales/sales-orders.ts
 import {
   hasOnlyInventoryKeys, isInventoryBranchScope, isInventoryCode,
   isInventoryEventKey, isInventoryOptional, isInventoryPage,
@@ -20,7 +20,10 @@ export const SALES_ORDER_METHODS = {
   LIST: 'sales.orders.list',
   GET: 'sales.orders.get',
   CREATE: 'sales.orders.create',
-  REPLACE_DRAFT: 'sales.orders.replace-draft'
+  REPLACE_DRAFT: 'sales.orders.replace-draft',
+  OPTIONS: 'sales.orders.options',
+  UNITS: 'sales.orders.units',
+  QUOTE: 'sales.orders.quote'
 } as const
 
 export interface SalesOrderLineDraft {
@@ -50,7 +53,7 @@ export interface SalesOrderDraftFields {
 export interface CreateSalesOrderRequest extends SalesOrderDraftFields {
   readonly legalEntityId: string
   readonly branchId: string
-  readonly orderCode: string
+  readonly orderCode?: string
   readonly idempotencyKey: string
 }
 
@@ -184,7 +187,7 @@ export function isSalesOrderDraftFields(value: unknown): value is SalesOrderDraf
 export function isCreateSalesOrderRequest(value: unknown): value is CreateSalesOrderRequest {
   return isSalesOrderDraftFields(value) && isInventoryRecord(value) &&
     hasOnlyInventoryKeys(value, [...draftKeys, 'legalEntityId', 'branchId', 'orderCode', 'idempotencyKey']) &&
-    isInventoryBranchScope(value) && isInventoryCode(value.orderCode) &&
+    isInventoryBranchScope(value) && isInventoryOptional(value, 'orderCode', isInventoryCode) &&
     isInventoryEventKey(value.idempotencyKey)
 }
 

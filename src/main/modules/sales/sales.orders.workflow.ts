@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.orders.workflow.ts
+// src/main/modules/sales/sales.orders.workflow.ts
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -31,6 +31,24 @@ function stable(value: unknown): string {
 function signature(input: CreateSalesOrderRequest): string {
   return 'sales-order-create-v1:' + createHash('sha256')
     .update(stable(input), 'utf8').digest('hex')
+}
+
+export async function nextSalesOrderCode(tx: Tx, actor: SalesActor, legalEntityId: string, branchId: string): Promise<string> {
+  const rows = await tx.$queryRaw<{ maxNumber: bigint | number | null }[]>`
+    SELECT MAX(CAST(substr("orderCode", 4) AS INTEGER)) AS "maxNumber"
+    FROM "SalesOrder"
+    WHERE "tenantId" = ${actor.tenantId} AND "legalEntityId" = ${legalEntityId}
+      AND "branchId" = ${branchId} AND "orderCode" GLOB 'SO-[0-9]*'
+      AND length("orderCode") BETWEEN 4 AND 9
+      AND substr("orderCode", 4) NOT GLOB '*[^0-9]*'
+  `
+  if (rows.length !== 1) throw new RpcFault('CONFLICT')
+  const raw = rows[0].maxNumber
+  if (raw !== null && typeof raw !== 'bigint' && (typeof raw !== 'number' || !Number.isSafeInteger(raw)))
+    throw new RpcFault('CONFLICT')
+  const previous = raw === null ? 0n : BigInt(raw)
+  if (previous < 0n || previous >= 999999n) throw new RpcFault('CONFLICT')
+  return `SO-${(previous + 1n).toString().padStart(6, '0')}`
 }
 
 async function resolveLines(
@@ -100,6 +118,7 @@ export async function createSalesDraft(
   tx: Tx, actor: SalesActor,
   input: CreateSalesOrderRequest, sensitiveRead: boolean
 ) {
+  await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
   const sourceSignature = signature(input)
   const existing = await tx.salesOrder.findFirst({ where: {
     tenantId: actor.tenantId, branchId: input.branchId,
@@ -112,7 +131,6 @@ export async function createSalesDraft(
     await verifySalesCustomer(tx, actor, existing.customerPartyId, sensitiveRead)
     return salesOrderRecord(existing)
   }
-  await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
   const customer = await verifySalesCustomer(tx, actor, input.customerPartyId, sensitiveRead)
   await verifySalesWarehouse(tx, actor, input.legalEntityId,
     input.branchId, input.fulfillmentWarehouseId)
@@ -123,7 +141,7 @@ export async function createSalesDraft(
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, customerPartyId: input.customerPartyId,
     fulfillmentWarehouseId: input.fulfillmentWarehouseId,
-    orderCode: input.orderCode, status: 'DRAFT', source: 'MANUAL',
+    orderCode: await nextSalesOrderCode(tx, actor, input.legalEntityId, input.branchId), status: 'DRAFT', source: 'MANUAL',
     fulfillmentPolicy: 'RESERVE_BEFORE_DELIVERY',
     customerCodeSnapshot: customer.code,
     customerNameSnapshot: customer.displayName,

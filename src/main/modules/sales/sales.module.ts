@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.module.ts
+// src/main/modules/sales/sales.module.ts
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
 import { defineBackendModule } from '../../platform/modules/registry'
 import { SALES_RPC_GATE_PERMISSION } from './sales.rpc-policy'
@@ -10,6 +10,12 @@ import { SALES_DELIVERY_POSTING_METHODS } from '../../../shared/contracts/sales/
 import { SALES_INVOICE_METHODS } from '../../../shared/contracts/sales/sales-invoices/sales-invoices'
 import { SALES_INVOICE_READINESS_METHODS } from '../../../shared/contracts/sales/sales-invoices/sales-invoice-readiness'
 import { SALES_INTEGRITY_METHODS } from '../../../shared/contracts/sales/sales-integrity/sales-integrity'
+
+import { SALES_ACCOUNTING_SETUP_METHODS } from '../../../shared/contracts/sales/sales-invoices/sales-accounting-setup'
+import { SALES_SETTLEMENT_METHODS } from '../../../shared/contracts/sales/sales-invoices/sales-settlement'
+import { SALES_SETTLEMENT_SETUP_METHODS } from '../../../shared/contracts/sales/sales-invoices/sales-settlement-setup'
+import { SALES_DIRECT_METHODS } from '../../../shared/contracts/sales/sales-direct'
+import { SALES_REGISTER_METHODS } from '../../../shared/contracts/sales/sales-register'
 
 const rpcFiles = import.meta.glob<readonly RpcOperation[]>('./sales.*.rpc.ts', {
   eager: true, import: 'default'
@@ -29,7 +35,12 @@ const expectedMethods: readonly string[] = [
   ...Object.values(SALES_DELIVERY_POSTING_METHODS),
   ...Object.values(SALES_INVOICE_METHODS),
   ...Object.values(SALES_INVOICE_READINESS_METHODS),
-  ...Object.values(SALES_INTEGRITY_METHODS)
+  ...Object.values(SALES_INTEGRITY_METHODS),
+  ...Object.values(SALES_ACCOUNTING_SETUP_METHODS),
+  ...Object.values(SALES_SETTLEMENT_METHODS),
+  ...Object.values(SALES_SETTLEMENT_SETUP_METHODS),
+  ...Object.values(SALES_DIRECT_METHODS),
+  ...Object.values(SALES_REGISTER_METHODS)
 ]
 const methods = new Set(expectedMethods)
 if (Object.keys(rpcFiles).length !== expectedFiles.size ||

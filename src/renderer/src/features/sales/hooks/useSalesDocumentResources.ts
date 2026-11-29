@@ -1,10 +1,10 @@
-// src\renderer\src\features\sales\hooks\useSalesDocumentResources.ts
+// src/renderer/src/features/sales/hooks/useSalesDocumentResources.ts
 import { useCallback, useEffect, useState } from 'react'
 import { SALES_DELIVERY_METHODS } from
   '../../../../../shared/contracts/sales/sales-deliveries/sales-deliveries'
 import { SALES_DELIVERY_POSTING_METHODS } from
   '../../../../../shared/contracts/sales/sales-deliveries/sales-delivery-posting'
-import { SALES_INVOICE_METHODS } from
+import { SALES_INVOICE_METHODS, isSalesInvoiceSourceResult } from
   '../../../../../shared/contracts/sales/sales-invoices/sales-invoices'
 import { SALES_INVOICE_READINESS_METHODS } from
   '../../../../../shared/contracts/sales/sales-invoices/sales-invoice-readiness'
@@ -14,11 +14,14 @@ import type { SalesDeliveryListRequest, SalesDeliveryListResult,
 import type { PostSalesDeliveryRequest, PostSalesDeliveryResult } from
   '../../../../../shared/contracts/sales/sales-deliveries/sales-delivery-posting'
 import type { SalesInvoiceListRequest, SalesInvoiceListResult,
-  SalesInvoiceRecord, SalesInvoiceIdRequest, CreateSalesInvoiceDraftRequest } from
+  SalesInvoiceRecord, SalesInvoiceIdRequest, CreateSalesInvoiceDraftRequest, SalesInvoiceSourceRequest, SalesInvoiceSourceResult } from
   '../../../../../shared/contracts/sales/sales-invoices/sales-invoices'
 import type { SalesInvoiceReadinessRequest, SalesInvoiceReadinessReport } from
   '../../../../../shared/contracts/sales/sales-invoices/sales-invoice-readiness'
 import { salesErrorKey } from './useSalesOrderResources'
+
+import { isSalesDeliverySourceResult } from '../../../../../shared/contracts/sales/sales-deliveries/sales-deliveries'
+import type { SalesDeliverySourceRequest, SalesDeliverySourceResult } from '../../../../../shared/contracts/sales/sales-deliveries/sales-deliveries'
 
 function invoke<T>(method: string, input: unknown): Promise<T> {
   return window.api.rpc.invoke<T>(method, input)
@@ -26,6 +29,11 @@ function invoke<T>(method: string, input: unknown): Promise<T> {
 
 export const salesDocumentApi = {
   deliveries: {
+    sources: async (q: SalesDeliverySourceRequest): Promise<SalesDeliverySourceResult> => {
+      const result = await invoke<unknown>(SALES_DELIVERY_METHODS.SOURCES, q)
+      if (!isSalesDeliverySourceResult(result, q)) throw new Error('INVALID_RESPONSE')
+      return result
+    },
     list: (q: SalesDeliveryListRequest): Promise<SalesDeliveryListResult> =>
       invoke(SALES_DELIVERY_METHODS.LIST, q),
     get: (q: SalesDeliveryIdRequest): Promise<SalesDeliveryRecord | null> =>
@@ -36,6 +44,11 @@ export const salesDocumentApi = {
       invoke(SALES_DELIVERY_POSTING_METHODS.POST, q)
   },
   invoices: {
+    sources: async (q: SalesInvoiceSourceRequest): Promise<SalesInvoiceSourceResult> => {
+      const result = await invoke<unknown>(SALES_INVOICE_METHODS.SOURCES, q)
+      if (!isSalesInvoiceSourceResult(result, q)) throw new Error('INVALID_RESPONSE')
+      return result
+    },
     list: (q: SalesInvoiceListRequest): Promise<SalesInvoiceListResult> =>
       invoke(SALES_INVOICE_METHODS.LIST, q),
     get: (q: SalesInvoiceIdRequest): Promise<SalesInvoiceRecord | null> =>
@@ -93,9 +106,16 @@ function useDocumentPage<T extends DocumentSummary, Q extends DocumentScope & {p
   return {...state, refresh}
 }
 
+export function useSalesDeliverySources(identityKey: string, request: SalesDeliverySourceRequest | null, revision = 0) {
+  return useDocumentPage(identityKey, request, salesDocumentApi.deliveries.sources, revision)
+}
+
 export function useSalesDeliveryPage(identityKey: string,
   request: SalesDeliveryListRequest | null, revision = 0) {
   return useDocumentPage(identityKey, request, salesDocumentApi.deliveries.list, revision)
+}
+export function useSalesInvoiceSources(identityKey: string, request: SalesInvoiceSourceRequest | null, revision = 0) {
+  return useDocumentPage(identityKey, request, salesDocumentApi.invoices.sources, revision)
 }
 export function useSalesInvoicePage(identityKey: string,
   request: SalesInvoiceListRequest | null, revision = 0) {

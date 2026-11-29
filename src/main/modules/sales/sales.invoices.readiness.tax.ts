@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.invoices.readiness.tax.ts
+// src/main/modules/sales/sales.invoices.readiness.tax.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesInvoiceReadinessIssue } from
   '../../../shared/contracts/sales/sales-invoices/sales-invoice-readiness'
@@ -13,13 +13,18 @@ export function verifySalesInvoiceDraftTax(invoice: Invoice): {
   readonly issues: readonly SalesInvoiceReadinessIssue[]
 } {
   const issues: SalesInvoiceReadinessIssue[] = []
+  const posted = invoice.status === 'POSTED'
+  const approved = invoice.status === 'APPROVED' || posted
   const sourceTaxFinal = invoice.taxSummarySnapshot !== null &&
     typeof invoice.taxSummarySnapshot === 'object' &&
     !Array.isArray(invoice.taxSummarySnapshot) &&
     (invoice.taxSummarySnapshot as Record<string, unknown>).calculationStatus ===
-      'SOURCE_VERIFIED_INVOICE_PENDING' &&
-    (invoice.taxSummarySnapshot as Record<string, unknown>).finalTaxDetermined === false &&
-    (invoice.taxSummarySnapshot as Record<string, unknown>).sourceOrderTaxFinal === true
+      (approved ? 'FINAL' : 'SOURCE_VERIFIED_INVOICE_PENDING') &&
+    (invoice.taxSummarySnapshot as Record<string, unknown>).finalTaxDetermined === approved &&
+    (invoice.taxSummarySnapshot as Record<string, unknown>).sourceOrderTaxFinal === true &&
+    (invoice.taxSummarySnapshot as Record<string, unknown>).sourceOrderId === invoice.salesOrderId &&
+    (invoice.taxSummarySnapshot as Record<string, unknown>).sourceDeliveryId === invoice.deliveryNoteId &&
+    (!approved || (invoice.taxSummarySnapshot as Record<string, unknown>).calculationMode === 'R08_NO_APPLICABLE_RULE')
   if (!sourceTaxFinal) issues.push('SOURCE_TAX_NOT_FINAL')
   const totals = new Map<string, { count: number; gross: bigint;
     discount: bigint; taxable: bigint; tax: bigint; total: bigint }>()
@@ -27,11 +32,13 @@ export function verifySalesInvoiceDraftTax(invoice: Invoice): {
     invoice.expectedLineCount > 0 && invoice.expectedLineCount <= 100
   for (const line of invoice.lines) {
     if (!['AFN', 'USD'].includes(line.currencyCode) ||
-      line.status !== 'DRAFT' || line.invoicedQuantityScaled <= 0n ||
+      line.status !== (posted ? 'POSTED' : approved ? 'APPROVED' : 'DRAFT') || line.invoicedQuantityScaled <= 0n ||
       line.grossAmountMinor <= 0n || line.discountMinor < 0n || line.taxMinor < 0n ||
+      (approved && (line.discountMinor !== 0n || line.taxMinor !== 0n)) ||
       line.taxableAmountMinor !== line.grossAmountMinor - line.discountMinor ||
       line.lineTotalMinor !== line.taxableAmountMinor + line.taxMinor ||
-      line.requiresStockMovement || line.postedAt !== null) linesMatch = false
+      line.requiresStockMovement || (posted ? line.postedAt === null : line.postedAt !== null) || line.isTaxIncluded ||
+      line.invoicedBaseQuantityScaled <= 0n || (approved ? !line.approvedAt : line.approvedAt !== null)) linesMatch = false
     const old = totals.get(line.currencyCode)
     totals.set(line.currencyCode, {
       count: (old?.count ?? 0) + 1,
@@ -54,9 +61,12 @@ export function verifySalesInvoiceDraftTax(invoice: Invoice): {
         row.invoiceDiscountMinor === 0n &&
         sum.taxable === row.taxableAmountMinor &&
         sum.tax === row.taxAmountMinor &&
-        sum.total === row.totalAmountMinor && !row.isFinalized
+        sum.total === row.totalAmountMinor && row.isFinalized === approved &&
+        row.shippingAmountMinor === 0n && row.additionalChargesMinor === 0n &&
+        row.roundingAdjustmentMinor === 0n && !row.taxIncluded &&
+        (approved ? !!row.finalizedAt : row.finalizedAt === null)
     })
   if (!totalsMatch) issues.push('CURRENCY_TOTAL_MISMATCH')
-  issues.push('INVOICE_TAX_RECALCULATION_REQUIRED')
+  if (!approved) issues.push('INVOICE_TAX_RECALCULATION_REQUIRED')
   return { totalsMatch, sourceTaxFinal, issues }
 }

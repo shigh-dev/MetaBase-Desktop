@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.invoices.draft.workflow.ts
+// src/main/modules/sales/sales.invoices.draft.workflow.ts
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -12,22 +12,43 @@ import { verifySalesScope, verifySalesCustomer } from './sales.orders.eligibilit
 
 type Tx = Prisma.TransactionClient
 
+export async function nextSalesInvoiceCode(tx: Tx, actor: SalesActor, legalEntityId: string, branchId: string): Promise<string> {
+  const rows = await tx.$queryRaw<{ maxNumber: bigint | number | null }[]>`
+    SELECT MAX(CAST(substr("invoiceCode", 4) AS INTEGER)) AS "maxNumber"
+    FROM "SalesInvoice"
+    WHERE "tenantId" = ${actor.tenantId} AND "legalEntityId" = ${legalEntityId}
+      AND "branchId" = ${branchId} AND "invoiceCode" GLOB 'SI-[0-9]*'
+      AND length("invoiceCode") BETWEEN 4 AND 9
+      AND substr("invoiceCode", 4) NOT GLOB '*[^0-9]*'
+  `
+  if (rows.length !== 1) throw new RpcFault('CONFLICT')
+  const raw = rows[0].maxNumber
+  if (raw !== null && typeof raw !== 'bigint' && (typeof raw !== 'number' || !Number.isSafeInteger(raw))) throw new RpcFault('CONFLICT')
+  const previous = raw === null ? 0n : BigInt(raw)
+  if (previous < 0n || previous >= 999999n) throw new RpcFault('CONFLICT')
+  return `SI-${(previous + 1n).toString().padStart(6, '0')}`
+}
+
 export async function createSalesInvoiceDraft(
   tx: Tx, actor: SalesActor, input: CreateSalesInvoiceDraftRequest,
   sensitiveRead: boolean
 ): Promise<SalesInvoiceRecord> {
   await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
   const sourceKey = createHash('sha256').update(JSON.stringify({
-    deliveryId: input.deliveryId, invoiceCode: input.invoiceCode
+    deliveryId: input.deliveryId, mode: 'AUTO_INVOICE_V1'
   })).digest('hex')
   const earlier = await tx.salesInvoice.findFirst({ where: {
-    tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
+    tenantId: actor.tenantId,
     branchId: input.branchId, idempotencyKey: input.idempotencyKey
   }, include: { lines: true, currencyTotals: true } })
   if (earlier) {
-    if (earlier.sourceKey !== sourceKey || earlier.source !== 'DELIVERY_NOTE' ||
-      earlier.deliveryNoteId !== input.deliveryId ||
-      earlier.invoiceCode !== input.invoiceCode) throw new RpcFault('CONFLICT')
+    const legacyKey = createHash('sha256').update(JSON.stringify({
+      deliveryId: input.deliveryId, invoiceCode: earlier.invoiceCode
+    })).digest('hex')
+    const sameRequest = earlier.sourceKey === sourceKey || (earlier.sourceKey === legacyKey &&
+      (input.invoiceCode === undefined || input.invoiceCode === earlier.invoiceCode))
+    if (!sameRequest || earlier.legalEntityId !== input.legalEntityId || earlier.source !== 'DELIVERY_NOTE' ||
+      earlier.deliveryNoteId !== input.deliveryId) throw new RpcFault('CONFLICT')
     if (!earlier.customerPartyId) throw new RpcFault('CONFLICT')
     await verifySalesCustomer(tx, actor, earlier.customerPartyId, sensitiveRead)
     return salesInvoiceRecord(earlier)
@@ -38,7 +59,7 @@ export async function createSalesInvoiceDraft(
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, customerPartyId: note.customerPartyId,
     salesOrderId: order.id, deliveryNoteId: note.id,
-    invoiceCode: input.invoiceCode, status: 'DRAFT', source: 'DELIVERY_NOTE',
+    invoiceCode: await nextSalesInvoiceCode(tx, actor, input.legalEntityId, input.branchId), status: 'DRAFT', source: 'DELIVERY_NOTE',
     type: 'OTHER', customerCodeSnapshot: customer.code,
     customerNameSnapshot: customer.displayName,
     requiresApproval: true, requiresCreditCheck: true,
@@ -47,7 +68,7 @@ export async function createSalesInvoiceDraft(
     currencyTotalCount: totals.length, currencyTotalsSchemaVersion: 1,
     sourceKey, idempotencyKey: input.idempotencyKey,
     taxSummarySnapshot: { calculationStatus: 'SOURCE_VERIFIED_INVOICE_PENDING',
-      finalTaxDetermined: false, sourceOrderId: order.id,
+      finalTaxDetermined: false, sourceOrderTaxFinal: true, sourceOrderId: order.id,
       sourceDeliveryId: note.id, sourceOrderVersion: order.version },
     currencyTotalsSnapshot: totals.map((item) => ({
       currencyCode: item.currencyCode, grossAmountMinor: item.gross.toString(),

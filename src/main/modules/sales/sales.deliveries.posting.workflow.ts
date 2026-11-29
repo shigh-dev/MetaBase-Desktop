@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.deliveries.posting.workflow.ts
+// src/main/modules/sales/sales.deliveries.posting.workflow.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PostSalesDeliveryRequest, PostSalesDeliveryResult } from
@@ -9,7 +9,7 @@ import { verifySalesScope, verifySalesCustomer, verifySalesWarehouse } from
 import { convertInventoryQuantityExact } from
   '../../../shared/contracts/sales/sales-validation'
 import { salesOrderApprovalEvidence } from './sales.orders.lifecycle.approval'
-import { verifyAppliedSalesDeliveryApproval } from './sales.deliveries.posting.approval'
+import { verifyAppliedSalesDeliveryApproval, approveLocalSalesDelivery } from './sales.deliveries.posting.approval'
 import { postSalesDeliveryIssueLine } from './sales.deliveries.posting.ledger'
 import { appendSalesDeliveryStockAudit } from './sales.deliveries.posting.audit'
 
@@ -20,7 +20,7 @@ export async function postSalesDeliveryStock(
   sensitiveRead: boolean
 ): Promise<PostSalesDeliveryResult> {
   await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
-  const note = await tx.deliveryNote.findFirst({ where: {
+  let note = await tx.deliveryNote.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: input.deliveryId
   }, include: { lines: true } })
@@ -35,11 +35,14 @@ export async function postSalesDeliveryStock(
   await verifySalesCustomer(tx, actor, note.customerPartyId, sensitiveRead)
   await verifySalesWarehouse(tx, actor, note.legalEntityId,
     note.branchId, note.warehouseId)
-  if (note.status !== 'APPROVED' || note.version !== input.version ||
+  if (note.version !== input.version) throw new RpcFault('CONFLICT')
+  const local = input.confirmed === true
+  if (local) note = await approveLocalSalesDelivery(tx, actor, note)
+  if (!note.salesOrderId || note.status !== 'APPROVED' ||
     note.postedAt !== null || note.firstPostedAt !== null ||
     note.postedLineCount !== 0 || !note.approvedAt ||
     !note.approvedById || !note.createdById ||
-    note.createdById === note.approvedById) throw new RpcFault('CONFLICT')
+    (!local && (note.createdById === note.approvedById || note.approvalReference?.startsWith('LOCAL-DN:')))) throw new RpcFault('CONFLICT')
   await verifyAppliedSalesDeliveryApproval(tx, actor, note)
   const order = await tx.salesOrder.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
@@ -57,7 +60,12 @@ export async function postSalesDeliveryStock(
     order.lines.length !== order.expectedLineCount ||
     order.allowBackorder) throw new RpcFault('CONFLICT')
   const orderApproval = await salesOrderApprovalEvidence(tx, actor, order)
-  if (orderApproval.kind !== 'APPLIED') throw new RpcFault('ACCESS_DENIED')
+  if (local ? orderApproval.kind !== 'LOCAL' : orderApproval.kind !== 'APPLIED') throw new RpcFault('ACCESS_DENIED')
+  if (local) {
+    const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: note.legalEntityId },
+      select: { functionalCurrencyCode: true } })
+    if (!settings || order.lines.some(line => line.currencyCode !== settings.functionalCurrencyCode)) throw new RpcFault('CONFLICT')
+  }
   const existing = await tx.stockMovement.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
     branchId: note.branchId, sourceType: 'DELIVERY_NOTE', sourceDocumentId: note.id
@@ -66,6 +74,7 @@ export async function postSalesDeliveryStock(
   const orderLines = new Map(order.lines.map((line) => [line.id, line]))
   const consumed = new Map<string, { delivered: bigint; base: bigint }>()
   const sourceKeys = new Set<string>()
+  const stockKeys = new Set<string>()
   const sorted = [...note.lines].sort((a, b) => a.lineNumber - b.lineNumber)
   for (const line of sorted) {
     const source = line.salesOrderLineId ? orderLines.get(line.salesOrderLineId) : null
@@ -93,6 +102,9 @@ export async function postSalesDeliveryStock(
         source.confirmedQuantityScaled ||
       source.deliveredBaseQuantityScaled + line.requestedBaseQuantityScaled >
         source.confirmedBaseQuantityScaled) throw new RpcFault('CONFLICT')
+    const stockKey = `${line.productId}:${line.productVariantId}`
+    if (stockKeys.has(stockKey)) throw new RpcFault('CONFLICT')
+    stockKeys.add(stockKey)
     sourceKeys.add(line.lineKey)
     const holds = await tx.stockReservation.count({ where: {
       tenantId: actor.tenantId, legalEntityId: note.legalEntityId,

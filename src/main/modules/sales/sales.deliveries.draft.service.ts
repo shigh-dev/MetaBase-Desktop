@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.deliveries.draft.service.ts
+// src/main/modules/sales/sales.deliveries.draft.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -6,10 +6,10 @@ import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizePartiesOperation, PARTIES_PERMISSIONS } from '../parties/parties.permissions'
 import { authorizeSalesOperation, SALES_PERMISSIONS } from './sales.permission-definitions'
 import { isCreateSalesDeliveryDraftRequest, isSalesDeliveryIdRequest,
-  isSalesDeliveryListRequest } from
+  isSalesDeliveryListRequest, isSalesDeliverySourceRequest, isSalesDeliverySourceResult } from
   '../../../shared/contracts/sales/sales-deliveries/sales-deliveries'
 import type { CreateSalesDeliveryDraftRequest, SalesDeliveryIdRequest,
-  SalesDeliveryListRequest, SalesDeliveryListResult, SalesDeliveryRecord } from
+  SalesDeliveryListRequest, SalesDeliveryListResult, SalesDeliveryRecord, SalesDeliverySourceRequest, SalesDeliverySourceResult } from
   '../../../shared/contracts/sales/sales-deliveries/sales-deliveries'
 import { salesDeliveryRecord, salesDeliverySummary,
   salesDeliverySummarySelect } from './sales.deliveries.data'
@@ -36,6 +36,54 @@ function failMapped(error: unknown): never {
 }
 
 export const salesDeliveriesDraftService = {
+  async sources(context: RpcContext, input: SalesDeliverySourceRequest): Promise<SalesDeliverySourceResult> {
+    if (!isSalesDeliverySourceRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
+    const actor = await authorizeSalesOperation(context, SALES_PERMISSIONS.DELIVERIES_MANAGE, input.legalEntityId, input.branchId)
+    await authorizeSalesOperation(context, SALES_PERMISSIONS.ORDERS_VIEW, input.legalEntityId, input.branchId)
+    const sensitive = await canSeeSensitiveSalesCustomers(context)
+    const db = await connectDatabase()
+    return db.$transaction(async (tx) => {
+      await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
+      const search = input.search.trim()
+      const where: Prisma.SalesOrderWhereInput = {
+        tenantId: actor.tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
+        status: 'CONFIRMED', confirmedAt: {not: null}, approvedAt: {not: null}, approvalReference: {not: null},
+        requiresApproval: true, creditCheckPassed: true, fulfillmentPolicy: 'CHECK_ON_DELIVERY',
+        allowBackorder: false, expectedLineCount: {gte: 1, lte: 100},
+        fulfillmentWarehouse: {is: {status: 'ACTIVE', archivedAt: null, allowShipping: true, allowSalesFulfillment: true, isVirtualWarehouse: false,
+          isQuarantineWarehouse: false, requireLocationTracking: false, requireBinTracking: false}},
+        customer: {is: {status: 'ACTIVE', mergedIntoPartyId: null, roles: {some: {roleType: 'CUSTOMER', status: 'ACTIVE'}},
+          ...(!sensitive ? {privacyLevel: 'TENANT', isSensitive: false} : {})}},
+        deliveryNotes: {none: {status: {not: 'CANCELLED'}}},
+        lines: {every: {status: 'CONFIRMED', isStockItem: true, requiresDelivery: true, requiresLotTracking: false,
+          requiresSerialTracking: false, requiresExpiryCheck: false, deliveredQuantityScaled: 0n,
+          reservedQuantityScaled: 0n, allocatedQuantityScaled: 0n, cancelledQuantityScaled: 0n,
+          confirmedQuantityScaled: {gt: 0n}}},
+        ...(search ? {OR: [{orderCode: {contains: search}}, {customer: {is: {displayName: {contains: search}}}}]} : {})
+      }
+      const total = await tx.salesOrder.count({where})
+      const rows = await tx.salesOrder.findMany({where, orderBy: [{createdAt: 'desc'}, {id: 'desc'}],
+        skip: (input.page - 1) * input.pageSize, take: input.pageSize,
+        select: {id: true, legalEntityId: true, branchId: true, orderCode: true, version: true, expectedLineCount: true,
+          fulfillmentWarehouseId: true, fulfillmentWarehouse: {select: {name: true}}, customer: {select: {displayName: true}},
+          lines: {orderBy: {lineNumber: 'asc'}, take: 101, select: {id: true, productNameSnapshot: true,
+            unitNameSnapshot: true, unitCodeSnapshot: true, confirmedQuantityScaled: true, quantityScale: true}}}})
+      const result: SalesDeliverySourceResult = {page: input.page, pageSize: input.pageSize, total,
+        totalPages: Math.ceil(total / input.pageSize), items: rows.map(row => {
+          if (!row.fulfillmentWarehouseId || !row.fulfillmentWarehouse || row.lines.length !== row.expectedLineCount)
+            throw new RpcFault('CONFLICT')
+          return {id: row.id, legalEntityId: row.legalEntityId, branchId: row.branchId, version: row.version,
+            orderCode: row.orderCode, customerName: row.customer.displayName, warehouseId: row.fulfillmentWarehouseId,
+            warehouseName: row.fulfillmentWarehouse.name, lines: row.lines.map(line => {
+              if (line.confirmedQuantityScaled === null) throw new RpcFault('CONFLICT')
+              return {id: line.id, productName: line.productNameSnapshot, unitName: line.unitNameSnapshot ?? line.unitCodeSnapshot ?? '—',
+                quantityScaled: line.confirmedQuantityScaled.toString(), quantityScale: line.quantityScale}
+            })}
+        })}
+      if (!isSalesDeliverySourceResult(result, input)) throw new RpcFault('CONFLICT')
+      return result
+    })
+  },
   async list(context: RpcContext, input: SalesDeliveryListRequest):
     Promise<SalesDeliveryListResult> {
     if (!isSalesDeliveryListRequest(input)) throw new RpcFault('INVALID_PAYLOAD')

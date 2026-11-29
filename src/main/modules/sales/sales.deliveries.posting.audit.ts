@@ -1,6 +1,7 @@
-// src\main\modules\sales\sales.deliveries.posting.audit.ts
+// src/main/modules/sales/sales.deliveries.posting.audit.ts
 import { createHash, randomUUID } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
+import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { SalesActor } from './sales.permission-definitions'
 
 function digest(value: unknown): string {
@@ -29,8 +30,20 @@ export async function appendSalesDeliveryStockAudit(
   const occurredAt = new Date()
   const beforeSnapshot = { status: 'APPROVED', version: input.beforeVersion,
     sourceOrderId: input.sourceOrderId }
+  const rows = await tx.stockMovement.findMany({ where: { tenantId: actor.tenantId,
+    legalEntityId: input.legalEntityId, branchId: input.branchId, sourceType: 'DELIVERY_NOTE',
+    sourceDocumentId: input.deliveryId, movementType: 'SALES_ISSUE', id: { in: [...input.movementIds] } },
+    select: { id: true, eventId: true, totalCostMinor: true, costCurrencyCode: true,
+      valuationMethodSnapshot: true, quantityDeltaScaled: true, quantityScale: true }, take: 101 })
+  if (rows.length !== input.movementIds.length || new Set(input.movementIds).size !== rows.length ||
+    rows.some(row => row.totalCostMinor === null || row.totalCostMinor < 0n || !row.costCurrencyCode ||
+      row.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE' || row.quantityDeltaScaled >= 0n)) throw new RpcFault('CONFLICT')
+  const costs = [...rows].sort((a,b) => a.id.localeCompare(b.id)).map(row => ({
+    movementId: row.id, eventId: row.eventId, totalCostMinor: row.totalCostMinor!.toString(),
+    currencyCode: row.costCurrencyCode!, valuationMethod: row.valuationMethodSnapshot!,
+    quantityDeltaScaled: row.quantityDeltaScaled.toString(), quantityScale: row.quantityScale }))
   const afterSnapshot = { status: 'POSTED', version: input.afterVersion,
-    sourceOrderId: input.sourceOrderId, stockMovementIds: [...input.movementIds] }
+    sourceOrderId: input.sourceOrderId, stockMovementIds: [...input.movementIds], costEvidence: costs }
   const changedFieldsSnapshot = { names: ['status', 'version', 'postedAt',
     'lines', 'stockMovements'] }
   const envelope = { eventId, tenantId: actor.tenantId, chainKey, originNodeKey,
@@ -59,6 +72,6 @@ export async function appendSalesDeliveryStockAudit(
     chainKey, chainSequence, previousEventHash: last?.eventHash ?? null,
     eventHash: digest(envelope), hashAlgorithm: 'SHA-256',
     canonicalizationVersion: 1,
-    metadata: { version: 1, financialPosting: false, stockPosting: true }, occurredAt
+    metadata: { version: 2, financialPosting: false, stockPosting: true, costEvidence: true }, occurredAt
   }, select: { id: true } })
 }

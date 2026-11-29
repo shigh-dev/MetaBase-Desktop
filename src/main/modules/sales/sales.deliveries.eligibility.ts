@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.deliveries.eligibility.ts
+// src/main/modules/sales/sales.deliveries.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { convertInventoryQuantityExact } from
@@ -28,7 +28,7 @@ export async function verifyDeliveryDraftSource(
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: input.orderId
   }, include: { lines: true } })
-  if (!order || order.status !== 'CONFIRMED' || !order.confirmedAt ||
+  if (!order || (input.orderVersion !== undefined && order.version !== input.orderVersion) || order.status !== 'CONFIRMED' || !order.confirmedAt ||
     !order.approvedAt || !order.approvalReference || !order.confirmedById ||
     !order.requiresApproval || !order.creditCheckPassed ||
     order.fulfillmentWarehouseId !== input.warehouseId ||
@@ -41,7 +41,7 @@ export async function verifyDeliveryDraftSource(
     throw new RpcFault('CONFLICT')
   }
   const evidence = await salesOrderApprovalEvidence(tx, actor, order)
-  if (evidence.kind !== 'APPLIED') throw new RpcFault('ACCESS_DENIED')
+  if (evidence.kind !== 'APPLIED' && evidence.kind !== 'LOCAL') throw new RpcFault('ACCESS_DENIED')
   await verifySalesCustomer(tx, actor, order.customerPartyId, canViewSensitive)
   await verifySalesWarehouse(tx, actor, order.legalEntityId,
     order.branchId, input.warehouseId)

@@ -1,7 +1,7 @@
-// src\renderer\src\features\sales\components\SalesOrderDraftForm.tsx
+// src/renderer/src/features/sales/components/SalesOrderDraftForm.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isCreateSalesOrderRequest,
+import { SALES_ORDER_METHODS, isCreateSalesOrderRequest,
   isReplaceDraftSalesOrderRequest } from
   '../../../../../shared/contracts/sales/sales-orders'
 import type { SalesOrderRecord, SalesOrderLineDraft, CreateSalesOrderRequest,
@@ -11,11 +11,14 @@ import { salesOrderApi, salesUiButton, salesUiControl, salesUiCard,
   useSalesOrderMutation } from '../hooks/useSalesOrderResources'
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import SalesOrderWorkflowFeedback from './SalesOrderWorkflowFeedback'
+import SalesCustomerPicker from './SalesCustomerPicker'
+import type { SalesCustomerAccess } from './SalesCustomerPicker'
+import SalesResourcePicker, { SalesLineEditor } from './SalesResourcePicker'
 
 type EditableLine = SalesOrderLineDraft
 function blankLine(): EditableLine {
   return { lineKey: crypto.randomUUID(), productId: '', productVariantId: '', unitId: '',
-    currencyCode: 'AFN', orderedQuantityScaled: '1', quantityScale: 0,
+    currencyCode: 'AFN', orderedQuantityScaled: '', quantityScale: 0,
     baseQuantityScale: 0, conversionNumerator: '1', conversionDenominator: '1' }
 }
 function existingLines(record: SalesOrderRecord | null): EditableLine[] {
@@ -34,15 +37,19 @@ export interface SalesOrderDraftFormProps {
   readonly scope: SalesBranchScope
   readonly initial: SalesOrderRecord | null
   readonly canManage: boolean
+  readonly customerAccess: SalesCustomerAccess
   readonly onSaved: (record: SalesOrderRecord) => void
   readonly onCancel: () => void
 }
 
 export default function SalesOrderDraftForm({identityKey, scope, initial,
-  canManage, onSaved, onCancel}: SalesOrderDraftFormProps): React.JSX.Element {
-  const {t} = useTranslation('sales')
-  const [code, setCode] = useState('')
+  canManage, customerAccess, onSaved, onCancel}: SalesOrderDraftFormProps): React.JSX.Element {
+  const {t,i18n} = useTranslation('sales')
+  const locale = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
+  const autoCode = {fa:'شماره سفارش به‌صورت خودکار ثبت می‌شود',ps:'د فرمایش شمېره په اتومات ډول ټاکل کېږي',en:'Order number is assigned automatically'}[locale]
+  const warehouseLabel = {fa:'گدام فروش',ps:'د پلور ګدام',en:'Sales warehouse'}[locale]
   const [customerPartyId, setCustomerPartyId] = useState('')
+  const [validatedCustomerId, setValidatedCustomerId] = useState('')
   const [fulfillmentWarehouseId, setFulfillmentWarehouseId] = useState('')
   const [description, setDescription] = useState('')
   const [allowPartialDelivery, setAllowPartialDelivery] = useState(true)
@@ -55,8 +62,8 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
   activeIdentity.current = formIdentity
   useEffect(() => {
     activeIdentity.current = formIdentity
-    setCode(initial?.orderCode ?? '')
     setCustomerPartyId(initial?.customerPartyId ?? '')
+    setValidatedCustomerId('')
     setFulfillmentWarehouseId(initial?.fulfillmentWarehouseId ?? '')
     setDescription(initial?.description ?? '')
     setAllowPartialDelivery(initial?.allowPartialDelivery ?? true)
@@ -68,19 +75,19 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
   const sameScope = !initial || (initial.legalEntityId === scope.legalEntityId &&
     initial.branchId === scope.branchId && initial.status === 'DRAFT')
   const editable = canManage && sameScope && !mutation.saving
-  const setLine = (id: string, field: keyof EditableLine, value: string | number) => {
-    setLines((current) => current.map((line) => line.lineKey === id ?
-      {...line, [field]: value} : line))
+  const customerReady = customerAccess.canView && customerPartyId !== '' && validatedCustomerId === customerPartyId
+  const setLine = (updated: EditableLine) => {
+    setLines((current) => current.map((line) => line.lineKey === updated.lineKey ? updated : line))
     setRequestKey(crypto.randomUUID())
   }
   const submit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
-    if (!editable) return
+    if (!editable || !customerReady) return
     const fields = {customerPartyId: customerPartyId.trim(),
       fulfillmentWarehouseId: fulfillmentWarehouseId.trim(), description: description.trim(),
       allowPartialDelivery, lines}
     const request = initial ? {...scope, orderId: initial.id, version: initial.version, ...fields} :
-      {...scope, orderCode: code.trim().toUpperCase(), idempotencyKey: requestKey, ...fields}
+      {...scope, idempotencyKey: requestKey, ...fields}
     if (initial ? !isReplaceDraftSalesOrderRequest(request) : !isCreateSalesOrderRequest(request)) {
       setFormError('errors.invalidForm')
       return
@@ -105,18 +112,15 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
     <h3 className="font-semibold">{t(initial ? 'sections.editOrder' : 'sections.createOrder', {
       defaultValue: initial ? 'Edit order draft' : 'Create sales order draft'})}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="text-sm">{t('fields.orderCode', {defaultValue: 'Order code'})} *
-        <input className={salesUiControl} required maxLength={64} disabled={!!initial || !editable}
-          value={code} onChange={(event) => {setCode(event.target.value.toUpperCase());
-            setRequestKey(crypto.randomUUID())}}/></label>
-      <label className="text-sm">{t('fields.customerId', {defaultValue: 'Customer ID'})} *
-        <input dir="ltr" className={salesUiControl} required maxLength={36} disabled={!editable}
-          value={customerPartyId} onChange={(event) => {setCustomerPartyId(event.target.value);
-            setRequestKey(crypto.randomUUID())}}/></label>
-      <label className="text-sm">{t('fields.warehouseId', {defaultValue: 'Fulfillment warehouse ID'})} *
-        <input dir="ltr" className={salesUiControl} required maxLength={36} disabled={!editable}
-          value={fulfillmentWarehouseId} onChange={(event) => {setFulfillmentWarehouseId(event.target.value);
-            setRequestKey(crypto.randomUUID())}}/></label>
+      <div className="text-sm"><span className="font-medium">{t('fields.orderCode',{defaultValue:'Order code'})}</span>
+        <p className="mt-1 text-content-secondary">{initial?<bdi>{initial.orderCode}</bdi>:autoCode}</p></div>
+      <SalesCustomerPicker key={formIdentity} access={customerAccess} value={customerPartyId}
+        disabled={!editable} onValidated={setValidatedCustomerId}
+        onChange={(id) => {setCustomerPartyId(id); setValidatedCustomerId('');
+          setRequestKey(crypto.randomUUID()); setFormError(null)}}/>
+      <SalesResourcePicker key={`${formIdentity}:warehouse`} identityKey={formIdentity} tenantId={customerAccess.tenantId}
+        scope={scope} kind="WAREHOUSE" label={warehouseLabel} value={fulfillmentWarehouseId} disabled={!editable}
+        onSelect={row=>{setFulfillmentWarehouseId(row.id);setRequestKey(crypto.randomUUID());setFormError(null)}}/>
       <label className="text-sm">{t('fields.description', {defaultValue: 'Description'})}
         <textarea className={salesUiControl} rows={2} maxLength={1000} disabled={!editable}
           value={description} onChange={(event) => {setDescription(event.target.value);
@@ -132,46 +136,16 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
         onClick={() => {setLines((current) => [...current, blankLine()]);
           setRequestKey(crypto.randomUUID())}}>{t('actions.addLine', {defaultValue: 'Add line'})}</button>
     </div>
-    <div className="space-y-3">{lines.map((line, index) => <fieldset key={line.lineKey}
-      className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-3">
-      <legend className="text-sm font-semibold">{t('fields.line', {defaultValue: 'Line'})} {index + 1}</legend>
-      <label className="text-sm">{t('fields.productId', {defaultValue: 'Product ID'})}
-        <input dir="ltr" className={salesUiControl} required maxLength={36} disabled={!editable}
-          value={line.productId} onChange={(event) => setLine(line.lineKey, 'productId', event.target.value)}/></label>
-      <label className="text-sm">{t('fields.variantId', {defaultValue: 'Variant ID'})}
-        <input dir="ltr" className={salesUiControl} required maxLength={36} disabled={!editable}
-          value={line.productVariantId} onChange={(event) => setLine(line.lineKey, 'productVariantId', event.target.value)}/></label>
-      <label className="text-sm">{t('fields.unitId', {defaultValue: 'Unit ID'})}
-        <input dir="ltr" className={salesUiControl} required maxLength={36} disabled={!editable}
-          value={line.unitId} onChange={(event) => setLine(line.lineKey, 'unitId', event.target.value)}/></label>
-      <label className="text-sm">{t('fields.currency', {defaultValue: 'Currency'})}
-        <select className={salesUiControl} disabled={!editable} value={line.currencyCode}
-          onChange={(event) => setLine(line.lineKey, 'currencyCode', event.target.value)}>
-          <option value="AFN">AFN</option><option value="USD">USD</option></select></label>
-      <label className="text-sm">{t('fields.quantityScaled', {defaultValue: 'Scaled quantity (integer)'})}
-        <input className={salesUiControl} required inputMode="numeric" dir="ltr"
-          pattern="[1-9][0-9]*" disabled={!editable} value={line.orderedQuantityScaled}
-          onChange={(event) => setLine(line.lineKey, 'orderedQuantityScaled', event.target.value)}/></label>
-      {(['quantityScale', 'baseQuantityScale'] as const).map((field) => <label key={field} className="text-sm">
-        {t(`fields.${field}`, {defaultValue: field})}
-        <input type="number" min={0} max={18} step={1} className={salesUiControl}
-          required disabled={!editable} value={line[field]}
-          onChange={(event) => setLine(line.lineKey, field, Number(event.target.value))}/></label>)}
-      {(['conversionNumerator', 'conversionDenominator'] as const).map((field) => <label key={field} className="text-sm">
-        {t(`fields.${field}`, {defaultValue: field})}
-        <input dir="ltr" className={salesUiControl} required inputMode="numeric"
-          pattern="[1-9][0-9]*" disabled={!editable} value={line[field]}
-          onChange={(event) => setLine(line.lineKey, field, event.target.value)}/></label>)}
-      <button className={salesUiButton} type="button" disabled={!editable || lines.length === 1}
-        onClick={() => {setLines((current) => current.filter((item) => item.lineKey !== line.lineKey));
-          setRequestKey(crypto.randomUUID())}}>
-        {t('actions.removeLine', {defaultValue: 'Remove line'})}</button>
-    </fieldset>)}</div>
+    <div className="space-y-3">{lines.map((line,index)=><SalesLineEditor key={`${formIdentity}:${line.lineKey}`}
+      identityKey={formIdentity} tenantId={customerAccess.tenantId} scope={scope} line={line} index={index}
+      disabled={!editable} canRemove={lines.length>1} onChange={setLine}
+      onRemove={()=>{setLines(current=>current.filter(item=>item.lineKey!==line.lineKey));setRequestKey(crypto.randomUUID())}}/>)}</div>
     <p className="text-xs text-content-secondary">{t('messages.serverPricing', {
       defaultValue: 'Prices are resolved on the server. Tax and credit approval remain pending until the required workflow is implemented.'})}</p>
     <SalesOrderWorkflowFeedback loading={mutation.saving} error={formError ?? mutation.error}/>
+    {mutation.error && <p dir="ltr" className="break-all text-xs text-danger">{initial ? SALES_ORDER_METHODS.REPLACE_DRAFT : SALES_ORDER_METHODS.CREATE} · {mutation.error.replace(/^errors\./, '')}</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="submit" className={salesUiButton} disabled={!editable}>
+      <button type="submit" className={salesUiButton} disabled={!editable || !customerReady}>
         {t('actions.save', {defaultValue: 'Save draft'})}</button>
       <button type="button" className={salesUiButton} onClick={onCancel}>
         {t('actions.close', {defaultValue: 'Close'})}</button>

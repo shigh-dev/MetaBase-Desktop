@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.deliveries.posting.service.ts
+// src/main/modules/sales/sales.deliveries.posting.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -17,9 +17,10 @@ export const salesDeliveryPostingService = {
   async post(context: RpcContext, input: PostSalesDeliveryRequest):
     Promise<PostSalesDeliveryResult> {
     if (!isPostSalesDeliveryRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
-    const actor = await authorizeSalesOperation(context, SALES_PERMISSIONS.DELIVERIES_POST,
+    const local = input.confirmed === true
+    const actor = await authorizeSalesOperation(context, local ? SALES_PERMISSIONS.DELIVERIES_LOCAL_POST : SALES_PERMISSIONS.DELIVERIES_POST,
       input.legalEntityId, input.branchId)
-    await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.MOVEMENTS_POST,
+    if (!local) await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.MOVEMENTS_POST,
       input.legalEntityId, input.branchId)
     const sensitive = await canSeeSensitiveSalesCustomers(context)
     const db = await connectDatabase()

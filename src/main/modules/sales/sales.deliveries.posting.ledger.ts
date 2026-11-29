@@ -1,10 +1,12 @@
-// src\main\modules\sales\sales.deliveries.posting.ledger.ts
+// src/main/modules/sales/sales.deliveries.posting.ledger.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { applyInventoryMovementProjection } from '../inventory/inventory.balances.projection'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { SalesActor } from './sales.permission-definitions'
 import { verifySalesDeliveryIssueEligibility } from './sales.deliveries.posting.eligibility'
+
+import { resolveSalesIssueCost } from './sales.deliveries.posting.cost'
 
 type Note = Prisma.DeliveryNoteGetPayload<{ include: { lines: true } }>
 
@@ -50,6 +52,7 @@ export async function postSalesDeliveryIssueLine(
   } })
   if (exists !== 0) throw new RpcFault('CONFLICT')
   await verifySalesDeliveryIssueEligibility(tx, draft)
+  const cost = await resolveSalesIssueCost(tx, actor, draft)
   const inserted = await tx.stockMovement.create({ data: {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
     branchId: note.branchId, warehouseId: note.warehouseId,
@@ -67,6 +70,7 @@ export async function postSalesDeliveryIssueLine(
     baseQuantityScale: line.baseQuantityScale,
     conversionNumerator: line.conversionNumerator,
     conversionDenominator: line.conversionDenominator,
+    ...cost,
     occurredAt: now, effectiveAt: now, actorUserId: actor.userId,
     originDeviceId: actor.deviceId, originBranchId: note.branchId
   }, select: { id: true, eventId: true, postedAt: true } })

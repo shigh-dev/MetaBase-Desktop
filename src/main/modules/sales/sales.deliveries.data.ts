@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.deliveries.data.ts
+// src/main/modules/sales/sales.deliveries.data.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesDeliverySummary, SalesDeliveryRecord } from
   '../../../shared/contracts/sales/sales-deliveries/sales-deliveries'
@@ -21,12 +21,13 @@ export function salesDeliverySummary(row: SummaryRow): SalesDeliverySummary {
 }
 
 export function salesDeliveryRecord(row: WithLines): SalesDeliveryRecord {
-  return { ...salesDeliverySummary(row), customerPartyId: row.customerPartyId,
+  return { ...salesDeliverySummary(row), customerPartyId: row.customerPartyId, customerName: row.customerNameSnapshot,
     deliveryMethod: row.deliveryMethod,
     lines: [...row.lines].sort((a, b) => a.lineNumber - b.lineNumber).map((line) => ({
       id: line.id, salesOrderLineId: line.salesOrderLineId, lineKey: line.lineKey,
       lineNumber: line.lineNumber, status: line.status,
       productId: line.productId, productVariantId: line.productVariantId,
+      productName: line.productNameSnapshot, unitName: line.unitNameSnapshot ?? line.unitCodeSnapshot ?? undefined,
       unitId: line.unitId, quantityScale: line.quantityScale,
       baseQuantityScale: line.baseQuantityScale,
       requestedQuantityScaled: line.requestedQuantityScaled.toString(),

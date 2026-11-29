@@ -1,6 +1,7 @@
-// src\renderer\src\features\pos\PosWorkspace.tsx
+// src/renderer/src/features/pos/PosWorkspace.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import type { WorkspaceBranch, WorkspaceContextResult } from '../../../../shared/contracts/workspace'
 import type { PosTerminalRecord, PosTerminalListResult, PosTerminalTargetStatus } from '../../../../shared/contracts/pos/pos-terminals'
 import { POS_TERMINAL_METHODS } from '../../../../shared/contracts/pos/pos-terminals'
@@ -15,6 +16,7 @@ import { POS_CHECKOUT_METHODS } from '../../../../shared/contracts/pos/pos-check
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
 import { POS_UI_PERMISSIONS as P } from './navigation'
 import { ensurePosTranslations } from './routes'
+import SalesCustomerPicker, { salesCustomerAccess } from '../sales/components/SalesCustomerPicker'
 
 const card = 'rounded-2xl border border-line bg-surface p-4 space-y-3'
 const control = 'mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
@@ -34,7 +36,9 @@ function Field({label, value, onChange, type = 'text'}: {label: string; value: s
     value={value} onChange={event => onChange(event.target.value)}/></label>
 }
 function BranchPos({branch, context}: {branch: WorkspaceBranch; context: WorkspaceContextResult}): React.JSX.Element {
-  const {t} = useTranslation('pos')
+  const {t, i18n} = useTranslation('pos')
+  const navigate=useNavigate()
+  const tr=(fa:string,ps:string,en:string)=>i18n.language.startsWith('ps')?ps:i18n.language.startsWith('en')?en:fa
   const scope = {legalEntityId: branch.legalEntityId, branchId: branch.id}
   const can = (code: string) => allowed(context, branch, code)
   const [busy, setBusy] = useState(false)
@@ -59,6 +63,10 @@ function BranchPos({branch, context}: {branch: WorkspaceBranch; context: Workspa
   const [cashReference, setCashReference] = useState('')
   const [counted, setCounted] = useState('')
   const [customerId, setCustomerId] = useState('')
+  const [validatedCustomerId, setValidatedCustomerId] = useState('')
+  const customerAccess = salesCustomerAccess(context)
+  const customerReady = customerAccess.canView && customerAccess.canViewSensitive &&
+    customerId !== '' && validatedCustomerId === customerId
   const [productId, setProductId] = useState('')
   const [variantId, setVariantId] = useState('')
   const [unitId, setUnitId] = useState('')
@@ -193,7 +201,7 @@ function BranchPos({branch, context}: {branch: WorkspaceBranch; context: Workspa
       sessionVersion: closing.sessionVersion, closeVersion: closing.close!.version}))
   }
   async function checkoutPreview(): Promise<void> {
-    if (!session || busy) return
+    if (!session || busy || !customerReady) return
     setBusy(true); setError(null); setCheckout(null)
     const line: PosCheckoutLine = {
       lineKey: 'POS-1', productId, productVariantId: variantId, unitId,
@@ -213,6 +221,11 @@ function BranchPos({branch, context}: {branch: WorkspaceBranch; context: Workspa
   const field = (label: string, value: string, change: (value: string) => void) =>
     <Field label={label} value={value} onChange={change}/>
   return <div className="mx-auto max-w-[1700px] space-y-5 pb-10">
+    {can('sales.orders.view') && can('sales.orders.manage') && <section className={card}>
+      <h2 className="font-semibold">{tr('فروش مستقیم کسب‌وکار','د سوداګرۍ مستقیم پلور','Business direct sales')}</h2>
+      <p className="text-sm text-content-secondary">{tr('برای ثبت نهایی از صفحه فروش استفاده کنید و شعبه صحیح را انتخاب کنید. این عملیات به نشست صندوق POS تخصیص نمی‌یابد.','د وروستي ثبت لپاره د پلور پاڼه او سمه څانګه وټاکئ. دا عملیات د POS ناستې سره نه تړل کېږي.','Use the sales page for final posting and select the correct branch. This is not allocated to a POS cash session.')}</p>
+      <button type="button" className={button} disabled={busy} onClick={()=>navigate('/sales/orders')}>{tr('رفتن به فروش مستقیم','مستقیم پلور ته لاړ شئ','Open direct sales')}</button>
+    </section>}
     <p className="text-sm text-content-secondary">{t('device')}</p>
     {error && <p role="alert" className="text-red-600" dir="ltr">{error}</p>}
     {busy && <p role="status">{t('busy')}</p>}
@@ -316,7 +329,10 @@ function BranchPos({branch, context}: {branch: WorkspaceBranch; context: Workspa
         <h2 className="font-semibold">{t('checkout')}</h2>
         <p className="text-sm text-content-secondary">{t('blocked')}</p>
         <form className="grid gap-3 sm:grid-cols-3" onSubmit={event => {event.preventDefault(); void checkoutPreview()}}>
-          {field(t('customer'), customerId, setCustomerId)}
+          <SalesCustomerPicker requiresSensitiveView access={customerAccess} value={customerId} disabled={busy}
+            onValidated={setValidatedCustomerId} onChange={(id) => {
+              setCustomerId(id); setValidatedCustomerId(''); setCheckout(null)
+            }}/>
           {field(t('product'), productId, setProductId)}
           {field(t('variant'), variantId, setVariantId)}
           {field(t('unit'), unitId, setUnitId)}
@@ -325,7 +341,7 @@ function BranchPos({branch, context}: {branch: WorkspaceBranch; context: Workspa
           {field(t('baseScale'), baseScale, setBaseScale)}
           {field(t('conversionNumerator'), numerator, setNumerator)}
           {field(t('conversionDenominator'), denominator, setDenominator)}
-          <button className={button} type="submit" disabled={busy}>{t('preview')}</button>
+          <button className={button} type="submit" disabled={busy || !customerReady}>{t('preview')}</button>
         </form>
         {checkout && <div className="rounded-xl border border-line p-3">
           <p>{t('gross')}: {checkout.grossAmountMinor} {checkout.currencyCode}</p>

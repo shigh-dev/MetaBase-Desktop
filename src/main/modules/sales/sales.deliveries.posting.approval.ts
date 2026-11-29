@@ -1,8 +1,11 @@
-// src\main\modules\sales\sales.deliveries.posting.approval.ts
-import { createHash } from 'node:crypto'
+// src/main/modules/sales/sales.deliveries.posting.approval.ts
+import { createHash, randomUUID } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { SalesActor } from './sales.permission-definitions'
+
+import { isInventoryRecord } from '../../../shared/contracts/inventory-validation'
+import { localSalesOwnerBlocker } from './sales.orders.lifecycle.approval'
 
 type Tx = Prisma.TransactionClient
 type Note = Prisma.DeliveryNoteGetPayload<{ include: { lines: true } }>
@@ -27,10 +30,24 @@ export function fingerprintSalesDeliveryApproval(note: Note): string {
 export async function verifyAppliedSalesDeliveryApproval(
   tx: Tx, actor: SalesActor, note: Note
 ): Promise<void> {
+  if (note.approvalReference?.startsWith('LOCAL-DN:')) {
+    const event = await tx.auditEvent.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
+      branchId: note.branchId, resourceType: 'DELIVERY_NOTE', resourceId: note.id,
+      eventId: note.approvalReference.slice(9), actionCode: 'SALES_DELIVERY_CONFIRM_LOCAL', outcome: 'SUCCESS' },
+      select: { afterSnapshot: true, afterStateHash: true, resourceVersionAfter: true, actorUserId: true } })
+    const version = note.status === 'POSTED' ? note.version - 1 : note.version
+    if (!event || !note.requiresApproval || !note.approvedAt || !note.approvedById ||
+      !['APPROVED', 'POSTED'].includes(note.status) || event.actorUserId !== note.approvedById ||
+      event.resourceVersionAfter !== version || !isInventoryRecord(event.afterSnapshot) ||
+      event.afterSnapshot.version !== version || event.afterSnapshot.status !== 'APPROVED' ||
+      event.afterSnapshot.digest !== localDeliveryDigest(note) || event.afterSnapshot.physicalConfirmed !== true ||
+      event.afterStateHash !== hash(event.afterSnapshot)) throw new RpcFault('ACCESS_DENIED')
+    return
+  }
   if (!note.requiresApproval || !note.createdById || !note.approvedById ||
     !note.approvedAt || !note.approvalReference ||
     note.createdById === note.approvedById ||
-    note.approvedById === actor.userId) throw new RpcFault('ACCESS_DENIED')
+    (note.status === 'APPROVED' && note.approvedById === actor.userId)) throw new RpcFault('ACCESS_DENIED')
   const matches = await tx.approvalRequest.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
     branchId: note.branchId, resourceLegalEntityId: note.legalEntityId,
@@ -46,7 +63,7 @@ export async function verifyAppliedSalesDeliveryApproval(
   const request = matches[0]
   if (request.resourceFingerprint !== fingerprintSalesDeliveryApproval(note) ||
     request.resourceVersion === null || request.resourceVersion > note.version ||
-    request.resultDocumentVersion !== note.version ||
+    request.resultDocumentVersion !== (note.status === 'POSTED' ? note.version - 1 : note.version) ||
     !request.approvedAt || !request.appliedAt ||
     request.approvedAt > request.appliedAt || request.appliedAt > note.approvedAt ||
     request.policyVersion < 1 || !request.policyKey ||
@@ -97,4 +114,76 @@ export async function verifyAppliedSalesDeliveryApproval(
     verified.get(row.decidedByMembershipId) !== row.decidedByUserId)) {
     throw new RpcFault('ACCESS_DENIED')
   }
+}
+
+function hash(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex')
+}
+
+function localDeliveryDigest(note: Note): string {
+  return hash({ tenantId: note.tenantId, legalEntityId: note.legalEntityId, branchId: note.branchId,
+    fingerprint: fingerprintSalesDeliveryApproval(note), lines: [...note.lines].sort((a,b) => a.id.localeCompare(b.id)).map(line =>
+      [line.id, line.lineKey, line.unitOwnerKey, line.warehouseId, line.condition, line.requiresLotTracking,
+        line.requiresSerialTracking, line.requiresExpiryCheck, line.requiresQualityInspection]) })
+}
+
+export async function approveLocalSalesDelivery(tx: Tx, actor: SalesActor, note: Note): Promise<Note> {
+  if (await localSalesOwnerBlocker(tx, actor, note.legalEntityId, note.branchId)) throw new RpcFault('ACCESS_DENIED')
+  const branch = await tx.branchSettings.findFirst({ where: { tenantId: actor.tenantId,
+    legalEntityId: note.legalEntityId, branchId: note.branchId }, select: { allowOfflineStockMovements: true } })
+  if (!branch?.allowOfflineStockMovements || note.status !== 'DRAFT' || note.createdById !== actor.userId ||
+    note.deliveryMethod !== 'CUSTOMER_PICKUP' || note.requiresProofOfDelivery || note.allowSubstitution ||
+    note.approvedAt || note.approvalReference || note.postedAt || note.firstPostedAt || note.pickedAt || note.packedAt ||
+    note.pickedLineCount !== 0 || note.packedLineCount !== 0 || note.postedLineCount !== 0 ||
+    note.lines.some(line => line.status !== 'DRAFT' || line.condition !== 'GOOD' || line.requiresLotTracking ||
+      line.requiresSerialTracking || line.requiresExpiryCheck || line.requiresQualityInspection || line.lotId || line.serialNumberId ||
+      line.storageLocationId || line.storageBinId || line.pickedQuantityScaled !== 0n || line.packedQuantityScaled !== 0n ||
+      line.pickedBaseQuantityScaled !== 0n || line.postedQuantityScaled !== 0n || line.postedBaseQuantityScaled !== 0n ||
+      line.sourceStockMovementId || line.sourceStockMovementEventId || line.approvedAt || line.postedAt)) throw new RpcFault('CONFLICT')
+  const requests = await tx.approvalRequest.count({ where: { tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
+    branchId: note.branchId, resourceType: 'DELIVERY_NOTE', resourceId: note.id,
+    status: { in: ['DRAFT','SUBMITTED','IN_REVIEW','APPROVED','APPLIED'] } } })
+  if (requests) throw new RpcFault('CONFLICT')
+  const occurredAt = new Date(), eventId = randomUUID()
+  const originNodeKey = `desktop:${actor.deviceId}`, chainKey = `sales.deliveries.local.v1:${originNodeKey}`
+  const previous = await tx.auditEvent.findFirst({ where: { tenantId: actor.tenantId, chainKey },
+    select: { chainSequence: true, eventHash: true }, orderBy: { chainSequence: 'desc' } })
+  const chainSequence = (previous?.chainSequence ?? 0n) + 1n
+  if (chainSequence > 9223372036854775807n) throw new RpcFault('CONFLICT')
+  const digest = localDeliveryDigest(note)
+  const beforeSnapshot = { status: 'DRAFT', version: note.version, digest }
+  const afterSnapshot = { status: 'APPROVED', version: note.version + 1, digest, physicalConfirmed: true }
+  const changedFieldsSnapshot = { names: ['status','version','approvalReference','pickedAt','packedAt','approvedAt','lines'] }
+  const previousEventHash = previous?.eventHash ?? null
+  const eventHash = hash({ eventId, tenantId: actor.tenantId, chainKey, originNodeKey, chainSequence: chainSequence.toString(),
+    previousEventHash, actorUserId: actor.userId, actorMembershipId: actor.membershipId, resourceId: note.id,
+    actionCode: 'SALES_DELIVERY_CONFIRM_LOCAL', occurredAt: occurredAt.toISOString(), beforeSnapshot, afterSnapshot, changedFieldsSnapshot })
+  await tx.auditEvent.create({ data: { eventId, tenantId: actor.tenantId, legalEntityId: note.legalEntityId, branchId: note.branchId,
+    actorUserId: actor.userId, actorMembershipId: actor.membershipId, actorDeviceId: actor.deviceId, actorKind: 'USER',
+    category: 'BUSINESS_OPERATION', outcome: 'SUCCESS', origin: 'DESKTOP', actionCode: 'SALES_DELIVERY_CONFIRM_LOCAL',
+    resourceType: 'DELIVERY_NOTE', resourceId: note.id, resourceLegalEntityId: note.legalEntityId, resourceBranchId: note.branchId,
+    resourceVersionBefore: note.version, resourceVersionAfter: note.version + 1, beforeSnapshot, afterSnapshot, changedFieldsSnapshot,
+    hasFieldChanges: true, beforeStateHash: hash(beforeSnapshot), afterStateHash: hash(afterSnapshot), changeSetHash: hash(changedFieldsSnapshot),
+    containsPersonalData: false, containsSensitiveData: false, sensitivity: 'INTERNAL', retentionClass: 'BUSINESS',
+    redactionPolicyKey: 'sales.deliveries.local.v1', payloadRedacted: true, payloadOmitted: false,
+    originNodeKey, originDeviceId: actor.deviceId, chainKey, chainSequence, previousEventHash, eventHash, hashAlgorithm: 'SHA-256',
+    canonicalizationVersion: 1, metadata: { version: 1, financialPosting: false, localConfirmation: true }, occurredAt }, select: { id: true } })
+  const scope = { tenantId: actor.tenantId, legalEntityId: note.legalEntityId, branchId: note.branchId }
+  for (const line of note.lines) {
+    const changed = await tx.deliveryNoteLine.updateMany({ where: { ...scope, deliveryNoteId: note.id, id: line.id, status: 'DRAFT', version: line.version },
+      data: { status: 'APPROVED', pickedQuantityScaled: line.requestedQuantityScaled, packedQuantityScaled: line.requestedQuantityScaled,
+        pickedBaseQuantityScaled: line.requestedBaseQuantityScaled, pickedById: actor.userId, packedById: actor.userId,
+        approvedById: actor.userId, firstPickedAt: occurredAt, lastPickedAt: occurredAt, packedAt: occurredAt,
+        approvedAt: occurredAt, updatedById: actor.userId, version: { increment: 1 } } })
+    if (changed.count !== 1) throw new RpcFault('CONFLICT')
+  }
+  const changed = await tx.deliveryNote.updateMany({ where: { ...scope, id: note.id, version: note.version, status: 'DRAFT' },
+    data: { status: 'APPROVED', pickedLineCount: note.lines.length, packedLineCount: note.lines.length,
+      pickedAt: occurredAt, packedAt: occurredAt, approvedAt: occurredAt, pickedById: actor.userId,
+      packedById: actor.userId, approvedById: actor.userId, approvalReference: `LOCAL-DN:${eventId}`,
+      updatedById: actor.userId, version: { increment: 1 } } })
+  if (changed.count !== 1) throw new RpcFault('CONFLICT')
+  const approved = await tx.deliveryNote.findFirst({ where: { ...scope, id: note.id }, include: { lines: true } })
+  if (!approved) throw new RpcFault('CONFLICT')
+  return approved
 }
