@@ -1,7 +1,6 @@
-// Repo: src/main/modules/purchasing/purchasing.orders.workflow.ts
-
+// src/main/modules/purchasing/purchasing.orders.workflow.ts
 import { createHash } from 'node:crypto'
-import type { Prisma } from '../../../../generated/prisma/client'
+import { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type {
   CreatePurchaseOrderRequest, ReplaceDraftPurchaseOrderRequest
@@ -10,7 +9,7 @@ import { calculateDraftPurchaseTotals, requireDraftOrder } from './purchasing.po
 import type { ResolvedPurchaseOrderLine } from './purchasing.policies'
 import type { PurchasingActor } from './purchasing.permission-definitions'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier,
-  verifyPurchaseReceivingWarehouse, resolvePurchaseOrderLine
+  verifyPurchaseReceivingWarehouse, resolvePurchaseOrderLine, ensurePurchaseBaseVariant
 } from './purchasing.orders.eligibility'
 import { appendPurchaseOrderAudit, fingerprintPurchaseOrderLines } from './purchasing.orders.audit'
 import { purchaseOrderRecord } from './purchasing.orders.data'
@@ -28,7 +27,7 @@ function stable(value: unknown): string {
   throw new RpcFault('INVALID_PAYLOAD')
 }
 
-function requestSignature(request: CreatePurchaseOrderRequest): string {
+export function requestSignature(request: CreatePurchaseOrderRequest): string {
   return 'purchase-order-create-v1:' + createHash('sha256')
     .update(stable(request), 'utf8').digest('hex')
 }
@@ -38,7 +37,11 @@ async function resolvedLines(
   lines: CreatePurchaseOrderRequest['lines'], at: Date
 ): Promise<readonly ResolvedPurchaseOrderLine[]> {
   const result: ResolvedPurchaseOrderLine[] = []
-  for (const line of lines) result.push(await resolvePurchaseOrderLine(tx, actor, line, at))
+  for (const line of lines) {
+    const resolved = line.productVariantId === null ? { ...line,
+      productVariantId: await ensurePurchaseBaseVariant(tx, actor, line.productId) } : line
+    result.push(await resolvePurchaseOrderLine(tx, actor, resolved, at))
+  }
   return result
 }
 
@@ -50,6 +53,7 @@ async function writePurchaseOrderLines(
 ): Promise<void> {
   for (const [index, line] of resolved.entries()) {
     const v = line.input
+    if (v.productVariantId === null) throw new RpcFault('CONFLICT')
     await tx.purchaseOrderLine.create({ data: {
       tenantId: actor.tenantId, legalEntityId: scope.legalEntityId,
       branchId: scope.branchId, purchaseOrderId: scope.orderId,
@@ -80,23 +84,46 @@ async function writePurchaseOrderLines(
   }
 }
 
+async function allocateOrderCode(
+  tx: Tx, actor: PurchasingActor, scope: { legalEntityId: string; branchId: string }
+): Promise<string> {
+  const rows = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`
+    SELECT CAST(COALESCE(MAX(CAST(substr(orderCode, 4) AS INTEGER)), 0) AS TEXT) AS maximum
+    FROM PurchaseOrder
+    WHERE tenantId = ${actor.tenantId}
+      AND legalEntityId = ${scope.legalEntityId}
+      AND branchId = ${scope.branchId}
+      AND orderCode GLOB 'PO-*'
+      AND length(substr(orderCode, 4)) BETWEEN 1 AND 12
+      AND substr(orderCode, 4) NOT GLOB '*[^0-9]*'
+  `)
+  const maximum = rows[0]?.maximum
+  if (typeof maximum !== 'string' || !/^\d{1,12}$/.test(maximum)) {
+    throw new RpcFault('CONFLICT')
+  }
+  const next = BigInt(maximum) + 1n
+  if (next > 999999999999n) throw new RpcFault('CONFLICT')
+  return `PO-${next.toString().padStart(6, '0')}`
+}
+
 export async function createDraftOrder(
   tx: Tx, actor: PurchasingActor,
-  input: CreatePurchaseOrderRequest, sensitiveRead: boolean
+  input: CreatePurchaseOrderRequest, sensitiveRead: boolean, directPaymentSignature?: string
 ) {
-  const signature = requestSignature(input)
+  await verifyPurchaseOrderScope(tx, actor, input.legalEntityId, input.branchId)
+  const signature = directPaymentSignature ?? requestSignature(input)
   const existing = await tx.purchaseOrder.findFirst({ where: {
     tenantId: actor.tenantId, branchId: input.branchId,
     idempotencyKey: input.idempotencyKey
   }, include: { lines: true } })
   if (existing) {
     if (existing.legalEntityId !== input.legalEntityId ||
+      existing.createdById !== actor.userId ||
       existing.sourceKey !== signature || existing.version !== 1 ||
       existing.status !== 'DRAFT') throw new RpcFault('CONFLICT')
     await verifyPurchaseSupplier(tx, actor, existing.supplierPartyId, sensitiveRead)
     return purchaseOrderRecord(existing)
   }
-  await verifyPurchaseOrderScope(tx, actor, input.legalEntityId, input.branchId)
   await verifyPurchaseSupplier(tx, actor, input.supplierPartyId, sensitiveRead)
   const warehouseId = input.receivingWarehouseId ?? null
   await verifyPurchaseReceivingWarehouse(tx, actor, input.legalEntityId,
@@ -106,10 +133,11 @@ export async function createDraftOrder(
   const totals = calculateDraftPurchaseTotals(resolved)
   const expectedDeliveryAt = input.expectedDeliveryAt
     ? new Date(input.expectedDeliveryAt) : null
+  const orderCode = await allocateOrderCode(tx, actor, input)
   const created = await tx.purchaseOrder.create({ data: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, supplierPartyId: input.supplierPartyId,
-    receivingWarehouseId: warehouseId, orderCode: input.orderCode,
+    receivingWarehouseId: warehouseId, orderCode,
     source: 'MANUAL', status: 'DRAFT',
     orderDate: input.orderDate ? new Date(input.orderDate) : now,
     expectedDeliveryAt,
@@ -152,8 +180,11 @@ export async function replaceDraftOrder(
   const before = await tx.purchaseOrder.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: input.orderId
-  }, include: { lines: true } })
+  }, include: { lines: true, supplier: { select: { privacyLevel: true, isSensitive: true } } } })
   if (!before) throw new RpcFault('INVALID_REQUEST')
+  if ((before.supplier.isSensitive || before.supplier.privacyLevel !== 'TENANT') && !sensitiveRead) {
+    throw new RpcFault('ACCESS_DENIED')
+  }
   requireDraftOrder(before.status, before.version, input.version)
   if (before.receiptCount !== 0 || before.invoiceCount !== 0 ||
     before.lines.length !== before.expectedLineCount ||

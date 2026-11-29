@@ -1,0 +1,83 @@
+// src/shared/contracts/purchase-direct.ts
+import { hasOnlyInventoryKeys, isInventoryRecord, isInventoryUuid,
+  isPurchaseCurrency, isInventoryPositiveInt64 } from './purchasing-validation'
+import { isCreatePurchaseOrderRequest } from './purchase-orders'
+import type { CreatePurchaseOrderRequest } from './purchase-orders'
+import type { PurchaseCurrency } from './purchasing-validation'
+
+export const PURCHASE_DIRECT_METHOD = 'purchasing.direct.execute'
+export const MAX_DIRECT_PURCHASE_LINES = 20
+
+export interface DirectPurchasePayment {
+  readonly mode: 'FULL' | 'PARTIAL'
+  readonly amountMinor: string
+  readonly confirmed: true
+}
+export interface DirectPurchasePaymentResult {
+  readonly paymentId: string
+  readonly paymentCode: string
+  readonly journalCode: string
+  readonly amountMinor: string
+}
+export interface DirectPurchaseRequest {
+  readonly order: CreatePurchaseOrderRequest
+  readonly confirmed: true
+  readonly discountBasisPoints?: number
+  readonly payment?: DirectPurchasePayment
+}
+export interface DirectPurchaseResult {
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly supplierPartyId: string
+  readonly warehouseId: string
+  readonly orderId: string
+  readonly orderCode: string
+  readonly receiptId: string
+  readonly receiptCode: string
+  readonly invoiceId: string
+  readonly invoiceCode: string
+  readonly journalCode: string
+  readonly currencyCode: PurchaseCurrency
+  readonly totalMinor: string
+  readonly status: 'POSTED'
+  readonly initialPayment?: DirectPurchasePaymentResult
+}
+export function isDirectPurchaseRequest(value: unknown): value is DirectPurchaseRequest {
+  if (!isInventoryRecord(value) || !hasOnlyInventoryKeys(value, ['order', 'confirmed', 'discountBasisPoints', 'payment']) ||
+    value.confirmed !== true || (Object.hasOwn(value, 'discountBasisPoints') &&
+      !(typeof value.discountBasisPoints === 'number' && Number.isInteger(value.discountBasisPoints) && value.discountBasisPoints >= 0 && value.discountBasisPoints <= 9999)) || !isCreatePurchaseOrderRequest(value.order)) return false
+  if (Object.hasOwn(value, 'payment') && !isDirectPurchasePayment(value.payment)) return false
+  const q = value.order
+  return isInventoryRecord(q) && hasOnlyInventoryKeys(q, ['legalEntityId', 'branchId', 'supplierPartyId', 'receivingWarehouseId',
+    'description', 'idempotencyKey', 'lines']) && isInventoryUuid(q.receivingWarehouseId) &&
+    q.lines.length <= MAX_DIRECT_PURCHASE_LINES && q.lines.every(l => l.currencyCode === q.lines[0].currencyCode) &&
+    new Set(q.lines.map(l => [l.productId.toLowerCase(), l.productVariantId?.toLowerCase() ?? '', l.unitId.toLowerCase()].join(':'))).size === q.lines.length
+}
+export function isDirectPurchasePayment(value: unknown): value is DirectPurchasePayment {
+  return isInventoryRecord(value) && hasOnlyInventoryKeys(value, ['mode', 'amountMinor', 'confirmed']) &&
+    (value.mode === 'FULL' || value.mode === 'PARTIAL') && isInventoryPositiveInt64(value.amountMinor) && value.confirmed === true
+}
+export function matchesDirectPurchasePaymentTotal(payment: DirectPurchasePayment, totalMinor: string): boolean {
+  if (!isDirectPurchasePayment(payment) || !isInventoryPositiveInt64(totalMinor)) return false
+  const amount = BigInt(payment.amountMinor), total = BigInt(totalMinor)
+  return payment.mode === 'FULL' ? amount === total : amount < total
+}
+function matchingPayment(value: unknown, payment: DirectPurchasePayment | undefined, total: string): boolean {
+  if (!payment) return value === undefined
+  return matchesDirectPurchasePaymentTotal(payment, total) && isInventoryRecord(value) &&
+    isInventoryUuid(value.paymentId) && typeof value.paymentCode === 'string' && /^PP-\d{6,12}$/.test(value.paymentCode) &&
+    typeof value.journalCode === 'string' && /^PPJ-\d{6,12}$/.test(value.journalCode) && value.amountMinor === payment.amountMinor
+}
+export function isMatchingDirectPurchase(value: unknown, q: DirectPurchaseRequest): value is DirectPurchaseResult {
+  return isInventoryRecord(value) && value.legalEntityId === q.order.legalEntityId &&
+    value.branchId === q.order.branchId && value.supplierPartyId === q.order.supplierPartyId &&
+    value.warehouseId === q.order.receivingWarehouseId && value.status === 'POSTED' &&
+    isInventoryUuid(value.orderId) && isInventoryUuid(value.receiptId) && isInventoryUuid(value.invoiceId) &&
+    new Set([value.orderId, value.receiptId, value.invoiceId]).size === 3 &&
+    typeof value.orderCode === 'string' && /^PO-\d{6,12}$/.test(value.orderCode) &&
+    typeof value.receiptCode === 'string' && /^GR-\d{6,12}$/.test(value.receiptCode) &&
+    typeof value.invoiceCode === 'string' && /^PI-\d{6,12}$/.test(value.invoiceCode) &&
+    typeof value.journalCode === 'string' && /^PIJ-\d{6,12}$/.test(value.journalCode) &&
+    isPurchaseCurrency(value.currencyCode) && value.currencyCode === q.order.lines[0].currencyCode &&
+    isInventoryPositiveInt64(value.totalMinor) && matchingPayment(value.initialPayment, q.payment, value.totalMinor)
+}

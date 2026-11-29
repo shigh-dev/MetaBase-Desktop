@@ -1,68 +1,205 @@
-// src\renderer\src\features\purchasing\components\PurchaseOrderLineEditor.tsx
+// src/renderer/src/features/purchasing/components/PurchaseOrderLineEditor.tsx
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { PURCHASE_ORDER_METHODS } from '../../../../../shared/contracts/purchase-orders'
 import type { PurchaseOrderLineDraft } from '../../../../../shared/contracts/purchase-orders'
-import { purchasingUiButton, purchasingUiControl } from '../hooks/usePurchasingResources'
+import { isMatchingPurchaseUnits, parsePurchaseDecimal, validPurchaseUnitQuantity } from '../../../../../shared/contracts/purchase-order-options'
+import type { PurchaseResourceOption, PurchaseUnitsRequest, PurchaseUnitOption } from '../../../../../shared/contracts/purchase-order-options'
+import { isPurchaseCurrency, exactPurchaseSubtotalMinor } from '../../../../../shared/contracts/purchasing-validation'
+import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
+import { formatPurchaseScaled, purchasingErrorKey, purchasingUiButton, purchasingUiControl } from '../hooks/usePurchasingResources'
+import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
+import PurchaseResourcePicker, { usePurchaseResources } from './PurchaseResourcePicker'
 
 export interface PurchaseOrderLineEditorProps {
+  readonly identityKey: string
+  readonly scope: PurchasingBranchScope
   readonly lines: readonly PurchaseOrderLineDraft[]
   readonly disabled: boolean
+  readonly maxLines?: number
+  readonly baseCurrencyOnly?: boolean
   readonly onChange: (lines: readonly PurchaseOrderLineDraft[]) => void
 }
 
 export function newPurchaseOrderLine(): PurchaseOrderLineDraft {
-  return { lineKey: crypto.randomUUID(), productId: '', productVariantId: '', unitId: '',
-    currencyCode: 'AFN', orderedQuantityScaled: '1', quantityScale: 0, baseQuantityScale: 0,
-    conversionNumerator: '1', conversionDenominator: '1', unitPriceScaled: '0', unitPriceScale: 0 }
+  return { lineKey: crypto.randomUUID(), productId: '', productVariantId: null, unitId: '',
+    currencyCode: '', orderedQuantityScaled: '', quantityScale: 0, baseQuantityScale: 0,
+    conversionNumerator: '1', conversionDenominator: '1', unitPriceScaled: '', unitPriceScale: 0 }
 }
 
-export default function PurchaseOrderLineEditor({ lines, disabled, onChange }: PurchaseOrderLineEditorProps) {
-  const { t } = useTranslation('purchasing')
-  const setField = <K extends keyof PurchaseOrderLineDraft>(index: number, key: K, value: PurchaseOrderLineDraft[K]) => {
-    onChange(lines.map((line, i) => i === index ? { ...line, [key]: value } : line))
+const labels = {
+  fa: { product: 'جنس', unit: 'واحد', quantity: 'مقدار', price: 'قیمت خرید واحد', total: 'مجموع', currency: 'ارز', choose: 'انتخاب کنید', invalid: 'مقدار معتبر وارد کنید.', noUnit: 'واحد معتبر خرید برای این جنس پیدا نشد.', invalidTotal: 'مقدار یا قیمت با دقت ارز سازگار نیست.' },
+  ps: { product: 'جنس', unit: 'واحد', quantity: 'مقدار', price: 'د پېرلو واحد بیه', total: 'مجموعه', currency: 'اسعار', choose: 'وټاکئ', invalid: 'معتبر مقدار ولیکئ.', noUnit: 'د دې جنس لپاره د پېرلو معتبر واحد ونه موندل شو.', invalidTotal: 'مقدار یا بیه د اسعارو له دقت سره سمه نه ده.' },
+  en: { product: 'Product', unit: 'Unit', quantity: 'Quantity', price: 'Purchase unit price', total: 'Subtotal', currency: 'Currency', choose: 'Select', invalid: 'Enter a valid quantity.', noUnit: 'No eligible purchase unit was found.', invalidTotal: 'Quantity or price is not compatible with currency precision.' }
+} as const
+
+function decimal(raw: string, scale: number): string {
+  return raw === '' ? '' : formatPurchaseScaled(raw, scale)
+}
+
+function withUnit(line: PurchaseOrderLineDraft, unit: PurchaseUnitOption, raw: string): PurchaseOrderLineDraft {
+  const quantity = parsePurchaseDecimal(raw, unit.quantityScale)
+  return { ...line, unitId: unit.id, quantityScale: unit.quantityScale,
+    baseQuantityScale: unit.baseQuantityScale, conversionNumerator: unit.numerator,
+    conversionDenominator: unit.denominator, orderedQuantityScaled: quantity &&
+      validPurchaseUnitQuantity(quantity.scaled, unit) ? quantity.scaled : '' }
+}
+
+interface RowProps {
+  identityKey: string
+  scope: PurchasingBranchScope
+  line: PurchaseOrderLineDraft
+  index: number
+  baseCurrency: PurchaseResourceOption | undefined
+  baseCurrencyOnly: boolean
+  disabled: boolean
+  removable: boolean
+  onChange: (line: PurchaseOrderLineDraft) => void
+  onRemove: () => void
+}
+
+function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly, disabled, removable, onChange, onRemove }: RowProps) {
+  const { t, i18n } = useTranslation('purchasing')
+  const lang = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
+  const text = labels[lang]
+  const [quantity, setQuantity] = useState(line.productId ? decimal(line.orderedQuantityScaled, line.quantityScale) : '1')
+  const [price, setPrice] = useState(decimal(line.unitPriceScaled, line.unitPriceScale))
+  const [reload, setReload] = useState(0)
+  const [state, setState] = useState<{ key: string; items: readonly PurchaseUnitOption[]; error: string | null } | null>(null)
+  const latest = useRef({ line, quantity, onChange })
+  latest.current = { line, quantity, onChange }
+  const key = JSON.stringify([identityKey, scope.legalEntityId, scope.branchId, line.productId, line.productVariantId, reload])
+  const requestKey = line.productId ? key : null
+
+  useEffect(() => {
+    if (!requestKey) return
+    let active = true
+    const request: PurchaseUnitsRequest = { legalEntityId: scope.legalEntityId, branchId: scope.branchId,
+      productId: line.productId, productVariantId: line.productVariantId }
+    void window.api.rpc.invoke<unknown>(PURCHASE_ORDER_METHODS.UNITS, request).then(value => {
+      if (!active) return
+      if (!isMatchingPurchaseUnits(value, request, identityKey.split(':')[0])) throw new Error('INVALID_RESPONSE')
+      setState({ key: requestKey, items: value.items, error: null })
+      const current = latest.current
+      const preferred = value.items.filter(row => row.preferred)
+      const automatic = preferred.length === 1 ? preferred[0] : value.items.length === 1 ? value.items[0] : null
+      if (automatic && !current.line.unitId && current.line.productId === request.productId &&
+        current.line.productVariantId === request.productVariantId) {
+        current.onChange(withUnit(current.line, automatic, current.quantity))
+      }
+    }).catch(error => { if (active) setState({ key: requestKey, items: [], error: purchasingErrorKey(error) }) })
+    return () => { active = false }
+  }, [requestKey, scope.legalEntityId, scope.branchId, line.productId, line.productVariantId, identityKey])
+
+  const current = state?.key === requestKey ? state : null
+  const loading = requestKey !== null && current === null
+  const units = current?.items ?? []
+  const selected = units.find(row => row.id === line.unitId)
+  const baseMatch = baseCurrency?.code === line.currencyCode ? baseCurrency : undefined
+  const currencyLookup = usePurchaseResources(identityKey, !baseCurrencyOnly && !baseMatch && isPurchaseCurrency(line.currencyCode)
+    ? { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', selectedCode: line.currencyCode } : null)
+  const currency = baseMatch ?? currencyLookup.items.find(row => row.code === line.currencyCode)
+  const subtotal = currency?.minorUnits != null ? exactPurchaseSubtotalMinor(line.orderedQuantityScaled,
+    line.quantityScale, line.unitPriceScaled, line.unitPriceScale, currency.minorUnits) : null
+  const validUnit = selected && selected.quantityScale === line.quantityScale &&
+    selected.baseQuantityScale === line.baseQuantityScale && selected.numerator === line.conversionNumerator &&
+    selected.denominator === line.conversionDenominator
+  const quantityValid = validUnit && validPurchaseUnitQuantity(line.orderedQuantityScaled, selected)
+
+  return <fieldset disabled={disabled} className="space-y-3 rounded-xl border border-line p-3">
+    <legend className="px-2 text-sm font-medium">{t('fields.line')} {index + 1}</legend>
+    <PurchaseResourcePicker key={line.lineKey} identityKey={identityKey} scope={scope} kind="PRODUCT"
+      label={text.product} value={line.productVariantId ?? line.productId} disabled={disabled} onSelect={row => {
+        if (!row?.productId || (row.productId === line.productId && row.productVariantId === line.productVariantId)) return
+        setQuantity('1'); setPrice('')
+        onChange({ ...line, productId: row.productId, productVariantId: row.productVariantId, unitId: '',
+          orderedQuantityScaled: '', quantityScale: 0, baseQuantityScale: 0,
+          conversionNumerator: '1', conversionDenominator: '1', unitPriceScaled: '', unitPriceScale: 0 })
+      }}/>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <label className="text-sm">{text.unit} *
+        <select className={purchasingUiControl} value={validUnit ? line.unitId : ''} disabled={!line.productId || loading || !!current?.error}
+          onChange={e => {
+            const unit = units.find(row => row.id === e.target.value)
+            if (!unit) return
+            const next = withUnit(line, unit, quantity)
+            if (unit.id !== line.unitId) { setPrice(''); onChange({ ...next, unitPriceScaled: '', unitPriceScale: 0 }) }
+            else onChange(next)
+          }}>
+          <option value="">{text.choose}</option>
+          {units.map(row => <option key={row.id} value={row.id}>{findPresetUnit(row.code)?.names[lang] ?? row.name}</option>)}
+        </select>
+      </label>
+      <label className="text-sm">{text.quantity} *
+        <input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={quantity}
+          disabled={!validUnit} aria-invalid={!!quantity && !!validUnit && !quantityValid}
+          onChange={e => { setQuantity(e.target.value); if (selected) onChange(withUnit(line, selected, e.target.value)) }}/>
+      </label>
+      <label className="text-sm">{text.price} *
+        <input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={price} disabled={!currency}
+          onChange={e => { setPrice(e.target.value); const parsed = parsePurchaseDecimal(e.target.value);
+            onChange({ ...line, unitPriceScaled: parsed?.scaled ?? '', unitPriceScale: parsed?.scale ?? 0 }) }}/>
+      </label>
+      {baseCurrencyOnly ? <div className="text-sm">{text.currency} *
+        <div className={purchasingUiControl}>{baseMatch ? <bdi>{baseMatch.code}</bdi> : '—'}</div>
+      </div> : <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="CURRENCY"
+        label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row => {
+          if (!row || !isPurchaseCurrency(row.code) || row.code === line.currencyCode) return
+          setPrice('')
+          onChange({ ...line, currencyCode: row.code, unitPriceScaled: '', unitPriceScale: 0 })
+        }}/>}
+    </div>
+    {loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
+    {current?.error && <div className="flex items-center gap-2"><p role="alert" className="text-xs text-danger">{t(current.error)}</p>
+      <button type="button" className={purchasingUiButton} onClick={() => setReload(n => n + 1)}>{t('actions.refresh')}</button></div>}
+    {current && !current.error && !units.length && <p role="status" className="text-xs">{text.noUnit}</p>}
+    {validUnit && quantity && !quantityValid && <p role="alert" className="text-xs text-danger">{text.invalid}</p>}
+    {quantityValid && price && currency && subtotal === null && <p role="alert" className="text-xs text-danger">{text.invalidTotal}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-sm">{text.total}: <bdi className="font-semibold">{subtotal !== null && currency?.minorUnits != null
+        ? `${formatPurchaseScaled(subtotal.toString(), currency.minorUnits)} ${currency.code}` : '—'}</bdi></span>
+      <button type="button" className={purchasingUiButton} disabled={!removable} onClick={onRemove}>{t('actions.removeLine')}</button>
+    </div>
+  </fieldset>
+}
+
+export default function PurchaseOrderLineEditor({ identityKey, scope, lines, disabled, maxLines = 100, baseCurrencyOnly = false, onChange }: PurchaseOrderLineEditorProps) {
+  const { t, i18n } = useTranslation('purchasing')
+  const language = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
+  const currencyHint = {
+    fa: 'حداکثر دو ارز در سفارش؛ ثبت مالی فعلاً فقط برای فاکتور تک‌ارزی به ارز پایه ممکن است.',
+    ps: 'په امر کې تر دوو اسعارو؛ مالي ثبت اوس یوازې په بنسټیزو اسعارو د یوه اسعارو بیل لپاره ممکن دی.',
+    en: 'At most two currencies per order. Financial posting currently requires a single-currency invoice in the base currency.'
+  }[language]
+  const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', baseOnly: true })
+  const baseCurrency = currencies.items[0]
+  const latest = useRef(lines)
+  latest.current = lines
+  function update(next: readonly PurchaseOrderLineDraft[]): void {
+    latest.current = next
+    onChange(next)
   }
+  useEffect(() => {
+    if (disabled || !baseCurrency || !isPurchaseCurrency(baseCurrency.code)) return
+    const current = latest.current
+    if (!current.some(row => row.currencyCode === '')) return
+    update(current.map(row => row.currencyCode === '' ? { ...row, currencyCode: baseCurrency.code } : row))
+  }, [baseCurrency, disabled, lines])
   return <section className="space-y-3" aria-label={t('sections.orderLines')}>
     <div className="flex items-center justify-between gap-3">
       <h3 className="font-semibold">{t('sections.orderLines')}</h3>
-      <button type="button" className={purchasingUiButton} disabled={disabled || lines.length >= 100}
-        onClick={() => onChange([...lines, newPurchaseOrderLine()])}>{t('actions.addLine')}</button>
+      <button type="button" className={purchasingUiButton} disabled={disabled || lines.length >= maxLines}
+        onClick={() => update([...latest.current, newPurchaseOrderLine()])}>{t('actions.addLine')}</button>
     </div>
-    {lines.map((line, index) => <fieldset key={line.lineKey} disabled={disabled}
-      className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
-      <legend className="px-2 text-sm font-semibold">{t('fields.line')} {index + 1}</legend>
-      {(['productId', 'productVariantId', 'unitId'] as const).map((key) =>
-        <label key={key} className="text-sm">{t(`fields.${key}`)} *
-          <input className={purchasingUiControl} required maxLength={36} dir="ltr" value={line[key]}
-            onChange={(e) => setField(index, key, e.target.value.trim())}/></label>)}
-      <label className="text-sm">{t('fields.currencyCode')}
-        <select className={purchasingUiControl} value={line.currencyCode}
-          onChange={(e) => setField(index, 'currencyCode', e.target.value as 'AFN' | 'USD')}>
-          <option value="AFN">AFN</option><option value="USD">USD</option>
-        </select></label>
-      <label className="text-sm">{t('fields.orderedQuantityScaled')} *
-        <input className={purchasingUiControl} dir="ltr" inputMode="numeric" required
-          value={line.orderedQuantityScaled} onChange={(e) => setField(index, 'orderedQuantityScaled', e.target.value.trim())}/></label>
-      <label className="text-sm">{t('fields.quantityScale')}
-        <input className={purchasingUiControl} type="number" min={0} max={18} step={1}
-          value={line.quantityScale} onChange={(e) => setField(index, 'quantityScale', Number(e.target.value))}/></label>
-      <label className="text-sm">{t('fields.baseQuantityScale')}
-        <input className={purchasingUiControl} type="number" min={0} max={18} step={1}
-          value={line.baseQuantityScale} onChange={(e) => setField(index, 'baseQuantityScale', Number(e.target.value))}/></label>
-      <label className="text-sm">{t('fields.conversionNumerator')}
-        <input className={purchasingUiControl} dir="ltr" inputMode="numeric" value={line.conversionNumerator}
-          onChange={(e) => setField(index, 'conversionNumerator', e.target.value.trim())}/></label>
-      <label className="text-sm">{t('fields.conversionDenominator')}
-        <input className={purchasingUiControl} dir="ltr" inputMode="numeric" value={line.conversionDenominator}
-          onChange={(e) => setField(index, 'conversionDenominator', e.target.value.trim())}/></label>
-      <label className="text-sm">{t('fields.unitPriceScaled')}
-        <input className={purchasingUiControl} required dir="ltr" inputMode="numeric" value={line.unitPriceScaled}
-          onChange={(e) => setField(index, 'unitPriceScaled', e.target.value.trim())}/></label>
-      <label className="text-sm">{t('fields.unitPriceScale')}
-        <input className={purchasingUiControl} type="number" min={0} max={18} step={1} value={line.unitPriceScale}
-          onChange={(e) => setField(index, 'unitPriceScale', Number(e.target.value))}/></label>
-      <div className="flex items-end"><button className={purchasingUiButton} type="button"
-        disabled={disabled || lines.length <= 1} onClick={() => onChange(lines.filter((_, i) => i !== index))}>
-        {t('actions.removeLine')}</button></div>
-    </fieldset>)}
-    <p className="text-xs text-content-secondary">{t('messages.scaledInputHelp')}</p>
+    {!baseCurrencyOnly && <p className="text-xs text-content-secondary">{currencyHint}</p>}
+    {baseCurrencyOnly && !currencies.loading && !currencies.error && !baseCurrency &&
+      <p role="alert" className="text-sm text-danger">{t('messages.noRecords')}</p>}
+    {currencies.loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
+    {currencies.error && <div className="flex items-center gap-2"><p role="alert" className="text-xs text-danger">{t(currencies.error)}</p>
+      <button type="button" className={purchasingUiButton} onClick={currencies.refresh}>{t('actions.refresh')}</button></div>}
+    {lines.map((line, index) => <Line key={line.lineKey} identityKey={identityKey} scope={scope} line={line} index={index}
+      baseCurrency={baseCurrency} baseCurrencyOnly={baseCurrencyOnly} disabled={disabled} removable={lines.length > 1}
+      onChange={value => update(latest.current.map(row => row.lineKey === value.lineKey ? value : row))}
+      onRemove={() => update(latest.current.filter(row => row.lineKey !== line.lineKey))}/>)}
   </section>
 }

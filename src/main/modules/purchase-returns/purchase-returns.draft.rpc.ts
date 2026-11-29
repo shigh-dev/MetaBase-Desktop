@@ -1,15 +1,22 @@
-// src\main\modules\purchase-returns\purchase-returns.draft.rpc.ts
+// src/main/modules/purchase-returns/purchase-returns.draft.rpc.ts
 import { defineRpcOperation } from '../../platform/ipc/rpc-router'
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
 import {
   PURCHASE_RETURN_DRAFT_METHODS,
   isCreatePurchaseReturnDraftRequest, isReplacePurchaseReturnDraftRequest,
-  isPurchaseReturnIdRequest, isPurchaseReturnListRequest
+  isPurchaseReturnIdRequest, isPurchaseReturnListRequest,
+  isPurchaseReturnSourceListRequest, isPurchaseReturnSourceLinesRequest
 } from '../../../shared/contracts/purchase-returns'
 import { PURCHASE_RETURNS_RPC_GATE_PERMISSION } from './purchase-returns.rpc-policy'
 import { purchaseReturnsDraftService } from './purchase-returns.draft.service'
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({ method: PURCHASE_RETURN_DRAFT_METHODS.SOURCE_LIST, access: 'session',
+    policy: PURCHASE_RETURNS_RPC_GATE_PERMISSION, validate: isPurchaseReturnSourceListRequest,
+    handle: (context, input) => purchaseReturnsDraftService.sourceList(context, input) }),
+  defineRpcOperation({ method: PURCHASE_RETURN_DRAFT_METHODS.SOURCE_LINES, access: 'session',
+    policy: PURCHASE_RETURNS_RPC_GATE_PERMISSION, validate: isPurchaseReturnSourceLinesRequest,
+    handle: (context, input) => purchaseReturnsDraftService.sourceLines(context, input) }),
   defineRpcOperation({
     method: PURCHASE_RETURN_DRAFT_METHODS.LIST, access: 'session',
     policy: PURCHASE_RETURNS_RPC_GATE_PERMISSION,

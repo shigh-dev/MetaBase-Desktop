@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.receipts.posting.workflow.ts
+// src/main/modules/purchasing/purchasing.receipts.posting.workflow.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PostGoodsReceiptRequest, PostedGoodsReceiptResult } from '../../../shared/contracts/goods-receipt-posting'
@@ -12,7 +12,7 @@ import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 
 export async function postGoodsReceipt(
   tx: Prisma.TransactionClient, actor: PurchasingActor,
-  request: PostGoodsReceiptRequest, sensitiveRead: boolean
+  request: PostGoodsReceiptRequest, sensitiveRead: boolean, local = false
 ): Promise<PostedGoodsReceiptResult> {
   const receipt = await tx.goodsReceipt.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
@@ -57,7 +57,8 @@ export async function postGoodsReceipt(
     !receipt.requiresInspection || !receipt.requiresApproval ||
     !receipt.inspectionReference || !receipt.inspectedAt ||
     !receipt.inspectedById || !receipt.receivedById ||
-    receipt.inspectedById === receipt.receivedById || receipt.postedAt !== null) {
+    (local ? receipt.inspectedById !== actor.userId || receipt.receivedById !== actor.userId ||
+      receipt.createdById !== actor.userId : receipt.inspectedById === receipt.receivedById) || receipt.postedAt !== null) {
     throw new RpcFault('CONFLICT')
   }
   const order = await tx.purchaseOrder.findFirst({ where: {
@@ -111,7 +112,11 @@ export async function postGoodsReceipt(
     }
   }
   const fingerprint = fingerprintInspectedReceipt(receipt.lines)
-  const approval = await applyVerifiedGoodsReceiptApproval(tx, actor, receipt, fingerprint)
+  if (local && await tx.approvalRequest.findFirst({ where: {
+    tenantId: actor.tenantId, resourceType: 'GOODS_RECEIPT', resourceId: receipt.id
+  }, select: { id: true } })) throw new RpcFault('ACCESS_DENIED')
+  const approval = local ? `LOCAL_OWNER_RECEIPT:${fingerprint}` :
+    await applyVerifiedGoodsReceiptApproval(tx, actor, receipt, fingerprint)
   const now = new Date()
   const ids: string[] = []
   for (const line of receipt.lines) {
@@ -179,7 +184,7 @@ export async function postGoodsReceipt(
   if (updatedReceipt.count !== 1) throw new RpcFault('CONFLICT')
   await appendPurchasingDocumentAudit(tx, actor, {
     legalEntityId: receipt.legalEntityId, branchId: receipt.branchId,
-    actionCode: 'GOODS_RECEIPT_POST', resourceType: 'GOODS_RECEIPT',
+    actionCode: local ? 'GOODS_RECEIPT_POST_LOCAL' : 'GOODS_RECEIPT_POST', resourceType: 'GOODS_RECEIPT',
     before: { id: receipt.id, status: receipt.status, version: receipt.version },
     after: { id: receipt.id, status: 'POSTED', version: receipt.version + 1 },
     changedFields: ['status', 'version', 'postedLineCount', 'sourceEventId', 'lines'],

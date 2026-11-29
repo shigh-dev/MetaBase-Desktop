@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.receipts.inspection.workflow.ts
+// src/main/modules/purchasing/purchasing.receipts.inspection.workflow.ts
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -10,7 +10,7 @@ import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 
 export async function inspectGoodsReceipt(
   tx: Prisma.TransactionClient, actor: PurchasingActor,
-  request: InspectGoodsReceiptRequest, sensitiveRead: boolean
+  request: InspectGoodsReceiptRequest, sensitiveRead: boolean, local = false
 ): Promise<InspectedGoodsReceiptResult> {
   const receipt = await tx.goodsReceipt.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
@@ -19,7 +19,7 @@ export async function inspectGoodsReceipt(
   if (!receipt || receipt.status !== 'DRAFT' || receipt.source !== 'PURCHASE_ORDER' ||
     receipt.version !== request.version || receipt.expectedLineCount !== receipt.lines.length ||
     receipt.lines.length !== request.lines.length || !receipt.createdById ||
-    receipt.createdById === actor.userId || !receipt.requiresApproval ||
+    (local ? receipt.createdById !== actor.userId : receipt.createdById === actor.userId) || !receipt.requiresApproval ||
     !receipt.requiresInspection || receipt.firstPostedAt || receipt.postedLineCount !== 0) {
     throw new RpcFault('CONFLICT')
   }
@@ -46,6 +46,9 @@ export async function inspectGoodsReceipt(
     if (accepted + rejected + damaged + quarantined !== line.physicallyReceivedQuantityScaled) {
       throw new RpcFault('INVALID_PAYLOAD')
     }
+    if (local && (accepted !== line.physicallyReceivedQuantityScaled ||
+      rejected !== 0n || damaged !== 0n || quarantined !== 0n ||
+      input.storageLocationId != null || input.storageBinId != null)) throw new RpcFault('INVALID_REQUEST')
     const quantities = [accepted, rejected, damaged, quarantined]
     const converted = quantities.map((quantity) => convertInventoryQuantityExact({
       quantityScaled: quantity.toString(), quantityScale: line.quantityScale,
@@ -108,7 +111,7 @@ export async function inspectGoodsReceipt(
   const digest = createHash('sha256').update(JSON.stringify(request.lines), 'utf8').digest('hex')
   await appendPurchasingDocumentAudit(tx, actor, {
     legalEntityId: request.legalEntityId, branchId: request.branchId,
-    actionCode: 'GOODS_RECEIPT_INSPECT', resourceType: 'GOODS_RECEIPT',
+    actionCode: local ? 'GOODS_RECEIPT_INSPECT_LOCAL' : 'GOODS_RECEIPT_INSPECT', resourceType: 'GOODS_RECEIPT',
     before: { id: receipt.id, status: receipt.status, version: receipt.version },
     after: { id: after.id, status: after.status, version: after.version },
     changedFields: ['status', 'lines', 'inspectionReference', 'version'],

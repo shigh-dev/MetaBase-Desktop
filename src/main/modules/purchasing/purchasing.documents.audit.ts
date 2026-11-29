@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.documents.audit.ts
+// src/main/modules/purchasing/purchasing.documents.audit.ts
 import { createHash, randomUUID } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { PurchasingActor } from './purchasing.permission-definitions'
@@ -7,11 +7,12 @@ export interface PurchasingDocumentAudit {
   readonly legalEntityId: string
   readonly branchId: string
   readonly actionCode: string
-  readonly resourceType: 'PURCHASE_ORDER' | 'APPROVAL_REQUEST' | 'GOODS_RECEIPT'
+  readonly resourceType: 'PURCHASE_ORDER' | 'APPROVAL_REQUEST' | 'GOODS_RECEIPT' | 'PURCHASE_INVOICE' | 'JOURNAL_ENTRY' | 'PAYMENT' | 'PAYMENT_ALLOCATION'
   readonly before: { readonly id: string; readonly status: string; readonly version: number } | null
   readonly after: { readonly id: string; readonly status: string; readonly version: number }
   readonly changedFields: readonly string[]
   readonly lineFingerprint?: string
+  readonly financialPosting?: true
 }
 
 function stringify(value: unknown): string {
@@ -57,7 +58,7 @@ export async function appendPurchasingDocumentAudit(
     lineFingerprint: input.lineFingerprint ?? null }
   const changedFieldsSnapshot = { names: [...new Set(input.changedFields)].sort() }
   const changeSetHash = sha(changedFieldsSnapshot)
-  const metadata = { format: 'purchasing.documents.v1', financialPosting: false }
+  const metadata = { format: 'purchasing.documents.v1', financialPosting: input.financialPosting === true }
   const envelope = { ...metadata, eventId, tenantId: actor.tenantId,
     actorUserId: actor.userId, actorMembershipId: actor.membershipId,
     actorDeviceId: actor.deviceId, actorKind: 'USER', category: 'BUSINESS_OPERATION',
@@ -79,7 +80,7 @@ export async function appendPurchasingDocumentAudit(
     resourceLegalEntityId: input.legalEntityId, resourceBranchId: input.branchId,
     beforeStateHash: beforeSnapshot ? sha(beforeSnapshot) : null,
     afterStateHash: sha(afterSnapshot), changeSetHash, containsPersonalData: false,
-    containsSensitiveData: false, sensitivity: 'INTERNAL', retentionClass: 'BUSINESS',
+    containsSensitiveData: false, isFinancialEvent: input.financialPosting === true, sensitivity: 'INTERNAL', retentionClass: 'BUSINESS',
     redactionPolicyKey: 'purchasing.documents.status-only.v1', payloadRedacted: true,
     payloadOmitted: false, originNodeKey, originDeviceId: actor.deviceId,
     chainKey, chainSequence, previousEventHash: previous?.eventHash ?? null,

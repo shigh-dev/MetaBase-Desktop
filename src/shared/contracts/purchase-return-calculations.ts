@@ -1,4 +1,4 @@
-// src\shared\contracts\purchase-return-calculations.ts
+// src/shared/contracts/purchase-return-calculations.ts
 import {
   convertInventoryQuantityExact, exactPurchaseSubtotalMinor,
   isInventoryPositiveInt64, isInventoryScale, isPurchaseNonnegativeInt64
@@ -53,4 +53,41 @@ export function availableReturnQuantity(input: {
     if (used > input.invoicedQuantityScaled) return null
   }
   return input.invoicedQuantityScaled - used
+}
+
+export interface PurchaseReturnMoney {
+  readonly grossAmountMinor: bigint
+  readonly discountMinor: bigint
+  readonly taxMinor: bigint
+  readonly lineTotalMinor: bigint
+}
+
+export function isValidReturnMoney(value: PurchaseReturnMoney): boolean {
+  const { grossAmountMinor: gross, discountMinor: discount, taxMinor: tax, lineTotalMinor: total } = value
+  const max = 9_223_372_036_854_775_807n
+  return gross >= 0n && gross <= max && discount >= 0n && discount <= gross &&
+    tax >= 0n && tax <= max && (gross !== discount || tax === 0n) &&
+    total >= 0n && total <= max && total === gross - discount + tax
+}
+
+export function allocatePurchaseReturnMoney(source: PurchaseReturnMoney,
+  previous: PurchaseReturnMoney, gross: bigint): PurchaseReturnMoney | null {
+  if (!isValidReturnMoney(source) || !isValidReturnMoney(previous) || gross < 0n ||
+    previous.grossAmountMinor + gross > source.grossAmountMinor) return null
+  const net = source.grossAmountMinor - source.discountMinor
+  const cumulative = (amount: bigint): PurchaseReturnMoney => {
+    const discount = source.grossAmountMinor === 0n ? 0n : amount * source.discountMinor / source.grossAmountMinor
+    const taxable = amount - discount
+    const tax = net === 0n ? 0n : taxable * source.taxMinor / net
+    return { grossAmountMinor: amount, discountMinor: discount, taxMinor: tax,
+      lineTotalMinor: taxable + tax }
+  }
+  const before = cumulative(previous.grossAmountMinor)
+  if (before.discountMinor !== previous.discountMinor || before.taxMinor !== previous.taxMinor ||
+    before.lineTotalMinor !== previous.lineTotalMinor) return null
+  const after = cumulative(previous.grossAmountMinor + gross)
+  const result: PurchaseReturnMoney = { grossAmountMinor: gross,
+    discountMinor: after.discountMinor - before.discountMinor,
+    taxMinor: after.taxMinor - before.taxMinor, lineTotalMinor: after.lineTotalMinor - before.lineTotalMinor }
+  return isValidReturnMoney(result) ? result : null
 }

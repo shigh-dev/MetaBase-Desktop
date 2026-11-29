@@ -1,10 +1,10 @@
-// src\renderer\src\features\purchasing\components\PurchaseOrderDetailPanel.tsx
+// src/renderer/src/features/purchasing/components/PurchaseOrderDetailPanel.tsx
 import { useTranslation } from 'react-i18next'
 import type { PurchaseOrderIdRequest, PurchaseOrderRecord } from '../../../../../shared/contracts/purchase-orders'
 import { purchasingApi, purchasingUiButton, purchasingUiCard, formatPurchaseScaled, usePurchasingRecord } from '../hooks/usePurchasingResources'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
-import PurchaseOrderTotalsPanel from './PurchaseOrderTotalsPanel'
+import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
 
 export interface PurchaseOrderDetailPanelProps {
   readonly identityKey: string
@@ -20,7 +20,10 @@ export interface PurchaseOrderDetailPanelProps {
 
 export default function PurchaseOrderDetailPanel({ identityKey, scope, orderId,
   canView, canManage, onEdit, onClose, revision = 0 }: PurchaseOrderDetailPanelProps) {
-  const { t } = useTranslation('purchasing')
+  const { t, i18n } = useTranslation('purchasing')
+  const lang = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
+  const text = {fa:{supplier:'فروشنده',warehouse:'گدام مقصد',date:'تاریخ سفارش',unit:'واحد',received:'دریافت‌شده',total:'مجموع'},ps:{supplier:'پلورونکی',warehouse:'د مقصد ګدام',date:'د فرمایش نېټه',unit:'واحد',received:'ترلاسه شوي',total:'مجموعه'},en:{supplier:'Supplier',warehouse:'Receiving warehouse',date:'Order date',unit:'Unit',received:'Received',total:'Total'}}[lang]
+  const date = (value: string) => new Date(value).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ps' ? 'ps-AF' : 'fa-AF')
   const request: PurchaseOrderIdRequest | null = scope && canView && orderId ? { ...scope, orderId } : null
   const { record, loading, error, refresh } = usePurchasingRecord(identityKey, request,
     purchasingApi.order, (item, q) => item.id === q.orderId &&
@@ -35,23 +38,28 @@ export default function PurchaseOrderDetailPanel({ identityKey, scope, orderId,
     {record && <><div className="grid gap-2 text-sm sm:grid-cols-2">
       <p>{t('fields.orderCode')}: <strong>{record.orderCode}</strong></p>
       <p>{t('fields.status')}: {t(`orderStatuses.${record.status}`)}</p>
-      <p className="break-all">{t('fields.supplierPartyId')}: <span dir="ltr">{record.supplierPartyId}</span></p>
-      <p>{t('fields.version')}: {record.version}</p>
+      <p>{text.supplier}: {record.supplierName ?? '—'}</p>
+      <p>{text.warehouse}: {record.warehouseName ?? '—'}</p>
+      <p>{text.date}: {date(record.orderDate)}</p>
       <p>{t('fields.description')}: {record.description ?? '—'}</p>
       <p>{t('fields.allowPartialDelivery')}: {t(record.allowPartialDelivery ? 'messages.yes' : 'messages.no')}</p>
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-start text-sm">
       <thead><tr><th className="p-2 text-start">{t('fields.product')}</th><th className="p-2 text-start">{t('fields.quantity')}</th>
-        <th className="p-2 text-start">{t('fields.unitPrice')}</th><th className="p-2 text-start">{t('fields.currencyCode')}</th>
-        <th className="p-2 text-start">{t('fields.amountMinor')}</th></tr></thead>
+        <th className="p-2 text-start">{text.unit}</th><th className="p-2 text-start">{text.received}</th><th className="p-2 text-start">{t('fields.unitPrice')}</th><th className="p-2 text-start">{t('fields.currencyCode')}</th>
+        <th className="p-2 text-start">{text.total}</th></tr></thead>
       <tbody>{record.lines.map((line) => <tr key={line.id} className="border-t border-line">
-        <td className="p-2">{line.productNameSnapshot}</td>
+        <td className="p-2">{line.productNameSnapshot}{line.variantNameSnapshot && <span> · {line.variantNameSnapshot}</span>}<p className="text-xs text-content-secondary"><bdi>{line.productCodeSnapshot}</bdi></p></td>
         <td className="p-2" dir="ltr">{formatPurchaseScaled(line.orderedQuantityScaled, line.quantityScale)}</td>
+        <td className="p-2">{findPresetUnit(line.unitCodeSnapshot)?.names[lang] ?? line.unitNameSnapshot ?? '—'}</td>
+        <td className="p-2" dir="ltr">{formatPurchaseScaled(line.receivedQuantityScaled, line.quantityScale)}</td>
         <td className="p-2" dir="ltr">{formatPurchaseScaled(line.unitPriceScaled, line.unitPriceScale)}</td>
         <td className="p-2">{line.currencyCode}</td>
-        <td className="p-2 font-mono" dir="ltr">{line.lineTotalMinor ?? '—'}</td>
+        <td className="p-2 font-mono" dir="ltr">{formatPurchaseScaled(line.lineTotalMinor, record.currencyMinorUnits?.[line.currencyCode] ?? -1)}</td>
       </tr>)}</tbody></table></div>
-    <PurchaseOrderTotalsPanel order={record}/>
+    <section className={purchasingUiCard}><h3 className="font-semibold">{text.total}</h3>
+      {record.currencyTotalsSnapshot.map(total => <div key={total.currencyCode} className="mt-2 flex items-center justify-between"><span>{total.currencyCode}</span><bdi className="font-semibold">{formatPurchaseScaled(total.totalMinor, record.currencyMinorUnits?.[total.currencyCode] ?? -1)}</bdi></div>)}
+    </section>
     {canManage && onEdit && record.status === 'DRAFT' && <button type="button" className={purchasingUiButton}
       onClick={() => onEdit(record)}>{t('actions.editDraft')}</button>}</>}
   </section>

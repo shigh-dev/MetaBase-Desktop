@@ -1,15 +1,18 @@
-// src\main\modules\purchase-returns\purchase-returns.eligibility.ts
+// src/main/modules/purchase-returns/purchase-returns.eligibility.ts
+import type { PurchaseCurrency } from '../../../shared/contracts/purchasing-validation'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isPurchaseCurrency, convertInventoryQuantityExact } from
   '../../../shared/contracts/purchasing-validation'
 import type { PurchaseReturnLineDraft } from '../../../shared/contracts/purchase-returns'
 import { exactReturnBaseQuantity, exactReturnAmountMinor,
-  availableReturnQuantity } from '../../../shared/contracts/purchase-return-calculations'
+  availableReturnQuantity, allocatePurchaseReturnMoney, isValidReturnMoney } from '../../../shared/contracts/purchase-return-calculations'
+import type { PurchaseReturnMoney } from '../../../shared/contracts/purchase-return-calculations'
 import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
 import type { ResolvedPurchaseReturnLine } from './purchase-returns.policies'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from
   '../purchasing/purchasing.orders.eligibility'
+import { inspectPurchaseInvoiceIntegrity } from '../purchasing/purchasing.invoices.integrity'
 import { invoiceCurrencyTotals } from '../purchasing/purchasing.invoices.data'
 
 type Tx = Prisma.TransactionClient
@@ -42,67 +45,74 @@ export async function verifyPurchaseReturnSource(
       line.purchaseInvoiceId !== invoice.id ||
       line.tenantId !== actor.tenantId || line.legalEntityId !== legalEntityId ||
       line.branchId !== branchId ||
-      line.discountMinor !== 0n || line.taxMinor !== 0n || line.isTaxIncluded ||
-      line.grossAmountMinor !== line.lineTotalMinor)) {
+      line.isTaxIncluded || !isValidReturnMoney(line) ||
+      line.taxableAmountMinor !== line.grossAmountMinor - line.discountMinor ||
+      (!invoice.approvalReference?.startsWith('LOCAL_OWNER_INVOICE:') &&
+        (line.discountMinor !== 0n || line.taxMinor !== 0n)))) {
     throw new RpcFault('INVALID_REQUEST')
   }
-  const applied = await tx.approvalRequest.findMany({ where: {
-    tenantId: actor.tenantId, legalEntityId, branchId,
-    resourceLegalEntityId: legalEntityId, resourceBranchId: branchId,
-    resourceType: 'PURCHASE_INVOICE', resourceId: invoice.id,
-    status: 'APPLIED', category: 'PURCHASE', source: 'WORKFLOW',
-    executionMode: 'ONLINE_REQUIRED', requiresOnlineVerification: true,
-    requiresSeparationOfDuties: true, allowRequesterApproval: false,
-    requiresFreshResourceVersion: true, requiresRevalidationBeforeApply: true
-  }, take: 2 })
-  if (applied.length !== 1 || !applied[0].policyKey ||
-    applied[0].policyVersion < 1 || !applied[0].approvedAt ||
-    !applied[0].appliedAt || !applied[0].requestedByMembershipId ||
-    applied[0].totalStepCount < 1 || applied[0].minimumApproverCount < 1 ||
-    applied[0].verifiedApprovalCount < applied[0].minimumApproverCount ||
-    applied[0].verifiedRejectionCount !== 0 ||
-    applied[0].resultDocumentType !== 'PURCHASE_INVOICE' ||
-    applied[0].resultDocumentId !== invoice.id ||
-    applied[0].approvedAt > invoice.approvedAt ||
-    applied[0].appliedAt > invoice.postedAt ||
-    (applied[0].finalApprovalReference ?? applied[0].requestKey) !==
-      invoice.approvalReference) throw new RpcFault('ACCESS_DENIED')
-  const [steps, decisions] = await Promise.all([
-    tx.approvalStep.findMany({ where: {
-      tenantId: actor.tenantId, approvalRequestId: applied[0].id
-    }, select: { status: true, requireDistinctApprovers: true,
-      requireOnlineDecision: true, allowSelfApproval: true } }),
-    tx.approvalDecision.findMany({ where: {
-      tenantId: actor.tenantId, approvalRequestId: applied[0].id
-    }, select: { type: true, origin: true, verificationStatus: true,
-      decidedByMembershipId: true, decidedByUserId: true,
-      revokesDecisionId: true } })
-  ])
-  if (steps.length !== applied[0].totalStepCount ||
-    steps.some((step) => step.status !== 'APPROVED' ||
-      !step.requireDistinctApprovers || !step.requireOnlineDecision || step.allowSelfApproval) ||
-    decisions.length !== applied[0].verifiedApprovalCount ||
-    decisions.some((decision) => decision.type !== 'APPROVE' ||
-      decision.origin !== 'INTERACTIVE' || decision.verificationStatus !== 'VERIFIED' ||
-      decision.revokesDecisionId !== null || !decision.decidedByMembershipId ||
-      !decision.decidedByUserId ||
-      decision.decidedByMembershipId === applied[0].requestedByMembershipId ||
-      decision.decidedByUserId === invoice.createdById) ||
-    new Set(decisions.map((decision) => decision.decidedByMembershipId)).size !==
-      decisions.length) throw new RpcFault('ACCESS_DENIED')
   await verifyPurchaseSupplier(tx, actor, invoice.supplierPartyId, sensitiveRead)
+  if (invoice.approvalReference.startsWith('LOCAL_OWNER_INVOICE:')) {
+    const integrity = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
+    if (!integrity.valid || !integrity.payablesPosted) throw new RpcFault('ACCESS_DENIED')
+  } else {
+    const applied = await tx.approvalRequest.findMany({ where: {
+      tenantId: actor.tenantId, legalEntityId, branchId,
+      resourceLegalEntityId: legalEntityId, resourceBranchId: branchId,
+      resourceType: 'PURCHASE_INVOICE', resourceId: invoice.id,
+      status: 'APPLIED', category: 'PURCHASE', source: 'WORKFLOW',
+      executionMode: 'ONLINE_REQUIRED', requiresOnlineVerification: true,
+      requiresSeparationOfDuties: true, allowRequesterApproval: false,
+      requiresFreshResourceVersion: true, requiresRevalidationBeforeApply: true
+    }, take: 2 })
+    if (applied.length !== 1 || !applied[0].policyKey ||
+      applied[0].policyVersion < 1 || !applied[0].approvedAt ||
+      !applied[0].appliedAt || !applied[0].requestedByMembershipId ||
+      applied[0].totalStepCount < 1 || applied[0].minimumApproverCount < 1 ||
+      applied[0].verifiedApprovalCount < applied[0].minimumApproverCount ||
+      applied[0].verifiedRejectionCount !== 0 ||
+      applied[0].resultDocumentType !== 'PURCHASE_INVOICE' ||
+      applied[0].resultDocumentId !== invoice.id ||
+      applied[0].approvedAt > invoice.approvedAt ||
+      applied[0].appliedAt > invoice.postedAt ||
+      (applied[0].finalApprovalReference ?? applied[0].requestKey) !==
+        invoice.approvalReference) throw new RpcFault('ACCESS_DENIED')
+    const [steps, decisions] = await Promise.all([
+      tx.approvalStep.findMany({ where: {
+        tenantId: actor.tenantId, approvalRequestId: applied[0].id
+      }, select: { status: true, requireDistinctApprovers: true,
+        requireOnlineDecision: true, allowSelfApproval: true } }),
+      tx.approvalDecision.findMany({ where: {
+        tenantId: actor.tenantId, approvalRequestId: applied[0].id
+      }, select: { type: true, origin: true, verificationStatus: true,
+        decidedByMembershipId: true, decidedByUserId: true,
+        revokesDecisionId: true } })
+    ])
+    if (steps.length !== applied[0].totalStepCount ||
+      steps.some((step) => step.status !== 'APPROVED' ||
+        !step.requireDistinctApprovers || !step.requireOnlineDecision || step.allowSelfApproval) ||
+      decisions.length !== applied[0].verifiedApprovalCount ||
+      decisions.some((decision) => decision.type !== 'APPROVE' ||
+        decision.origin !== 'INTERACTIVE' || decision.verificationStatus !== 'VERIFIED' ||
+        decision.revokesDecisionId !== null || !decision.decidedByMembershipId ||
+        !decision.decidedByUserId ||
+        decision.decidedByMembershipId === applied[0].requestedByMembershipId ||
+        decision.decidedByUserId === invoice.createdById) ||
+      new Set(decisions.map((decision) => decision.decidedByMembershipId)).size !==
+        decisions.length) throw new RpcFault('ACCESS_DENIED')
+  }
   const supplier = await tx.party.findFirst({ where: {
     tenantId: actor.tenantId, id: invoice.supplierPartyId,
     status: 'ACTIVE', mergedIntoPartyId: null
   }, select: { displayName: true } })
   if (!supplier || !supplier.displayName.trim()) throw new RpcFault('INVALID_REQUEST')
   const totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)
-  const sums = new Map<'AFN' | 'USD', bigint>()
+  const sums = new Map<PurchaseCurrency, bigint>()
   for (const line of invoice.lines) {
     if (!isPurchaseCurrency(line.currencyCode) || line.grossAmountMinor < 0n) {
       throw new RpcFault('INVALID_REQUEST')
     }
-    sums.set(line.currencyCode, (sums.get(line.currencyCode) ?? 0n) + line.grossAmountMinor)
+    sums.set(line.currencyCode, (sums.get(line.currencyCode) ?? 0n) + line.lineTotalMinor)
   }
   if (sums.size !== totals.length || totals.some((row) =>
     sums.get(row.currencyCode)?.toString() !== row.totalMinor)) {
@@ -123,8 +133,7 @@ async function ensureReturnInvoiceLine(
     !source.unitOwnerKey || !isPurchaseCurrency(source.currencyCode) ||
     source.invoicedQuantityScaled <= 0n || source.invoicedBaseQuantityScaled <= 0n ||
     source.receivedQuantityScaled < source.invoicedQuantityScaled ||
-    source.unitPriceScaled < 0n || source.taxMinor !== 0n ||
-    source.discountMinor !== 0n || source.isTaxIncluded ||
+    source.unitPriceScaled < 0n || !isValidReturnMoney(source) || source.isTaxIncluded ||
     source.lotNumberSnapshot !== null || source.serialNumberSnapshot !== null ||
     source.expiryDateSnapshot !== null) throw new RpcFault('INVALID_REQUEST')
   const [currency, product, warehouse, receiptLine, existing] = await Promise.all([
@@ -152,7 +161,9 @@ async function ensureReturnInvoiceLine(
       originalPurchaseInvoiceLineId: source.id,
       ...(excludeReturnId ? { purchaseReturnId: { not: excludeReturnId } } : {}),
       purchaseReturn: { is: { status: { notIn: ['CANCELLED'] } } }
-    }, select: { returnedQuantityScaled: true, returnedBaseQuantityScaled: true,
+    }, take: 10001, select: { returnedQuantityScaled: true, returnedBaseQuantityScaled: true,
+      grossAmountMinor: true, discountMinor: true, taxMinor: true, lineTotalMinor: true,
+      status: true, purchaseReturn: { select: { status: true } },
       quantityScale: true, baseQuantityScale: true,
       conversionNumerator: true, conversionDenominator: true } })
   ])
@@ -179,8 +190,8 @@ async function ensureReturnInvoiceLine(
     unitPriceScale: source.unitPriceScale, minorUnits: currency.minorUnits
   })
   if (fullAmount === null || fullAmount !== source.grossAmountMinor ||
-    source.taxableAmountMinor !== fullAmount) throw new RpcFault('INVALID_REQUEST')
-  if (existing.some((row) => row.quantityScale !== source.quantityScale ||
+    source.taxableAmountMinor !== fullAmount - source.discountMinor) throw new RpcFault('INVALID_REQUEST')
+  if (existing.length >= 10001 || existing.some((row) => !isValidReturnMoney(row) || row.quantityScale !== source.quantityScale ||
     row.baseQuantityScale !== source.baseQuantityScale ||
     row.conversionNumerator !== source.conversionNumerator ||
     row.conversionDenominator !== source.conversionDenominator ||
@@ -213,11 +224,26 @@ async function ensureReturnInvoiceLine(
   if (base === null || amount === null) throw new RpcFault('INVALID_REQUEST')
   const usedBase = existing.reduce((sum, row) => sum + row.returnedBaseQuantityScaled, 0n)
   if (base + usedBase > source.invoicedBaseQuantityScaled) throw new RpcFault('CONFLICT')
+  const adjusted = source.discountMinor !== 0n || source.taxMinor !== 0n
+  if (adjusted && existing.some(row => row.status !== 'POSTED' || row.purchaseReturn.status !== 'POSTED')) {
+    throw new RpcFault('CONFLICT')
+  }
+  if (existing.some(row => row.grossAmountMinor * source.invoicedQuantityScaled !==
+    source.grossAmountMinor * row.returnedQuantityScaled)) throw new RpcFault('CONFLICT')
+  const prior = existing.reduce<PurchaseReturnMoney>((sum, row) => ({
+    grossAmountMinor: sum.grossAmountMinor + row.grossAmountMinor,
+    discountMinor: sum.discountMinor + row.discountMinor,
+    taxMinor: sum.taxMinor + row.taxMinor,
+    lineTotalMinor: sum.lineTotalMinor + row.lineTotalMinor
+  }), { grossAmountMinor: 0n, discountMinor: 0n, taxMinor: 0n, lineTotalMinor: 0n })
+  const money = allocatePurchaseReturnMoney(source, prior, amount)
+  if (!money) throw new RpcFault('CONFLICT')
   return {
+    ...money,
     originalPurchaseInvoiceLineId: source.id, lineKey: input.lineKey,
     reason: input.reason, disposition: input.disposition,
     returnedQuantityScaled: requested, returnedBaseQuantityScaled: base,
-    grossAmountMinor: amount, currencyCode: source.currencyCode,
+    currencyCode: source.currencyCode,
     warehouseId: source.warehouseId, quantityScale: source.quantityScale,
     baseQuantityScale: source.baseQuantityScale,
     conversionNumerator: source.conversionNumerator,

@@ -1,3 +1,4 @@
+
 // src/renderer/src/features/inventory/components/InventoryMovementsPanel.tsx
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,10 +36,10 @@ export interface InventoryMovementsPanelProps extends InventoryPanelProps {
 
 type Direction = 'ALL' | 'IN' | 'OUT'
 
-const copy = {
+const labels = {
   fa: {
-    title: 'گردش موجودی کالا',
-    search: 'جستجوی نام یا کد جنس...',
+    title: 'گردش کالا',
+    search: 'نام یا کد جنس...',
     direction: 'جهت گردش',
     ALL: 'همه',
     IN: 'ورود',
@@ -47,19 +48,15 @@ const copy = {
     through: 'تا تاریخ ثبت',
     posted: 'تاریخ ثبت',
     occurred: 'تاریخ انجام',
-    unit: 'واحد',
-    details: 'جزئیات فنی',
     source: 'نوع سند',
-    pageIn: 'ورودهای همین صفحه',
-    pageOut: 'خروج‌های همین صفحه',
-    help: 'تاریخچه گدام انتخابی؛ فیلتر تاریخ براساس زمان ثبت در دفتر موجودی است. مقادیر با واحد اصلی همان گردش نمایش داده می‌شوند.',
+    more: 'فیلترهای بیشتر',
+    clear: 'پاک کردن فیلترها',
     invalidDate: 'بازه تاریخ معتبر نیست.',
     variant: 'نوع جنس'
   },
-
   ps: {
-    title: 'د زېرمې حرکتونه',
-    search: 'د جنس نوم یا کوډ ولټوئ...',
+    title: 'د توکو حرکتونه',
+    search: 'د جنس نوم یا کوډ...',
     direction: 'د حرکت لوری',
     ALL: 'ټول',
     IN: 'ننوتل',
@@ -68,19 +65,15 @@ const copy = {
     through: 'د ثبت تر نېټې',
     posted: 'د ثبت نېټه',
     occurred: 'د ترسره کېدو نېټه',
-    unit: 'واحد',
-    details: 'تخنیکي جزئیات',
     source: 'د سند ډول',
-    pageIn: 'د همدې پاڼې ننوتل',
-    pageOut: 'د همدې پاڼې وتل',
-    help: 'د ټاکلي ګدام سابقه؛ د نېټې فلټر د زېرمې په دفتر کې د ثبت پر وخت ولاړ دی. مقدار د حرکت په خپل واحد ښودل کېږي.',
+    more: 'نور فلټرونه',
+    clear: 'فلټرونه پاکول',
     invalidDate: 'د نېټو محدوده سمه نه ده.',
     variant: 'د جنس ډول'
   },
-
   en: {
-    title: 'Inventory movement history',
-    search: 'Search by product name or code...',
+    title: 'Stock movements',
+    search: 'Product name or code...',
     direction: 'Direction',
     ALL: 'All',
     IN: 'Inbound',
@@ -89,27 +82,22 @@ const copy = {
     through: 'Posted through',
     posted: 'Posted at',
     occurred: 'Occurred at',
-    unit: 'Unit',
-    details: 'Technical details',
     source: 'Document type',
-    pageIn: 'Inbound entries on this page',
-    pageOut: 'Outbound entries on this page',
-    help: 'History of the selected warehouse. Date filters use ledger posting time. Quantities retain the original movement unit.',
+    more: 'More filters',
+    clear: 'Clear filters',
     invalidDate: 'Invalid date range.',
     variant: 'Variant'
   }
 } as const
 
 function dayBoundary(value: string, end: boolean): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return null
-  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
 
-  const date = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}`)
+  const date = new Date(
+    `${value}T${end ? '23:59:59.999' : '00:00:00.000'}`
+  )
 
-  if (!Number.isFinite(date.getTime())) {
-    return null
-  }
+  if (!Number.isFinite(date.getTime())) return null
 
   const local =
     `${String(date.getFullYear()).padStart(4, '0')}-` +
@@ -119,7 +107,10 @@ function dayBoundary(value: string, end: boolean): string | null {
   return local === value ? date.toISOString() : null
 }
 
-function matchesMovement(row: StockMovementRecord, query: StockMovementListRequest): boolean {
+function matchesMovement(
+  row: StockMovementRecord,
+  query: StockMovementListRequest
+): boolean {
   const display = row.display
 
   if (
@@ -136,12 +127,13 @@ function matchesMovement(row: StockMovementRecord, query: StockMovementListReque
     !isInventoryRecord(display) ||
     !isInventoryText(display.productName, 300, true) ||
     !isInventoryText(display.productCode, 64, true) ||
-    !(display.variantName === null || isInventoryText(display.variantName, 300)) ||
-    !(display.unitCode === null || isInventoryText(display.unitCode, 64, true)) ||
-    !(display.unitName === null || isInventoryText(display.unitName, 300, true))
-  ) {
-    return false
-  }
+    !(display.variantName === null ||
+      isInventoryText(display.variantName, 300)) ||
+    !(display.unitCode === null ||
+      isInventoryText(display.unitCode, 64, true)) ||
+    !(display.unitName === null ||
+      isInventoryText(display.unitName, 300, true))
+  ) return false
 
   const delta = BigInt(row.quantityDeltaScaled)
   const base = BigInt(row.baseQuantityDeltaScaled)
@@ -149,29 +141,23 @@ function matchesMovement(row: StockMovementRecord, query: StockMovementListReque
   return (
     delta !== 0n &&
     base !== 0n &&
-    delta > 0n === base > 0n &&
+    (delta > 0n) === (base > 0n) &&
     (!query.productId || row.productId === query.productId) &&
-    (!query.productVariantId || row.productVariantId === query.productVariantId) &&
-    (!query.movementType || row.movementType === query.movementType) &&
+    (!query.productVariantId ||
+      row.productVariantId === query.productVariantId) &&
+    (!query.movementType ||
+      row.movementType === query.movementType) &&
     (!query.sourceType || row.sourceType === query.sourceType) &&
-    (!query.direction || (query.direction === 'IN' ? base > 0n : base < 0n)) &&
-    (!query.from || Date.parse(row.postedAt) >= Date.parse(query.from)) &&
-    (!query.through || Date.parse(row.postedAt) <= Date.parse(query.through))
+    (!query.direction ||
+      (query.direction === 'IN' ? base > 0n : base < 0n)) &&
+    (!query.from ||
+      Date.parse(row.postedAt) >= Date.parse(query.from)) &&
+    (!query.through ||
+      Date.parse(row.postedAt) <= Date.parse(query.through))
   )
 }
 
-export default function InventoryMovementsPanel(
-  props: InventoryMovementsPanelProps
-): React.JSX.Element {
-  return (
-    <MovementHistory
-      key={JSON.stringify([props.identityKey, props.scope, props.canView])}
-      {...props}
-    />
-  )
-}
-
-function MovementHistory({
+function Content({
   identityKey,
   scope,
   canView,
@@ -180,22 +166,22 @@ function MovementHistory({
 }: InventoryMovementsPanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation('inventory')
 
-  const language = i18n.language.startsWith('ps')
+  const lang = i18n.language.startsWith('ps')
     ? 'ps'
-    : i18n.language.startsWith('en')
-      ? 'en'
-      : 'fa'
+    : i18n.language.startsWith('en') ? 'en' : 'fa'
 
-  const labels = copy[language]
+  const text = labels[lang]
 
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const [direction, setDirection] = useState<Direction>('ALL')
 
-  const [movementType, setMovementType] = useState<StockMovementType | 'ALL'>('ALL')
+  const [movementType, setMovementType] =
+    useState<StockMovementType | 'ALL'>('ALL')
 
-  const [sourceType, setSourceType] = useState<StockMovementSourceType | 'ALL'>('ALL')
+  const [sourceType, setSourceType] =
+    useState<StockMovementSourceType | 'ALL'>('ALL')
 
   const [from, setFrom] = useState('')
   const [through, setThrough] = useState('')
@@ -207,7 +193,13 @@ function MovementHistory({
   const validDate =
     (!from || fromIso !== null) &&
     (!through || throughIso !== null) &&
-    (!fromIso || !throughIso || Date.parse(fromIso) <= Date.parse(throughIso))
+    (!fromIso || !throughIso ||
+      Date.parse(fromIso) <= Date.parse(throughIso))
+
+  function reset(): void {
+    setPage(1)
+    setSelectedId(null)
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -220,40 +212,24 @@ function MovementHistory({
   }, [search])
 
   const request = useMemo<StockMovementListRequest | null>(() => {
-    if (!scope || !canView || !validDate) {
-      return null
-    }
+    if (!scope || !canView || !validDate) return null
 
-    const query: StockMovementListRequest = {
+    const input: StockMovementListRequest = {
       ...scope,
       page,
       pageSize: 25,
-
       ...(term ? { search: term } : {}),
-
       ...(direction !== 'ALL' ? { direction } : {}),
-
       ...(movementType !== 'ALL' ? { movementType } : {}),
-
       ...(sourceType !== 'ALL' ? { sourceType } : {}),
-
       ...(fromIso ? { from: fromIso } : {}),
-
       ...(throughIso ? { through: throughIso } : {})
     }
 
-    return isStockMovementListRequest(query) ? query : null
+    return isStockMovementListRequest(input) ? input : null
   }, [
-    scope,
-    canView,
-    validDate,
-    page,
-    term,
-    direction,
-    movementType,
-    sourceType,
-    fromIso,
-    throughIso
+    scope, canView, validDate, page, term, direction,
+    movementType, sourceType, fromIso, throughIso
   ])
 
   const state = useInventoryPage(
@@ -267,26 +243,11 @@ function MovementHistory({
 
   const pages = Math.max(1, Math.ceil(state.total / 25))
 
-  const blocked = state.loading || !!state.error || !request || term !== search.trim()
-
-  const selected = selectedId ? (state.items.find((row) => row.id === selectedId) ?? null) : null
-
-  const inbound = state.items.filter((row) => !row.baseQuantityDeltaScaled.startsWith('-')).length
-
-  const outbound = state.items.length - inbound
-
-  const unitName = (row: StockMovementRecord) =>
-    findPresetUnit(row.display?.unitCode)?.names[language] ?? row.display?.unitName ?? '—'
-
-  const localDate = (value: string) =>
-    new Date(value).toLocaleString(
-      language === 'en' ? 'en-GB' : language === 'ps' ? 'ps-AF' : 'fa-AF'
-    )
-
-  function resetPage(): void {
-    setPage(1)
-    setSelectedId(null)
-  }
+  const blocked =
+    state.loading ||
+    !!state.error ||
+    !request ||
+    term !== search.trim()
 
   useEffect(() => {
     if (request && !state.loading && !state.error && page > pages) {
@@ -295,13 +256,30 @@ function MovementHistory({
     }
   }, [request, state.loading, state.error, page, pages])
 
+  const selected = state.items.find(row => row.id === selectedId)
+
+  const unit = (row: StockMovementRecord) =>
+    findPresetUnit(row.display?.unitCode)?.names[lang] ??
+    row.display?.unitName ??
+    '—'
+
+  const date = (value: string) =>
+    new Date(value).toLocaleString(
+      lang === 'en' ? 'en-GB' : lang === 'ps' ? 'ps-AF' : 'fa-AF'
+    )
+
+  const quantity = (row: StockMovementRecord) =>
+    `${row.baseQuantityDeltaScaled.startsWith('-') ? '' : '+'}${
+      inventoryFormatScaled(row.quantityDeltaScaled, row.quantityScale)
+    } ${unit(row)}`
+
   return (
     <section
       className="space-y-4 rounded-2xl border border-line bg-surface p-4"
       aria-busy={state.loading}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold">{labels.title}</h2>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">{text.title}</h2>
 
         <button
           type="button"
@@ -313,258 +291,239 @@ function MovementHistory({
         </button>
       </header>
 
-      {!scope ? (
-        <p role="status">{t('messages.selectWarehouse')}</p>
-      ) : !canView ? (
+      {!canView ? (
         <p role="alert">{t('errors.ACCESS_DENIED')}</p>
+      ) : !scope ? (
+        <p>{t('messages.selectWarehouse')}</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <label className="text-sm">
-              {labels.search}
+          <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
+            <input
+              type="search"
+              className={inventoryUiControl}
+              maxLength={120}
+              value={search}
+              aria-label={text.search}
+              placeholder={text.search}
+              onChange={e => {
+                setSearch(e.target.value)
+                setSelectedId(null)
+              }}
+            />
 
-              <input
-                type="search"
-                className={inventoryUiControl}
-                value={search}
-                maxLength={120}
-                placeholder={labels.search}
-                onChange={(event) => {
-                  setSearch(event.target.value)
-                  setSelectedId(null)
-                }}
-              />
-            </label>
+            <select
+              className={inventoryUiControl}
+              aria-label={text.direction}
+              value={direction}
+              onChange={e => {
+                const next = (['ALL', 'IN', 'OUT'] as const)
+                  .find(v => v === e.target.value)
 
-            <label className="text-sm">
-              {labels.direction}
-
-              <select
-                className={inventoryUiControl}
-                value={direction}
-                onChange={(event) => {
-                  const value = event.target.value
-
-                  if (value === 'ALL' || value === 'IN' || value === 'OUT') {
-                    setDirection(value)
-                    resetPage()
-                  }
-                }}
-              >
-                <option value="ALL">{labels.ALL}</option>
-                <option value="IN">{labels.IN}</option>
-                <option value="OUT">{labels.OUT}</option>
-              </select>
-            </label>
-
-            <label className="text-sm">
-              {t('filters.movementType')}
-
-              <select
-                className={inventoryUiControl}
-                value={movementType}
-                onChange={(event) => {
-                  const value = STOCK_MOVEMENT_TYPES.find((type) => type === event.target.value)
-
-                  setMovementType(value ?? 'ALL')
-                  resetPage()
-                }}
-              >
-                <option value="ALL">{labels.ALL}</option>
-
-                {STOCK_MOVEMENT_TYPES.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`movementTypes.${value}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="text-sm">
-              {labels.source}
-
-              <select
-                className={inventoryUiControl}
-                value={sourceType}
-                onChange={(event) => {
-                  const value = STOCK_MOVEMENT_SOURCE_TYPES.find(
-                    (type) => type === event.target.value
-                  )
-
-                  setSourceType(value ?? 'ALL')
-                  resetPage()
-                }}
-              >
-                <option value="ALL">{labels.ALL}</option>
-
-                {STOCK_MOVEMENT_SOURCE_TYPES.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`sourceTypes.${value}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="text-sm">
-              {labels.from}
-
-              <input
-                type="date"
-                className={inventoryUiControl}
-                value={from}
-                max={through || undefined}
-                onChange={(event) => {
-                  setFrom(event.target.value)
-                  resetPage()
-                }}
-              />
-            </label>
-
-            <label className="text-sm">
-              {labels.through}
-
-              <input
-                type="date"
-                className={inventoryUiControl}
-                value={through}
-                min={from || undefined}
-                onChange={(event) => {
-                  setThrough(event.target.value)
-                  resetPage()
-                }}
-              />
-            </label>
+                if (next) {
+                  setDirection(next)
+                  reset()
+                }
+              }}
+            >
+              {(['ALL', 'IN', 'OUT'] as const).map(v => (
+                <option key={v} value={v}>{text[v]}</option>
+              ))}
+            </select>
           </div>
 
+          <details className="rounded-lg border border-line p-3">
+            <summary className="cursor-pointer text-sm font-medium">
+              {text.more}
+              {(from || through ||
+                movementType !== 'ALL' ||
+                sourceType !== 'ALL') ? ' · ✓' : ''}
+            </summary>
+
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <label className="text-sm">
+                {text.from}
+                <input
+                  type="date"
+                  className={inventoryUiControl}
+                  value={from}
+                  max={through || undefined}
+                  onChange={e => {
+                    setFrom(e.target.value)
+                    reset()
+                  }}
+                />
+              </label>
+
+              <label className="text-sm">
+                {text.through}
+                <input
+                  type="date"
+                  className={inventoryUiControl}
+                  value={through}
+                  min={from || undefined}
+                  onChange={e => {
+                    setThrough(e.target.value)
+                    reset()
+                  }}
+                />
+              </label>
+
+              <label className="text-sm">
+                {t('filters.movementType')}
+                <select
+                  className={inventoryUiControl}
+                  value={movementType}
+                  onChange={e => {
+                    setMovementType(
+                      STOCK_MOVEMENT_TYPES.find(
+                        v => v === e.target.value
+                      ) ?? 'ALL'
+                    )
+                    reset()
+                  }}
+                >
+                  <option value="ALL">{text.ALL}</option>
+                  {STOCK_MOVEMENT_TYPES.map(v => (
+                    <option key={v} value={v}>
+                      {t(`movementTypes.${v}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-sm">
+                {text.source}
+                <select
+                  className={inventoryUiControl}
+                  value={sourceType}
+                  onChange={e => {
+                    setSourceType(
+                      STOCK_MOVEMENT_SOURCE_TYPES.find(
+                        v => v === e.target.value
+                      ) ?? 'ALL'
+                    )
+                    reset()
+                  }}
+                >
+                  <option value="ALL">{text.ALL}</option>
+                  {STOCK_MOVEMENT_SOURCE_TYPES.map(v => (
+                    <option key={v} value={v}>
+                      {t(`sourceTypes.${v}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              className={`${inventoryUiButton} mt-3`}
+              onClick={() => {
+                setFrom('')
+                setThrough('')
+                setMovementType('ALL')
+                setSourceType('ALL')
+                reset()
+              }}
+            >
+              {text.clear}
+            </button>
+          </details>
+
           {!validDate && (
-            <p role="alert" className="text-danger text-sm">
-              {labels.invalidDate}
-            </p>
+            <p role="alert" className="text-danger">{text.invalidDate}</p>
           )}
 
           {validDate && !request && (
-            <p role="alert" className="text-danger text-sm">
-              {t('errors.invalidForm')}
-            </p>
+            <p role="alert">{t('errors.invalidForm')}</p>
           )}
 
-          <div className="flex flex-wrap gap-4 rounded-lg bg-surface-secondary/40 p-3 text-sm">
-            <span>{t('pagination.total', { total: state.total })}</span>
-
-            <span>
-              {labels.pageIn}: <bdi>{inbound}</bdi>
-            </span>
-
-            <span>
-              {labels.pageOut}: <bdi>{outbound}</bdi>
-            </span>
-          </div>
-
-          <div className="min-h-5 text-xs text-content-secondary" aria-live="polite">
+          <div
+            aria-live="polite"
+            className="min-h-5 text-xs text-content-secondary"
+          >
             {state.loading && t('messages.loading')}
           </div>
 
           {state.error && (
-            <p role="alert" className="text-danger">
-              {t(state.error)}
-            </p>
+            <p role="alert" className="text-danger">{t(state.error)}</p>
           )}
 
           <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[850px] text-sm">
+            <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-surface-secondary">
                 <tr>
                   {[
                     t('fields.product'),
-                    labels.direction,
+                    text.direction,
                     t('fields.type'),
-                    labels.source,
                     t('fields.quantity'),
-                    labels.posted,
+                    text.posted,
                     t('fields.actions')
-                  ].map((label, index) => (
-                    <th key={index} scope="col" className="p-3 text-start">
-                      {label}
-                    </th>
+                  ].map((v, i) => (
+                    <th key={i} scope="col" className="p-3 text-start">{v}</th>
                   ))}
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-line">
-                {state.items.map((row) => {
-                  const outgoing = row.baseQuantityDeltaScaled.startsWith('-')
+                {state.items.map(row => (
+                  <tr key={row.id}>
+                    <td className="p-3">
+                      <p className="font-medium">{row.display?.productName}</p>
+                      <bdi className="text-xs text-content-secondary">
+                        {row.display?.productCode}
+                      </bdi>
+                      {row.display?.variantName && (
+                        <p className="text-xs">{row.display.variantName}</p>
+                      )}
+                    </td>
 
-                  return (
-                    <tr key={row.id} className="hover:bg-surface-secondary/40">
-                      <td className="p-3">
-                        <p className="font-semibold">{row.display?.productName ?? '—'}</p>
+                    <td className="p-3">
+                      {row.baseQuantityDeltaScaled.startsWith('-')
+                        ? text.OUT : text.IN}
+                    </td>
 
-                        <bdi className="block text-xs text-content-secondary">
-                          {row.display?.productCode ?? '—'}
-                        </bdi>
+                    <td className="p-3">
+                      {t(`movementTypes.${row.movementType}`)}
+                    </td>
 
-                        {row.display?.variantName && (
-                          <p className="text-xs text-content-secondary">
-                            {row.display.variantName}
-                          </p>
-                        )}
-                      </td>
+                    <td className="p-3 font-medium">
+                      <bdi>{quantity(row)}</bdi>
+                    </td>
 
-                      <td className="p-3">
-                        <span
-                          className={`rounded-full bg-surface-secondary px-2 py-1 text-xs ${
-                            outgoing ? 'text-danger' : 'text-content'
-                          }`}
-                        >
-                          {outgoing ? labels.OUT : labels.IN}
-                        </span>
-                      </td>
+                    <td className="p-3">{date(row.postedAt)}</td>
 
-                      <td className="p-3">{t(`movementTypes.${row.movementType}`)}</td>
-
-                      <td className="p-3">{t(`sourceTypes.${row.sourceType}`)}</td>
-
-                      <td className="p-3">
-                        <bdi className="font-semibold tabular-nums">
-                          {outgoing ? '' : '+'}
-                          {inventoryFormatScaled(row.quantityDeltaScaled, row.quantityScale)}
-                        </bdi>{' '}
-                        <span className="text-xs text-content-secondary">{unitName(row)}</span>
-                      </td>
-
-                      <td className="p-3">{localDate(row.postedAt)}</td>
-
-                      <td className="p-3">
-                        <button
-                          type="button"
-                          className={inventoryUiButton}
-                          disabled={blocked}
-                          aria-pressed={selectedId === row.id}
-                          onClick={() => {
-                            setSelectedId(row.id)
-                            onSelect?.(row)
-                          }}
-                        >
-                          {t('actions.view')}
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-
-                {request && !state.loading && !state.error && state.items.length === 0 && (
-                  <tr>
-                    <td className="p-6 text-center" colSpan={7}>
-                      {t('messages.empty')}
+                    <td className="p-3">
+                      <button
+                        type="button"
+                        className={inventoryUiButton}
+                        disabled={blocked}
+                        onClick={() => {
+                          setSelectedId(row.id)
+                          onSelect?.(row)
+                        }}
+                      >
+                        {t('actions.view')}
+                      </button>
                     </td>
                   </tr>
-                )}
+                ))}
+
+                {request && !state.loading && !state.error &&
+                  !state.items.length && (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center">
+                        {t('messages.empty')}
+                      </td>
+                    </tr>
+                  )}
               </tbody>
             </table>
           </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p className="text-xs text-content-secondary">{labels.help}</p>
+          <footer className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{t('pagination.total', { total: state.total })}</span>
 
             <div className="flex items-center gap-2">
               <button
@@ -572,23 +531,21 @@ function MovementHistory({
                 className={inventoryUiButton}
                 disabled={blocked || page <= 1}
                 onClick={() => {
-                  setPage((value) => value - 1)
+                  setPage(page - 1)
                   setSelectedId(null)
                 }}
               >
                 {t('actions.previous')}
               </button>
 
-              <span>
-                {page} / {pages}
-              </span>
+              <bdi>{page}/{pages}</bdi>
 
               <button
                 type="button"
                 className={inventoryUiButton}
                 disabled={blocked || page >= pages}
                 onClick={() => {
-                  setPage((value) => value + 1)
+                  setPage(page + 1)
                   setSelectedId(null)
                 }}
               >
@@ -598,9 +555,12 @@ function MovementHistory({
           </footer>
 
           {selected && !blocked && (
-            <section className="space-y-3 rounded-xl border border-line bg-surface-secondary p-4">
-              <header className="flex items-center justify-between gap-3">
-                <h3 className="font-semibold">{selected.display?.productName ?? '—'}</h3>
+            <section className="space-y-3 rounded-xl border border-line p-4">
+              <header className="flex items-center justify-between gap-2">
+                <h3 className="font-semibold">
+                  {selected.display?.productName} ·{' '}
+                  <bdi>{selected.display?.productCode}</bdi>
+                </h3>
 
                 <button
                   type="button"
@@ -611,56 +571,36 @@ function MovementHistory({
                 </button>
               </header>
 
-              <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+              <dl className="grid gap-3 sm:grid-cols-3">
                 {[
-                  [labels.variant, selected.display?.variantName ?? '—'],
+                  [text.variant, selected.display?.variantName ?? '—'],
+                  [text.source, t(`sourceTypes.${selected.sourceType}`)],
                   [t('fields.type'), t(`movementTypes.${selected.movementType}`)],
-                  [labels.source, t(`sourceTypes.${selected.sourceType}`)],
-                  [
-                    t('fields.quantity'),
-                    `${inventoryFormatScaled(
-                      selected.quantityDeltaScaled,
-                      selected.quantityScale
-                    )} ${unitName(selected)}`
-                  ],
-                  [labels.posted, localDate(selected.postedAt)],
-                  [labels.occurred, localDate(selected.occurredAt)]
+                  [t('fields.quantity'), quantity(selected)],
+                  [text.posted, date(selected.postedAt)],
+                  [text.occurred, date(selected.occurredAt)]
                 ].map(([label, value]) => (
                   <div key={label}>
-                    <dt className="text-content-secondary">{label}</dt>
-                    <dd>
-                      <bdi>{value}</bdi>
-                    </dd>
+                    <dt className="text-xs text-content-secondary">{label}</dt>
+                    <dd>{value}</dd>
                   </div>
                 ))}
               </dl>
-
-              <details>
-                <summary className="cursor-pointer text-sm">{labels.details}</summary>
-
-                <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-                  {[
-                    [t('fields.identifier'), selected.id],
-                    [t('fields.source'), selected.sourceDocumentId],
-                    [t('fields.lineKey'), selected.sourceLineKey],
-                    [t('fields.productId'), selected.productId],
-                    [t('fields.variantId'), selected.productVariantId],
-                    [t('fields.unitId'), selected.unitId]
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <dt className="text-content-secondary">{label}</dt>
-
-                      <dd className="break-all font-mono" dir="ltr">
-                        {value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
             </section>
           )}
         </>
       )}
     </section>
+  )
+}
+
+export default function InventoryMovementsPanel(
+  props: InventoryMovementsPanelProps
+): React.JSX.Element {
+  return (
+    <Content
+      key={JSON.stringify([props.identityKey, props.scope, props.canView])}
+      {...props}
+    />
   )
 }

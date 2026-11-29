@@ -1,4 +1,4 @@
-// Repo: src/main/modules/purchasing/purchasing.orders.data.ts
+// src/main/modules/purchasing/purchasing.orders.data.ts
 
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -12,12 +12,16 @@ export const purchaseOrderSummarySelect = {
   id: true, orderCode: true, legalEntityId: true, branchId: true,
   supplierPartyId: true, receivingWarehouseId: true, status: true,
   orderDate: true, expectedDeliveryAt: true, expectedLineCount: true,
-  version: true, createdAt: true, updatedAt: true
+  version: true, createdAt: true, updatedAt: true,
+  supplier: { select: { displayName: true } },
+  receivingWarehouse: { select: { name: true } }
 } as const satisfies Prisma.PurchaseOrderSelect
 
-type SummaryRow = Prisma.PurchaseOrderGetPayload<{
+type SummaryRow = Omit<Prisma.PurchaseOrderGetPayload<{
   select: typeof purchaseOrderSummarySelect
-}>
+}>, 'supplier' | 'receivingWarehouse'> & {
+  supplier?: { displayName: string }; receivingWarehouse?: { name: string } | null
+}
 type OrderWithLines = Prisma.PurchaseOrderGetPayload<{
   include: { lines: true }
 }>
@@ -26,6 +30,8 @@ type LineRow = OrderWithLines['lines'][number]
 export function purchaseOrderSummary(row: SummaryRow): PurchaseOrderSummary {
   return {
     id: row.id, orderCode: row.orderCode, legalEntityId: row.legalEntityId,
+    ...(row.supplier ? { supplierName: row.supplier.displayName } : {}),
+    ...(row.receivingWarehouse !== undefined ? { warehouseName: row.receivingWarehouse?.name ?? null } : {}),
     branchId: row.branchId, supplierPartyId: row.supplierPartyId,
     receivingWarehouseId: row.receivingWarehouseId, status: row.status,
     orderDate: row.orderDate.toISOString(),
@@ -42,6 +48,9 @@ function lineRecord(row: LineRow): PurchaseOrderLineRecord {
     status: row.status, productId: row.productId,
     productVariantId: row.productVariantId,
     productNameSnapshot: row.productNameSnapshot, unitId: row.unitId,
+    productCodeSnapshot: row.productCodeSnapshot, variantNameSnapshot: row.variantNameSnapshot,
+    unitNameSnapshot: row.unitNameSnapshot, unitCodeSnapshot: row.unitCodeSnapshot,
+    receivedQuantityScaled: row.receivedQuantityScaled.toString(),
     unitOwnerKey: row.unitOwnerKey, currencyCode: row.currencyCode,
     orderedQuantityScaled: row.orderedQuantityScaled.toString(),
     orderedBaseQuantityScaled: row.orderedBaseQuantityScaled.toString(),
@@ -60,7 +69,7 @@ function currencyTotals(snapshot: Prisma.JsonValue | null): PurchaseOrderRecord[
   if (!Array.isArray(snapshot) || snapshot.length < 1 || snapshot.length > 2) {
     throw new RpcFault('CONFLICT')
   }
-  const result: Array<{ currencyCode: 'AFN' | 'USD'; subtotalMinor: string; totalMinor: string }> = []
+  const result: Array<{ currencyCode: string; subtotalMinor: string; totalMinor: string }> = []
   for (const row of snapshot) {
     if (!isInventoryRecord(row) || !isPurchaseCurrency(row.currencyCode) ||
       !isPurchaseNonnegativeInt64(row.subtotalMinor) ||

@@ -1,9 +1,9 @@
-// src\shared\contracts\purchase-orders.ts
+// src/shared/contracts/purchase-orders.ts
 import {
   convertInventoryQuantityExact, hasOnlyInventoryKeys,
-  isInventoryCode, isInventoryEventKey,
+  isInventoryEventKey,
   isInventoryOptional, isInventoryPage, isInventoryPositiveInt64,
-  isInventoryRecord, isInventoryScale,
+  isInventoryRecord, isInventoryScale, isInventoryText,
   isInventoryTimestamp, isInventoryUuid, isInventoryVersion,
   isPurchaseBranchScope, isPurchaseCurrency, isPurchaseNonnegativeInt64,
   isPurchaseOptionalNote
@@ -20,13 +20,15 @@ export const PURCHASE_ORDER_METHODS = {
   LIST: 'purchasing.orders.list',
   GET: 'purchasing.orders.get',
   CREATE: 'purchasing.orders.create',
-  REPLACE_DRAFT: 'purchasing.orders.replace-draft'
+  REPLACE_DRAFT: 'purchasing.orders.replace-draft',
+  OPTIONS: 'purchasing.orders.options',
+  UNITS: 'purchasing.orders.units'
 } as const
 
 export interface PurchaseOrderLineDraft {
   readonly lineKey: string
   readonly productId: string
-  readonly productVariantId: string
+  readonly productVariantId: string | null
   readonly unitId: string
   readonly currencyCode: PurchaseCurrency
   readonly orderedQuantityScaled: string
@@ -51,7 +53,6 @@ export interface PurchaseOrderDraftFields {
 export interface CreatePurchaseOrderRequest extends PurchaseOrderDraftFields {
   readonly legalEntityId: string
   readonly branchId: string
-  readonly orderCode: string
   readonly idempotencyKey: string
 }
 
@@ -69,6 +70,7 @@ export interface PurchaseOrderListRequest {
   readonly pageSize: number
   readonly supplierPartyId?: string
   readonly status?: PurchaseOrderStatus
+  readonly search?: string
 }
 
 export interface PurchaseOrderIdRequest {
@@ -85,6 +87,11 @@ export interface PurchaseOrderLineRecord {
   readonly productId: string
   readonly productVariantId: string
   readonly productNameSnapshot: string
+  readonly productCodeSnapshot?: string | null
+  readonly variantNameSnapshot?: string | null
+  readonly unitNameSnapshot?: string | null
+  readonly unitCodeSnapshot?: string | null
+  readonly receivedQuantityScaled?: string
   readonly unitId: string
   readonly unitOwnerKey: string
   readonly currencyCode: PurchaseCurrency
@@ -104,6 +111,8 @@ export interface PurchaseOrderLineRecord {
 export interface PurchaseOrderSummary {
   readonly id: string
   readonly orderCode: string
+  readonly supplierName?: string
+  readonly warehouseName?: string | null
   readonly legalEntityId: string
   readonly branchId: string
   readonly supplierPartyId: string
@@ -121,6 +130,8 @@ export interface PurchaseOrderRecord extends PurchaseOrderSummary {
   readonly description: string | null
   readonly allowPartialDelivery: boolean
   readonly requireApproval: boolean
+  readonly canConfirmLocal?: boolean
+  readonly currencyMinorUnits?: Readonly<Partial<Record<PurchaseCurrency, number>>>
   readonly currencyTotalsSnapshot: readonly {
     readonly currencyCode: PurchaseCurrency
     readonly subtotalMinor: string
@@ -151,7 +162,7 @@ const headerKeys = [
 export function isPurchaseOrderLineDraft(input: unknown): input is PurchaseOrderLineDraft {
   if (!isInventoryRecord(input) || !hasOnlyInventoryKeys(input, lineKeys) ||
     !isInventoryEventKey(input.lineKey) || !isInventoryUuid(input.productId) ||
-    !isInventoryUuid(input.productVariantId) || !isInventoryUuid(input.unitId) ||
+    !(input.productVariantId === null || isInventoryUuid(input.productVariantId)) || !isInventoryUuid(input.unitId) ||
     !isPurchaseCurrency(input.currencyCode) ||
     !isInventoryPositiveInt64(input.orderedQuantityScaled) ||
     !isInventoryScale(input.quantityScale) || !isInventoryScale(input.baseQuantityScale) ||
@@ -178,14 +189,15 @@ export function isPurchaseOrderDraftFields(input: unknown): input is PurchaseOrd
     !Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 100 ||
     !input.lines.every(isPurchaseOrderLineDraft)) return false
   const keys = new Set(input.lines.map((line: PurchaseOrderLineDraft) => line.lineKey))
-  return keys.size === input.lines.length
+  return keys.size === input.lines.length &&
+    new Set(input.lines.map((line: PurchaseOrderLineDraft) => line.currencyCode)).size <= 2
 }
 
 export function isCreatePurchaseOrderRequest(input: unknown): input is CreatePurchaseOrderRequest {
   return isPurchaseOrderDraftFields(input) && isInventoryRecord(input) &&
     isPurchaseBranchScope(input) &&
-    hasOnlyInventoryKeys(input, [...headerKeys, 'legalEntityId', 'branchId', 'orderCode', 'idempotencyKey']) &&
-    isInventoryCode(input.orderCode) && isInventoryEventKey(input.idempotencyKey)
+    hasOnlyInventoryKeys(input, [...headerKeys, 'legalEntityId', 'branchId', 'idempotencyKey']) &&
+    isInventoryEventKey(input.idempotencyKey)
 }
 
 export function isReplaceDraftPurchaseOrderRequest(input: unknown): input is ReplaceDraftPurchaseOrderRequest {
@@ -198,7 +210,8 @@ export function isReplaceDraftPurchaseOrderRequest(input: unknown): input is Rep
 export function isPurchaseOrderListRequest(input: unknown): input is PurchaseOrderListRequest {
   if (!isInventoryRecord(input)) return false
   const row: Record<string, unknown> = input
-  return hasOnlyInventoryKeys(row, ['legalEntityId', 'branchId', 'page', 'pageSize', 'supplierPartyId', 'status']) &&
+  return hasOnlyInventoryKeys(row, ['legalEntityId', 'branchId', 'page', 'pageSize', 'supplierPartyId', 'status', 'search']) &&
+    isInventoryOptional(row, 'search', v => isInventoryText(v, 120)) &&
     isInventoryOptional(row, 'supplierPartyId', isInventoryUuid) &&
     isInventoryOptional(row, 'status', (v) => typeof v === 'string' &&
       PURCHASE_ORDER_STATUSES.some((status) => status === v)) &&

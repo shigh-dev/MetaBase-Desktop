@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.module.ts
+// src/main/modules/purchasing/purchasing.module.ts
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
 import { defineBackendModule } from '../../platform/modules/registry'
 import { PURCHASE_ORDER_METHODS } from '../../../shared/contracts/purchase-orders'
@@ -9,6 +9,10 @@ import { GOODS_RECEIPT_POST_METHODS } from '../../../shared/contracts/goods-rece
 import { PURCHASE_INVOICE_METHODS } from '../../../shared/contracts/purchase-invoices'
 import { PURCHASING_FINANCIAL_INTEGRITY_METHODS } from '../../../shared/contracts/purchasing-financial-integrity'
 import { PURCHASING_RPC_GATE_PERMISSION } from './purchasing.rpc-policy'
+
+import { PURCHASE_DIRECT_METHOD } from '../../../shared/contracts/purchase-direct'
+
+import { PURCHASE_SETTLEMENT_METHODS } from '../../../shared/contracts/purchase-settlement'
 
 const rpcFiles = import.meta.glob<readonly RpcOperation[]>('./purchasing.*.rpc.ts', {
   eager: true,
@@ -22,12 +26,14 @@ const expectedMethods: readonly string[] = [
   ...Object.values(GOODS_RECEIPT_INSPECTION_METHODS),
   ...Object.values(GOODS_RECEIPT_POST_METHODS),
   ...Object.values(PURCHASE_INVOICE_METHODS),
-  ...Object.values(PURCHASING_FINANCIAL_INTEGRITY_METHODS)
+  ...Object.values(PURCHASING_FINANCIAL_INTEGRITY_METHODS),
+  PURCHASE_DIRECT_METHOD,
+  ...Object.values(PURCHASE_SETTLEMENT_METHODS)
 ]
 
 const seen = new Set<string>()
 const operations: RpcOperation[] = []
-if (Object.keys(rpcFiles).length !== 7 ||
+if (Object.keys(rpcFiles).length !== 8 ||
   new Set(expectedMethods).size !== expectedMethods.length) {
   throw new Error('INVALID_PURCHASING_RPC_REGISTRY')
 }

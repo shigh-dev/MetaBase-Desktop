@@ -1,4 +1,4 @@
-// Repo: src/main/modules/purchasing/purchasing.orders.service.ts
+// src/main/modules/purchasing/purchasing.orders.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -18,6 +18,10 @@ import { authorizePartiesOperation, PARTIES_PERMISSIONS } from '../parties/parti
 import { purchaseOrderSummarySelect, purchaseOrderSummary,
   purchaseOrderRecord } from './purchasing.orders.data'
 import { createDraftOrder, replaceDraftOrder } from './purchasing.orders.workflow'
+import { canConfirmLocalOrder } from './purchasing.orders.approval'
+import { isPurchaseCurrency } from '../../../shared/contracts/purchasing-validation'
+import { normalizeProductName, normalizeProductCode } from '../../../shared/contracts/products'
+import { canProvisionPurchaseBaseVariant } from './purchasing.orders.eligibility'
 
 async function canReadPrivateSuppliers(context: RpcContext): Promise<boolean> {
   try {
@@ -45,16 +49,21 @@ export const purchaseOrdersService = {
       input.legalEntityId, input.branchId)
     const sensitiveRead = await canReadPrivateSuppliers(context)
     const db = await connectDatabase()
-    const where = {
+    const term = input.search?.trim() ?? ''
+    const where: Prisma.PurchaseOrderWhereInput = {
       tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId,
       ...(input.supplierPartyId ? { supplierPartyId: input.supplierPartyId } : {}),
       ...(input.status ? { status: input.status } : {}),
+      ...(term ? { OR: [
+        { orderCode: { contains: normalizeProductCode(term) } },
+        { supplier: { is: { normalizedName: { contains: normalizeProductName(term) } } } }
+      ] } : {}),
       ...(!sensitiveRead ? { supplier: { is: {
         privacyLevel: 'TENANT' as const, isSensitive: false
       } } } : {})
     }
-    const [total, rows] = await Promise.all([
+    const [total, rows] = await db.$transaction([
       db.purchaseOrder.count({ where }),
       db.purchaseOrder.findMany({ where, select: purchaseOrderSummarySelect,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -72,20 +81,40 @@ export const purchaseOrdersService = {
       input.legalEntityId, input.branchId)
     const sensitiveRead = await canReadPrivateSuppliers(context)
     const db = await connectDatabase()
-    const row = await db.purchaseOrder.findFirst({ where: {
+    let manage = false
+    try {
+      const writer = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.ORDERS_MANAGE, input.legalEntityId, input.branchId)
+      manage = writer.tenantId === actor.tenantId && writer.membershipId === actor.membershipId && writer.userId === actor.userId
+    } catch (error) {
+      if (!(error instanceof RpcFault) || error.code !== 'ACCESS_DENIED') throw error
+    }
+    return db.$transaction(async tx => {
+    const row = await tx.purchaseOrder.findFirst({ where: {
       tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId, id: input.orderId,
       ...(!sensitiveRead ? { supplier: { is: {
         privacyLevel: 'TENANT' as const, isSensitive: false
       } } } : {})
-    }, include: { lines: true } })
-    return row ? purchaseOrderRecord(row) : null
+    }, include: { lines: true, supplier: { select: { displayName: true } }, receivingWarehouse: { select: { name: true } } } })
+    if (!row) return null
+    const currencies = await tx.currency.findMany({ where: { code: { in: [...new Set(row.lines.map(line => line.currencyCode))] } }, select: { code: true, minorUnits: true } })
+    const currencyMinorUnits: Partial<Record<string, number>> = {}
+    for (const currency of currencies) {
+      if (isPurchaseCurrency(currency.code) && Number.isInteger(currency.minorUnits) && currency.minorUnits >= 0 && currency.minorUnits <= 6) currencyMinorUnits[currency.code] = currency.minorUnits
+    }
+    return { ...purchaseOrderRecord(row), supplierName: row.supplier.displayName,
+      warehouseName: row.receivingWarehouse?.name ?? null, currencyMinorUnits,
+      canConfirmLocal: manage && row.status === 'DRAFT' && !!row.receivingWarehouseId &&
+        await canConfirmLocalOrder(tx, actor, row) }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   },
 
   async create(context: RpcContext, input: CreatePurchaseOrderRequest): Promise<PurchaseOrderRecord> {
     if (!isCreatePurchaseOrderRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.ORDERS_MANAGE,
       input.legalEntityId, input.branchId)
+    if (input.lines.some(line => line.productVariantId === null) &&
+      !await canProvisionPurchaseBaseVariant(context, actor)) throw new RpcFault('ACCESS_DENIED')
     const sensitiveRead = await canReadPrivateSuppliers(context)
     const db = await connectDatabase()
     try {
@@ -99,6 +128,8 @@ export const purchaseOrdersService = {
     if (!isReplaceDraftPurchaseOrderRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.ORDERS_MANAGE,
       input.legalEntityId, input.branchId)
+    if (input.lines.some(line => line.productVariantId === null) &&
+      !await canProvisionPurchaseBaseVariant(context, actor)) throw new RpcFault('ACCESS_DENIED')
     const sensitiveRead = await canReadPrivateSuppliers(context)
     const db = await connectDatabase()
     try {

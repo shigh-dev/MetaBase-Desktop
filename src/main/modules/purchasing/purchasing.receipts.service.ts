@@ -1,5 +1,7 @@
-// src\main\modules\purchasing\purchasing.receipts.service.ts
+// src/main/modules/purchasing/purchasing.receipts.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
+import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
+import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
@@ -70,11 +72,23 @@ export const purchasingReceiptsService = {
     if (!isCreateGoodsReceiptDraftRequest(request)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.RECEIPTS_MANAGE,
       request.legalEntityId, request.branchId)
+    if (request.confirmGoodAndPost === true) {
+      const actors = await Promise.all([
+        authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.RECEIPTS_LOCAL,
+          request.legalEntityId, request.branchId),
+        authorizeFeatureOperation(context, 'settings.manage', { scope: 'TENANT' }),
+        authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.BALANCES_VIEW,
+          request.legalEntityId, request.branchId)
+      ])
+      if (actors.some(other => other.tenantId !== actor.tenantId || other.userId !== actor.userId ||
+        other.membershipId !== actor.membershipId || other.deviceId !== actor.deviceId ||
+        other.sessionId !== actor.sessionId)) throw new RpcFault('ACCESS_DENIED')
+    }
     const sensitiveRead = await canReadPrivateSuppliers(context)
     const db = await connectDatabase()
     try {
       return await db.$transaction((tx) => createGoodsReceiptDraft(tx, actor,
-        request, sensitiveRead), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+        request, sensitiveRead), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 })
     } catch (error: unknown) {
       if (error instanceof RpcFault) throw error
       if (error instanceof Prisma.PrismaClientKnownRequestError) {

@@ -1,7 +1,9 @@
-// src\main\modules\purchasing\purchasing.orders.lifecycle.workflow.ts
+// src/main/modules/purchasing/purchasing.orders.lifecycle.workflow.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PurchaseOrderTransitionRequest } from '../../../shared/contracts/purchase-order-lifecycle-requests'
+import { calculateDraftPurchaseTotals } from './purchasing.policies'
+import type { ResolvedPurchaseOrderLine } from './purchasing.policies'
 import { isPurchaseCurrency } from '../../../shared/contracts/purchasing-validation'
 import type { PurchasingActor } from './purchasing.permission-definitions'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier,
@@ -9,7 +11,7 @@ import { verifyPurchaseOrderScope, verifyPurchaseSupplier,
 import { fingerprintPurchaseOrderLines } from './purchasing.orders.audit'
 import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 import { verifySubmittedPurchaseApproval, applyVerifiedPurchaseApproval,
-  verifyAppliedPurchaseApproval } from './purchasing.orders.approval'
+  verifyAppliedPurchaseApproval, localPurchaseApproval, localOrderFingerprint } from './purchasing.orders.approval'
 import { purchaseOrderRecord } from './purchasing.orders.data'
 
 export async function transitionPurchaseOrder(
@@ -33,8 +35,10 @@ export async function transitionPurchaseOrder(
   await verifyPurchaseReceivingWarehouse(tx, actor, request.legalEntityId,
     request.branchId, order.receivingWarehouseId)
   const fingerprint = fingerprintPurchaseOrderLines(order.lines)
+  if (order.lines.some(line => line.discountMinor !== 0n || line.taxMinor !== 0n || line.taxIncluded)) throw new RpcFault('CONFLICT')
   const now = new Date()
-  if (request.action === 'SUBMIT' || request.action === 'APPLY_APPROVAL') {
+  if (request.action === 'SUBMIT' || request.action === 'APPLY_APPROVAL' || request.action === 'CONFIRM_LOCAL') {
+    const resolved: ResolvedPurchaseOrderLine[] = []
     for (const line of order.lines) {
       if (!isPurchaseCurrency(line.currencyCode)) throw new RpcFault('CONFLICT')
       const current = await resolvePurchaseOrderLine(tx, actor, {
@@ -56,21 +60,36 @@ export async function transitionPurchaseOrder(
         current.requiresExpiryDate !== line.requiresExpiryDate) {
         throw new RpcFault('CONFLICT')
       }
+      resolved.push(current)
+    }
+    const expectedTotals = calculateDraftPurchaseTotals(resolved)
+    const storedTotals = purchaseOrderRecord(order).currencyTotalsSnapshot
+    if (storedTotals.length !== expectedTotals.length || expectedTotals.some(expected =>
+      !storedTotals.some(stored => stored.currencyCode === expected.currencyCode &&
+        stored.totalMinor === expected.totalMinor && stored.subtotalMinor === expected.subtotalMinor))) {
+      throw new RpcFault('CONFLICT')
     }
   }
   const oldStatus = order.status
   let newStatus: 'PENDING_APPROVAL' | 'APPROVED' | 'SENT' | 'CANCELLED'
   let approvalReference: string | null = null
-  if (request.action === 'SUBMIT') {
+  if (request.action === 'SUBMIT' || request.action === 'CONFIRM_LOCAL') {
     if (order.status !== 'DRAFT' || !order.receivingWarehouseId ||
       order.lines.some((line) => line.status !== 'DRAFT' ||
-        line.receivedQuantityScaled !== 0n || line.approvedQuantityScaled !== null ||
-        line.orderedQuantityScaled <= 0n || line.orderedBaseQuantityScaled <= 0n ||
+        line.receivedQuantityScaled !== 0n || line.receivedBaseQuantityScaled !== 0n ||
+        line.approvedQuantityScaled !== null || line.approvedBaseQuantityScaled !== null ||
+        line.cancelledQuantityScaled !== 0n || line.orderedQuantityScaled <= 0n || line.orderedBaseQuantityScaled <= 0n ||
         line.subtotalMinor === null || line.lineTotalMinor === null)) {
       throw new RpcFault('CONFLICT')
     }
-    await verifySubmittedPurchaseApproval(tx, actor, order, fingerprint)
-    newStatus = 'PENDING_APPROVAL'
+    if (request.action === 'CONFIRM_LOCAL') {
+      if (order.approvalReference || order.approvedAt || order.approvedById || order.requestedById || order.submittedAt) throw new RpcFault('CONFLICT')
+      approvalReference = await localPurchaseApproval(tx, actor, order)
+      newStatus = 'APPROVED'
+    } else {
+      await verifySubmittedPurchaseApproval(tx, actor, order, fingerprint)
+      newStatus = 'PENDING_APPROVAL'
+    }
   } else if (request.action === 'APPLY_APPROVAL') {
     if (order.status !== 'PENDING_APPROVAL' || !order.receivingWarehouseId ||
       order.lines.some((line) => line.status !== 'DRAFT' ||
@@ -104,7 +123,8 @@ export async function transitionPurchaseOrder(
     status: newStatus, version: { increment: 1 }, updatedById: actor.userId,
     ...(newStatus === 'PENDING_APPROVAL' ? { requestedById: actor.userId, submittedAt: now } : {}),
     ...(newStatus === 'APPROVED' ? { approvedById: actor.userId,
-      approvedAt: new Date(), approvalReference } : {}),
+      approvedAt: request.action === 'CONFIRM_LOCAL' ? now : new Date(), approvalReference } : {}),
+    ...(request.action === 'CONFIRM_LOCAL' ? { requestedById: actor.userId, submittedAt: now } : {}),
     ...(newStatus === 'SENT' ? { sentAt: now } : {}),
     ...(newStatus === 'CANCELLED' ? { cancelledById: actor.userId,
       cancellationReasonCode: request.reasonCode, cancelledAt: now } : {})
@@ -121,10 +141,11 @@ export async function transitionPurchaseOrder(
         version: { increment: 1 }, updatedById: actor.userId } })
       if (lineUpdated.count !== 1) throw new RpcFault('CONFLICT')
     }
-    await tx.purchaseOrder.updateMany({ where: {
-      tenantId: actor.tenantId, id: order.id, version: request.version + 1,
+    const updatedCount = await tx.purchaseOrder.updateMany({ where: {
+      tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId, id: order.id, version: request.version + 1,
       status: 'APPROVED'
     }, data: { approvedLineCount: order.lines.length } })
+    if (updatedCount.count !== 1) throw new RpcFault('CONFLICT')
   }
   if (newStatus === 'CANCELLED') {
     for (const line of order.lines) {
@@ -137,10 +158,11 @@ export async function transitionPurchaseOrder(
         version: { increment: 1 }, updatedById: actor.userId } })
       if (changed.count !== 1) throw new RpcFault('CONFLICT')
     }
-    await tx.purchaseOrder.updateMany({ where: {
-      tenantId: actor.tenantId, id: order.id, version: request.version + 1,
+    const updatedCount = await tx.purchaseOrder.updateMany({ where: {
+      tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId, id: order.id, version: request.version + 1,
       status: 'CANCELLED'
     }, data: { cancelledLineCount: order.lines.length } })
+    if (updatedCount.count !== 1) throw new RpcFault('CONFLICT')
   }
   const after = await tx.purchaseOrder.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
@@ -155,7 +177,10 @@ export async function transitionPurchaseOrder(
     resourceType: 'PURCHASE_ORDER',
     before: { id: order.id, version: order.version, status: oldStatus },
     after: { id: after.id, version: after.version, status: after.status },
-    changedFields: ['status', 'version', 'lines'], lineFingerprint: fingerprint
+    changedFields: request.action === 'CONFIRM_LOCAL'
+      ? ['status', 'version', 'lines', 'approvalReference', 'approvedById', 'approvedAt']
+      : ['status', 'version', 'lines'],
+    lineFingerprint: request.action === 'CONFIRM_LOCAL' ? localOrderFingerprint(after) : fingerprint
   })
   return purchaseOrderRecord(after)
 }

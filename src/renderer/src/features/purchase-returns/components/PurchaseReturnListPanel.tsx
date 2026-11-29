@@ -1,11 +1,11 @@
-// src\renderer\src\features\purchase-returns\components\PurchaseReturnListPanel.tsx
+// src/renderer/src/features/purchase-returns/components/PurchaseReturnListPanel.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_RETURN_STATUSES } from '../../../../../shared/contracts/purchase-returns'
 import type { PurchaseReturnStatus, PurchaseReturnSummary, PurchaseReturnListRequest } from
   '../../../../../shared/contracts/purchase-returns'
-import { purchaseReturnApi, usePurchaseReturnPage,
-  purchaseReturnUiButton, purchaseReturnUiCard, purchaseReturnUiControl } from
+import { usePurchaseReturnReportPage,
+  purchaseReturnUiButton, purchaseReturnUiCard, purchaseReturnUiControl, formatPurchaseReturnScaled } from
   '../hooks/usePurchaseReturnResources'
 import type { PurchaseReturnScope } from '../hooks/usePurchaseReturnResources'
 import PurchaseReturnWorkflowFeedback from './PurchaseReturnWorkflowFeedback'
@@ -22,17 +22,16 @@ export interface PurchaseReturnListPanelProps {
 
 export default function PurchaseReturnListPanel({ identityKey, scope, canView, canManage,
   revision = 0, onSelect, onCreate }: PurchaseReturnListPanelProps): React.JSX.Element {
-  const { t } = useTranslation('purchaseReturns')
+  const { t,i18n } = useTranslation('purchaseReturns')
+  const lang=(i18n.resolvedLanguage??i18n.language).split('-')[0]
+  const text=lang==='ps'?{search:'د سند یا عرضه کوونکي لټون',apply:'لټون',pageTotal:'د فلټر شویو ثبت شویو بېرته ستنولو مجموعه (ګدام)'}:lang==='en'?{search:'Search return, invoice or supplier',apply:'Search',pageTotal:'All filtered stock-posted returns (not financial credits)'}:{search:'جستجوی برگشت، فاکتور یا فروشنده',apply:'جستجو',pageTotal:'مجموع تمام برگشت‌های فیلترشده با خروج ثبت‌شده (نه اعتبار مالی)'}
+  const [term,setTerm]=useState(''),[search,setSearch]=useState('')
   const [status, setStatus] = useState<PurchaseReturnStatus | ''>('')
   const [page, setPage] = useState(1)
   const request: PurchaseReturnListRequest | null = canView && scope ? {
-    ...scope, page, pageSize: 20, ...(status ? { status } : {})
+    ...scope, page, pageSize: 20, ...(status ? { status } : {}), ...(search?{search}:{})
   } : null
-  const { items, total, loading, error, refresh } = usePurchaseReturnPage(
-    identityKey, request, purchaseReturnApi.list,
-    (item, q) => item.legalEntityId === q.legalEntityId &&
-      item.branchId === q.branchId && item.originalPurchaseInvoiceId.length > 0, revision
-  )
+  const {items,total,loading,error,refresh,postedTotals,currencyMinorUnits}=usePurchaseReturnReportPage(identityKey,request,revision)
   return <section className={`${purchaseReturnUiCard} space-y-3`} aria-label={t('sections.returns', { defaultValue: 'Purchase returns' })}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">{t('sections.returns', { defaultValue: 'Purchase returns' })}</h2>
@@ -43,6 +42,10 @@ export default function PurchaseReturnListPanel({ identityKey, scope, canView, c
           {t('actions.create', { defaultValue: 'New return' })}</button>}
       </div>
     </header>
+    <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();setSearch(term.trim());setPage(1)}}>
+      <label className="block flex-1 text-sm">{text.search}<input className={purchaseReturnUiControl} maxLength={80} value={term} onChange={event=>setTerm(event.target.value)}/></label>
+      <button type="submit" className={purchaseReturnUiButton} disabled={loading||!canView}>{text.apply}</button>
+    </form>
     <label className="block max-w-sm text-sm">{t('fields.status', { defaultValue: 'Status' })}
       <select value={status} className={purchaseReturnUiControl} disabled={!canView}
         onChange={(event) => { setStatus(event.target.value as PurchaseReturnStatus | ''); setPage(1) }}>
@@ -59,10 +62,12 @@ export default function PurchaseReturnListPanel({ identityKey, scope, canView, c
         <div><strong>{item.returnCode}</strong>
           <p className="text-content-secondary">{t(`statuses.${item.status}`, { defaultValue: item.status })}
             {' · '}{item.expectedLineCount} {t('fields.lines', { defaultValue: 'lines' })}</p>
-          <p className="break-all font-mono text-xs">{item.originalPurchaseInvoiceId}</p></div>
+          <p className="text-xs">{item.originalInvoiceCode??'—'} · {item.supplierNameSnapshot??'—'} · {item.returnDate.slice(0,10)}</p>
+          <p>{item.currencyTotals?.map(v=>`${formatPurchaseReturnScaled(v.totalMinor,item.currencyMinorUnits?.[v.currencyCode]??-1)} ${v.currencyCode}`).join(' · ')}</p></div>
         <button type="button" className={purchaseReturnUiButton} onClick={() => onSelect(item)}>
           {t('actions.view', { defaultValue: 'View' })}</button>
       </li>)}</ul>
+      {postedTotals.length>0&&<div className="rounded-md border border-line p-2 text-sm"><strong>{text.pageTotal}</strong>{postedTotals.map(v=><p key={v.currencyCode}>{formatPurchaseReturnScaled(v.totalMinor,currencyMinorUnits[v.currencyCode]??-1)} {v.currencyCode}</p>)}</div>}
       <nav className="flex items-center justify-between gap-3 text-sm" aria-label={t('pagination.label')}>
         <button type="button" className={purchaseReturnUiButton} disabled={page <= 1 || loading}
           onClick={() => setPage((value) => value - 1)}>

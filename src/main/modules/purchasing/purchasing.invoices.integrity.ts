@@ -1,10 +1,13 @@
-// src\main\modules\purchasing\purchasing.invoices.integrity.ts
+// src/main/modules/purchasing/purchasing.invoices.integrity.ts
+import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { PurchasingActor } from './purchasing.permission-definitions'
-import { isPurchaseCurrency, convertInventoryQuantityExact } from
+import { isPurchaseCurrency, convertInventoryQuantityExact, isInventoryRecord, isInventoryInteger, isInventoryUuid, isPurchaseNonnegativeInt64 } from
   '../../../shared/contracts/purchasing-validation'
-import { invoiceAmountForQuantity, calculatePurchaseInvoiceTotals } from
+import { invoiceAmountForQuantity, calculatePurchaseInvoiceTotals, purchaseLineDiscount } from
   './purchasing.invoices.totals'
+import { pricePurchaseInvoice } from './purchasing.invoices.workflow'
+import type { InvoiceSourceLine } from './purchasing.invoices.eligibility'
 import { invoiceCurrencyTotals } from './purchasing.invoices.data'
 import { checkPurchasePayableAccountReadiness } from './purchasing.payables.readiness'
 import { auditPurchaseInvoiceDraftIntegrity } from './purchasing.financial.audit.verify'
@@ -12,17 +15,96 @@ import type { PurchaseFinancialIssue, PurchaseInvoiceIntegrityResult } from
   '../../../shared/contracts/purchasing-financial-integrity'
 
 type Tx = Prisma.TransactionClient
+export type Invoice = Prisma.PurchaseInvoiceGetPayload<{ include: { lines: true } }>
+
+export function purchaseInvoiceFingerprint(invoice: Invoice): string {
+  return createHash('sha256').update(JSON.stringify([
+    'purchase-invoice-local-v1', invoice.tenantId, invoice.legalEntityId, invoice.branchId,
+    invoice.id, invoice.invoiceCode, invoice.supplierPartyId, invoice.purchaseOrderId,
+    invoice.source, invoice.sourceEventId, invoice.sourceKey, invoice.invoiceDate.toISOString(),
+    invoice.supplierInvoiceNumber, invoice.supplierInvoiceDate?.toISOString() ?? null,
+    invoice.description, invoice.requiresApproval, invoice.allowPartialPayment,
+    invoice.allowPartialReceiving, invoice.isTaxIncluded, invoice.currencyTotalsSnapshot,
+    [...invoice.lines].sort((a,b) => a.lineNumber-b.lineNumber).map(line => [
+      line.id, line.lineKey, line.lineNumber, line.goodsReceiptId, line.goodsReceiptLineId,
+      line.purchaseOrderId, line.purchaseOrderLineId, line.warehouseId, line.productId,
+      line.productVariantId, line.unitId, line.unitOwnerKey, line.currencyCode,
+      line.quantityScale, line.baseQuantityScale, line.conversionNumerator.toString(),
+      line.conversionDenominator.toString(), line.invoicedQuantityScaled.toString(),
+      line.invoicedBaseQuantityScaled.toString(), line.receivedQuantityScaled.toString(),
+      line.unitPriceScaled.toString(), line.unitPriceScale, line.grossAmountMinor.toString(),
+      line.taxableAmountMinor.toString(), line.taxMinor.toString(), line.discountMinor.toString(),
+      line.lineTotalMinor.toString(), line.isStockItem, line.requiresStockMovement, line.isTaxIncluded
+    ]),
+    ...(invoice.taxSummarySnapshot == null ? [] : [invoice.taxSummarySnapshot])
+  ])).digest('hex')
+}
+
+async function hasLocalInvoiceEvidence(tx: Tx, actor: PurchasingActor, invoice: Invoice): Promise<boolean> {
+  if (!invoice.approvedAt || !invoice.approvedById || invoice.approvedAt > new Date() ||
+    invoice.requestedById !== invoice.approvedById || invoice.version !== 2 ||
+    invoice.lines.some(line => line.status !== 'APPROVED' ||
+      !line.approvedAt || line.approvedAt.getTime() !== invoice.approvedAt!.getTime() || line.postedAt !== null)) return false
+  const fingerprint = purchaseInvoiceFingerprint(invoice)
+  if (invoice.approvalReference !== `LOCAL_OWNER_INVOICE:${fingerprint}`) return false
+  const events = await tx.auditEvent.findMany({ where: {
+    tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId, branchId: invoice.branchId,
+    resourceType: 'PURCHASE_INVOICE', resourceId: invoice.id, resourceLegalEntityId: invoice.legalEntityId,
+    resourceBranchId: invoice.branchId, actionCode: 'PURCHASE_INVOICE_CONFIRM_LOCAL',
+    actorUserId: invoice.approvedById, actorKind: 'USER', category: 'BUSINESS_OPERATION',
+    outcome: 'SUCCESS', origin: 'DESKTOP', redactionPolicyKey: 'purchasing.documents.status-only.v1',
+    occurredAt: { gte: invoice.approvedAt }, resourceVersionBefore: 1, resourceVersionAfter: 2
+  }, select: { actorMembershipId: true, afterStateHash: true }, take: 2 })
+  return events.length === 1 && !!events[0].actorMembershipId && events[0].afterStateHash ===
+    createHash('sha256').update(JSON.stringify({ lineFingerprint: fingerprint, status: 'APPROVED', version: 2 })).digest('hex')
+}
 
 export async function inspectPurchaseInvoiceIntegrity(
   tx: Tx, actor: PurchasingActor,
   invoice: Prisma.PurchaseInvoiceGetPayload<{ include: { lines: true } }>
 ): Promise<PurchaseInvoiceIntegrityResult> {
   const issues = new Set<PurchaseFinancialIssue>()
+  const snapshot = invoice.taxSummarySnapshot
+  const taxed = isInventoryRecord(snapshot) && snapshot.format === 'PURCHASE_TAX_V1'
+  const basisPoints = snapshot == null ? 0 : isInventoryRecord(snapshot) &&
+    (snapshot.format === 'PURCHASE_DISCOUNT_V1' || snapshot.format === 'PURCHASE_TAX_V1') &&
+    isInventoryInteger(snapshot.discountBasisPoints, taxed ? 0 : 1, 9999) ? snapshot.discountBasisPoints : null
+  const taxByReceipt = new Map<string, bigint>()
+  if (taxed && isInventoryRecord(snapshot)) {
+    if (!Array.isArray(snapshot.lines) || snapshot.lines.length !== invoice.lines.length) issues.add('INVOICE_LINE_INVALID')
+    else for (const row of snapshot.lines) {
+      if (!isInventoryRecord(row) || !isInventoryUuid(row.receiptLineId) || taxByReceipt.has(row.receiptLineId) ||
+        !isPurchaseNonnegativeInt64(row.taxMinor) || !Array.isArray(row.components) || row.components.length > 100) {
+        issues.add('INVOICE_LINE_INVALID'); continue
+      }
+      let sum = 0n
+      for (const component of row.components) {
+        if (!isInventoryRecord(component) || !isInventoryUuid(component.taxRuleId) ||
+          !(component.taxRateId === null || isInventoryUuid(component.taxRateId)) ||
+          !(component.exemptionId === null || isInventoryUuid(component.exemptionId)) ||
+          !isPurchaseNonnegativeInt64(component.taxMinor) || BigInt(component.taxMinor) <= 0n) {
+          issues.add('INVOICE_LINE_INVALID'); continue
+        }
+        sum += BigInt(component.taxMinor)
+      }
+      if (sum !== BigInt(row.taxMinor)) issues.add('INVOICE_LINE_INVALID')
+      taxByReceipt.set(row.receiptLineId, sum)
+    }
+  }
+  if (basisPoints === null || invoice.isTaxIncluded) issues.add('INVOICE_LINE_INVALID')
   const sourceReceiptId = invoice.sourceEventId
-  if (invoice.status !== 'DRAFT') issues.add('UNSUPPORTED_INVOICE_STATUS')
+  const posted = invoice.status === 'POSTED'
+  const approved = invoice.status === 'APPROVED' || posted
+  if (invoice.status !== 'DRAFT' && !approved) issues.add('UNSUPPORTED_INVOICE_STATUS')
+  if (approved && !await hasLocalInvoiceEvidence(tx, actor, posted ? { ...invoice, version: 2,
+    lines: invoice.lines.map(line => ({ ...line, status: 'APPROVED', postedAt: null })) } : invoice)) issues.add('INVOICE_AUDIT_MISSING')
   if (invoice.source !== 'GOODS_RECEIPT' || !sourceReceiptId ||
     !invoice.purchaseOrderId || !invoice.requiresApproval ||
-    invoice.postedLineCount !== 0 || invoice.postedAt || invoice.approvedAt) {
+    (posted ? invoice.version !== 3 || invoice.postedLineCount !== invoice.expectedLineCount ||
+      !invoice.postedAt || !invoice.postedById || !invoice.accountingDate || !invoice.approvedAt ||
+      invoice.postedAt < invoice.approvedAt || invoice.postedAt > new Date()
+      : invoice.postedLineCount !== 0 || !!invoice.postedAt || !!invoice.postedById) ||
+    (!approved && (invoice.approvedAt || invoice.approvalReference || invoice.approvedById || invoice.requestedById))) {
     issues.add('INVOICE_SOURCE_INVALID')
   }
   if (invoice.lines.length === 0 || invoice.lines.length > 100 ||
@@ -43,12 +125,13 @@ export async function inspectPurchaseInvoiceIntegrity(
   if (!receipt || receipt.status !== 'POSTED' ||
     receipt.postedLineCount !== receipt.expectedLineCount || !receipt.approvalReference ||
     receipt.sourceEventId !== receipt.id) issues.add('INVOICE_SOURCE_RECEIPT_INVALID')
-  if (!order || !['PARTIALLY_RECEIVED', 'RECEIVED'].includes(order.status) ||
+  if (!order || !(posted ? ['PARTIALLY_RECEIVED', 'RECEIVED', 'CLOSED'] : ['PARTIALLY_RECEIVED', 'RECEIVED']).includes(order.status) ||
     !order.approvalReference || !order.approvedAt) issues.add('INVOICE_SOURCE_ORDER_INVALID')
   const sourceLines = new Map(receipt?.lines.map((line) => [line.id, line]) ?? [])
   const orderLines = new Map(order?.lines.map((line) => [line.id, line]) ?? [])
   const rowKeys = new Set<string>()
   const lineIds = new Set<string>()
+  const seenSources = new Set<string>()
   const moneyLines: Array<{ currencyCode: string; quantityScaled: bigint;
     quantityScale: number; unitPriceScaled: bigint; unitPriceScale: number;
     grossMinor: bigint; taxMinor: bigint; discountMinor: bigint; lineTotalMinor: bigint }> = []
@@ -56,10 +139,18 @@ export async function inspectPurchaseInvoiceIntegrity(
     const source = line.goodsReceiptLineId ? sourceLines.get(line.goodsReceiptLineId) : undefined
     const orderLine = line.purchaseOrderLineId ? orderLines.get(line.purchaseOrderLineId) : undefined
     if (lineIds.has(line.id) || rowKeys.has(line.lineKey) ||
-      line.status !== 'DRAFT' || line.goodsReceiptId !== sourceReceiptId ||
+      line.status !== invoice.status || (posted ? line.version !== 3 || !line.postedAt ||
+        line.postedAt.getTime() !== invoice.postedAt?.getTime() : line.postedAt !== null) ||
+      (!approved && line.approvedAt !== null) || !line.goodsReceiptLineId ||
+      seenSources.has(line.goodsReceiptLineId) || line.goodsReceiptId !== sourceReceiptId ||
+      line.warehouseId !== receipt?.warehouseId ||
       line.purchaseOrderId !== invoice.purchaseOrderId ||
       line.requiresStockMovement || !line.isStockItem || line.isTaxIncluded ||
-      !source || !orderLine || source.status !== 'POSTED' ||
+      !source || !orderLine || source.status !== 'POSTED' || source.condition !== 'GOOD' ||
+      !source.qualityInspectionPassed || source.acceptedQuantityScaled !== source.physicallyReceivedQuantityScaled ||
+      source.acceptedBaseQuantityScaled !== source.physicallyReceivedBaseQuantityScaled ||
+      source.damagedQuantityScaled !== 0n || source.rejectedQuantityScaled !== 0n ||
+      source.quarantinedQuantityScaled !== 0n ||
       line.productId !== source.productId || line.productVariantId !== source.productVariantId ||
       line.unitId !== source.unitId || line.unitOwnerKey !== source.unitOwnerKey ||
       line.currencyCode !== source.currencyCode ||
@@ -77,12 +168,15 @@ export async function inspectPurchaseInvoiceIntegrity(
       orderLine.unitPriceScale !== line.unitPriceScale) {
       issues.add('INVOICE_SOURCE_LINE_MISMATCH')
     }
+    if (line.goodsReceiptLineId) seenSources.add(line.goodsReceiptLineId)
     lineIds.add(line.id)
     rowKeys.add(line.lineKey)
     if (!isPurchaseCurrency(line.currencyCode) || line.invoicedQuantityScaled <= 0n ||
-      line.unitPriceScaled < 0n || line.discountMinor !== 0n ||
-      line.taxMinor !== 0n || line.grossAmountMinor !== line.taxableAmountMinor ||
-      line.grossAmountMinor !== line.lineTotalMinor) {
+      line.unitPriceScaled < 0n || line.grossAmountMinor < 0n || line.discountMinor < 0n ||
+      line.discountMinor > line.grossAmountMinor || basisPoints === null ||
+      line.taxMinor < 0n || (taxed ? taxByReceipt.get(line.goodsReceiptLineId ?? '') !== line.taxMinor : line.taxMinor !== 0n) ||
+      line.grossAmountMinor - line.discountMinor !== line.taxableAmountMinor ||
+      line.taxableAmountMinor + line.taxMinor !== line.lineTotalMinor) {
       issues.add('INVOICE_LINE_INVALID')
       continue
     }
@@ -97,7 +191,7 @@ export async function inspectPurchaseInvoiceIntegrity(
       issues.add('INVOICE_LINE_INVALID')
     }
     const currency = await tx.currency.findFirst({ where: {
-      code: line.currencyCode, status: 'ACTIVE'
+      code: line.currencyCode, ...(!posted ? { status: 'ACTIVE' as const } : {})
     }, select: { minorUnits: true } })
     if (!currency) {
       issues.add('INVOICE_AMOUNT_MISMATCH')
@@ -109,7 +203,7 @@ export async function inspectPurchaseInvoiceIntegrity(
         unitPriceScaled: line.unitPriceScaled, unitPriceScale: line.unitPriceScale,
         currencyMinorUnits: currency.minorUnits
       })
-      if (amount !== line.grossAmountMinor) issues.add('INVOICE_AMOUNT_MISMATCH')
+      if (amount !== line.grossAmountMinor || line.discountMinor !== purchaseLineDiscount(amount, basisPoints)) issues.add('INVOICE_AMOUNT_MISMATCH')
     } catch {
       issues.add('INVOICE_AMOUNT_MISMATCH')
     }
@@ -118,6 +212,36 @@ export async function inspectPurchaseInvoiceIntegrity(
       unitPriceScaled: line.unitPriceScaled, unitPriceScale: line.unitPriceScale,
       grossMinor: line.grossAmountMinor, taxMinor: line.taxMinor,
       discountMinor: line.discountMinor, lineTotalMinor: line.lineTotalMinor })
+  }
+  if (taxed && !posted && receipt && order && basisPoints !== null && issues.size === 0) {
+    try {
+      const pricedSources: InvoiceSourceLine[] = []
+      for (const line of invoice.lines) {
+        const receiptLine = sourceLines.get(line.goodsReceiptLineId ?? '')
+        const orderLine = orderLines.get(line.purchaseOrderLineId ?? '')
+        if (!receiptLine || !orderLine) throw new Error('INVALID_SOURCE')
+        pricedSources.push({ receiptLine, orderLine, amountMinor: line.grossAmountMinor })
+      }
+      const priced = await pricePurchaseInvoice(tx, actor, { legalEntityId: invoice.legalEntityId,
+        branchId: invoice.branchId, goodsReceiptId: receipt.id, idempotencyKey: invoice.id,
+        discountBasisPoints: basisPoints }, { receipt, order, supplierName: invoice.supplierNameSnapshot ?? '', lines: pricedSources }, invoice.invoiceDate)
+      const expected = { format: 'PURCHASE_TAX_V1', discountBasisPoints: basisPoints,
+        lines: priced.lines.map(line => ({ receiptLineId: line.receiptLine.id, taxMinor: line.taxMinor.toString(),
+          components: line.taxComponents.map(component => ({ ...component })) })) }
+      const actual = isInventoryRecord(snapshot) && Array.isArray(snapshot.lines) ? snapshot.lines : []
+      const byId = new Map<string, Record<string, unknown>>()
+      for (const item of actual) if (isInventoryRecord(item) && typeof item.receiptLineId === 'string') byId.set(item.receiptLineId, item)
+      if (!priced.preview.canCreate || expected.lines.some(line => {
+        const stored = byId.get(line.receiptLineId)
+        return !stored || stored.taxMinor !== line.taxMinor || !Array.isArray(stored.components) ||
+          stored.components.length !== line.components.length || line.components.some((component, i) => {
+            const found: unknown = (stored.components as unknown[])[i]
+            return !isInventoryRecord(found) || found.taxRuleId !== component.taxRuleId || found.taxRateId !== component.taxRateId ||
+              found.exemptionId !== component.exemptionId || found.taxMinor !== component.taxMinor
+          })
+      }))
+        issues.add('INVOICE_AMOUNT_MISMATCH')
+    } catch { issues.add('INVOICE_AMOUNT_MISMATCH') }
   }
   if (receipt && receipt.lines.length !== invoice.lines.length) {
     issues.add('INVOICE_SOURCE_LINE_MISMATCH')
@@ -128,11 +252,20 @@ export async function inspectPurchaseInvoiceIntegrity(
     sourceEventId: receipt.id, sourceDocumentId: receipt.id,
     movementType: 'PURCHASE_RECEIPT'
   }, select: { sourceLineKey: true, quantityDeltaScaled: true,
-    baseQuantityDeltaScaled: true }, take: 101 }) : []
+    baseQuantityDeltaScaled: true, warehouseId: true, productId: true, productVariantId: true,
+    unitId: true, quantityScale: true, baseQuantityScale: true, goodsReceiptId: true,
+    storageLocationId: true, storageBinId: true, movementIndex: true,
+    conversionNumerator: true, conversionDenominator: true }, take: 101 }) : []
   if (!receipt || ledger.length !== receipt.lines.length ||
     receipt.lines.some((line) => {
       const movements = ledger.filter((entry) => entry.sourceLineKey === line.lineKey)
       return movements.length !== 1 ||
+        movements[0].warehouseId !== receipt.warehouseId || movements[0].goodsReceiptId !== receipt.id ||
+        movements[0].movementIndex !== 0 || movements[0].productId !== line.productId ||
+        movements[0].productVariantId !== line.productVariantId || movements[0].unitId !== line.unitId ||
+        movements[0].storageLocationId !== line.storageLocationId || movements[0].storageBinId !== line.storageBinId ||
+        movements[0].quantityScale !== line.quantityScale || movements[0].baseQuantityScale !== line.baseQuantityScale ||
+        movements[0].conversionNumerator !== line.conversionNumerator || movements[0].conversionDenominator !== line.conversionDenominator ||
         movements[0].quantityDeltaScaled !== line.acceptedQuantityScaled ||
         movements[0].baseQuantityDeltaScaled !== line.acceptedBaseQuantityScaled
     })) issues.add('INVOICE_SOURCE_LEDGER_MISMATCH')
@@ -162,15 +295,118 @@ export async function inspectPurchaseInvoiceIntegrity(
   } catch {
     issues.add('INVOICE_CURRENCY_TOTAL_MISMATCH')
   }
+  const [invoiceMovements, journals, allocations, returns] = await Promise.all([
+    tx.stockMovement.count({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id,
+      OR: [
+        { sourceType: { not: 'PURCHASE_RETURN' } }, { movementType: { not: 'PURCHASE_RETURN_ISSUE' } },
+        { legalEntityId: { not: invoice.legalEntityId } }, { branchId: { not: invoice.branchId } },
+        { purchaseReturnId: null }, { purchaseReturn: { isNot: { originalPurchaseInvoiceId: invoice.id, status: 'POSTED' } } },
+        { quantityDeltaScaled: { gte: 0n } }, { baseQuantityDeltaScaled: { gte: 0n } }
+      ] } }),
+    tx.journalEntry.count({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id } }),
+    tx.paymentAllocation.count({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id } }),
+    tx.purchaseReturn.count({ where: { tenantId: actor.tenantId, originalPurchaseInvoiceId: invoice.id } })
+  ])
+  if (invoiceMovements || (posted ? journals !== 1 : journals !== 0 || allocations !== 0 || returns !== 0)) issues.add('INVOICE_SOURCE_INVALID')
+  const payablesPosted = posted && await verifyPurchaseInvoiceJournal(tx, actor, invoice)
+  if (posted && !payablesPosted) issues.add('INVOICE_JOURNAL_INVALID')
   const missing = await checkPurchasePayableAccountReadiness(tx, actor, {
     legalEntityId: invoice.legalEntityId, supplierPartyId: invoice.supplierPartyId,
     currencies: invoice.lines.map((line) => line.currencyCode)
   })
-  if (missing.length !== 0) issues.add('INVOICE_ACCOUNT_NOT_READY')
+  if (!posted && missing.length !== 0) issues.add('INVOICE_ACCOUNT_NOT_READY')
   for (const issue of await auditPurchaseInvoiceDraftIntegrity(tx, actor, invoice)) {
     issues.add(issue)
   }
   return { invoiceId: invoice.id, status: invoice.status,
     valid: issues.size === 0, issues: [...issues].sort(),
-    sourceReceiptId, payablesPosted: false, currencyTotals }
+    sourceReceiptId, payablesPosted, currencyTotals }
+}
+
+export type InvoiceJournal = Prisma.JournalEntryGetPayload<{ include: { lines: true } }>
+
+export function purchaseInvoiceJournalHash(invoice: Invoice, journal: InvoiceJournal): string {
+  return createHash('sha256').update(JSON.stringify([
+    'purchase-invoice-journal-v1', purchaseInvoiceFingerprint(invoice),
+    journal.tenantId, journal.legalEntityId, journal.branchId, journal.id, journal.entryCode,
+    journal.accountingPeriodId, journal.accountingDate.toISOString(), journal.postedAt?.toISOString(),
+    journal.postedById, journal.baseCurrencyCode, journal.baseDebitMinor.toString(),
+    journal.baseCreditMinor.toString(), journal.postingRuleSetKey, journal.postingRuleVersion,
+    journal.sourceAggregateVersion, journal.approvalReference,
+    [...journal.lines].sort((a,b) => a.lineNumber-b.lineNumber).map(line => [
+      line.id, line.lineKey, line.lineNumber, line.ledgerAccountId, line.partyAccountId,
+      line.currencyCode, line.debitMinor.toString(), line.creditMinor.toString(),
+      line.baseDebitMinor.toString(), line.baseCreditMinor.toString(), line.accountCodeSnapshot,
+      line.accountTypeSnapshot, line.normalBalanceSnapshot, line.partyAccountCodeSnapshot,
+      line.sourceDocumentType, line.sourceDocumentId, line.postingRuleId,
+      line.postingRuleSetKey, line.postingRuleVersion
+    ])
+  ])).digest('hex')
+}
+
+export async function verifyPurchaseInvoiceJournal(tx: Tx, actor: PurchasingActor, invoice: Invoice): Promise<boolean> {
+  if (invoice.status !== 'POSTED' || !invoice.postedAt || !invoice.accountingDate || !invoice.postedById) return false
+  const scope = { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId, branchId: invoice.branchId }
+  const rows = await tx.journalEntry.findMany({ where: { ...scope, purchaseInvoiceId: invoice.id },
+    include: { lines: true }, take: 2 })
+  if (rows.length !== 1) return false
+  const j = rows[0]
+  let totals: ReturnType<typeof invoiceCurrencyTotals>
+  try { totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot) } catch { return false }
+  const tax = totals.length === 1 ? BigInt(totals[0].taxMinor) : 0n
+  const lineCount = tax > 0n ? 3 : 2
+  if (totals.length !== 1 || BigInt(totals[0].totalMinor) <= 0n ||
+    j.status !== 'POSTED' || j.type !== 'AUTOMATIC' || j.sourceType !== 'PURCHASE_INVOICE' ||
+    j.sourceDocumentId !== invoice.id || j.sourceDocumentNumber !== invoice.invoiceCode ||
+    j.sourceAggregateVersion !== invoice.version || j.postingPurpose !== 'PRIMARY' || j.postingRevision !== 1 ||
+    j.approvalReference !== invoice.approvalReference || !j.isSystemGenerated ||
+    j.postedAt?.getTime() !== invoice.postedAt.getTime() || j.postedById !== invoice.postedById ||
+    j.accountingDate.getTime() !== invoice.accountingDate.getTime() ||
+    j.baseCurrencyCode !== totals[0].currencyCode || j.baseDebitMinor !== BigInt(totals[0].totalMinor) ||
+    j.baseCreditMinor !== j.baseDebitMinor || j.lineCount !== lineCount || j.postedLineCount !== lineCount || j.lines.length !== lineCount ||
+    j.reversedAt || j.reversedById || !j.postingRuleSetKey || !j.postingRuleVersion ||
+    j.lines.some(line => line.currencyCode !== j.baseCurrencyCode || line.source !== 'POSTING_RULE' ||
+      line.fxRateNumerator !== null || line.fxRateDenominator !== null ||
+      line.debitMinor !== line.baseDebitMinor || line.creditMinor !== line.baseCreditMinor ||
+      line.sourceDocumentId !== invoice.id || line.sourceDocumentType !== 'PURCHASE_INVOICE' ||
+      !line.postingRuleId || line.postingRuleSetKey !== j.postingRuleSetKey || line.postingRuleVersion !== j.postingRuleVersion)) return false
+  const debit = j.lines.find(line => line.lineNumber === 1)
+  const credit = j.lines.find(line => line.lineNumber === 2)
+  if (!debit || !credit || debit.ledgerAccountId === credit.ledgerAccountId || debit.partyAccountId !== null ||
+    !credit.partyAccountId || debit.debitMinor !== j.baseDebitMinor - tax || debit.creditMinor !== 0n ||
+    credit.debitMinor !== 0n || credit.creditMinor !== j.baseCreditMinor ||
+    debit.accountTypeSnapshot !== 'ASSET' || debit.normalBalanceSnapshot !== 'DEBIT' ||
+    credit.accountTypeSnapshot !== 'LIABILITY' || credit.normalBalanceSnapshot !== 'CREDIT') return false
+  if (tax > 0n) {
+    const taxLine = j.lines.find(line => line.lineNumber === 3)
+    if (!taxLine || taxLine.lineKey !== 'RECOVERABLE_TAX' || taxLine.partyAccountId !== null ||
+      taxLine.ledgerAccountId === debit.ledgerAccountId || taxLine.ledgerAccountId === credit.ledgerAccountId ||
+      taxLine.debitMinor !== tax || taxLine.creditMinor !== 0n || taxLine.accountTypeSnapshot !== 'ASSET' ||
+      taxLine.normalBalanceSnapshot !== 'DEBIT') return false
+  }
+  const payable = await tx.partyAccount.findFirst({ where: { tenantId: actor.tenantId,
+    legalEntityId: invoice.legalEntityId, id: credit.partyAccountId, partyId: invoice.supplierPartyId,
+    accountType: 'PAYABLE', currencyCode: j.baseCurrencyCode }, select: { id: true } })
+  const digest = purchaseInvoiceJournalHash(invoice, j)
+  if (!payable || j.postingHash !== digest || j.calculationHash !== purchaseInvoiceFingerprint(invoice)) return false
+  const expected = [
+    { resourceType: 'PURCHASE_INVOICE', resourceId: invoice.id, actionCode: 'PURCHASE_INVOICE_POST', version: 3 },
+    { resourceType: 'JOURNAL_ENTRY', resourceId: j.id, actionCode: 'PURCHASE_INVOICE_JOURNAL_POST', version: 1 }
+  ]
+  for (const e of expected) {
+    const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: e.resourceType,
+      resourceId: e.resourceId, actionCode: e.actionCode, actorUserId: invoice.postedById,
+      resourceVersionAfter: e.version, outcome: 'SUCCESS', isFinancialEvent: true,
+      occurredAt: { gte: invoice.postedAt } }, select: { afterStateHash: true, eventHash: true,
+      chainKey: true, chainSequence: true, previousEventHash: true }, take: 2 })
+    const event = events[0]
+    if (events.length !== 1 || !event.eventHash || event.afterStateHash !== createHash('sha256')
+      .update(JSON.stringify({ lineFingerprint: digest, status: 'POSTED', version: e.version })).digest('hex')) return false
+    const previous = event.chainSequence > 1n ? await tx.auditEvent.findFirst({ where: {
+      tenantId: actor.tenantId, chainKey: event.chainKey, chainSequence: event.chainSequence - 1n
+    }, select: { eventHash: true } }) : null
+    if (event.chainSequence < 1n || (event.chainSequence === 1n ? event.previousEventHash !== null :
+      !previous || previous.eventHash !== event.previousEventHash)) return false
+  }
+  return true
 }

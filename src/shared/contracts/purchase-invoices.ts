@@ -1,15 +1,20 @@
-// src\shared\contracts\purchase-invoices.ts
+// src/shared/contracts/purchase-invoices.ts
 import {
   hasOnlyInventoryKeys, isInventoryCode, isInventoryEventKey,
   isInventoryOptional, isInventoryPage, isInventoryRecord,
-  isInventoryText, isInventoryTimestamp, isInventoryUuid
+  isInventoryText, isInventoryTimestamp, isInventoryUuid, isInventoryVersion, isPurchaseCurrency,
+  isPurchaseNonnegativeInt64, isInventoryInteger
 } from './purchasing-validation'
 import type { PurchaseCurrency } from './purchasing-validation'
 
 export const PURCHASE_INVOICE_METHODS = {
   LIST: 'purchasing.invoices.list',
   GET: 'purchasing.invoices.get',
-  CREATE_FROM_RECEIPT: 'purchasing.invoices.create-from-receipt'
+  CREATE_FROM_RECEIPT: 'purchasing.invoices.create-from-receipt',
+  CONFIRM_LOCAL: 'purchasing.invoices.confirm-local',
+  POST: 'purchasing.invoices.post',
+  ACCOUNTING_SETUP: 'purchasing.invoices.accounting-setup',
+  PRICING_PREVIEW: 'purchasing.invoices.pricing-preview'
 } as const
 
 export const PURCHASE_INVOICE_STATUSES = [
@@ -21,8 +26,10 @@ export interface CreatePurchaseInvoiceFromReceiptRequest {
   readonly legalEntityId: string
   readonly branchId: string
   readonly goodsReceiptId: string
-  readonly invoiceCode: string
+  readonly invoiceCode?: string
   readonly idempotencyKey: string
+  readonly discountBasisPoints?: number
+  readonly expectedPricingFingerprint?: string
   readonly supplierInvoiceNumber?: string | null
   readonly supplierInvoiceDate?: string | null
   readonly description?: string | null
@@ -51,6 +58,7 @@ export interface PurchaseInvoiceSummary {
   readonly branchId: string
   readonly purchaseOrderId: string | null
   readonly supplierPartyId: string
+  readonly supplierName: string
   readonly expectedLineCount: number
   readonly version: number
   readonly invoiceDate: string
@@ -66,6 +74,11 @@ export interface PurchaseInvoiceLineRecord {
   readonly goodsReceiptLineId: string | null
   readonly purchaseOrderLineId: string | null
   readonly productId: string
+  readonly productName: string
+  readonly productCode: string | null
+  readonly variantName: string | null
+  readonly unitName: string | null
+  readonly unitCode: string | null
   readonly productVariantId: string
   readonly unitId: string
   readonly currencyCode: PurchaseCurrency
@@ -83,6 +96,11 @@ export interface PurchaseInvoiceLineRecord {
 
 export interface PurchaseInvoiceRecord extends PurchaseInvoiceSummary {
   readonly source: 'GOODS_RECEIPT'
+  readonly receiptCode?: string
+  readonly currencyMinorUnits?: Readonly<Partial<Record<PurchaseCurrency, number>>>
+  readonly canConfirmLocal?: boolean
+  readonly postingBlocker?: PurchaseInvoicePostingBlocker | null
+  readonly journalCode?: string
   readonly goodsReceiptId: string
   readonly supplierInvoiceNumber: string | null
   readonly supplierInvoiceDate: string | null
@@ -110,10 +128,14 @@ export function isCreatePurchaseInvoiceFromReceiptRequest(
 ): value is CreatePurchaseInvoiceFromReceiptRequest {
   return isInventoryRecord(value) && hasOnlyInventoryKeys(value, [
     'legalEntityId', 'branchId', 'goodsReceiptId', 'invoiceCode',
-    'idempotencyKey', 'supplierInvoiceNumber', 'supplierInvoiceDate', 'description'
+    'idempotencyKey', 'supplierInvoiceNumber', 'supplierInvoiceDate', 'description',
+    'discountBasisPoints', 'expectedPricingFingerprint'
   ]) && isInventoryUuid(value.legalEntityId) && isInventoryUuid(value.branchId) &&
-    isInventoryUuid(value.goodsReceiptId) && isInventoryCode(value.invoiceCode) &&
+    isInventoryUuid(value.goodsReceiptId) &&
+    isInventoryOptional(value, 'invoiceCode', isInventoryCode) &&
     isInventoryEventKey(value.idempotencyKey) &&
+    isInventoryOptional(value, 'discountBasisPoints', v => isInventoryInteger(v, 0, 9999)) &&
+    isInventoryOptional(value, 'expectedPricingFingerprint', v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)) &&
     isInventoryOptional(value, 'supplierInvoiceNumber',
       (item) => item === null || isInventoryText(item, 120)) &&
     isInventoryOptional(value, 'supplierInvoiceDate',
@@ -137,4 +159,113 @@ export function isPurchaseInvoiceIdRequest(value: unknown): value is PurchaseInv
     'legalEntityId', 'branchId', 'invoiceId'
   ]) && isInventoryUuid(value.legalEntityId) && isInventoryUuid(value.branchId) &&
     isInventoryUuid(value.invoiceId)
+}
+
+export interface ConfirmLocalPurchaseInvoiceRequest extends PurchaseInvoiceIdRequest {
+  readonly version: number
+  readonly confirmed: true
+}
+
+export function isConfirmLocalPurchaseInvoiceRequest(
+  value: unknown
+): value is ConfirmLocalPurchaseInvoiceRequest {
+  return isInventoryRecord(value) && hasOnlyInventoryKeys(value, [
+    'legalEntityId', 'branchId', 'invoiceId', 'version', 'confirmed'
+  ]) && isInventoryUuid(value.legalEntityId) && isInventoryUuid(value.branchId) &&
+    isInventoryUuid(value.invoiceId) && isInventoryVersion(value.version) &&
+    value.confirmed === true
+}
+
+export type PurchaseInvoicePostingBlocker =
+  'ACCESS_DENIED' | 'INVOICE_INVALID' | 'BASE_CURRENCY_REQUIRED' |
+  'PERIOD_NOT_READY' | 'RULES_NOT_READY' | 'ACCOUNTS_NOT_READY' |
+  'RECEIPT_ALREADY_ACCOUNTED'
+
+export type PostPurchaseInvoiceRequest = ConfirmLocalPurchaseInvoiceRequest
+export const isPostPurchaseInvoiceRequest = isConfirmLocalPurchaseInvoiceRequest
+
+export interface PurchaseAccountingSetupScope {
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly goodsReceiptId: string
+}
+export type PurchaseAccountingSetupRequest = PurchaseAccountingSetupScope & {
+  readonly enableRecoverableTax?: boolean
+} & (
+  { readonly action: 'PREVIEW' } |
+  { readonly action: 'APPLY'; readonly fingerprint: string; readonly confirmed: true }
+)
+export const PURCHASE_ACCOUNTING_SETUP_ACTIONS = [
+  'CREATE_FISCAL_YEAR', 'OPEN_FISCAL_YEAR', 'CREATE_PERIOD', 'ENABLE_PERIOD',
+  'CREATE_LEDGER_ACCOUNTS', 'CREATE_RULES', 'CREATE_PAYABLE', 'LINK_PAYABLE',
+  'CREATE_TAX_ACCOUNT', 'ENABLE_TAX_RULES'
+] as const
+export type PurchaseAccountingSetupAction = (typeof PURCHASE_ACCOUNTING_SETUP_ACTIONS)[number]
+export interface PurchaseAccountingSetupResult extends PurchaseAccountingSetupScope {
+  readonly fingerprint: string
+  readonly recoverableTaxEnabled: boolean
+  readonly actions: readonly PurchaseAccountingSetupAction[]
+  readonly currencyCode: PurchaseCurrency
+  readonly startsAt: string
+  readonly endsAt: string
+  readonly timeZone: string
+  readonly applied: boolean
+}
+export function isPurchaseAccountingSetupRequest(value: unknown): value is PurchaseAccountingSetupRequest {
+  if (!isInventoryRecord(value) || !isInventoryUuid(value.legalEntityId) ||
+    !isInventoryUuid(value.branchId) || !isInventoryUuid(value.goodsReceiptId)) return false
+  if (!isInventoryOptional(value, 'enableRecoverableTax', v => typeof v === 'boolean')) return false
+  const keys = ['legalEntityId', 'branchId', 'goodsReceiptId', 'action', 'enableRecoverableTax']
+  return value.action === 'PREVIEW' ? hasOnlyInventoryKeys(value, keys) :
+    value.action === 'APPLY' && hasOnlyInventoryKeys(value, [...keys, 'fingerprint', 'confirmed']) &&
+    typeof value.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.fingerprint) && value.confirmed === true
+}
+export function isMatchingPurchaseAccountingSetup(value: unknown, request: PurchaseAccountingSetupRequest): value is PurchaseAccountingSetupResult {
+  return isInventoryRecord(value) && value.legalEntityId === request.legalEntityId && value.branchId === request.branchId &&
+    value.goodsReceiptId === request.goodsReceiptId && typeof value.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.fingerprint) &&
+    typeof value.recoverableTaxEnabled === 'boolean' &&
+    (request.enableRecoverableTax !== true || value.recoverableTaxEnabled === true) &&
+    isPurchaseCurrency(value.currencyCode) && isInventoryTimestamp(value.startsAt) &&
+    isInventoryTimestamp(value.endsAt) && Date.parse(value.startsAt) < Date.parse(value.endsAt) &&
+    isInventoryText(value.timeZone, 100, true) && Array.isArray(value.actions) && value.actions.length <= PURCHASE_ACCOUNTING_SETUP_ACTIONS.length &&
+    value.actions.every(a => PURCHASE_ACCOUNTING_SETUP_ACTIONS.some(k => k === a)) && new Set(value.actions).size === value.actions.length &&
+    value.applied === (request.action === 'APPLY') && (request.action !== 'APPLY' || value.fingerprint === request.fingerprint)
+}
+
+export interface PurchaseInvoicePricingPreview {
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly goodsReceiptId: string
+  readonly discountBasisPoints: number
+  readonly fingerprint: string
+  readonly canCreate: boolean
+  readonly currencies: readonly {
+    readonly currencyCode: PurchaseCurrency
+    readonly minorUnits: number
+    readonly grossMinor: string
+    readonly discountMinor: string
+    readonly taxMinor: string
+    readonly withholdingMinor: string
+    readonly totalMinor: string
+  }[]
+}
+
+export function isMatchingPurchaseInvoicePricingPreview(value: unknown, request: CreatePurchaseInvoiceFromReceiptRequest): value is PurchaseInvoicePricingPreview {
+  if (!isInventoryRecord(value) || value.legalEntityId !== request.legalEntityId || value.branchId !== request.branchId ||
+    value.goodsReceiptId !== request.goodsReceiptId || value.discountBasisPoints !== (request.discountBasisPoints ?? 0) ||
+    typeof value.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.canCreate !== 'boolean' ||
+    !Array.isArray(value.currencies) || value.currencies.length < 1 || value.currencies.length > 2) return false
+  const codes = new Set<string>()
+  let blocked = false
+  for (const row of value.currencies) {
+    if (!isInventoryRecord(row) || !isPurchaseCurrency(row.currencyCode) || codes.has(row.currencyCode) ||
+      !isInventoryInteger(row.minorUnits, 0, 6) || !isPurchaseNonnegativeInt64(row.grossMinor) ||
+      !isPurchaseNonnegativeInt64(row.discountMinor) || !isPurchaseNonnegativeInt64(row.taxMinor) ||
+      !isPurchaseNonnegativeInt64(row.withholdingMinor) || !isPurchaseNonnegativeInt64(row.totalMinor)) return false
+    const gross = BigInt(row.grossMinor), discount = BigInt(row.discountMinor), tax = BigInt(row.taxMinor), withholding = BigInt(row.withholdingMinor)
+    if (discount > gross || gross - discount + tax - withholding !== BigInt(row.totalMinor)) return false
+    if (withholding !== 0n || BigInt(row.totalMinor) <= 0n) blocked = true
+    codes.add(row.currencyCode)
+  }
+  return value.canCreate === !blocked
 }

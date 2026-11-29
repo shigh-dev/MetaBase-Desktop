@@ -1,4 +1,4 @@
-// src\shared\contracts\purchase-returns.ts
+// src/shared/contracts/purchase-returns.ts
 import {
   hasOnlyInventoryKeys, isInventoryCode, isInventoryEventKey,
   isInventoryOptional, isInventoryPage, isInventoryPositiveInt64,
@@ -26,6 +26,8 @@ export const PURCHASE_RETURN_DRAFT_METHODS = {
   LIST: 'purchase-returns.returns.list',
   GET: 'purchase-returns.returns.get',
   CREATE: 'purchase-returns.returns.create',
+  SOURCE_LIST: 'purchase-returns.returns.source-list',
+  SOURCE_LINES: 'purchase-returns.returns.source-lines',
   REPLACE_DRAFT: 'purchase-returns.returns.replace-draft'
 } as const
 
@@ -47,7 +49,7 @@ export interface CreatePurchaseReturnDraftRequest extends PurchaseReturnDraftFie
   readonly legalEntityId: string
   readonly branchId: string
   readonly originalPurchaseInvoiceId: string
-  readonly returnCode: string
+  readonly returnCode?: string
   readonly idempotencyKey: string
 }
 
@@ -66,6 +68,7 @@ export interface PurchaseReturnListRequest {
   readonly supplierPartyId?: string
   readonly originalPurchaseInvoiceId?: string
   readonly status?: PurchaseReturnStatus
+  readonly search?: string
 }
 
 export interface PurchaseReturnIdRequest {
@@ -77,6 +80,10 @@ export interface PurchaseReturnIdRequest {
 export interface PurchaseReturnSummary {
   readonly id: string
   readonly returnCode: string
+  readonly originalInvoiceCode?: string
+  readonly supplierNameSnapshot?: string
+  readonly currencyMinorUnits?: Readonly<Record<string,number>>
+  readonly currencyTotals?: readonly PurchaseReturnCurrencyTotal[]
   readonly legalEntityId: string
   readonly branchId: string
   readonly supplierPartyId: string
@@ -141,6 +148,8 @@ export interface PurchaseReturnRecord extends PurchaseReturnSummary {
 
 export interface PurchaseReturnListResult {
   readonly items: readonly PurchaseReturnSummary[]
+  readonly postedTotals?: readonly PurchaseReturnCurrencyTotal[]
+  readonly currencyMinorUnits?: Readonly<Record<string,number>>
   readonly page: number
   readonly pageSize: number
   readonly total: number
@@ -189,7 +198,7 @@ export function isCreatePurchaseReturnDraftRequest(input: unknown): input is Cre
       'idempotencyKey', 'reason', 'description', 'lines'
     ]) && isInventoryUuid(input.legalEntityId) && isInventoryUuid(input.branchId) &&
     isInventoryUuid(input.originalPurchaseInvoiceId) &&
-    isInventoryCode(input.returnCode) && isInventoryEventKey(input.idempotencyKey)
+    isInventoryOptional(input, 'returnCode', isInventoryCode) && isInventoryEventKey(input.idempotencyKey)
 }
 
 export function isReplacePurchaseReturnDraftRequest(input: unknown): input is ReplacePurchaseReturnDraftRequest {
@@ -203,12 +212,12 @@ export function isReplacePurchaseReturnDraftRequest(input: unknown): input is Re
 export function isPurchaseReturnListRequest(input: unknown): input is PurchaseReturnListRequest {
   return isInventoryRecord(input) && hasOnlyInventoryKeys(input, [
     'legalEntityId', 'branchId', 'page', 'pageSize', 'supplierPartyId',
-    'originalPurchaseInvoiceId', 'status'
+    'originalPurchaseInvoiceId', 'status', 'search'
   ]) && isInventoryUuid(input.legalEntityId) && isInventoryUuid(input.branchId) &&
     isInventoryPage(input) &&
     isInventoryOptional(input, 'supplierPartyId', isInventoryUuid) &&
     isInventoryOptional(input, 'originalPurchaseInvoiceId', isInventoryUuid) &&
-    isInventoryOptional(input, 'status', isPurchaseReturnStatus)
+    isInventoryOptional(input, 'status', isPurchaseReturnStatus) && isInventoryOptional(input,'search',v=>typeof v==='string'&&v.length<=80)
 }
 
 export function isPurchaseReturnIdRequest(input: unknown): input is PurchaseReturnIdRequest {
@@ -216,4 +225,56 @@ export function isPurchaseReturnIdRequest(input: unknown): input is PurchaseRetu
     'legalEntityId', 'branchId', 'returnId'
   ]) && isInventoryUuid(input.legalEntityId) && isInventoryUuid(input.branchId) &&
     isInventoryUuid(input.returnId)
+}
+
+export interface PurchaseReturnSourceListRequest {
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly page: number
+  readonly pageSize: number
+  readonly search: string
+}
+export interface PurchaseReturnSourceOption {
+  readonly id: string
+  readonly invoiceCode: string
+  readonly supplierName: string
+  readonly invoiceDate: string
+}
+export interface PurchaseReturnSourceListResult {
+  readonly items: readonly PurchaseReturnSourceOption[]
+  readonly page: number
+  readonly pageSize: number
+  readonly total: number
+  readonly totalPages: number
+}
+export interface PurchaseReturnSourceLinesRequest {
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly invoiceId: string
+  readonly returnId?: string
+}
+export interface PurchaseReturnSourceLineOption {
+  readonly id: string
+  readonly productName: string
+  readonly variantName: string | null
+  readonly unitName: string | null
+  readonly quantityScale: number
+  readonly availableQuantityScaled: string
+}
+export interface PurchaseReturnSourceLinesResult extends PurchaseReturnSourceOption {
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly items: readonly PurchaseReturnSourceLineOption[]
+}
+export function isPurchaseReturnSourceListRequest(input: unknown): input is PurchaseReturnSourceListRequest {
+  return isInventoryRecord(input) && hasOnlyInventoryKeys(input, [
+    'legalEntityId', 'branchId', 'page', 'pageSize', 'search'
+  ]) && isInventoryUuid(input.legalEntityId) && isInventoryUuid(input.branchId) &&
+    isInventoryText(input.search, 120) && isInventoryPage(input) && input.pageSize <= 25
+}
+export function isPurchaseReturnSourceLinesRequest(input: unknown): input is PurchaseReturnSourceLinesRequest {
+  return isInventoryRecord(input) && hasOnlyInventoryKeys(input, [
+    'legalEntityId', 'branchId', 'invoiceId', 'returnId'
+  ]) && isInventoryUuid(input.legalEntityId) && isInventoryUuid(input.branchId) &&
+    isInventoryUuid(input.invoiceId) && isInventoryOptional(input, 'returnId', isInventoryUuid)
 }

@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchasing\components\PurchaseInvoiceListPanel.tsx
+// src/renderer/src/features/purchasing/components/PurchaseInvoiceListPanel.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_INVOICE_STATUSES } from '../../../../../shared/contracts/purchase-invoices'
@@ -35,7 +35,8 @@ export default function PurchaseInvoiceListPanel({ identityKey, scope, canView,
       {!loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
       <ul className="divide-y divide-line">{items.map((invoice) => <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div className="text-sm"><p className="font-semibold">{invoice.invoiceCode}</p>
-          <p>{t(`invoiceStatuses.${invoice.status}`)} · {invoice.expectedLineCount} {t('fields.lines')}</p></div>
+          <p>{t(`invoiceStatuses.${invoice.status}`)} · {invoice.expectedLineCount} {t('fields.lines')}</p>
+          <p className="text-content-secondary">{invoice.supplierName} · <bdi>{invoice.invoiceDate.slice(0,10)}</bdi></p></div>
         <button className={purchasingUiButton} type="button" onClick={() => onSelect(invoice)}>{t('actions.view')}</button>
       </li>)}</ul>
       <nav className="flex items-center justify-between gap-2" aria-label={t('pagination.label')}>

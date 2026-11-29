@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchasing\components\PurchasingOrdersWorkspace.tsx
+// src/renderer/src/features/purchasing/components/PurchasingOrdersWorkspace.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PurchaseOrderRecord } from '../../../../../shared/contracts/purchase-orders'
@@ -41,20 +41,22 @@ export default function PurchasingOrdersWorkspace({ identityKey, scope, canView,
   }
   const close = (): void => setEditor(null)
   return <div className="space-y-4">
+    <div hidden={editor !== null}>
     <PurchaseOrderListPanel identityKey={identityKey} scope={scope} canView={canView}
       canManage={canManage} revision={revision}
       onSelect={(summary) => { setSelectedId(summary.id); close() }}
       onCreate={canManage ? () => { setSelectedId(null); setEditor('create') } : undefined}/>
-    {selectedId && <PurchaseOrderDetailPanel identityKey={identityKey} scope={scope}
+    </div>
+    {!editor && selectedId && <PurchaseOrderDetailPanel identityKey={identityKey} scope={scope}
       orderId={selectedId} canView={canView} canManage={canManage} revision={revision}
       onEdit={canManage ? () => setEditor('edit') : undefined}
       onClose={() => { setSelectedId(null); close() }}/>}
-    {selectedId && error && <p role="alert">{t(error)}</p>}
-    {selectedId && loading && <p aria-live="polite">{t('messages.loading')}</p>}
-    {record && !loading && (canManage || canApprove) &&
+    {!editor && selectedId && error && <p role="alert">{t(error)}</p>}
+    {!editor && selectedId && loading && <p aria-live="polite">{t('messages.loading')}</p>}
+    {!editor && record && !loading && (canManage || canApprove) &&
       <PurchaseOrderLifecyclePanel key={`${record.id}:${record.version}`} scope={scope}
         order={record} canManage={canManage} canApprove={canApprove} onSaved={afterSave}/>}
-    {record && !loading && canManageReceipts &&
+    {!editor && record && !loading && canManageReceipts &&
       ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(record.status) &&
       <button type="button" className={purchasingUiButton} onClick={() => setEditor('receipt')}>
         {t('actions.createReceipt')}

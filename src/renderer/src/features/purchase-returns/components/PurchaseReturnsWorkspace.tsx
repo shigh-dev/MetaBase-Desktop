@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchase-returns\components\PurchaseReturnsWorkspace.tsx
+// src/renderer/src/features/purchase-returns/components/PurchaseReturnsWorkspace.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PurchaseReturnRecord } from '../../../../../shared/contracts/purchase-returns'
@@ -16,6 +16,7 @@ export interface PurchaseReturnsWorkspaceProps {
   readonly canView: boolean
   readonly canManage: boolean
   readonly canApprove: boolean
+  readonly canConfirmLocal?: boolean
   readonly canPost: boolean
   readonly canCheckStock: boolean
   readonly canCheckCredit: boolean
@@ -23,7 +24,7 @@ export interface PurchaseReturnsWorkspaceProps {
 }
 
 export default function PurchaseReturnsWorkspace({ identityKey, scope,
-  canView, canManage, canApprove, canPost, canCheckStock, canCheckCredit,
+  canView, canManage, canApprove, canConfirmLocal = false, canPost, canCheckStock, canCheckCredit,
   canCheckIntegrity }: PurchaseReturnsWorkspaceProps): React.JSX.Element {
   const { t } = useTranslation('purchaseReturns')
   const [selectedReturnId, setSelectedReturnId] = useState<string | null>(null)
@@ -58,7 +59,7 @@ export default function PurchaseReturnsWorkspace({ identityKey, scope,
     {selectedReturnId && editor === null && <PurchaseReturnDetailPanel
       key={`${identityKey}:${selectedReturnId}`} identityKey={identityKey}
       scope={scope} returnId={selectedReturnId} canView={canView}
-      canManage={canManage} canApprove={canApprove} canPost={canPost}
+      canManage={canManage} canApprove={canApprove} canConfirmLocal={canConfirmLocal} canPost={canPost}
       canCheckStock={canCheckStock} canCheckCredit={canCheckCredit}
       canCheckIntegrity={canCheckIntegrity} revision={revision}
       onEdit={() => { if (canManage) setEditor('edit') }}

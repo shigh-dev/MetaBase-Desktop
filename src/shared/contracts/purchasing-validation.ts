@@ -1,4 +1,4 @@
-// Repo: src/shared/contracts/purchasing-validation.ts
+// src/shared/contracts/purchasing-validation.ts
 import {
   convertInventoryQuantityExact,
   hasOnlyInventoryKeys,
@@ -36,11 +36,10 @@ export {
   isInventoryVersion
 }
 
-export const PURCHASE_CURRENCIES = ['AFN', 'USD'] as const
-export type PurchaseCurrency = (typeof PURCHASE_CURRENCIES)[number]
+export type PurchaseCurrency = string
 
 export function isPurchaseCurrency(value: unknown): value is PurchaseCurrency {
-  return typeof value === 'string' && PURCHASE_CURRENCIES.includes(value as PurchaseCurrency)
+  return typeof value === 'string' && /^[A-Z]{3}$/.test(value)
 }
 
 export function isPurchaseBranchScope(value: unknown): value is {
@@ -51,12 +50,10 @@ export function isPurchaseBranchScope(value: unknown): value is {
     isInventoryUuid(value.branchId)
 }
 
-/** All money values in renderer requests must be decimal integer strings, never JS floats. */
 export function isPurchaseNonnegativeInt64(value: unknown): value is string {
   return isInventorySignedInt64(value) && BigInt(value) >= 0n
 }
 
-/** Explicitly reject amounts that need implicit rounding. */
 export function exactPurchaseSubtotalMinor(
   quantityScaled: string,
   quantityScale: number,

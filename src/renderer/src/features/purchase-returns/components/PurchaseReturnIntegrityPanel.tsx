@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchase-returns\components\PurchaseReturnIntegrityPanel.tsx
+// src/renderer/src/features/purchase-returns/components/PurchaseReturnIntegrityPanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PurchaseReturnRecord } from '../../../../../shared/contracts/purchase-returns'
@@ -18,7 +18,9 @@ export interface PurchaseReturnIntegrityPanelProps {
 
 export default function PurchaseReturnIntegrityPanel({ identityKey, scope, record,
   canCheck }: PurchaseReturnIntegrityPanelProps): React.JSX.Element {
-  const { t } = useTranslation('purchaseReturns')
+  const { t,i18n } = useTranslation('purchaseReturns')
+  const lang=(i18n.resolvedLanguage??i18n.language).split('-')[0]
+  const finance=lang==='ps'?{title:'مالي اعتبار',NOT_POSTED:'د ګدام وتل لا نه دي ثبت شوي',PENDING:'مالي اعتبار لا نه دی ثبت شوی',VERIFIED:'مالي اعتبار تایید شو',INVALID:'مالي اعتبار ناسمه دی'}:lang==='en'?{title:'Financial credit',NOT_POSTED:'Stock not posted',PENDING:'Credit pending',VERIFIED:'Credit verified',INVALID:'Credit invalid'}:{title:'اعتبار مالی',NOT_POSTED:'خروج موجودی ثبت نشده',PENDING:'اعتبار در انتظار ثبت',VERIFIED:'اعتبار تأیید شد',INVALID:'اعتبار نامعتبر'}
   const [revision, setRevision] = useState(0)
   const [report, setReport] = useState<PurchaseReturnIntegrityResult | null>(null)
   const [loading, setLoading] = useState(false)
@@ -59,6 +61,7 @@ export default function PurchaseReturnIntegrityPanel({ identityKey, scope, recor
       {report.issues.length > 0 && <ul className="list-disc pl-5">
         {report.issues.map((issue) => <li key={issue}>{t(`issues.${issue}`, { defaultValue: issue })}</li>)}
       </ul>}
+      {report.financialCreditStatus&&<p>{finance.title}: {finance[report.financialCreditStatus]}</p>}
       <p className="text-xs text-content-secondary">{report.checkedAt}</p>
     </div>}
   </section>

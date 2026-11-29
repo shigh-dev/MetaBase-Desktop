@@ -1,4 +1,5 @@
-// src\shared\contracts\goods-receipt-drafts.ts
+// src/shared/contracts/goods-receipt-drafts.ts
+import type { PurchaseCurrency } from './purchasing-validation'
 import { hasOnlyInventoryKeys, isInventoryCode, isInventoryEventKey,
   isInventoryOptional, isInventoryPage, isInventoryPositiveInt64,
   isInventoryRecord, isInventoryUuid } from './purchasing-validation'
@@ -20,7 +21,8 @@ export interface CreateGoodsReceiptDraftRequest {
   readonly branchId: string
   readonly purchaseOrderId: string
   readonly warehouseId: string
-  readonly receiptCode: string
+  readonly receiptCode?: string
+  readonly confirmGoodAndPost?: true
   readonly idempotencyKey: string
   readonly lines: readonly GoodsReceiptDraftLine[]
 }
@@ -46,7 +48,7 @@ export interface GoodsReceiptDraftLineRecord {
   readonly productId: string
   readonly productVariantId: string
   readonly unitId: string
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: PurchaseCurrency
   readonly physicallyReceivedQuantityScaled: string
   readonly physicallyReceivedBaseQuantityScaled: string
   readonly quantityScale: number
@@ -91,15 +93,16 @@ export function isGoodsReceiptDraftLine(value: unknown): value is GoodsReceiptDr
 export function isCreateGoodsReceiptDraftRequest(value: unknown): value is CreateGoodsReceiptDraftRequest {
   if (!isInventoryRecord(value) || !hasOnlyInventoryKeys(value, [
     'legalEntityId', 'branchId', 'purchaseOrderId', 'warehouseId',
-    'receiptCode', 'idempotencyKey', 'lines'
+    'receiptCode', 'confirmGoodAndPost', 'idempotencyKey', 'lines'
   ]) || !isInventoryUuid(value.legalEntityId) || !isInventoryUuid(value.branchId) ||
     !isInventoryUuid(value.purchaseOrderId) || !isInventoryUuid(value.warehouseId) ||
-    !isInventoryCode(value.receiptCode) || !isInventoryEventKey(value.idempotencyKey) ||
+    !isInventoryOptional(value, 'receiptCode', isInventoryCode) ||
+    !isInventoryOptional(value, 'confirmGoodAndPost', v => v === true) || !isInventoryEventKey(value.idempotencyKey) ||
     !Array.isArray(value.lines) || value.lines.length < 1 || value.lines.length > 100 ||
     !value.lines.every(isGoodsReceiptDraftLine)) return false
   const lines: GoodsReceiptDraftLine[] = value.lines
   return new Set(lines.map((line) => line.lineKey)).size === lines.length &&
-    new Set(lines.map((line) => line.purchaseOrderLineId)).size === lines.length
+    new Set(lines.map((line) => line.purchaseOrderLineId.toLowerCase())).size === lines.length
 }
 
 export function isGoodsReceiptDraftIdRequest(value: unknown): value is GoodsReceiptDraftIdRequest {

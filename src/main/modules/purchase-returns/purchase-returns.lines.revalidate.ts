@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.lines.revalidate.ts
+// src/main/modules/purchase-returns/purchase-returns.lines.revalidate.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isPurchaseReturnLineDraft } from '../../../shared/contracts/purchase-returns'
@@ -28,9 +28,9 @@ export async function assertPurchaseReturnLinesMatchOriginalInvoice(
       line.disposition !== 'RETURN_TO_SUPPLIER' || !line.requiresStockMovement ||
       !line.isStockItem || line.lotNumberSnapshot !== null ||
       line.serialNumberSnapshot !== null || line.expiryDateSnapshot !== null ||
-      line.discountMinor !== 0n || line.taxMinor !== 0n ||
-      line.taxableAmountMinor !== line.grossAmountMinor ||
-      line.lineTotalMinor !== line.grossAmountMinor)) throw new RpcFault('CONFLICT')
+      line.discountMinor < 0n || line.discountMinor > line.grossAmountMinor || line.taxMinor < 0n ||
+      line.taxableAmountMinor !== line.grossAmountMinor - line.discountMinor ||
+      line.lineTotalMinor !== line.taxableAmountMinor + line.taxMinor)) throw new RpcFault('CONFLICT')
   const { invoice } = await verifyPurchaseReturnSource(
     tx, actor, document.legalEntityId, document.branchId,
     document.originalPurchaseInvoiceId, sensitiveRead
@@ -67,6 +67,8 @@ export async function assertPurchaseReturnLinesMatchOriginalInvoice(
       line.returnUnitPriceScaled !== item.unitPriceScaled ||
       line.unitPriceScale !== item.unitPriceScale ||
       line.grossAmountMinor !== item.grossAmountMinor ||
+      line.discountMinor !== item.discountMinor || line.taxMinor !== item.taxMinor ||
+      line.lineTotalMinor !== item.lineTotalMinor ||
       line.originalInvoiceCurrencyCode !== item.currencyCode ||
       line.productNameSnapshot !== item.productNameSnapshot ||
       line.productCodeSnapshot !== item.productCodeSnapshot ||

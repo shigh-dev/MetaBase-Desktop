@@ -1,5 +1,5 @@
-// src\main\modules\purchase-returns\purchase-returns.draft.workflow.ts
-import type { Prisma } from '../../../../generated/prisma/client'
+// src/main/modules/purchase-returns/purchase-returns.draft.workflow.ts
+import { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { CreatePurchaseReturnDraftRequest,
   ReplacePurchaseReturnDraftRequest } from '../../../shared/contracts/purchase-returns'
@@ -12,6 +12,23 @@ import { fingerprintPurchaseReturnLines, resolvedReturnLinesDigest,
   appendPurchaseReturnDraftAudit } from './purchase-returns.audit'
 import { purchaseReturnRecord } from './purchase-returns.data'
 
+async function allocateReturnCode(tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
+  input: CreatePurchaseReturnDraftRequest): Promise<string> {
+  const rows = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`
+    SELECT CAST(COALESCE(MAX(CAST(substr(returnCode, 4) AS INTEGER)), 0) AS TEXT) AS maximum
+    FROM PurchaseReturn
+    WHERE tenantId = ${actor.tenantId} AND legalEntityId = ${input.legalEntityId}
+      AND branchId = ${input.branchId} AND returnCode GLOB 'PR-*'
+      AND length(substr(returnCode, 4)) BETWEEN 1 AND 12
+      AND substr(returnCode, 4) NOT GLOB '*[^0-9]*'
+  `)
+  const maximum = rows[0]?.maximum
+  if (typeof maximum !== 'string' || !/^\d{1,12}$/.test(maximum)) throw new RpcFault('CONFLICT')
+  const next = BigInt(maximum) + 1n
+  if (next > 999999999999n) throw new RpcFault('CONFLICT')
+  return `PR-${next.toString().padStart(6, '0')}`
+}
+
 export async function createPurchaseReturnDraft(
   tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
   input: CreatePurchaseReturnDraftRequest, sensitiveRead: boolean
@@ -23,7 +40,7 @@ export async function createPurchaseReturnDraft(
   if (existing) {
     if (existing.legalEntityId !== input.legalEntityId ||
       existing.originalPurchaseInvoiceId !== input.originalPurchaseInvoiceId ||
-      existing.returnCode !== input.returnCode || existing.status !== 'DRAFT' ||
+      existing.createdById !== actor.userId || existing.status !== 'DRAFT' ||
       existing.version !== 1 || existing.reason !== input.reason ||
       existing.description !== (input.description ?? null) ||
       existing.lines.length !== input.lines.length ||
@@ -51,7 +68,7 @@ export async function createPurchaseReturnDraft(
   const created = await tx.purchaseReturn.create({ data: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, supplierPartyId: invoice.supplierPartyId,
-    originalPurchaseInvoiceId: invoice.id, returnCode: input.returnCode,
+    originalPurchaseInvoiceId: invoice.id, returnCode: await allocateReturnCode(tx, actor, input),
     status: 'DRAFT', reason: input.reason,
     description: input.description ?? null,
     supplierNameSnapshot: supplierName,

@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.permission-definitions.ts
+// src/main/modules/purchase-returns/purchase-returns.permission-definitions.ts
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 
 export const PURCHASE_RETURN_PERMISSIONS = {
@@ -6,6 +6,7 @@ export const PURCHASE_RETURN_PERMISSIONS = {
   MANAGE: 'purchase-returns.returns.manage',
   APPROVE: 'purchase-returns.returns.approve',
   POST: 'purchase-returns.returns.post',
+  LOCAL: 'purchase-returns.returns.local',
   INTEGRITY_VIEW: 'purchase-returns.integrity.view'
 } as const
 
@@ -17,6 +18,7 @@ export const PURCHASE_RETURN_PERMISSION_DEFINITIONS = [
   { code: PURCHASE_RETURN_PERMISSIONS.MANAGE, module: 'purchase-returns', resource: 'returns', action: 'manage', riskLevel: 'HIGH', allowedScope: 'BRANCH', canUseOffline: true },
   { code: PURCHASE_RETURN_PERMISSIONS.APPROVE, module: 'purchase-returns', resource: 'returns', action: 'approve', riskLevel: 'CRITICAL', allowedScope: 'BRANCH', canUseOffline: false, requiresOnlineApproval: true },
   { code: PURCHASE_RETURN_PERMISSIONS.POST, module: 'purchase-returns', resource: 'returns', action: 'post', riskLevel: 'CRITICAL', allowedScope: 'BRANCH', canUseOffline: false, requiresOnlineApproval: true },
+  { code: PURCHASE_RETURN_PERMISSIONS.LOCAL, module: 'purchase-returns', resource: 'returns', action: 'local', riskLevel: 'CRITICAL', allowedScope: 'BRANCH', canUseOffline: true },
   { code: PURCHASE_RETURN_PERMISSIONS.INTEGRITY_VIEW, module: 'purchase-returns', resource: 'integrity', action: 'view', riskLevel: 'HIGH', allowedScope: 'BRANCH', canUseOffline: false }
 ] as const
 

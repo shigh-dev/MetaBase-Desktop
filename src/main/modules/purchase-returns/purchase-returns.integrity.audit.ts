@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.integrity.audit.ts
+// src/main/modules/purchase-returns/purchase-returns.integrity.audit.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { PurchaseReturnIntegrityDocument } from './purchase-returns.integrity.source'
 
@@ -18,7 +18,7 @@ export async function inspectPurchaseReturnAuditEvidence(
     actionCode: { in: [
       'PURCHASE_RETURN_CREATE_DRAFT', 'PURCHASE_RETURN_REPLACE_DRAFT',
       'PURCHASE_RETURN_SUBMIT', 'PURCHASE_RETURN_APPLY_APPROVAL',
-      'PURCHASE_RETURN_CANCEL_DRAFT', 'PURCHASE_RETURN_POST_STOCK'
+      'PURCHASE_RETURN_CANCEL_DRAFT', 'PURCHASE_RETURN_POST_STOCK', 'PURCHASE_RETURN_CONFIRM_LOCAL'
     ] }
   }, select: { actionCode: true, resourceVersionAfter: true,
     chainKey: true, chainSequence: true, previousEventHash: true,

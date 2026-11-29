@@ -1,4 +1,5 @@
-// src\main\modules\purchase-returns\purchase-returns.posting.workflow.ts
+// src/main/modules/purchase-returns/purchase-returns.posting.workflow.ts
+import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PostPurchaseReturnRequest, PostPurchaseReturnResult } from
@@ -14,6 +15,76 @@ import { postPurchaseReturnIssueLine } from './purchase-returns.posting.ledger'
 import { appendPurchaseReturnStockAudit } from './purchase-returns.posting.audit'
 
 type ReturnDocument = Prisma.PurchaseReturnGetPayload<{ include: { lines: true } }>
+
+const localPrefix = 'LOCAL_OWNER_RETURN:'
+
+export async function assertLocalReturnOwner(
+  tx: Prisma.TransactionClient, actor: PurchaseReturnActor, document: ReturnDocument
+): Promise<void> {
+  const now = new Date()
+  const [members, role, tenantSettings, branchSettings, approval] = await Promise.all([
+    tx.userMembership.findMany({ where: { tenantId: actor.tenantId,
+      status: { notIn: ['REVOKED', 'LEFT'] } }, take: 2,
+      select: { id: true, userId: true, status: true, archivedAt: true, expiresAt: true } }),
+    tx.role.findFirst({ where: { tenantId: actor.tenantId, ownerKey: actor.tenantId,
+      code: 'OWNER', kind: 'TENANT', status: 'ACTIVE', archivedAt: null,
+      isSystemProtected: true, isAssignable: false }, select: { id: true } }),
+    tx.tenantSettings.findFirst({ where: { tenantId: actor.tenantId },
+      select: { allowOfflineOperation: true } }),
+    tx.branchSettings.findFirst({ where: { tenantId: actor.tenantId,
+      legalEntityId: document.legalEntityId, branchId: document.branchId },
+      select: { allowOfflinePurchases: true } }),
+    tx.approvalRequest.findFirst({ where: { tenantId: actor.tenantId,
+      resourceType: 'PURCHASE_RETURN', resourceId: document.id }, select: { id: true } })
+  ])
+  const member = members[0]
+  if (document.tenantId !== actor.tenantId || members.length !== 1 || !member ||
+    member.id !== actor.membershipId || member.userId !== actor.userId ||
+    member.status !== 'ACTIVE' || member.archivedAt !== null ||
+    (member.expiresAt !== null && member.expiresAt <= now) || !role ||
+    !tenantSettings?.allowOfflineOperation || !branchSettings?.allowOfflinePurchases || approval) {
+    throw new RpcFault('ACCESS_DENIED')
+  }
+  const assignment = await tx.roleAssignment.findFirst({ where: {
+    tenantId: actor.tenantId, membershipId: actor.membershipId, roleId: role.id,
+    scope: 'TENANT', targetKey: `TENANT:${actor.tenantId}`, status: 'ACTIVE', revokedAt: null,
+    validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }]
+  }, select: { id: true } })
+  if (!assignment) throw new RpcFault('ACCESS_DENIED')
+}
+
+export function localReturnApprovalReference(document: ReturnDocument): string {
+  return localPrefix + fingerprintPurchaseReturnApproval(document)
+}
+
+async function verifyLocalReturnApproval(
+  tx: Prisma.TransactionClient, actor: PurchaseReturnActor, document: ReturnDocument
+): Promise<void> {
+  await assertLocalReturnOwner(tx, actor, document)
+  const fingerprint = fingerprintPurchaseReturnApproval(document)
+  const version = document.status === 'POSTED' ? document.version - 1 : document.version
+  if (!document.approvedAt || document.approvedAt > new Date() || !document.submittedAt ||
+    document.submittedAt.getTime() !== document.approvedAt.getTime() ||
+    document.approvedById !== actor.userId || document.requestedById !== actor.userId ||
+    document.approvalReference !== localPrefix + fingerprint || version < 2 ||
+    document.lines.some(line => !line.approvedAt ||
+      line.approvedAt.getTime() !== document.approvedAt!.getTime())) throw new RpcFault('ACCESS_DENIED')
+  const events = await tx.auditEvent.findMany({ where: {
+    tenantId: actor.tenantId, legalEntityId: document.legalEntityId, branchId: document.branchId,
+    resourceLegalEntityId: document.legalEntityId, resourceBranchId: document.branchId,
+    resourceType: 'PURCHASE_RETURN', resourceId: document.id,
+    actionCode: 'PURCHASE_RETURN_CONFIRM_LOCAL', sourceDocumentType: 'PURCHASE_INVOICE',
+    sourceDocumentId: document.originalPurchaseInvoiceId, actorKind: 'USER',
+    actorUserId: actor.userId, actorMembershipId: actor.membershipId,
+    origin: 'DESKTOP', category: 'BUSINESS_OPERATION', outcome: 'SUCCESS',
+    redactionPolicyKey: 'purchase-returns.lifecycle.v1', occurredAt: { gte: document.approvedAt }
+  }, select: { resourceVersionBefore: true, resourceVersionAfter: true, afterStateHash: true }, take: 2 })
+  const hash = createHash('sha256').update(JSON.stringify({ fingerprint, status: 'APPROVED', version }), 'utf8').digest('hex')
+  if (events.length !== 1 || events[0].resourceVersionBefore !== version - 1 ||
+    events[0].resourceVersionAfter !== version || events[0].afterStateHash !== hash) {
+    throw new RpcFault('ACCESS_DENIED')
+  }
+}
 
 async function verifyAppliedApproval(
   tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
@@ -95,7 +166,7 @@ async function verifyAppliedApproval(
 
 export async function postPurchaseReturnStock(
   tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
-  input: PostPurchaseReturnRequest, sensitiveRead: boolean
+  input: PostPurchaseReturnRequest, sensitiveRead: boolean, localOwner = false
 ): Promise<PostPurchaseReturnResult> {
   await verifyPurchaseOrderScope(tx, actor, input.legalEntityId, input.branchId)
   const document = await tx.purchaseReturn.findFirst({ where: {
@@ -108,12 +179,16 @@ export async function postPurchaseReturnStock(
     document.expectedLineCount < 1 || document.expectedLineCount > 100 ||
     document.lines.length !== document.expectedLineCount ||
     !document.approvedAt || !document.approvedById ||
-    !document.requestedById || document.requestedById === actor.userId ||
-    document.approvedById === actor.userId ||
+    !document.requestedById || (!localOwner && (document.requestedById === actor.userId ||
+    document.approvedById === actor.userId)) ||
     document.voidedAt !== null || document.cancelledAt !== null) {
     throw new RpcFault('CONFLICT')
   }
-  await verifyAppliedApproval(tx, actor, document)
+  if (localOwner) await verifyLocalReturnApproval(tx, actor, document)
+  else {
+    if (document.approvalReference?.startsWith(localPrefix)) throw new RpcFault('ACCESS_DENIED')
+    await verifyAppliedApproval(tx, actor, document)
+  }
   const existing = await tx.stockMovement.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
     branchId: document.branchId, sourceType: 'PURCHASE_RETURN',

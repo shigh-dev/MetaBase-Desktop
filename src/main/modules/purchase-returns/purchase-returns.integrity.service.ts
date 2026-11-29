@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.integrity.service.ts
+// src/main/modules/purchase-returns/purchase-returns.integrity.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -14,6 +14,8 @@ import { verifyPurchaseSupplier, verifyPurchaseOrderScope } from
 import { inspectPurchaseReturnSourceEvidence } from './purchase-returns.integrity.source'
 import { inspectPurchaseReturnStockEvidence, isPurchaseReturnDocumentStateValid } from
   './purchase-returns.integrity.stock'
+import { verifyPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
+import { findReturnCreditJournals, verifyReturnCreditSource, verifyReturnCreditJournal } from './purchase-returns.credit.ledger'
 import { inspectPurchaseReturnAuditEvidence } from './purchase-returns.integrity.audit'
 
 async function mayReadSensitiveSupplier(context: RpcContext): Promise<boolean> {
@@ -61,6 +63,15 @@ export const purchaseReturnIntegrityService = {
         if (!audit.auditEvidencePresent) issues.push('AUDIT_EVIDENCE_MISSING')
         if (!audit.auditUnique) issues.push('AUDIT_EVIDENCE_DUPLICATE')
         if (!audit.auditChainLinksConsistent) issues.push('AUDIT_CHAIN_LINK_MISMATCH')
+        let financialCreditStatus: PurchaseReturnIntegrityResult['financialCreditStatus'] = document.status==='POSTED'?'PENDING':'NOT_POSTED'
+        const credits=await findReturnCreditJournals(tx,document)
+        if(credits.length){
+          const invoice=await tx.purchaseInvoice.findFirst({where:{tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,id:document.originalPurchaseInvoiceId},include:{lines:true}})
+          const original=invoice&&await verifyPurchaseInvoiceJournal(tx,actor,invoice)?await tx.journalEntry.findFirst({where:{tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,purchaseInvoiceId:invoice.id},include:{lines:true}}):null
+          const verified=credits.length===1&&!!original&&await verifyReturnCreditSource(tx,document)&&await verifyReturnCreditJournal(tx,document,original,credits[0])
+          financialCreditStatus=verified?'VERIFIED':'INVALID'
+          if(!verified)issues.push('FINANCIAL_CREDIT_INVALID')
+        }
         return { returnId: document.id, version: document.version, status: document.status,
           originalPurchaseInvoiceId: document.originalPurchaseInvoiceId,
           documentStateValid, sourceInvoiceValid: source.sourceInvoiceValid,
@@ -70,7 +81,7 @@ export const purchaseReturnIntegrityService = {
           auditEvidencePresent: audit.auditEvidencePresent,
           auditChainLinksConsistent: audit.auditChainLinksConsistent,
           integrityPassed: issues.length === 0, issues,
-          financialPostingEnabled: false as const, checkedAt: new Date().toISOString() }
+          financialPostingEnabled: false as const, financialCreditStatus, checkedAt: new Date().toISOString() }
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     } catch (error: unknown) {
       if (error instanceof RpcFault) throw error

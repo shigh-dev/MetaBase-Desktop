@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.draft.lines.ts
+// src/main/modules/purchase-returns/purchase-returns.draft.lines.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
 import type { ResolvedPurchaseReturnLine } from './purchase-returns.policies'
@@ -38,8 +38,8 @@ export async function writeDraftPurchaseReturnLines(
       returnUnitPriceScaled: line.unitPriceScaled,
       unitPriceScale: line.unitPriceScale,
       grossAmountMinor: line.grossAmountMinor,
-      discountMinor: 0n, taxableAmountMinor: line.grossAmountMinor,
-      taxMinor: 0n, lineTotalMinor: line.grossAmountMinor,
+      discountMinor: line.discountMinor, taxableAmountMinor: line.grossAmountMinor - line.discountMinor,
+      taxMinor: line.taxMinor, lineTotalMinor: line.lineTotalMinor,
       originalInvoiceCurrencyCode: line.currencyCode,
       createdById: actor.userId, updatedById: actor.userId,
       originDeviceId: actor.deviceId

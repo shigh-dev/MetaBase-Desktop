@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.receipts.eligibility.ts
+// src/main/modules/purchasing/purchasing.receipts.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { convertInventoryQuantityExact } from '../../../shared/contracts/purchasing-validation'
@@ -43,6 +43,17 @@ export async function eligibleReceiptDraftLines(
   if (!order.allowPartialDelivery && request.lines.length !== order.lines.length) {
     throw new RpcFault('INVALID_REQUEST')
   }
+  if (request.confirmGoodAndPost) {
+    const warehouse = await tx.warehouse.findFirst({ where: {
+      tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
+      branchId: request.branchId, id: request.warehouseId,
+      status: 'ACTIVE', archivedAt: null, allowReceiving: true,
+      allowPurchaseReceiving: true, isVirtualWarehouse: false,
+      isQuarantineWarehouse: false, requireLocationTracking: false,
+      requireBinTracking: false
+    }, select: { id: true } })
+    if (!warehouse) throw new RpcFault('INVALID_REQUEST')
+  }
   const registered = new Map(order.lines.map((line) => [line.id, line]))
   const lines: ApprovedReceiptLine[] = []
   for (const input of request.lines) {
@@ -56,6 +67,10 @@ export async function eligibleReceiptDraftLines(
       source.receivedQuantityScaled < 0n || source.receivedBaseQuantityScaled < 0n ||
       source.cancelledQuantityScaled !== 0n || source.productId === '' ||
       source.quantityScale < 0 || source.baseQuantityScale < 0) {
+      throw new RpcFault('INVALID_REQUEST')
+    }
+    if (request.confirmGoodAndPost &&
+      (source.requiresLotTracking || source.requiresSerialTracking || source.requiresExpiryDate)) {
       throw new RpcFault('INVALID_REQUEST')
     }
     const quantityScaled = BigInt(input.physicallyReceivedQuantityScaled)

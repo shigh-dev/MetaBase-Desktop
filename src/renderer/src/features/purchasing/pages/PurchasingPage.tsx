@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchasing\pages\PurchasingPage.tsx
+// src/renderer/src/features/purchasing/pages/PurchasingPage.tsx
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -8,6 +8,7 @@ import { purchasingUiButton } from '../hooks/usePurchasingResources'
 import PurchasingOrdersWorkspace from '../components/PurchasingOrdersWorkspace'
 import PurchasingReceiptsWorkspace from '../components/PurchasingReceiptsWorkspace'
 import PurchasingInvoicesWorkspace from '../components/PurchasingInvoicesWorkspace'
+import DirectPurchaseForm from '../components/DirectPurchaseForm'
 import { ensurePurchasingTranslations } from '../routes'
 import { PURCHASING_UI_PERMISSIONS as P } from '../navigation'
 
@@ -34,6 +35,7 @@ function PurchasingWorkspace({ context, identityKey, requestedTab }: PurchasingW
     hasPermission(context, P.RECEIPTS_VIEW, branch) ||
     hasPermission(context, P.INVOICES_VIEW, branch)), [context])
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(context.activeBranchId)
+  const [directOpen, setDirectOpen] = useState(false)
   const activeBranch = branches.find((branch) => branch.id === selectedBranchId) ??
     branches.find((branch) => branch.id === context.activeBranchId) ?? branches[0] ?? null
   const branchKey = activeBranch ? `${activeBranch.legalEntityId}:${activeBranch.id}` : 'no-access'
@@ -43,13 +45,13 @@ function PurchasingWorkspace({ context, identityKey, requestedTab }: PurchasingW
         <p className="text-sm text-content-secondary">{t('subtitle')}</p></div>
       {activeBranch && <label className="block min-w-[220px] text-sm">{t('selectBranch')}
         <select className="mt-1 min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-content"
-          value={activeBranch.id} onChange={(event) => setSelectedBranchId(event.target.value)}>
+          value={activeBranch.id} disabled={directOpen} onChange={(event) => setSelectedBranchId(event.target.value)}>
           {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
         </select></label>}
     </header>
     {!activeBranch ? <p role="alert">{t('errors.ACCESS_DENIED')}</p> :
       <PurchasingBranchWorkspace key={`${identityKey}:${branchKey}`} context={context}
-        identityKey={`${identityKey}:${branchKey}`} branch={activeBranch} requestedTab={requestedTab}/>}
+        identityKey={`${identityKey}:${branchKey}`} branch={activeBranch} requestedTab={requestedTab} onDirectOpenChange={setDirectOpen}/>}
   </main>
 }
 
@@ -58,9 +60,10 @@ interface PurchasingBranchWorkspaceProps {
   readonly context: WorkspaceContextResult
   readonly branch: WorkspaceBranch
   readonly requestedTab: Tab
+  readonly onDirectOpenChange: (open: boolean) => void
 }
 
-function PurchasingBranchWorkspace({ identityKey, context, branch, requestedTab }: PurchasingBranchWorkspaceProps): React.JSX.Element {
+function PurchasingBranchWorkspace({ identityKey, context, branch, requestedTab, onDirectOpenChange }: PurchasingBranchWorkspaceProps): React.JSX.Element {
   const { t } = useTranslation('purchasing')
   const can = (code: string): boolean => hasPermission(context, code, branch)
   const tabs: readonly Tab[] = [
@@ -69,11 +72,31 @@ function PurchasingBranchWorkspace({ identityKey, context, branch, requestedTab 
     ...(can(P.INVOICES_VIEW) ? ['invoices' as const] : [])
   ]
   const [currentTab, setCurrentTab] = useState<Tab>(requestedTab)
+  const [direct, setDirect] = useState(false)
+  const [directNotice, setDirectNotice] = useState<string | null>(null)
+  const { i18n } = useTranslation('purchasing')
+  const directLabel = i18n.language.startsWith('ps') ? 'مستقیم پېرود' : i18n.language.startsWith('en') ? 'Direct purchase' : 'خرید مستقیم'
+  const directAllowed = [P.ORDERS_MANAGE, P.RECEIPTS_MANAGE, P.INVOICES_MANAGE, P.INVOICES_VIEW,
+    'purchasing.receipts.local', 'purchasing.invoices.local', 'purchasing.invoices.post',
+    'inventory.balances.view', 'accounting.posting.manage'].every(can) &&
+    context.permissions.some(p => p.code === 'settings.manage' && p.scope === 'TENANT') &&
+    context.roles.some(role => role.code === 'OWNER' && role.scope === 'TENANT')
+  useEffect(() => {
+    onDirectOpenChange(direct && directAllowed)
+    return () => onDirectOpenChange(false)
+  }, [direct, directAllowed, onDirectOpenChange])
   const activeTab = tabs.includes(currentTab) ? currentTab : tabs[0] ?? null
   const [initialReceiptId, setInitialReceiptId] = useState<string | null>(null)
   const [initialInvoiceId, setInitialInvoiceId] = useState<string | null>(null)
   const scope = { legalEntityId: branch.legalEntityId, branchId: branch.id }
   return <div className="space-y-4">
+    {direct && directAllowed ? <DirectPurchaseForm identityKey={identityKey} scope={scope}
+      onCancel={() => { setDirect(false); setCurrentTab('orders') }}
+      onSaved={result => { setDirect(false); setDirectNotice(result.invoiceCode); setInitialInvoiceId(result.invoiceId); setCurrentTab('invoices') }}/>
+      : <>
+    {directAllowed && <button type="button" className={`${purchasingUiButton} bg-brand text-white`}
+      onClick={() => { setDirectNotice(null); setDirect(true) }}>{directLabel}</button>}
+    {directNotice && <p role="status" className="text-sm">{directLabel} · <bdi>{directNotice}</bdi> · ✓</p>}
     <div role="tablist" aria-label={t('navigation')} className="flex flex-wrap gap-2">
       {tabs.map((tab) => <button type="button" role="tab" aria-selected={activeTab === tab}
         className={`${purchasingUiButton} ${activeTab === tab ? 'bg-brand-soft text-brand' : ''}`}
@@ -94,6 +117,7 @@ function PurchasingBranchWorkspace({ identityKey, context, branch, requestedTab 
       identityKey={identityKey} scope={scope} canView={can(P.INVOICES_VIEW)}
       canInspectIntegrity={can(P.INTEGRITY_VIEW)} initialInvoiceId={initialInvoiceId}/>}
     {!activeTab && <p role="alert">{t('errors.ACCESS_DENIED')}</p>}
+    </>}
   </div>
 }
 

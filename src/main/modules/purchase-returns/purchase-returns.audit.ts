@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.audit.ts
+// src/main/modules/purchase-returns/purchase-returns.audit.ts
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
@@ -43,6 +43,9 @@ export function fingerprintPurchaseReturnLines(lines: readonly {
   readonly returnedQuantityScaled: bigint
   readonly returnedBaseQuantityScaled: bigint
   readonly grossAmountMinor: bigint
+  readonly discountMinor: bigint
+  readonly taxMinor: bigint
+  readonly lineTotalMinor: bigint
   readonly currencyCode: string
   readonly reason: string
   readonly disposition: string
@@ -53,6 +56,10 @@ export function fingerprintPurchaseReturnLines(lines: readonly {
     returnedQuantityScaled: line.returnedQuantityScaled.toString(),
     returnedBaseQuantityScaled: line.returnedBaseQuantityScaled.toString(),
     grossAmountMinor: line.grossAmountMinor.toString(),
+    ...(line.discountMinor !== 0n || line.taxMinor !== 0n ? {
+      discountMinor: line.discountMinor.toString(), taxMinor: line.taxMinor.toString(),
+      lineTotalMinor: line.lineTotalMinor.toString()
+    } : {}),
     currencyCode: line.currencyCode, reason: line.reason,
     disposition: line.disposition
   })))

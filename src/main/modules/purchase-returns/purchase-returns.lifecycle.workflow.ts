@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.lifecycle.workflow.ts
+// src/main/modules/purchase-returns/purchase-returns.lifecycle.workflow.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PurchaseReturnLifecycleRequest } from
@@ -15,6 +15,8 @@ import { fingerprintPurchaseReturnApproval,
   applyVerifiedPurchaseReturnApproval } from './purchase-returns.lifecycle.approval'
 import { appendPurchaseReturnLifecycleAudit } from './purchase-returns.lifecycle.audit'
 import { purchaseReturnRecord } from './purchase-returns.data'
+import { assertLocalReturnOwner, localReturnApprovalReference, postPurchaseReturnStock } from
+  './purchase-returns.posting.workflow'
 
 export async function transitionPurchaseReturn(
   tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
@@ -26,8 +28,15 @@ export async function transitionPurchaseReturn(
     branchId: input.branchId, id: input.returnId
   }, include: { lines: true } })
   if (!document) throw new RpcFault('INVALID_REQUEST')
-  if (document.version !== input.version) throw new RpcFault('CONFLICT')
   await verifyPurchaseSupplier(tx, actor, document.supplierPartyId, sensitiveRead)
+  const local = input.action === 'CONFIRM_LOCAL'
+  if (local && input.confirmed !== true) throw new RpcFault('INVALID_PAYLOAD')
+  if (local && document.status === 'POSTED' && document.version === input.version + 2) {
+    await postPurchaseReturnStock(tx, actor, { legalEntityId: input.legalEntityId,
+      branchId: input.branchId, returnId: document.id, version: input.version + 1 }, sensitiveRead, true)
+    return purchaseReturnRecord(document)
+  }
+  if (document.version !== input.version) throw new RpcFault('CONFLICT')
   if (document.expectedLineCount < 1 || document.expectedLineCount > 100 ||
     document.lines.length !== document.expectedLineCount ||
     document.postedLineCount !== 0 || !document.requiresApproval ||
@@ -38,8 +47,8 @@ export async function transitionPurchaseReturn(
     throw new RpcFault('CONFLICT')
   }
   const nextStatus = input.action === 'SUBMIT' ? 'PENDING_APPROVAL' :
-    input.action === 'APPLY_APPROVAL' ? 'APPROVED' : 'CANCELLED'
-  if (!isPurchaseReturnStatusTransitionAllowed(document.status, nextStatus)) {
+    input.action === 'APPLY_APPROVAL' || local ? 'APPROVED' : 'CANCELLED'
+  if (local ? document.status !== 'DRAFT' : !isPurchaseReturnStatusTransitionAllowed(document.status, nextStatus)) {
     throw new RpcFault('CONFLICT')
   }
   const now = new Date()
@@ -58,7 +67,13 @@ export async function transitionPurchaseReturn(
   } else {
     await assertPurchaseReturnLinesMatchOriginalInvoice(tx, actor, document, sensitiveRead)
     const fingerprint = fingerprintPurchaseReturnApproval(document)
-    if (input.action === 'SUBMIT') {
+    if (local) {
+      if (document.submittedAt !== null || document.approvedAt !== null ||
+        document.approvedById !== null || document.approvalReference !== null ||
+        document.lines.some(line => line.approvedAt !== null)) throw new RpcFault('CONFLICT')
+      await assertLocalReturnOwner(tx, actor, document)
+      approvalReference = localReturnApprovalReference(document)
+    } else if (input.action === 'SUBMIT') {
       if (document.status !== 'DRAFT' || document.submittedAt !== null ||
         document.lines.some((line) => line.approvedAt !== null)) throw new RpcFault('CONFLICT')
       await verifySubmittedPurchaseReturnApproval(tx, actor, document, fingerprint)
@@ -77,7 +92,7 @@ export async function transitionPurchaseReturn(
     status: document.status, postedLineCount: 0
   }, data: {
     status: nextStatus, version: { increment: 1 }, updatedById: actor.userId,
-    ...(nextStatus === 'PENDING_APPROVAL' ? {
+    ...(nextStatus === 'PENDING_APPROVAL' || local ? {
       requestedById: actor.userId, submittedAt: now
     } : {}),
     ...(nextStatus === 'APPROVED' ? {
@@ -116,5 +131,14 @@ export async function transitionPurchaseReturn(
     beforeVersion: document.version, afterVersion: after.version,
     sourceInvoiceId: document.originalPurchaseInvoiceId, fingerprint
   })
+  if (local) {
+    const result = await postPurchaseReturnStock(tx, actor, { legalEntityId: input.legalEntityId,
+      branchId: input.branchId, returnId: document.id, version: after.version }, sensitiveRead, true)
+    const posted = await tx.purchaseReturn.findFirst({ where: { tenantId: actor.tenantId,
+      legalEntityId: input.legalEntityId, branchId: input.branchId, id: document.id }, include: { lines: true } })
+    if (!posted || posted.status !== 'POSTED' || posted.version !== result.version ||
+      posted.postedLineCount !== document.lines.length) throw new RpcFault('CONFLICT')
+    return purchaseReturnRecord(posted)
+  }
   return purchaseReturnRecord(after)
 }

@@ -1,4 +1,4 @@
-// src\shared\contracts\purchase-return-integrity.ts
+// src/shared/contracts/purchase-return-integrity.ts
 import { hasOnlyInventoryKeys, isInventoryRecord, isInventoryUuid } from './purchasing-validation'
 
 export const PURCHASE_RETURN_INTEGRITY_METHODS = {
@@ -15,7 +15,7 @@ export const PURCHASE_RETURN_INTEGRITY_ISSUES = [
   'DOCUMENT_STATE_INVALID', 'SOURCE_INVOICE_INVALID', 'SOURCE_LINES_MISMATCH',
   'RETURN_QUANTITY_EXCEEDED', 'RETURN_TOTALS_MISMATCH',
   'STOCK_EVIDENCE_MISMATCH', 'AUDIT_EVIDENCE_MISSING',
-  'AUDIT_EVIDENCE_DUPLICATE', 'AUDIT_CHAIN_LINK_MISMATCH'
+  'AUDIT_EVIDENCE_DUPLICATE', 'AUDIT_CHAIN_LINK_MISMATCH', 'FINANCIAL_CREDIT_INVALID'
 ] as const
 
 export type PurchaseReturnIntegrityIssue =
@@ -37,6 +37,7 @@ export interface PurchaseReturnIntegrityResult {
   readonly integrityPassed: boolean
   readonly issues: readonly PurchaseReturnIntegrityIssue[]
   readonly financialPostingEnabled: false
+  readonly financialCreditStatus?: 'NOT_POSTED' | 'PENDING' | 'VERIFIED' | 'INVALID'
   readonly checkedAt: string
 }
 

@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.data.ts
+// src/main/modules/purchase-returns/purchase-returns.data.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isPurchaseCurrency, isPurchaseNonnegativeInt64, isInventoryRecord } from
@@ -8,11 +8,15 @@ import { isPurchaseReturnReason, isPurchaseReturnStatus, PURCHASE_RETURN_DISPOSI
 import type { PurchaseReturnRecord, PurchaseReturnSummary, PurchaseReturnLineRecord,
   PurchaseReturnCurrencyTotal } from '../../../shared/contracts/purchase-returns'
 
+import { isValidReturnMoney } from '../../../shared/contracts/purchase-return-calculations'
+import type { PurchaseReturnMoney } from '../../../shared/contracts/purchase-return-calculations'
+
 export const purchaseReturnSummarySelect = {
   id: true, returnCode: true, legalEntityId: true, branchId: true,
   originalPurchaseInvoiceId: true, supplierPartyId: true,
   status: true, reason: true, returnDate: true,
   expectedLineCount: true, postedLineCount: true, version: true,
+  supplierNameSnapshot: true, currencyTotalsSnapshot: true,
   createdAt: true, updatedAt: true
 } as const satisfies Prisma.PurchaseReturnSelect
 
@@ -25,6 +29,7 @@ type ReturnLine = ReturnWithLines['lines'][number]
 export function purchaseReturnSummary(row: SummaryRow): PurchaseReturnSummary {
   return {
     id: row.id, returnCode: row.returnCode,
+    supplierNameSnapshot: row.supplierNameSnapshot, currencyTotals: purchaseReturnCurrencyTotals(row.currencyTotalsSnapshot),
     legalEntityId: row.legalEntityId, branchId: row.branchId,
     supplierPartyId: row.supplierPartyId,
     originalPurchaseInvoiceId: row.originalPurchaseInvoiceId,
@@ -48,8 +53,8 @@ export function purchaseReturnCurrencyTotals(
       !isPurchaseNonnegativeInt64(row.taxMinor) ||
       !isPurchaseNonnegativeInt64(row.discountMinor) ||
       !isPurchaseNonnegativeInt64(row.totalMinor) ||
-      row.grossMinor !== row.totalMinor || row.taxMinor !== '0' ||
-      row.discountMinor !== '0') throw new RpcFault('CONFLICT')
+      !isValidReturnMoney({ grossAmountMinor: BigInt(row.grossMinor), discountMinor: BigInt(row.discountMinor),
+        taxMinor: BigInt(row.taxMinor), lineTotalMinor: BigInt(row.totalMinor) })) throw new RpcFault('CONFLICT')
     totals.push({ currencyCode: row.currencyCode, grossMinor: row.grossMinor,
       discountMinor: row.discountMinor, taxMinor: row.taxMinor,
       totalMinor: row.totalMinor })
@@ -64,8 +69,7 @@ function purchaseReturnLineRecord(line: ReturnLine): PurchaseReturnLineRecord {
   if (!isPurchaseReturnReason(line.reason) || !isPurchaseCurrency(line.currencyCode) ||
     !PURCHASE_RETURN_DISPOSITIONS.some((value) => value === line.disposition) ||
     line.returnedQuantityScaled <= 0n || line.returnedBaseQuantityScaled <= 0n ||
-    line.lineTotalMinor < 0n || line.lineTotalMinor !== line.grossAmountMinor -
-      line.discountMinor + line.taxMinor ||
+    !isValidReturnMoney(line) || line.taxableAmountMinor !== line.grossAmountMinor - line.discountMinor ||
     line.originalInvoiceCurrencyCode !== line.currencyCode) {
     throw new RpcFault('CONFLICT')
   }
@@ -103,16 +107,24 @@ export function purchaseReturnRecord(row: ReturnWithLines): PurchaseReturnRecord
   const lines = [...row.lines].sort((a, b) => a.lineNumber - b.lineNumber)
     .map(purchaseReturnLineRecord)
   const totals = purchaseReturnCurrencyTotals(row.currencyTotalsSnapshot)
-  const sums = new Map<string, bigint>()
+  const sums = new Map<string, PurchaseReturnMoney>()
   for (const item of lines) {
-    const next = (sums.get(item.currencyCode) ?? 0n) + BigInt(item.lineTotalMinor)
-    if (next > 9_223_372_036_854_775_807n) throw new RpcFault('CONFLICT')
+    const prior = sums.get(item.currencyCode)
+    const next: PurchaseReturnMoney = {
+      grossAmountMinor: (prior?.grossAmountMinor ?? 0n) + BigInt(item.grossAmountMinor),
+      discountMinor: (prior?.discountMinor ?? 0n) + BigInt(item.discountMinor),
+      taxMinor: (prior?.taxMinor ?? 0n) + BigInt(item.taxMinor),
+      lineTotalMinor: (prior?.lineTotalMinor ?? 0n) + BigInt(item.lineTotalMinor)
+    }
+    if (!isValidReturnMoney(next)) throw new RpcFault('CONFLICT')
     sums.set(item.currencyCode, next)
   }
-  if (sums.size !== totals.length || totals.some((item) =>
-    sums.get(item.currencyCode)?.toString() !== item.totalMinor)) {
-    throw new RpcFault('CONFLICT')
-  }
+  if (sums.size !== totals.length || totals.some(item => {
+    const sum = sums.get(item.currencyCode)
+    return !sum || sum.grossAmountMinor.toString() !== item.grossMinor ||
+      sum.discountMinor.toString() !== item.discountMinor || sum.taxMinor.toString() !== item.taxMinor ||
+      sum.lineTotalMinor.toString() !== item.totalMinor
+  })) throw new RpcFault('CONFLICT')
   return {
     ...purchaseReturnSummary(row), description: row.description,
     supplierNameSnapshot: row.supplierNameSnapshot,

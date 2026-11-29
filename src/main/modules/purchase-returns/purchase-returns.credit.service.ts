@@ -1,113 +1,144 @@
-// src\main\modules\purchase-returns\purchase-returns.credit.service.ts
+// src/main/modules/purchase-returns/purchase-returns.credit.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
-import { isPurchaseReturnCreditReadinessRequest } from
-  '../../../shared/contracts/purchase-return-credit-readiness'
-import type { PurchaseReturnCreditReadinessRequest,
-  PurchaseReturnCreditReadinessResult, PurchaseReturnCreditBlocker } from
-  '../../../shared/contracts/purchase-return-credit-readiness'
-import { authorizePurchaseReturnOperation, PURCHASE_RETURN_PERMISSIONS } from
-  './purchase-returns.permission-definitions'
-import { authorizePartiesOperation, PARTIES_PERMISSIONS } from
-  '../parties/parties.permissions'
-import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from
-  '../purchasing/purchasing.orders.eligibility'
-import { invoiceCurrencyTotals } from '../purchasing/purchasing.invoices.data'
+import { isPurchaseReturnCreditReadinessRequest, isPostPurchaseReturnCreditRequest } from '../../../shared/contracts/purchase-return-credit-readiness'
+import type { PurchaseReturnCreditReadinessRequest, PurchaseReturnCreditReadinessResult, PostPurchaseReturnCreditRequest, PurchaseReturnCreditBlocker } from '../../../shared/contracts/purchase-return-credit-readiness'
+import { authorizePurchaseReturnOperation, PURCHASE_RETURN_PERMISSIONS } from './purchase-returns.permission-definitions'
+import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
+import { authorizePartiesOperation, PARTIES_PERMISSIONS } from '../parties/parties.permissions'
+import { authorizeAccounting, ACCOUNTING_PERMISSIONS, requireAccountingDevice, accountingFailure } from '../accounting/accounting.access'
+import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from '../purchasing/purchasing.orders.eligibility'
+import { canConfirmLocalInvoice } from '../purchasing/purchasing.invoices.workflow'
+import { verifyPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
+import { appendPurchasingDocumentAudit } from '../purchasing/purchasing.documents.audit'
 import { purchaseReturnCurrencyTotals } from './purchase-returns.data'
-import { inspectSupplierPayableAccount } from './purchase-returns.credit.accounts'
-import { verifyOriginalInvoicePayableJournal } from './purchase-returns.credit.ledger'
 import { verifyPostedPurchaseReturnStockEvidence } from './purchase-returns.credit.integrity'
+import { creditHash, returnCreditEntries, returnCreditJournalHash, verifyReturnCreditSource, verifyReturnCreditJournal, findReturnCreditJournals } from './purchase-returns.credit.ledger'
+import type { ReturnDocument, CreditJournal } from './purchase-returns.credit.ledger'
+import { MAX_ACCOUNTING_MINOR } from '../../../shared/contracts/accounting/accounting-common'
 
-async function mayReadSensitiveSuppliers(context: RpcContext): Promise<boolean> {
-  try {
-    await authorizePartiesOperation(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
-    return true
-  } catch (error: unknown) {
-    if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return false
-    throw error
-  }
+type Tx=Prisma.TransactionClient
+const fail=():never=>{throw new RpcFault('CONFLICT')}
+async function authorize(context:RpcContext,q:PurchaseReturnCreditReadinessRequest,post:boolean):Promise<PurchaseReturnActor> {
+  const actor=await authorizePurchaseReturnOperation(context,PURCHASE_RETURN_PERMISSIONS.VIEW,q.legalEntityId,q.branchId)
+  const others=await Promise.all([authorizePurchaseReturnOperation(context,PURCHASE_RETURN_PERMISSIONS.INTEGRITY_VIEW,q.legalEntityId,q.branchId),
+    ...(post?[authorizePurchaseReturnOperation(context,PURCHASE_RETURN_PERMISSIONS.LOCAL,q.legalEntityId,q.branchId),authorizeAccounting(context,ACCOUNTING_PERMISSIONS.POSTING_MANAGE,q.legalEntityId)]:[])])
+  if(others.some(a=>a.tenantId!==actor.tenantId||a.membershipId!==actor.membershipId||a.userId!==actor.userId||a.sessionId!==actor.sessionId||a.deviceId!==actor.deviceId))throw new RpcFault('ACCESS_DENIED')
+  return actor
 }
-
-export const purchaseReturnCreditService = {
-  async checkReadiness(context: RpcContext, request: PurchaseReturnCreditReadinessRequest):
-    Promise<PurchaseReturnCreditReadinessResult> {
-    if (!isPurchaseReturnCreditReadinessRequest(request)) {
-      throw new RpcFault('INVALID_PAYLOAD')
-    }
-    const actor = await authorizePurchaseReturnOperation(context,
-      PURCHASE_RETURN_PERMISSIONS.INTEGRITY_VIEW,
-      request.legalEntityId, request.branchId)
-    const sensitiveRead = await mayReadSensitiveSuppliers(context)
-    const db = await connectDatabase()
-    try {
-      return await db.$transaction(async (tx) => {
-        await verifyPurchaseOrderScope(tx, actor, request.legalEntityId, request.branchId)
-        const document = await tx.purchaseReturn.findFirst({ where: {
-          tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
-          branchId: request.branchId, id: request.returnId
-        }, include: { lines: true } })
-        if (!document) throw new RpcFault('INVALID_REQUEST')
-        await verifyPurchaseSupplier(tx, actor, document.supplierPartyId, sensitiveRead)
-        const invoice = await tx.purchaseInvoice.findFirst({ where: {
-          tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
-          branchId: document.branchId, id: document.originalPurchaseInvoiceId,
-          supplierPartyId: document.supplierPartyId
-        }, select: { id: true, status: true, postedAt: true,
-          postedLineCount: true, expectedLineCount: true,
-          currencyTotalsSnapshot: true } })
-        if (!invoice) throw new RpcFault('CONFLICT')
-        const sourceInvoicePosted = invoice.status === 'POSTED' &&
-          invoice.postedAt !== null && invoice.expectedLineCount > 0 &&
-          invoice.expectedLineCount === invoice.postedLineCount
-        const invoiceTotals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)
-        const returnTotals = purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot)
-        const stockPostingVerified = await verifyPostedPurchaseReturnStockEvidence(tx, document)
-        const currencyRows: Array<PurchaseReturnCreditReadinessResult['currencies'][number]> = []
-        for (const total of returnTotals) {
-          const payable = await inspectSupplierPayableAccount(tx, {
-            tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
-            supplierPartyId: document.supplierPartyId
-          }, total.currencyCode)
-          const invoiceTotal = invoiceTotals.find((row) => row.currencyCode === total.currencyCode)
-          const journalVerified = sourceInvoicePosted && invoiceTotal !== undefined &&
-            BigInt(total.totalMinor) <= BigInt(invoiceTotal.totalMinor) &&
-            await verifyOriginalInvoicePayableJournal(tx, {
-              tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
-              branchId: document.branchId,
-              originalPurchaseInvoiceId: document.originalPurchaseInvoiceId
-            }, total.currencyCode, payable.partyAccountId,
-            BigInt(invoiceTotal.totalMinor))
-          currencyRows.push({ currencyCode: total.currencyCode,
-            returnTotalMinor: total.totalMinor,
-            supplierPayableAccountReady: payable.ready,
-            sourceInvoiceJournalVerified: journalVerified })
+async function sensitive(context:RpcContext):Promise<boolean>{try{await authorizePartiesOperation(context,PARTIES_PERMISSIONS.SENSITIVE_VIEW);return true}catch(e:unknown){if(e instanceof RpcFault&&e.code==='ACCESS_DENIED')return false;throw e}}
+async function plan(tx:Tx,actor:PurchaseReturnActor,document:ReturnDocument,original:CreditJournal,now:Date){
+  const scope={tenantId:actor.tenantId,legalEntityId:document.legalEntityId}
+  const entries=returnCreditEntries(document,original)
+  if(!entries||document.returnDate>now)return null
+  const [settings,currency,periods,accounts,payable]=await Promise.all([
+    tx.legalEntitySettings.findFirst({where:scope,select:{functionalCurrencyCode:true}}),
+    tx.currency.findFirst({where:{code:original.baseCurrencyCode,status:'ACTIVE'},select:{minorUnits:true}}),
+    tx.accountingPeriod.findMany({where:{...scope,status:'OPEN',startsAt:{lte:now},endsAt:{gt:now}},take:2}),
+    tx.ledgerAccount.findMany({where:{...scope,id:{in:entries.map(e=>e.ledgerAccountId)}},take:4}),
+    tx.partyAccount.findFirst({where:{...scope,id:entries[0].partyAccountId??'',partyId:document.supplierPartyId,ledgerAccountId:entries[0].ledgerAccountId,currencyCode:original.baseCurrencyCode,accountType:'PAYABLE',status:'ACTIVE',archivedAt:null,suspendedAt:null,closedAt:null,requireCreditApproval:false}})
+  ])
+  const period=periods[0]
+  if(settings?.functionalCurrencyCode!==original.baseCurrencyCode||!currency||currency.minorUnits<0||currency.minorUnits>6||!payable||periods.length!==1||!period||period.type!=='REGULAR'||!period.allowAutomaticPosting||period.baseCurrencyCode!==original.baseCurrencyCode||!period.openedAt||!period.openedById||period.openedAt>now||period.postedEntryCount<0n||period.expectedEntryCount<period.postedEntryCount||period.expectedEntryCount>=MAX_ACCOUNTING_MINOR||
+    !await tx.fiscalYear.findFirst({where:{...scope,id:period.fiscalYearId,status:'OPEN',startsAt:{lte:period.startsAt},endsAt:{gte:period.endsAt}},select:{id:true}}))return null
+  if(accounts.length!==entries.length||entries.some(e=>{const a=accounts.find(x=>x.id===e.ledgerAccountId);return !a||a.status!=='ACTIVE'||!!a.archivedAt||!a.isPostable||!a.allowAutomaticPosting||a.isCashAccount||a.isBankAccount||a.requiresBankReconciliation||a.currencyPolicy==='MULTI_CURRENCY'||(a.currencyPolicy==='SPECIFIC_CURRENCY'&&a.currencyCode!==original.baseCurrencyCode)||
+    (e.key==='PAYABLE'?(a.type!=='LIABILITY'||a.normalBalance!=='CREDIT'||a.isTaxAccount):(a.type!=='ASSET'||a.normalBalance!=='DEBIT'||a.requiresPartyAccount||a.isTaxAccount!==(e.key==='RECOVERABLE_TAX')))}))return null
+  const fingerprint=creditHash(['return-credit-v1',actor.tenantId,actor.userId,actor.membershipId,actor.deviceId,document.id,document.version,document.approvalReference,original.id,original.postingHash,period.id,period.version,payable.id,payable.version,
+    entries.map(e=>[e.key,e.ledgerAccountId,accounts.find(a=>a.id===e.ledgerAccountId)?.version,e.partyAccountId,e.debit.toString(),e.credit.toString()])])
+  return {scope,period,accounts,payable,entries,fingerprint,minorUnits:currency.minorUnits}
+}
+async function inspect(tx:Tx,actor:PurchaseReturnActor,q:PurchaseReturnCreditReadinessRequest,mayPost:boolean,readSensitive:boolean){
+  await verifyPurchaseOrderScope(tx,actor,q.legalEntityId,q.branchId)
+  const scope={tenantId:actor.tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId}
+  const document=await tx.purchaseReturn.findFirst({where:{...scope,id:q.returnId},include:{lines:true}})
+  if(!document)throw new RpcFault('INVALID_REQUEST')
+  await verifyPurchaseSupplier(tx,actor,document.supplierPartyId,readSensitive)
+  const invoice=await tx.purchaseInvoice.findFirst({where:{...scope,id:document.originalPurchaseInvoiceId,supplierPartyId:document.supplierPartyId},include:{lines:true}})
+  const sourceInvoicePosted=!!invoice&&invoice.status==='POSTED'&&!!invoice.postedAt
+  const journalVerified=!!invoice&&await verifyPurchaseInvoiceJournal(tx,actor,invoice)
+  const original=journalVerified?await tx.journalEntry.findFirst({where:{...scope,purchaseInvoiceId:document.originalPurchaseInvoiceId,status:'POSTED'},include:{lines:true}}):null
+  const stockPostingVerified=await verifyPostedPurchaseReturnStockEvidence(tx,document)
+  const blockers:PurchaseReturnCreditBlocker[]=[]
+  if(document.status!=='POSTED')blockers.push('RETURN_NOT_POSTED')
+  if(!sourceInvoicePosted)blockers.push('SOURCE_INVOICE_NOT_POSTED')
+  if(!original)blockers.push('SOURCE_INVOICE_JOURNAL_UNVERIFIED')
+  if(!stockPostingVerified)blockers.push('RETURN_STOCK_LEDGER_MISMATCH')
+  const sourceValid=!!original&&stockPostingVerified&&await verifyReturnCreditSource(tx,document)
+  if(!sourceValid&&document.status==='POSTED')blockers.push('RETURN_EVIDENCE_INVALID')
+  const totals=purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot)
+  const currency=totals.length===1?await tx.currency.findFirst({where:{code:totals[0].currencyCode},select:{minorUnits:true}}):null
+  const existing=await findReturnCreditJournals(tx,document)
+  const applied=sourceValid&&!!original&&existing.length===1&&await verifyReturnCreditJournal(tx,document,original,existing[0])
+  if(existing.length&&!applied)blockers.push('EXISTING_CREDIT_INVALID')
+  let prepared:Awaited<ReturnType<typeof plan>>=null
+  if(!existing.length&&sourceValid&&original&&blockers.length===0){
+    if(!mayPost||document.approvedById!==actor.userId||!await canConfirmLocalInvoice(tx,actor,{id:document.originalPurchaseInvoiceId,legalEntityId:q.legalEntityId,branchId:q.branchId}))blockers.push('ACCESS_DENIED')
+    else{
+      await requireAccountingDevice(tx,actor,q.legalEntityId,q.branchId)
+      const movementIds=await tx.stockMovement.findMany({where:{...scope,purchaseReturnId:document.id},select:{id:true},take:101})
+      if(movementIds.length!==document.lines.length||await tx.journalEntry.count({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,OR:[{stockMovementId:{in:movementIds.map(m=>m.id)}},{sourceType:'STOCK_MOVEMENT',sourceDocumentId:{in:movementIds.map(m=>m.id)}}]}}))blockers.push('EXISTING_CREDIT_INVALID')
+      else {
+        const previous=await tx.purchaseReturn.findMany({where:{...scope,originalPurchaseInvoiceId:document.originalPurchaseInvoiceId,id:{not:document.id},status:'POSTED'},include:{lines:true},take:101})
+        let priorAmount=0n,priorValid=previous.length<=100
+        for(const row of previous){
+          if(!priorValid)break
+          const credit=await findReturnCreditJournals(tx,row)
+          if(credit.length===0)continue
+          if(credit.length!==1||!await verifyReturnCreditSource(tx,row)||!await verifyReturnCreditJournal(tx,row,original,credit[0])){priorValid=false;break}
+          priorAmount+=credit[0].baseDebitMinor
         }
-        const blockers: PurchaseReturnCreditBlocker[] = []
-        if (document.status !== 'POSTED') blockers.push('RETURN_NOT_POSTED')
-        if (!sourceInvoicePosted) blockers.push('SOURCE_INVOICE_NOT_POSTED')
-        if (!stockPostingVerified) blockers.push('RETURN_STOCK_LEDGER_MISMATCH')
-        if (currencyRows.some((row) => !row.supplierPayableAccountReady)) {
-          blockers.push('PAYABLE_ACCOUNT_UNAVAILABLE')
-        }
-        if (currencyRows.some((row) => !row.sourceInvoiceJournalVerified)) {
-          blockers.push('SOURCE_INVOICE_JOURNAL_UNVERIFIED')
-        }
-        blockers.push('ACCOUNTING_MODULE_PENDING')
-        return { returnId: document.id, version: document.version,
-          status: document.status, originalPurchaseInvoiceId: document.originalPurchaseInvoiceId,
-          sourceInvoicePosted, stockPostingVerified,
-          financialPostingEnabled: false as const, creditApplied: false as const,
-          currencies: currencyRows, blockers }
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
-    } catch (error: unknown) {
-      if (error instanceof RpcFault) throw error
-      if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (['P2002', 'P2034'].includes(error.code)) throw new RpcFault('CONFLICT')
-        if (['P2003', 'P2025'].includes(error.code)) throw new RpcFault('INVALID_REQUEST')
+        if(!priorValid||totals.length!==1||priorAmount+BigInt(totals[0].totalMinor)>original.baseDebitMinor)blockers.push('EXISTING_CREDIT_INVALID')
+        else {prepared=await plan(tx,actor,document,original,new Date());if(!prepared)blockers.push('ACCOUNTING_NOT_READY')}
       }
-      throw error
     }
+  }
+  const view:PurchaseReturnCreditReadinessResult={returnId:document.id,version:document.version,status:document.status,originalPurchaseInvoiceId:document.originalPurchaseInvoiceId,sourceInvoicePosted,stockPostingVerified,
+    financialPostingEnabled:!!prepared&&!blockers.length,creditApplied:applied,currencies:totals.map(t=>({currencyCode:t.currencyCode,returnTotalMinor:t.totalMinor,supplierPayableAccountReady:!!prepared||applied,sourceInvoiceJournalVerified:!!original})),blockers,
+    ...(prepared?{fingerprint:prepared.fingerprint}:{}),...(applied?{journalCode:existing[0].entryCode}:{}),...(currency&&currency.minorUnits>=0&&currency.minorUnits<=6?{minorUnits:currency.minorUnits}:{})}
+  return {document,original,existing,prepared,view}
+}
+export async function postReturnCreditInTransaction(tx:Tx,actor:PurchaseReturnActor,q:PostPurchaseReturnCreditRequest,readSensitive:boolean):Promise<PurchaseReturnCreditReadinessResult>{
+  if(!isPostPurchaseReturnCreditRequest(q))throw new RpcFault('INVALID_PAYLOAD')
+  const state=await inspect(tx,actor,q,true,readSensitive), {document,original,prepared:p}=state
+  if(document.version!==q.version) return fail()
+  if(state.view.creditApplied){if(state.existing[0].calculationHash!==q.fingerprint)return fail();return state.view}
+  if(!original||!p||!state.view.financialPostingEnabled||p.fingerprint!==q.fingerprint)return fail()
+  const now=new Date()
+  if(now<p.period.startsAt||now>=p.period.endsAt)return fail()
+  const rows=await tx.$queryRaw<{maximum:string}[]>(Prisma.sql`SELECT CAST(COALESCE(MAX(CAST(substr(entryCode,5) AS INTEGER)),0) AS TEXT) AS maximum FROM JournalEntry WHERE tenantId=${p.scope.tenantId} AND legalEntityId=${p.scope.legalEntityId} AND entryCode GLOB 'PRJ-*' AND length(substr(entryCode,5)) BETWEEN 1 AND 12 AND substr(entryCode,5) NOT GLOB '*[^0-9]*'`)
+  const max=rows[0]?.maximum
+  if(typeof max!=='string'||!/^\d{1,12}$/.test(max)||BigInt(max)>=999999999999n)return fail()
+  const entryCode=`PRJ-${(BigInt(max)+1n).toString().padStart(6,'0')}`, amount=p.entries[0].debit, branch={...p.scope,branchId:document.branchId}
+  const fields={createdById:actor.userId,updatedById:actor.userId,originDeviceId:actor.deviceId}
+  const journal=await tx.journalEntry.create({data:{...branch,...fields,accountingPeriodId:p.period.id,baseCurrencyCode:original.baseCurrencyCode,entryCode,type:'AUTOMATIC',status:'POSTED',sourceType:'PURCHASE_RETURN',purchaseReturnId:document.id,sourceDocumentId:document.id,sourceDocumentNumber:document.returnCode,sourceAggregateVersion:document.version,description:document.returnCode,accountingDate:now,documentDate:document.returnDate,effectiveAt:now,baseDebitMinor:amount,baseCreditMinor:amount,lineCount:p.entries.length,postedLineCount:p.entries.length,
+    sourceCurrencyTotalsSnapshot:purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot).map(t=>({...t})),isSystemGenerated:true,requiresApproval:true,calculationHash:q.fingerprint,idempotencyKey:`purchase-return-credit:${document.id}`,approvedAt:now,approvedById:actor.userId,approvalReference:`LOCAL_OWNER_RETURN_CREDIT:${q.fingerprint}`,postedAt:now,postedById:actor.userId}})
+  const inserted=await tx.journalLine.createMany({data:p.entries.map((e,i)=>{const a=p.accounts.find(x=>x.id===e.ledgerAccountId);if(!a)return fail();return {...p.scope,journalEntryId:journal.id,ledgerAccountId:a.id,partyAccountId:e.partyAccountId,currencyCode:original.baseCurrencyCode,lineKey:e.key,lineNumber:i+1,source:'SYSTEM' as const,debitMinor:e.debit,creditMinor:e.credit,baseDebitMinor:e.debit,baseCreditMinor:e.credit,accountCodeSnapshot:a.code,accountNameSnapshot:a.name,accountTypeSnapshot:a.type,normalBalanceSnapshot:a.normalBalance,partyAccountCodeSnapshot:e.partyAccountId?p.payable.accountCode:null,sourceDocumentType:'PURCHASE_RETURN',sourceDocumentId:document.id,isSystemGenerated:true,createdById:actor.userId,originDeviceId:actor.deviceId}})})
+  if(inserted.count!==p.entries.length)return fail()
+  for(const a of p.accounts){if((await tx.ledgerAccount.updateMany({where:{...p.scope,id:a.id,version:a.version,status:'ACTIVE',allowAutomaticPosting:true},data:{lastPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()}
+  if((await tx.accountingPeriod.updateMany({where:{...p.scope,id:p.period.id,version:p.period.version,status:'OPEN',allowAutomaticPosting:true},data:{expectedEntryCount:{increment:1n},postedEntryCount:{increment:1n},lastJournalEntryId:journal.id,lastJournalPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()
+  if((await tx.partyAccount.updateMany({where:{...p.scope,id:p.payable.id,version:p.payable.version,status:'ACTIVE'},data:{lastActivityAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()
+  const proof=await tx.journalEntry.findFirst({where:{...branch,id:journal.id},include:{lines:true}})
+  if(!proof)return fail()
+  const postingHash=returnCreditJournalHash(document,original,proof)
+  if((await tx.journalEntry.updateMany({where:{...branch,id:journal.id,status:'POSTED',postingHash:null},data:{postingHash}})).count!==1)return fail()
+  await appendPurchasingDocumentAudit(tx,actor,{legalEntityId:q.legalEntityId,branchId:q.branchId,resourceType:'JOURNAL_ENTRY',actionCode:'PURCHASE_RETURN_CREDIT_POST',before:null,after:{id:journal.id,status:'POSTED',version:1},changedFields:['status','baseDebitMinor','baseCreditMinor'],lineFingerprint:postingHash,financialPosting:true})
+  const final=await inspect(tx,actor,q,true,readSensitive)
+  if(!final.view.creditApplied)return fail()
+  return final.view
+}
+export const purchaseReturnCreditService={
+  async checkReadiness(context:RpcContext,q:PurchaseReturnCreditReadinessRequest):Promise<PurchaseReturnCreditReadinessResult>{
+    if(!isPurchaseReturnCreditReadinessRequest(q))throw new RpcFault('INVALID_PAYLOAD')
+    const actor=await authorize(context,q,false),readSensitive=await sensitive(context),db=await connectDatabase()
+    let mayPost=false
+    try{await authorize(context,q,true);mayPost=true}catch(e:unknown){if(!(e instanceof RpcFault&&e.code==='ACCESS_DENIED'))throw e}
+    try{return await db.$transaction(async tx=>(await inspect(tx,actor,q,mayPost,readSensitive)).view,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000})}catch(e:unknown){return accountingFailure(e)}
+  },
+  async post(context:RpcContext,q:PostPurchaseReturnCreditRequest):Promise<PurchaseReturnCreditReadinessResult>{
+    if(!isPostPurchaseReturnCreditRequest(q))throw new RpcFault('INVALID_PAYLOAD')
+    const actor=await authorize(context,q,true),readSensitive=await sensitive(context),db=await connectDatabase()
+    try{return await db.$transaction(async tx=>{await requireAccountingDevice(tx,actor,q.legalEntityId,q.branchId);return postReturnCreditInTransaction(tx,actor,q,readSensitive)},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:30000})}catch(e:unknown){return accountingFailure(e)}
   }
 }

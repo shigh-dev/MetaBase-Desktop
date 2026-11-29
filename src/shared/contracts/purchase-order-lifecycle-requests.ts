@@ -1,4 +1,4 @@
-// src\shared\contracts\purchase-order-lifecycle-requests.ts
+// src/shared/contracts/purchase-order-lifecycle-requests.ts
 import { hasOnlyInventoryKeys, isInventoryCode, isInventoryRecord,
   isInventoryUuid, isInventoryVersion } from './purchasing-validation'
 
@@ -7,7 +7,7 @@ export const PURCHASE_ORDER_LIFECYCLE_METHODS = {
 } as const
 
 export const PURCHASE_ORDER_ACTIONS = [
-  'SUBMIT', 'APPLY_APPROVAL', 'MARK_SENT', 'CANCEL_DRAFT'
+  'SUBMIT', 'APPLY_APPROVAL', 'MARK_SENT', 'CANCEL_DRAFT', 'CONFIRM_LOCAL'
 ] as const
 
 export type PurchaseOrderAction = (typeof PURCHASE_ORDER_ACTIONS)[number]

@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.credit.integrity.ts
+// src/main/modules/purchase-returns/purchase-returns.credit.integrity.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 
 type ReturnDocument = Prisma.PurchaseReturnGetPayload<{ include: { lines: true } }>
@@ -22,7 +22,7 @@ export async function verifyPostedPurchaseReturnStockEvidence(
     movementType: true, purchaseReturnId: true, purchaseInvoiceId: true,
     warehouseId: true, productId: true, productVariantId: true,
     unitId: true, quantityDeltaScaled: true, baseQuantityDeltaScaled: true,
-    quantityScale: true, baseQuantityScale: true, sourceAggregateVersion: true },
+    quantityScale: true, baseQuantityScale: true, conversionNumerator: true, conversionDenominator: true, sourceAggregateVersion: true },
   take: 101 })
   if (rows.length !== document.lines.length) return false
   const movements = new Map(rows.map((row) => [row.sourceLineKey, row]))
@@ -39,6 +39,7 @@ export async function verifyPostedPurchaseReturnStockEvidence(
       row.baseQuantityDeltaScaled === 0n - line.returnedBaseQuantityScaled &&
       row.quantityScale === line.quantityScale &&
       row.baseQuantityScale === line.baseQuantityScale &&
+      row.conversionNumerator === line.conversionNumerator && row.conversionDenominator === line.conversionDenominator &&
       row.sourceAggregateVersion === document.version
   })
 }

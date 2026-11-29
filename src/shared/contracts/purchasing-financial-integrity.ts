@@ -1,4 +1,4 @@
-// src\shared\contracts\purchasing-financial-integrity.ts
+// src/shared/contracts/purchasing-financial-integrity.ts
 import { hasOnlyInventoryKeys, isInventoryRecord,
   isInventoryUuid } from './purchasing-validation'
 import type { PurchaseCurrency } from './purchasing-validation'
@@ -20,7 +20,7 @@ export const PURCHASE_FINANCIAL_ISSUES = [
   'INVOICE_SOURCE_LEDGER_MISMATCH', 'INVOICE_SOURCE_ORDER_INVALID',
   'INVOICE_AMOUNT_MISMATCH', 'INVOICE_CURRENCY_TOTAL_MISMATCH',
   'INVOICE_ACCOUNT_NOT_READY', 'INVOICE_SOURCE_ALREADY_BILLED',
-  'INVOICE_AUDIT_MISSING', 'INVOICE_AUDIT_CHAIN_BROKEN'
+  'INVOICE_AUDIT_MISSING', 'INVOICE_AUDIT_CHAIN_BROKEN', 'INVOICE_JOURNAL_INVALID'
 ] as const
 export type PurchaseFinancialIssue = (typeof PURCHASE_FINANCIAL_ISSUES)[number]
 
@@ -30,7 +30,7 @@ export interface PurchaseInvoiceIntegrityResult {
   readonly valid: boolean
   readonly issues: readonly PurchaseFinancialIssue[]
   readonly sourceReceiptId: string | null
-  readonly payablesPosted: false
+  readonly payablesPosted: boolean
   readonly currencyTotals: readonly {
     readonly currencyCode: PurchaseCurrency
     readonly totalMinor: string

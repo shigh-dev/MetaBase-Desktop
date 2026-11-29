@@ -1,4 +1,6 @@
-// src\main\modules\purchasing\purchasing.orders.approval.ts
+// src/main/modules/purchasing/purchasing.orders.approval.ts
+import { createHash } from 'node:crypto'
+import { fingerprintPurchaseOrderLines } from './purchasing.orders.audit'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PurchasingActor } from './purchasing.permission-definitions'
@@ -6,6 +8,106 @@ import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 
 const actionCode = 'purchasing.purchase-order.approve'
 const resourceType = 'PURCHASE_ORDER'
+
+type LocalOrder = Prisma.PurchaseOrderGetPayload<{ include: { lines: true } }>
+
+const localPrefix = 'LOCAL_OWNER_ORDER:'
+
+export function localOrderFingerprint(order: LocalOrder): string {
+  return createHash('sha256').update(JSON.stringify([
+    'local-purchase-order-v1', order.tenantId, order.legalEntityId,
+    order.branchId, order.id, order.orderCode, order.supplierPartyId,
+    order.receivingWarehouseId, order.orderDate.toISOString(),
+    order.expectedDeliveryAt?.toISOString() ?? null, order.description, order.allowPartialDelivery,
+    order.requireApproval, order.allowOverReceiving, order.allowDirectInvoicing,
+    fingerprintPurchaseOrderLines(order.lines),
+    order.lines.slice().sort((a,b) => a.lineNumber-b.lineNumber).map(line => [
+      line.requiresLotTracking, line.requiresSerialTracking, line.requiresExpiryDate,
+      line.requiresQualityInspection, line.allowPartialReceipt, line.allowOverReceiving,
+      line.discountMinor.toString(), line.taxMinor.toString(), line.taxIncluded
+    ])
+  ])).digest('hex')
+}
+
+export async function canConfirmLocalOrder(
+  tx: Prisma.TransactionClient, actor: PurchasingActor,
+  scope: { legalEntityId: string; branchId: string; id: string }
+): Promise<boolean> {
+  const now = new Date()
+  const [members, role, tenantSettings, branchSettings, existing] = await Promise.all([
+    tx.userMembership.findMany({ where: { tenantId: actor.tenantId,
+      status: { notIn: ['REVOKED', 'LEFT'] } }, take: 2,
+      select: { id: true, userId: true, status: true, archivedAt: true, expiresAt: true } }),
+    tx.role.findFirst({ where: { tenantId: actor.tenantId, ownerKey: actor.tenantId,
+      code: 'OWNER', kind: 'TENANT', status: 'ACTIVE', archivedAt: null,
+      isSystemProtected: true, isAssignable: false }, select: { id: true } }),
+    tx.tenantSettings.findFirst({ where: { tenantId: actor.tenantId },
+      select: { allowOfflineOperation: true } }),
+    tx.branchSettings.findFirst({ where: { tenantId: actor.tenantId,
+      legalEntityId: scope.legalEntityId, branchId: scope.branchId },
+      select: { allowOfflinePurchases: true } }),
+    tx.approvalRequest.findFirst({ where: { tenantId: actor.tenantId,
+      resourceType, resourceId: scope.id }, select: { id: true } })
+  ])
+  const member = members[0]
+  if (members.length !== 1 || !member || member.id !== actor.membershipId ||
+    member.userId !== actor.userId || member.status !== 'ACTIVE' || member.archivedAt !== null ||
+    (member.expiresAt !== null && member.expiresAt <= now) || !role ||
+    !tenantSettings?.allowOfflineOperation || !branchSettings?.allowOfflinePurchases || existing) return false
+  const assignment = await tx.roleAssignment.findFirst({ where: {
+    tenantId: actor.tenantId, membershipId: actor.membershipId, roleId: role.id,
+    scope: 'TENANT', targetKey: `TENANT:${actor.tenantId}`, status: 'ACTIVE', revokedAt: null,
+    validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }]
+  }, select: { id: true } })
+  return assignment !== null
+}
+
+export async function localPurchaseApproval(
+  tx: Prisma.TransactionClient, actor: PurchasingActor, order: LocalOrder
+): Promise<string> {
+  if (!await canConfirmLocalOrder(tx, actor, order)) throw new RpcFault('ACCESS_DENIED')
+  return localPrefix + localOrderFingerprint(order)
+}
+
+async function verifyLocalPurchaseApproval(
+  tx: Prisma.TransactionClient, actor: PurchasingActor,
+  scope: { id: string; legalEntityId: string; branchId: string;
+    approvalReference: string | null; approvedById: string | null; approvedAt: Date | null }
+): Promise<void> {
+  const order = await tx.purchaseOrder.findFirst({ where: {
+    tenantId: actor.tenantId, legalEntityId: scope.legalEntityId,
+    branchId: scope.branchId, id: scope.id
+  }, include: { lines: true } })
+  if (!order || !order.approvedAt || !scope.approvedAt ||
+    order.approvedAt.getTime() !== scope.approvedAt.getTime() ||
+    order.approvedById !== scope.approvedById || !order.approvedById ||
+    order.approvedAt > new Date() || order.requestedById !== order.approvedById ||
+    order.approvalReference !== scope.approvalReference ||
+    !['APPROVED','SENT','PARTIALLY_RECEIVED','RECEIVED','CLOSED'].includes(order.status) ||
+    order.expectedLineCount < 1 || order.expectedLineCount > 100 ||
+    order.lines.length !== order.expectedLineCount || order.approvedLineCount !== order.expectedLineCount ||
+    order.lines.some(line => line.approvedQuantityScaled !== line.orderedQuantityScaled ||
+      line.approvedBaseQuantityScaled !== line.orderedBaseQuantityScaled || !line.approvedAt ||
+      line.approvedAt.getTime() !== order.approvedAt!.getTime())) throw new RpcFault('ACCESS_DENIED')
+  const fingerprint = localOrderFingerprint(order)
+  if (order.approvalReference !== localPrefix + fingerprint) throw new RpcFault('ACCESS_DENIED')
+  const events = await tx.auditEvent.findMany({ where: {
+    tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId,
+    resourceType, resourceId: order.id, resourceLegalEntityId: order.legalEntityId,
+    resourceBranchId: order.branchId, actionCode: 'PURCHASE_ORDER_CONFIRM_LOCAL',
+    actorUserId: order.approvedById, actorKind: 'USER', outcome: 'SUCCESS', origin: 'DESKTOP',
+    category: 'BUSINESS_OPERATION', redactionPolicyKey: 'purchasing.documents.status-only.v1',
+    occurredAt: { gte: order.approvedAt }
+  }, select: { resourceVersionBefore: true, resourceVersionAfter: true,
+    afterStateHash: true, actorMembershipId: true }, take: 2 })
+  const event = events[0]
+  const version = event?.resourceVersionAfter
+  if (events.length !== 1 || !event?.actorMembershipId || version == null ||
+    version < 2 || version > order.version || event.resourceVersionBefore !== version - 1 ||
+    event.afterStateHash !== createHash('sha256').update(JSON.stringify({
+      lineFingerprint: fingerprint, status: 'APPROVED', version
+    })).digest('hex')) throw new RpcFault('ACCESS_DENIED')
+}
 
 export async function verifySubmittedPurchaseApproval(
   tx: Prisma.TransactionClient, actor: PurchasingActor,
@@ -114,6 +216,10 @@ export async function verifyAppliedPurchaseApproval(
 ): Promise<void> {
   if (!order.approvedAt || !order.approvedById || !order.approvalReference) {
     throw new RpcFault('ACCESS_DENIED')
+  }
+  if (order.approvalReference.startsWith(localPrefix)) {
+    await verifyLocalPurchaseApproval(tx, actor, order)
+    return
   }
   const requests = await tx.approvalRequest.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId,

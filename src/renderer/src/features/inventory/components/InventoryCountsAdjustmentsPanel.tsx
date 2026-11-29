@@ -1,153 +1,175 @@
+
 // src/renderer/src/features/inventory/components/InventoryCountsAdjustmentsPanel.tsx
 import { useEffect, useRef, useState } from 'react'
-
 import { useTranslation } from 'react-i18next'
-
 import {
   STOCK_COUNT_STATUSES,
-  STOCK_ADJUSTMENT_STATUSES,
-  STOCK_COUNT_METHODS
+  STOCK_ADJUSTMENT_STATUSES
 } from '../../../../../shared/contracts/stock-adjustments-counts'
-
 import type {
   StockCountRecord,
   StockCountListRequest,
-  StockCountLineListRequest,
   StockAdjustmentRecord,
   StockAdjustmentListRequest
 } from '../../../../../shared/contracts/stock-adjustments-counts'
-
-import type { InventoryPagedResult } from '../../../../../shared/contracts/inventory-validation'
-
-import { isMatchingCountLine } from '../../../../../shared/contracts/inventory-count-entry'
-
-import type { CountDisplayLine } from '../../../../../shared/contracts/inventory-count-entry'
-
 import {
   INVENTORY_OWNER_COUNT_METHODS,
   isMatchingOwnerCountPolicy,
   isOwnerCountPolicyRequest,
   isOwnerCountPostRequest
 } from '../../../../../shared/contracts/inventory-owner-count'
-
 import type {
   OwnerCountPolicy,
   OwnerCountPolicyRequest,
   OwnerCountPostRequest
 } from '../../../../../shared/contracts/inventory-owner-count'
-
-import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
-
 import {
   inventoryApi,
   inventoryRpc,
-  inventoryFormatScaled,
+  inventoryErrorKey,
   inventoryUiButton,
   inventoryUiControl,
   useInventoryPage,
   useInventoryMutation
 } from '../hooks/useInventoryResources'
-
-import type { InventoryPanelProps, InventoryPageState } from '../hooks/useInventoryResources'
-
-import InventoryWorkflowFeedback from './InventoryWorkflowFeedback'
+import type { InventoryPanelProps } from '../hooks/useInventoryResources'
+import InventoryWorkflowFeedback, {
+  InventoryExplicitConfirmation
+} from './InventoryWorkflowFeedback'
+import InventoryCountWorkflowForm from './InventoryCountWorkflowForm'
 
 export interface InventoryCountsAdjustmentsPanelProps extends InventoryPanelProps {
   readonly canManageCounts: boolean
-
   readonly onCreateCount?: () => void
   readonly onCreateOpening?: () => void
-
   readonly onCountSelect?: (record: StockCountRecord) => void
-
   readonly onAdjustmentSelect?: (record: StockAdjustmentRecord) => void
 }
 
-function useStablePage<T extends { readonly id: string }, Q extends { readonly page: number; readonly pageSize: number }>(
-  identity: string, request: Q | null, fetcher: (q: Q) => Promise<InventoryPagedResult<T>>,
-  verify: (row: T, q: Q) => boolean, revision: number
-): InventoryPageState<T> {
-  return useInventoryPage(identity, request, fetcher, verify, revision, true)
+const ownerLabels = {
+  fa: {
+    title: 'ثبت نهایی شمارش',
+    reason: 'دلیل اصلاح موجودی',
+    post: 'ثبت نهایی',
+    settings: 'تنظیمات تأیید اصلاح موجودی',
+    required: 'تأیید مستقل لازم است.',
+    enabled: 'ثبت مستقیم مجاز است.',
+    enable: 'اجازه ثبت مستقیم',
+    restore: 'الزام تأیید مستقل',
+    prompt: 'این تغییر روی سیاست اصلاح موجودی کل واحد تجاری اثر می‌گذارد. ادامه می‌دهید؟',
+    incomplete: 'ابتدا تمام اقلام را شمارش کنید.'
+  },
+  ps: {
+    title: 'د شمېرنې وروستی ثبت',
+    reason: 'د زېرمې د سمون دلیل',
+    post: 'وروستی ثبت',
+    settings: 'د زېرمې د سمون د تایید امستنې',
+    required: 'خپلواک تایید اړین دی.',
+    enabled: 'مستقیم ثبت مجاز دی.',
+    enable: 'مستقیم ثبت ته اجازه',
+    restore: 'خپلواک تایید اړینول',
+    prompt: 'دا بدلون د ټول سوداګریز واحد د زېرمې د سمون پر تګلارې اغېز کوي. ادامه ورکړئ؟',
+    incomplete: 'لومړی ټول توکي وشمېرئ.'
+  },
+  en: {
+    title: 'Finalize count',
+    reason: 'Reason for stock adjustment',
+    post: 'Post count',
+    settings: 'Stock adjustment approval settings',
+    required: 'Independent approval is required.',
+    enabled: 'Direct posting is allowed.',
+    enable: 'Allow direct posting',
+    restore: 'Require independent approval',
+    prompt: 'This changes the stock adjustment policy for the entire legal entity. Continue?',
+    incomplete: 'Count every item first.'
+  }
+} as const
+
+type OwnerProps = {
+  count: StockCountRecord
+  disabled: boolean
+  onPosted: (record: StockCountRecord) => void
 }
 
-export function OwnerActions({
+function OwnerContent({
   count,
   disabled,
   onPosted
-}: {
-  count: StockCountRecord
-  disabled: boolean
+}: OwnerProps): React.JSX.Element | null {
+  const { t, i18n } = useTranslation('inventory')
 
-  onPosted: (record: StockCountRecord) => void
-}): React.JSX.Element {
-  const { i18n } = useTranslation('inventory')
-
-  const labels = i18n.language.startsWith('ps')
-    ? {
-        title: 'د مالک له خوا وروستی ثبت',
-        check: 'د ثبت اجازه وڅېړئ',
-        strict: 'خپلواک تایید اړین دی',
-        enabled: 'د یوازیني مالک ثبت فعال دی',
-        multi: 'څو غړي شته؛ خپلواک تایید اړین دی.',
-        enable: 'د مالک ثبت فعالول',
-        restore: 'خپلواک تایید بیا اړین کړئ',
-        policyPrompt: 'دا د شرکت د زېرمې د سمون تګلاره بدلوي. ادامه ورکړئ؟',
-        reason: 'د شمېرنې او سمون دلیل',
-        confirm: 'ټول واقعي مقدارونه مې کتلي او وروستی ثبت تاییدوم.',
-        post: 'وروستی ثبت',
-        incomplete: 'لومړی ټولې کرښې وشمېرئ.',
-        help: 'یوازې د یوازیني مالک عادي، غیرپټه شمېرنه. د ثبت وروسته سمون نه شي بدلېدای.'
-      }
-    : i18n.language.startsWith('en')
-      ? {
-          title: 'Final posting by owner',
-          check: 'Check posting policy',
-          strict: 'Independent approval required',
-          enabled: 'Sole-owner posting enabled',
-          multi: 'Multiple members: independent approval is required.',
-          enable: 'Enable owner posting',
-          restore: 'Require independent approval again',
-          policyPrompt: 'This changes the company stock-adjustment policy. Continue?',
-          reason: 'Reason for count and adjustment',
-          confirm: 'I checked all actual quantities and confirm final posting.',
-          post: 'Post inventory count',
-          incomplete: 'Count every line first.',
-          help: 'Only ordinary, non-blind counts by a sole owner. Posting is final.'
-        }
-      : {
-          title: 'ثبت نهایی توسط مالک',
-          check: 'بررسی مجوز ثبت مالک',
-          strict: 'تأیید مستقل الزامی است',
-          enabled: 'ثبت مالک یگانه فعال است',
-          multi: 'کسب‌وکار چند عضو دارد؛ تأیید مستقل ضروری است.',
-          enable: 'فعال‌کردن ثبت مالک',
-          restore: 'فعال‌کردن مجدد تأیید مستقل',
-          policyPrompt: 'این عملیات سیاست تأیید اصلاح موجودی شرکت را تغییر می‌دهد. ادامه می‌دهید؟',
-          reason: 'دلیل شمارش و اصلاح موجودی',
-          confirm: 'تمام مقادیر واقعی را بررسی کردم و ثبت نهایی را تأیید می‌کنم.',
-          post: 'ثبت نهایی موجودی',
-          incomplete: 'ابتدا تمام اقلام را شمارش کنید.',
-          help: 'فقط شمارش عادی غیرکور توسط مالک یگانه؛ سند ثبت‌شده قابل تغییر نیست.'
-        }
+  const text = ownerLabels[
+    i18n.language.startsWith('ps')
+      ? 'ps'
+      : i18n.language.startsWith('en') ? 'en' : 'fa'
+  ]
 
   const [policy, setPolicy] = useState<OwnerCountPolicy | null>(null)
-
+  const [loading, setLoading] = useState(true)
+  const [readError, setReadError] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
   const [reason, setReason] = useState('')
-
   const [confirmed, setConfirmed] = useState(false)
-
-  const [error, setError] = useState<string | null>(null)
 
   const mutation = useInventoryMutation()
   const mounted = useRef(false)
 
   useEffect(() => {
     mounted.current = true
-
-    return () => {
-      mounted.current = false
-    }
+    return () => { mounted.current = false }
   }, [])
+
+  useEffect(() => {
+    let active = true
+
+    const input: OwnerCountPolicyRequest = {
+      action: 'READ',
+      countId: count.id,
+      version: count.version
+    }
+
+    setLoading(true)
+    setPolicy(null)
+    setReadError(null)
+    setConfirmed(false)
+
+    if (!isOwnerCountPolicyRequest(input)) {
+      setReadError('errors.invalidForm')
+      setLoading(false)
+      return
+    }
+
+    void inventoryRpc<unknown>(
+      INVENTORY_OWNER_COUNT_METHODS.POLICY,
+      input
+    ).then(result => {
+      if (!active) return
+
+      if (!isMatchingOwnerCountPolicy(result, count)) {
+        throw new Error('INVALID_RESPONSE')
+      }
+
+      setPolicy(result)
+    }).catch(error => {
+      if (active) setReadError(inventoryErrorKey(error))
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+
+    return () => { active = false }
+  }, [
+    count.id,
+    count.version,
+    count.tenantId,
+    count.legalEntityId,
+    reload
+  ])
+
+  const busy = disabled || loading || mutation.saving
+
+  const complete =
+    count.expectedLineCount > 0 &&
+    count.countedLineCount === count.expectedLineCount
 
   const canPost =
     count.status === 'IN_PROGRESS' &&
@@ -155,224 +177,240 @@ export function OwnerActions({
     count.approvalReference === null &&
     !count.isBlindCount
 
-  const complete = count.expectedLineCount > 0 && count.countedLineCount === count.expectedLineCount
-
-  const busy = disabled || mutation.saving
-
-  async function load(input: OwnerCountPolicyRequest): Promise<void> {
-    if (busy || !isOwnerCountPolicyRequest(input)) return
-
-    setError(null)
-    setConfirmed(false)
-    setPolicy(null)
-
-    try {
-      const result = await mutation.execute(() =>
-        inventoryRpc<unknown>(INVENTORY_OWNER_COUNT_METHODS.POLICY, input)
-      )
-
-      if (
-        !isMatchingOwnerCountPolicy(result, count) ||
-        (input.action === 'SET' &&
-          (result.requireApproval !== input.requireApproval ||
-            result.settingsVersion < input.settingsVersion ||
-            result.settingsVersion > input.settingsVersion + 1))
-      ) {
-        throw new Error('INVALID_RESPONSE')
-      }
-
-      if (mounted.current) {
-        setPolicy(result)
-      }
-    } catch (e: unknown) {
-      if (mounted.current && e instanceof Error && e.message === 'INVALID_RESPONSE') {
-        setError('errors.invalidResponse')
-      }
-    }
-  }
-
-  function changePolicy(requireApproval: boolean): void {
+  async function changePolicy(requireApproval: boolean): Promise<void> {
     if (
       !policy ||
       busy ||
       (!requireApproval && !policy.soleOwner) ||
-      !window.confirm(labels.policyPrompt)
-    )
-      return
+      !window.confirm(text.prompt)
+    ) return
 
-    void load({
+    const input: OwnerCountPolicyRequest = {
       action: 'SET',
       countId: count.id,
       version: count.version,
-
       settingsVersion: policy.settingsVersion,
-
       requireApproval,
       confirmed: true
-    })
+    }
+
+    if (!isOwnerCountPolicyRequest(input)) return
+
+    try {
+      const result = await mutation.execute(async () => {
+        const value = await inventoryRpc<unknown>(
+          INVENTORY_OWNER_COUNT_METHODS.POLICY,
+          input
+        )
+
+        if (
+          !isMatchingOwnerCountPolicy(value, count) ||
+          value.requireApproval !== requireApproval ||
+          value.settingsVersion < input.settingsVersion ||
+          value.settingsVersion > input.settingsVersion + 1
+        ) {
+          throw new Error('INVALID_RESPONSE')
+        }
+
+        return value
+      })
+
+      if (mounted.current) {
+        setPolicy(result)
+        setConfirmed(false)
+      }
+    } catch (error) {
+      if (mounted.current) {
+        setPolicy(null)
+        setReadError(inventoryErrorKey(error))
+      }
+    }
   }
 
   async function post(): Promise<void> {
     if (
       !canPost ||
+      !complete ||
+      busy ||
       !policy ||
       policy.requireApproval ||
       !policy.soleOwner ||
-      !complete ||
-      busy ||
       !confirmed
-    )
-      return
+    ) return
 
     const input: OwnerCountPostRequest = {
       countId: count.id,
       version: count.version,
-
       settingsVersion: policy.settingsVersion,
-
       reason: reason.trim(),
       confirmed: true
     }
 
-    if (!isOwnerCountPostRequest(input)) {
-      setError('errors.invalidForm')
-      return
-    }
-
-    setError(null)
+    if (!isOwnerCountPostRequest(input)) return
 
     try {
-      const result = await mutation.execute(() =>
-        inventoryRpc<StockCountRecord>(INVENTORY_OWNER_COUNT_METHODS.POST, input)
-      )
+      const result = await mutation.execute(async () => {
+        const row = await inventoryRpc<StockCountRecord>(
+          INVENTORY_OWNER_COUNT_METHODS.POST,
+          input
+        )
 
-      if (
-        !result ||
-        result.id !== count.id ||
-        result.tenantId !== count.tenantId ||
-        result.legalEntityId !== count.legalEntityId ||
-        result.branchId !== count.branchId ||
-        result.warehouseId !== count.warehouseId ||
-        result.countCode !== count.countCode ||
-        result.type !== count.type ||
-        result.status !== 'POSTED' ||
-        result.requiresApproval !== false ||
-        result.approvalReference !== null ||
-        result.version !== count.version + 1
-      ) {
-        throw new Error('INVALID_RESPONSE')
-      }
+        if (
+          !row ||
+          row.id !== count.id ||
+          row.tenantId !== count.tenantId ||
+          row.legalEntityId !== count.legalEntityId ||
+          row.branchId !== count.branchId ||
+          row.warehouseId !== count.warehouseId ||
+          row.countCode !== count.countCode ||
+          row.type !== count.type ||
+          row.status !== 'POSTED' ||
+          row.requiresApproval !== false ||
+          row.approvalReference !== null ||
+          row.version !== count.version + 1
+        ) {
+          throw new Error('INVALID_RESPONSE')
+        }
 
-      if (mounted.current) {
-        onPosted(result)
-      }
-    } catch (e: unknown) {
-      if (mounted.current && e instanceof Error && e.message === 'INVALID_RESPONSE') {
-        setError('errors.invalidResponse')
-      }
+        return row
+      })
+
+      if (mounted.current) onPosted(result)
+    } catch {
+      if (mounted.current) setConfirmed(false)
     }
   }
 
+  if (readError === 'errors.ACCESS_DENIED') return null
+
   return (
     <section className="space-y-3 rounded-xl border border-line p-4">
-      <h4 className="font-semibold">{labels.title}</h4>
+      {loading && (
+        <p role="status" className="text-sm">{t('messages.loading')}</p>
+      )}
 
-      <p className="text-xs text-content-secondary">{labels.help}</p>
+      {readError && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-danger text-sm">
+            {t(readError)}
+          </p>
 
-      <button
-        type="button"
-        className={inventoryUiButton}
-        disabled={busy}
-        onClick={() =>
-          void load({
-            action: 'READ',
-            countId: count.id,
-            version: count.version
-          })
-        }
-      >
-        {labels.check}
-      </button>
+          <button
+            type="button"
+            className={inventoryUiButton}
+            disabled={busy}
+            onClick={() => {
+              mutation.clearError()
+              setReload(n => n + 1)
+            }}
+          >
+            {t('actions.refresh')}
+          </button>
+        </div>
+      )}
 
       {policy && (
         <>
-          <p className="text-sm font-medium">
-            {policy.requireApproval
-              ? labels.strict
-              : policy.soleOwner
-                ? labels.enabled
-                : labels.multi}
-          </p>
-
-          {!policy.soleOwner && <p className="text-xs">{labels.multi}</p>}
-
-          {policy.requireApproval && policy.soleOwner && (
-            <button
-              type="button"
-              className={inventoryUiButton}
-              disabled={busy}
-              onClick={() => changePolicy(false)}
-            >
-              {labels.enable}
-            </button>
-          )}
-
-          {!policy.requireApproval && (
-            <button
-              type="button"
-              className={inventoryUiButton}
-              disabled={busy}
-              onClick={() => changePolicy(true)}
-            >
-              {labels.restore}
-            </button>
-          )}
-
-          {canPost && !policy.requireApproval && policy.soleOwner && (
+          {canPost && policy.soleOwner && !policy.requireApproval && (
             <>
-              {!complete && <p className="text-xs text-content-secondary">{labels.incomplete}</p>}
+              <h3 className="font-semibold">{text.title}</h3>
 
-              <fieldset disabled={busy || !complete} className="space-y-3">
-                <label className="block text-sm">
-                  {labels.reason}
+              {!complete ? (
+                <p className="text-sm">{text.incomplete}</p>
+              ) : (
+                <fieldset disabled={busy} className="space-y-3">
+                  <label className="block text-sm">
+                    {text.reason}
 
-                  <input
-                    className={inventoryUiControl}
-                    maxLength={500}
-                    value={reason}
-                    onChange={(event) => {
-                      setReason(event.target.value)
-                      setConfirmed(false)
-                    }}
-                  />
-                </label>
+                    <input
+                      className={inventoryUiControl}
+                      value={reason}
+                      maxLength={500}
+                      onChange={e => {
+                        setReason(e.target.value)
+                        setConfirmed(false)
+                      }}
+                    />
+                  </label>
 
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
+                  <InventoryExplicitConfirmation
                     checked={confirmed}
-                    onChange={(event) => setConfirmed(event.target.checked)}
+                    onChange={setConfirmed}
+                    disabled={busy}
                   />
 
-                  {labels.confirm}
-                </label>
+                  <button
+                    type="button"
+                    className={`${inventoryUiButton} bg-brand text-white`}
+                    disabled={busy || !confirmed || !reason.trim()}
+                    onClick={() => void post()}
+                  >
+                    {text.post}
+                  </button>
+                </fieldset>
+              )}
+            </>
+          )}
 
+          <details className="rounded-lg border border-line p-3">
+            <summary className="cursor-pointer text-sm">
+              {text.settings}
+            </summary>
+
+            <div className="mt-3 space-y-2">
+              <p className="text-sm">
+                {policy.requireApproval || !policy.soleOwner
+                  ? text.required
+                  : text.enabled}
+              </p>
+
+              {policy.requireApproval && policy.soleOwner && (
                 <button
                   type="button"
                   className={inventoryUiButton}
-                  disabled={busy || !complete || !confirmed || !reason.trim()}
-                  onClick={() => void post()}
+                  disabled={busy}
+                  onClick={() => void changePolicy(false)}
                 >
-                  {labels.post}
+                  {text.enable}
                 </button>
-              </fieldset>
-            </>
-          )}
+              )}
+
+              {!policy.requireApproval && (
+                <button
+                  type="button"
+                  className={inventoryUiButton}
+                  disabled={busy}
+                  onClick={() => void changePolicy(true)}
+                >
+                  {text.restore}
+                </button>
+              )}
+            </div>
+          </details>
         </>
       )}
 
-      <InventoryWorkflowFeedback saving={mutation.saving} error={error ?? mutation.error} />
+      <InventoryWorkflowFeedback
+        saving={mutation.saving}
+        error={mutation.error}
+      />
     </section>
+  )
+}
+
+export function OwnerActions(
+  props: OwnerProps
+): React.JSX.Element | null {
+  return (
+    <OwnerContent
+      key={JSON.stringify([
+        props.count.id,
+        props.count.version,
+        props.count.tenantId,
+        props.count.legalEntityId
+      ])}
+      {...props}
+    />
   )
 }
 
@@ -387,29 +425,17 @@ function Content({
   onCountSelect,
   onAdjustmentSelect
 }: InventoryCountsAdjustmentsPanelProps): React.JSX.Element {
-  const { t, i18n } = useTranslation('inventory')
-
-  const language = i18n.language.startsWith('ps')
-    ? 'ps'
-    : i18n.language.startsWith('en')
-      ? 'en'
-      : 'fa'
+  const { t } = useTranslation('inventory')
 
   const [tab, setTab] = useState<'counts' | 'adjustments'>('counts')
-
   const [page, setPage] = useState(1)
-
   const [filter, setFilter] = useState('ALL')
-
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-
-  const [linePage, setLinePage] = useState(1)
+  const [selected, setSelected] = useState<StockCountRecord | null>(null)
 
   const tenantId = identityKey.split(':')[0]
 
-  const countStatus = STOCK_COUNT_STATUSES.find((status) => status === filter)
-
-  const adjustmentStatus = STOCK_ADJUSTMENT_STATUSES.find((status) => status === filter)
+  const countStatus = STOCK_COUNT_STATUSES.find(v => v === filter)
+  const adjustmentStatus = STOCK_ADJUSTMENT_STATUSES.find(v => v === filter)
 
   const cq: StockCountListRequest | null =
     scope && canView && tab === 'counts'
@@ -417,12 +443,7 @@ function Content({
           ...scope,
           page,
           pageSize: 25,
-
-          ...(countStatus
-            ? {
-                status: countStatus
-              }
-            : {})
+          ...(countStatus ? { status: countStatus } : {})
         }
       : null
 
@@ -432,132 +453,99 @@ function Content({
           ...scope,
           page,
           pageSize: 25,
-
-          ...(adjustmentStatus
-            ? {
-                status: adjustmentStatus
-              }
-            : {})
+          ...(adjustmentStatus ? { status: adjustmentStatus } : {})
         }
       : null
 
-  const counts = useStablePage(
+  const counts = useInventoryPage(
     identityKey,
     cq,
     inventoryApi.counts,
-
     (row, q) =>
       row.tenantId === tenantId &&
       row.legalEntityId === q.legalEntityId &&
       row.branchId === q.branchId &&
       row.warehouseId === q.warehouseId,
-
-    revision
+    revision,
+    true
   )
 
-  const adjustments = useStablePage(
+  const adjustments = useInventoryPage(
     identityKey,
     aq,
     inventoryApi.adjustments,
-
     (row, q) =>
       row.tenantId === tenantId &&
       row.legalEntityId === q.legalEntityId &&
       row.branchId === q.branchId &&
       row.warehouseId === q.warehouseId,
-
-    revision
-  )
-
-  const selected =
-    !counts.loading && !counts.error
-      ? (counts.items.find((row) => row.id === selectedId) ?? null)
-      : null
-
-  const lq: StockCountLineListRequest | null = selected
-    ? {
-        stockCountId: selected.id,
-        page: linePage,
-        pageSize: 25
-      }
-    : null
-
-  const lines = useStablePage<CountDisplayLine, StockCountLineListRequest>(
-    `${identityKey}:${selected?.id ?? ''}:${selected?.version ?? 0}`,
-
-    lq,
-
-    (q) => inventoryRpc<InventoryPagedResult<CountDisplayLine>>(STOCK_COUNT_METHODS.LINES, q),
-
-    (row) => selected !== null && isMatchingCountLine(row, selected),
-
-    revision
+    revision,
+    true
   )
 
   const data = tab === 'counts' ? counts : adjustments
-
   const pages = Math.max(1, Math.ceil(data.total / 25))
+
+  function changePage(value: number): void {
+    setSelected(null)
+    setPage(value)
+  }
 
   useEffect(() => {
     if (!data.loading && !data.error && page > pages) {
-      setPage(pages)
-      setSelectedId(null)
-      setLinePage(1)
+      changePage(pages)
     }
   }, [data.loading, data.error, page, pages])
 
-  const blind =
-    selected?.isBlindCount && !['SUBMITTED', 'APPROVED', 'POSTED'].includes(selected.status)
-
-  function changePage(n: number): void {
-    setPage(n)
-    setSelectedId(null)
-    setLinePage(1)
-  }
-
-  function select(row: StockCountRecord): void {
-    if (counts.loading || counts.error) return
-
-    setSelectedId(row.id)
-    setLinePage(1)
-
-    onCountSelect?.(row)
-  }
-
-  function posted(row: StockCountRecord): void {
-    setSelectedId(row.id)
-    setLinePage(1)
-
-    counts.refresh()
-
-    onCountSelect?.(row)
-  }
+  const visibleSelected =
+    selected &&
+    counts.items.find(
+      row => row.id === selected.id && row.version === selected.version
+    )
 
   return (
     <section
       className="space-y-4 rounded-2xl border border-line bg-surface p-4"
-      aria-label={t('sections.counts')}
+      aria-busy={data.loading}
     >
-      <header className="flex flex-wrap justify-between gap-3">
-        <h2 className="text-lg font-bold">{t('sections.countsAndAdjustments')}</h2>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">
+          {t('sections.countsAndAdjustments')}
+        </h2>
 
-        <div className="flex gap-2">
-          {canManageCounts && canView && scope && onCreateOpening && tab === 'counts' && (
-            <button type="button" className={inventoryUiButton} onClick={onCreateOpening}>
-              {t('countTypes.OPENING')}
-            </button>
-          )}
-          {canManageCounts && canView && scope && onCreateCount && tab === 'counts' && (
-            <button type="button" className={inventoryUiButton} onClick={onCreateCount}>
-              {t('actions.createCount')}
-            </button>
+        <div className="flex flex-wrap gap-2">
+          {scope && canView && canManageCounts && tab === 'counts' && (
+            <>
+              {onCreateOpening && (
+                <button
+                  type="button"
+                  className={inventoryUiButton}
+                  onClick={onCreateOpening}
+                >
+                  {t('countTypes.OPENING')}
+                </button>
+              )}
+
+              {onCreateCount && (
+                <button
+                  type="button"
+                  className={inventoryUiButton}
+                  onClick={onCreateCount}
+                >
+                  {t('actions.createCount')}
+                </button>
+              )}
+            </>
           )}
 
           <button
             type="button"
             className={inventoryUiButton}
             disabled={data.loading || !scope || !canView}
-            onClick={data.refresh}
+            onClick={() => {
+              setSelected(null)
+              data.refresh()
+            }}
           >
             {t('actions.refresh')}
           </button>
@@ -565,64 +553,75 @@ function Content({
       </header>
 
       {!scope ? (
-        <p role="status">{t('messages.selectWarehouse')}</p>
+        <p>{t('messages.selectWarehouse')}</p>
       ) : !canView ? (
         <p role="alert">{t('errors.ACCESS_DENIED')}</p>
       ) : (
         <>
-          <div
-            role="tablist"
-            aria-label={t('sections.countsAndAdjustments')}
-            className="flex gap-2"
-          >
-            {(['counts', 'adjustments'] as const).map((name) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={name === tab}
-                className={`${inventoryUiButton} ${name === tab ? 'bg-brand-soft text-brand' : ''}`}
-                key={name}
-                onClick={() => {
-                  setTab(name)
-                  setFilter('ALL')
-                  changePage(1)
-                }}
-              >
-                {t(`sections.${name}`)}
-              </button>
-            ))}
-          </div>
-
-          <label className="block max-w-sm text-sm">
-            {t('fields.status')}
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="tablist" className="flex gap-2">
+              {(['counts', 'adjustments'] as const).map(v => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={v === tab}
+                  className={`${inventoryUiButton} ${
+                    v === tab ? 'bg-brand-soft text-brand' : ''
+                  }`}
+                  onClick={() => {
+                    setTab(v)
+                    setFilter('ALL')
+                    changePage(1)
+                  }}
+                >
+                  {t(`sections.${v}`)}
+                </button>
+              ))}
+            </div>
 
             <select
-              className={inventoryUiControl}
+              aria-label={t('fields.status')}
+              className={`${inventoryUiControl} max-w-52`}
               value={filter}
-              onChange={(event) => {
-                setFilter(event.target.value)
+              onChange={e => {
+                setFilter(e.target.value)
                 changePage(1)
               }}
             >
               <option value="ALL">{t('values.all')}</option>
 
-              {(tab === 'counts' ? STOCK_COUNT_STATUSES : STOCK_ADJUSTMENT_STATUSES).map(
-                (value) => (
-                  <option key={value} value={value}>
-                    {t(`${tab === 'counts' ? 'countStatuses' : 'adjustmentStatuses'}.${value}`)}
-                  </option>
-                )
-              )}
+              {(tab === 'counts'
+                ? STOCK_COUNT_STATUSES
+                : STOCK_ADJUSTMENT_STATUSES
+              ).map(v => (
+                <option key={v} value={v}>
+                  {t(`${
+                    tab === 'counts' ? 'countStatuses' : 'adjustmentStatuses'
+                  }.${v}`)}
+                </option>
+              ))}
             </select>
-          </label>
+          </div>
 
-          <div className="overflow-x-auto rounded-xl border border-line" aria-busy={data.loading}>
-            <table className="w-full min-w-[700px] text-sm">
+          <div
+            className="min-h-5 text-xs text-content-secondary"
+            aria-live="polite"
+          >
+            {data.loading && t('messages.loading')}
+          </div>
+
+          {data.error && (
+            <p role="alert" className="text-danger">{t(data.error)}</p>
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[560px] text-sm">
               <thead className="bg-surface-secondary">
                 <tr>
-                  {(['code', 'type', 'status', 'lines', 'actions'] as const).map((field) => (
-                    <th key={field} scope="col" className="p-3 text-start">
-                      {t(`fields.${field}`)}
+                  {['code', 'type', 'status', 'lines', 'actions'].map(v => (
+                    <th key={v} scope="col" className="p-3 text-start">
+                      {t(`fields.${v}`)}
                     </th>
                   ))}
                 </tr>
@@ -630,68 +629,59 @@ function Content({
 
               <tbody className="divide-y divide-line">
                 {tab === 'counts'
-                  ? counts.items.map((row) => (
-                      <tr key={row.id}>
-                        <td dir="ltr" className="p-3">
-                          {row.countCode}
-                        </td>
-
-                        <td className="p-3">{t(`countTypes.${row.type}`)}</td>
-
-                        <td className="p-3">{t(`countStatuses.${row.status}`)}</td>
-
-                        <td className="p-3">
-                          {row.countedLineCount}
-                          {' / '}
-                          {row.expectedLineCount}
-                        </td>
-
-                        <td className="p-3">
+                  ? counts.items.map(row => (
+                    <tr key={row.id}>
+                      <td className="p-3"><bdi>{row.countCode}</bdi></td>
+                      <td className="p-3">{t(`countTypes.${row.type}`)}</td>
+                      <td className="p-3">{t(`countStatuses.${row.status}`)}</td>
+                      <td className="p-3">
+                        <bdi>{row.countedLineCount}/{row.expectedLineCount}</bdi>
+                      </td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          className={inventoryUiButton}
+                          disabled={counts.loading || !!counts.error}
+                          onClick={() => {
+                            if (onCountSelect) onCountSelect(row)
+                            else setSelected(row)
+                          }}
+                        >
+                          {t('actions.view')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                  : adjustments.items.map(row => (
+                    <tr key={row.id}>
+                      <td className="p-3"><bdi>{row.adjustmentCode}</bdi></td>
+                      <td className="p-3">
+                        {t(`adjustmentReasons.${row.reason}`)}
+                      </td>
+                      <td className="p-3">
+                        {t(`adjustmentStatuses.${row.status}`)}
+                      </td>
+                      <td className="p-3">
+                        <bdi>{row.postedMovementCount}/{row.expectedMovementCount}</bdi>
+                      </td>
+                      <td className="p-3">
+                        {onAdjustmentSelect && (
                           <button
                             type="button"
                             className={inventoryUiButton}
-                            disabled={counts.loading || !!counts.error}
-                            onClick={() => select(row)}
+                            disabled={adjustments.loading || !!adjustments.error}
+                            onClick={() => onAdjustmentSelect(row)}
                           >
-                            {t('actions.viewLines')}
+                            {t('actions.view')}
                           </button>
-                        </td>
-                      </tr>
-                    ))
-                  : adjustments.items.map((row) => (
-                      <tr key={row.id}>
-                        <td dir="ltr" className="p-3">
-                          {row.adjustmentCode}
-                        </td>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
 
-                        <td className="p-3">{t(`adjustmentReasons.${row.reason}`)}</td>
-
-                        <td className="p-3">{t(`adjustmentStatuses.${row.status}`)}</td>
-
-                        <td className="p-3">
-                          {row.postedMovementCount}
-                          {' / '}
-                          {row.expectedMovementCount}
-                        </td>
-
-                        <td className="p-3">
-                          {onAdjustmentSelect && (
-                            <button
-                              type="button"
-                              className={inventoryUiButton}
-                              disabled={adjustments.loading || !!adjustments.error}
-                              onClick={() => onAdjustmentSelect(row)}
-                            >
-                              {t('actions.view')}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-
-                {!data.loading && !data.error && data.items.length === 0 && (
+                {!data.loading && !data.error && !data.items.length && (
                   <tr>
-                    <td colSpan={5} className="p-5 text-center">
+                    <td colSpan={5} className="p-6 text-center">
                       {t('messages.empty')}
                     </td>
                   </tr>
@@ -700,41 +690,25 @@ function Content({
             </table>
           </div>
 
-          <div className="min-h-5 text-xs text-content-secondary" aria-live="polite">
-            {data.loading && t('messages.loading')}
-          </div>
+          <footer className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{t('pagination.total', { total: data.total })}</span>
 
-          {data.error && (
-            <p role="alert" className="text-danger">
-              {t(data.error)}
-            </p>
-          )}
-
-          <footer className="flex justify-between text-sm">
-            <span>
-              {t('pagination.total', {
-                total: data.total
-              })}
-            </span>
-
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 className={inventoryUiButton}
-                disabled={page <= 1 || data.loading}
+                disabled={data.loading || page <= 1}
                 onClick={() => changePage(page - 1)}
               >
                 {t('actions.previous')}
               </button>
 
-              <span>
-                {page} / {pages}
-              </span>
+              <bdi>{page}/{pages}</bdi>
 
               <button
                 type="button"
                 className={inventoryUiButton}
-                disabled={page >= pages || data.loading || !!data.error}
+                disabled={data.loading || !!data.error || page >= pages}
                 onClick={() => changePage(page + 1)}
               >
                 {t('actions.next')}
@@ -742,123 +716,33 @@ function Content({
             </div>
           </footer>
 
-          {selected && tab === 'counts' && !onCountSelect && (
-            <section
-              className="space-y-3 border-t border-line pt-4"
-              aria-label={t('sections.countLines')}
-            >
-              <h3 className="font-semibold">
-                {t('sections.countLines')}
-                {': '}
-                <bdi>{selected.countCode}</bdi>
-              </h3>
+          {visibleSelected && !counts.loading && !counts.error &&
+            !onCountSelect && (
+              <>
+                <InventoryCountWorkflowForm
+                  identityKey={identityKey}
+                  count={visibleSelected}
+                  canManage={false}
+                  canApprove={false}
+                  onSaved={() => counts.refresh()}
+                  onCancel={() => setSelected(null)}
+                />
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
-                  <thead>
-                    <tr>
-                      <th className="p-2 text-start">{t('fields.product')}</th>
-
-                      {!blind && <th className="p-2 text-start">{t('fields.expected')}</th>}
-
-                      <th className="p-2 text-start">{t('fields.counted')}</th>
-
-                      {!blind && <th className="p-2 text-start">{t('fields.variance')}</th>}
-
-                      <th className="p-2 text-start">{t('fields.status')}</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {lines.items.map((row) => (
-                      <tr key={row.id} className="border-t border-line">
-                        <td className="p-2">
-                          <p className="font-medium">{row.productName}</p>
-
-                          <bdi className="text-xs">{row.productCode}</bdi>
-
-                          <p className="text-xs text-content-secondary">
-                            {[
-                              row.variantLabel,
-
-                              findPresetUnit(row.unitCode)?.names[language] ?? row.unitName,
-
-                              row.locationLabel,
-                              row.binLabel,
-                              row.lotLabel,
-                              row.serialLabel
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        </td>
-
-                        {!blind && (
-                          <td dir="ltr" className="p-2">
-                            {inventoryFormatScaled(row.expectedQuantityScaled, row.quantityScale)}
-                          </td>
-                        )}
-
-                        <td dir="ltr" className="p-2">
-                          {inventoryFormatScaled(row.countedQuantityScaled, row.quantityScale)}
-                        </td>
-
-                        {!blind && (
-                          <td dir="ltr" className="p-2">
-                            {inventoryFormatScaled(row.varianceQuantityScaled, row.quantityScale)}
-                          </td>
-                        )}
-
-                        <td className="p-2">{t(`countLineStatuses.${row.status}`)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {lines.loading && <p role="status">{t('messages.loading')}</p>}
-
-              {lines.error && <p role="alert">{t(lines.error)}</p>}
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  className={inventoryUiButton}
-                  disabled={linePage <= 1 || lines.loading}
-                  onClick={() => setLinePage((n) => n - 1)}
-                >
-                  {t('actions.previous')}
-                </button>
-
-                <span>
-                  {linePage}
-                  {' / '}
-                  {Math.max(1, Math.ceil(lines.total / 25))}
-                </span>
-
-                <button
-                  type="button"
-                  className={inventoryUiButton}
-                  disabled={linePage * 25 >= lines.total || lines.loading || !!lines.error}
-                  onClick={() => setLinePage((n) => n + 1)}
-                >
-                  {t('actions.next')}
-                </button>
-              </div>
-
-              {canManageCounts &&
-                selected.type !== 'OPENING' &&
-                !selected.isBlindCount &&
-                ['IN_PROGRESS', 'POSTED'].includes(selected.status) && (
-                  <OwnerActions
-                    key={`${selected.id}:${selected.version}`}
-                    count={selected}
-                    disabled={lines.loading || !!lines.error}
-                    onPosted={posted}
-                  />
-                )}
-            </section>
-          )}
+                {canManageCounts &&
+                  visibleSelected.type !== 'OPENING' &&
+                  !visibleSelected.isBlindCount &&
+                  ['IN_PROGRESS', 'POSTED'].includes(visibleSelected.status) && (
+                    <OwnerActions
+                      count={visibleSelected}
+                      disabled={false}
+                      onPosted={() => {
+                        setSelected(null)
+                        counts.refresh()
+                      }}
+                    />
+                  )}
+              </>
+            )}
         </>
       )}
     </section>
@@ -870,7 +754,12 @@ export default function InventoryCountsAdjustmentsPanel(
 ): React.JSX.Element {
   return (
     <Content
-      key={JSON.stringify([props.identityKey, props.scope, props.canView, props.canManageCounts])}
+      key={JSON.stringify([
+        props.identityKey,
+        props.scope,
+        props.canView,
+        props.canManageCounts
+      ])}
       {...props}
     />
   )

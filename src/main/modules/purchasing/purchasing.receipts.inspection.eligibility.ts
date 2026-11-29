@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.receipts.inspection.eligibility.ts
+// src/main/modules/purchasing/purchasing.receipts.inspection.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PurchasingActor } from './purchasing.permission-definitions'
@@ -38,7 +38,8 @@ export async function verifyReceiptStorageDestination(
   const scope = { tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
     branchId: receipt.branchId, warehouseId: receipt.warehouseId }
   const warehouse = await tx.warehouse.findFirst({ where: {
-    ...scope, id: receipt.warehouseId, status: 'ACTIVE',
+    tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
+    branchId: receipt.branchId, id: receipt.warehouseId, archivedAt: null, status: 'ACTIVE',
     allowReceiving: true, allowPurchaseReceiving: true, isVirtualWarehouse: false
   }, select: { requireLocationTracking: true, requireBinTracking: true,
     isQuarantineWarehouse: true } })
@@ -48,7 +49,7 @@ export async function verifyReceiptStorageDestination(
     (storageBinId && !storageLocationId)) throw new RpcFault('INVALID_REQUEST')
   if (storageLocationId) {
     const location = await tx.storageLocation.findFirst({ where: {
-      ...scope, id: storageLocationId, status: 'ACTIVE',
+      ...scope, id: storageLocationId, status: 'ACTIVE', archivedAt: null,
       allowReceiving: true, allowPutaway: true, isQuarantineLocation: false
     }, select: { id: true } })
     if (!location) throw new RpcFault('INVALID_REQUEST')
@@ -56,7 +57,7 @@ export async function verifyReceiptStorageDestination(
   if (storageBinId) {
     const bin = await tx.storageBin.findFirst({ where: {
       ...scope, id: storageBinId, storageLocationId: storageLocationId ?? undefined,
-      status: 'ACTIVE', allowPutaway: true, isQuarantineBin: false
+      status: 'ACTIVE', archivedAt: null, allowPutaway: true, isQuarantineBin: false
     }, select: { id: true } })
     if (!bin) throw new RpcFault('INVALID_REQUEST')
   }

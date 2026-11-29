@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchase-returns\pages\PurchaseReturnsPage.tsx
+// src/renderer/src/features/purchase-returns/pages/PurchaseReturnsPage.tsx
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceBranch, WorkspaceContextResult } from
@@ -54,6 +54,9 @@ function PurchaseReturnsBranchSelector({ context, identityKey }: WorkspaceProps)
         scope={{ legalEntityId: branch.legalEntityId, branchId: branch.id }}
         canView={can(P.VIEW)} canManage={can(P.MANAGE)}
         canApprove={can(P.APPROVE)}
+        canConfirmLocal={can(P.MANAGE) && can('purchase-returns.returns.local') &&
+          can(P.INVENTORY_BALANCES_VIEW) && context.permissions.some(p => p.code === 'settings.manage' && p.scope === 'TENANT') &&
+          context.roles.some(role => role.code === 'OWNER' && role.scope === 'TENANT')}
         canPost={can(P.POST) && can(P.INVENTORY_MOVEMENTS_POST)}
         canCheckStock={can(P.INVENTORY_BALANCES_VIEW)}
         canCheckCredit={can(P.INTEGRITY_VIEW)}

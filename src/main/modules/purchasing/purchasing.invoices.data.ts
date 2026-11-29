@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.invoices.data.ts
+// src/main/modules/purchasing/purchasing.invoices.data.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isPurchaseCurrency, isPurchaseNonnegativeInt64,
@@ -9,7 +9,7 @@ import type { PurchaseInvoiceRecord, PurchaseInvoiceSummary,
 export const purchaseInvoiceSummarySelect = {
   id: true, invoiceCode: true, status: true,
   legalEntityId: true, branchId: true, purchaseOrderId: true,
-  supplierPartyId: true, expectedLineCount: true, version: true,
+  supplierPartyId: true, supplierNameSnapshot: true, expectedLineCount: true, version: true,
   invoiceDate: true, createdAt: true, updatedAt: true
 } as const satisfies Prisma.PurchaseInvoiceSelect
 
@@ -24,6 +24,7 @@ export function purchaseInvoiceSummary(row: SummaryRow): PurchaseInvoiceSummary 
     id: row.id, invoiceCode: row.invoiceCode, status: row.status,
     legalEntityId: row.legalEntityId, branchId: row.branchId,
     purchaseOrderId: row.purchaseOrderId, supplierPartyId: row.supplierPartyId,
+    supplierName: row.supplierNameSnapshot,
     expectedLineCount: row.expectedLineCount, version: row.version,
     invoiceDate: row.invoiceDate.toISOString(), createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
@@ -43,8 +44,8 @@ export function invoiceCurrencyTotals(
       !isPurchaseNonnegativeInt64(item.taxMinor) ||
       !isPurchaseNonnegativeInt64(item.discountMinor) ||
       !isPurchaseNonnegativeInt64(item.totalMinor) ||
-      item.grossMinor !== item.totalMinor || item.taxMinor !== '0' ||
-      item.discountMinor !== '0') throw new RpcFault('CONFLICT')
+      BigInt(item.discountMinor) > BigInt(item.grossMinor) ||
+      BigInt(item.totalMinor) !== BigInt(item.grossMinor) - BigInt(item.discountMinor) + BigInt(item.taxMinor)) throw new RpcFault('CONFLICT')
     totals.push({ currencyCode: item.currencyCode, grossMinor: item.grossMinor,
       taxMinor: item.taxMinor, discountMinor: item.discountMinor,
       totalMinor: item.totalMinor })
@@ -62,6 +63,8 @@ function invoiceLineRecord(row: InvoiceLine): PurchaseInvoiceLineRecord {
     goodsReceiptId: row.goodsReceiptId, goodsReceiptLineId: row.goodsReceiptLineId,
     purchaseOrderLineId: row.purchaseOrderLineId,
     productId: row.productId, productVariantId: row.productVariantId,
+    productName: row.productNameSnapshot, productCode: row.productCodeSnapshot,
+    variantName: row.variantNameSnapshot, unitName: row.unitNameSnapshot, unitCode: row.unitCodeSnapshot,
     unitId: row.unitId, currencyCode: row.currencyCode,
     invoicedQuantityScaled: row.invoicedQuantityScaled.toString(),
     invoicedBaseQuantityScaled: row.invoicedBaseQuantityScaled.toString(),
@@ -74,10 +77,11 @@ function invoiceLineRecord(row: InvoiceLine): PurchaseInvoiceLineRecord {
 }
 
 export function purchaseInvoiceRecord(row: InvoiceWithLines): PurchaseInvoiceRecord {
-  if (row.source !== 'GOODS_RECEIPT' || row.status !== 'DRAFT' ||
+  if (row.source !== 'GOODS_RECEIPT' || !['DRAFT', 'APPROVED', 'POSTED'].includes(row.status) ||
     row.expectedLineCount !== row.lines.length || row.lines.length === 0 ||
-    row.postedLineCount !== 0 || !row.sourceEventId ||
-    row.lines.some((line) => line.status !== 'DRAFT' ||
+    row.postedLineCount !== (row.status === 'POSTED' ? row.expectedLineCount : 0) ||
+    (row.status === 'POSTED' ? !row.postedAt || !row.postedById : !!row.postedAt || !!row.postedById) || !row.sourceEventId ||
+    row.lines.some((line) => line.status !== row.status ||
       line.goodsReceiptId !== row.sourceEventId)) {
     throw new RpcFault('CONFLICT')
   }
