@@ -1,20 +1,21 @@
 // src/renderer/src/features/auth/LoginPage.tsx
 
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useReducer, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
   ArrowRight,
-  Building2,
   Check,
+  ChevronDown,
   Eye,
   EyeOff,
   KeyRound,
   Languages,
   LockKeyhole,
   Moon,
+  ShieldCheck,
   Sun,
   UserRound
 } from 'lucide-react'
@@ -50,7 +51,208 @@ interface StartupDecision {
 }
 
 const inputClass =
-  'h-12 w-full rounded-xl border border-line bg-field px-4 text-sm text-content outline-none transition-colors placeholder:text-content-muted focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:opacity-50'
+  'h-[54px] w-full rounded-xl border border-line bg-field py-3 pl-12 text-sm text-content outline-none transition-colors placeholder:text-content-muted focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:cursor-not-allowed disabled:opacity-50'
+
+const submitClass =
+  'mt-7 flex min-h-[54px] w-full items-center justify-center gap-3 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
+
+const controlClass =
+  'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-sm font-medium text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content disabled:cursor-wait disabled:opacity-60'
+
+const SLIDE_INTERVAL_MS = 5_000
+const SLIDE_FADE_MS = 450
+const SLIDE_LOAD_TIMEOUT_MS = 10_000
+
+const slideAssets = import.meta.glob<string>(
+  '../../../../../resources/loginPage/slider{1,2,3,4,5,6}.png',
+  { eager: true, query: '?url', import: 'default' }
+)
+
+const slides = Object.entries(slideAssets)
+  .sort(([left], [right]) => left.localeCompare(right))
+  .map(([, url]) => url)
+
+const COPY = {
+  fa: {
+    checking: 'در حال بررسی وضعیت برنامه',
+    signingIn: 'در حال ورود',
+    changing: 'در حال تغییر رمز عبور',
+    username: 'نام کاربری خود را وارد کنید',
+    password: 'رمز عبور خود را وارد کنید',
+    gallery: 'تصاویر معرفی برنامه'
+  },
+  ps: {
+    checking: 'د پروګرام حالت کتل کېږي',
+    signingIn: 'ننوتل روان دي',
+    changing: 'پټنوم بدلېږي',
+    username: 'خپل کارن نوم ولیکئ',
+    password: 'خپل پټنوم ولیکئ',
+    gallery: 'د پروګرام انځورونه'
+  },
+  en: {
+    checking: 'Checking application status',
+    signingIn: 'Signing in',
+    changing: 'Updating password',
+    username: 'Enter your username',
+    password: 'Enter your password',
+    gallery: 'Product gallery'
+  }
+} as const
+
+type LoginCopy = (typeof COPY)[keyof typeof COPY]
+
+interface SlideState {
+  active: number | null
+  pending: number | null
+  ready: boolean
+  failed: number[]
+}
+
+type SlideAction =
+  | { type: 'select'; index: number }
+  | { type: 'loaded'; index: number }
+  | { type: 'commit'; index: number }
+  | { type: 'failed'; index: number }
+
+function nextSlide(from: number, failed: number[], count: number): number | null {
+  for (let step = 1; step <= count; step += 1) {
+    const index = (from + step) % count
+    if (index !== from && !failed.includes(index)) return index
+  }
+  return null
+}
+
+function slideReducer(state: SlideState, action: SlideAction): SlideState {
+  const index = action.index
+
+  switch (action.type) {
+    case 'select':
+      if (index < 0 || index >= slides.length || state.pending !== null || index === state.active || state.failed.includes(index)) return state
+      return { ...state, pending: index, ready: false }
+    case 'loaded':
+      if (state.pending !== index || state.ready) return state
+      if (state.active === null) return { ...state, active: index, pending: null, ready: false }
+      return { ...state, ready: true }
+    case 'commit':
+      if (state.pending !== index || !state.ready) return state
+      return { ...state, active: index, pending: null, ready: false }
+    case 'failed': {
+      if (state.pending !== index && state.active !== index) return state
+      const failed = state.failed.includes(index) ? state.failed : [...state.failed, index]
+      const active = state.active === index ? null : state.active
+      if (state.pending !== null && state.pending !== index) {
+        return { ...state, active, failed }
+      }
+      return {
+        active,
+        pending: active === null ? nextSlide(index, failed, slides.length) : null,
+        ready: false,
+        failed
+      }
+    }
+  }
+}
+
+function useMediaMatch(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    const update = (): void => setMatches(media.matches)
+    media.addEventListener('change', update)
+    update()
+    return () => media.removeEventListener('change', update)
+  }, [query])
+
+  return matches
+}
+
+function LoadingBars(): React.JSX.Element {
+  return (
+    <span dir="ltr" className="inline-flex h-5 items-center gap-1" aria-hidden="true">
+      {[0, 1, 2].map((index) => (
+        <span key={index} className="h-4 w-1 rounded-full bg-current motion-safe:animate-pulse" style={{ animationDelay: `${index * 160}ms`, animationDuration: '900ms' }} />
+      ))}
+    </span>
+  )
+}
+
+const LoginSlider = memo(function LoginSlider({
+  copy,
+  running
+}: {
+  copy: LoginCopy
+  running: boolean
+}): React.JSX.Element {
+  const reducedMotion = useMediaMatch('(prefers-reduced-motion: reduce)')
+  const [visible, setVisible] = useState(() => !document.hidden && document.hasFocus())
+  const [hovered, setHovered] = useState(false)
+  const [state, dispatch] = useReducer(slideReducer, {
+    active: null,
+    pending: slides.length > 0 ? 0 : null,
+    ready: false,
+    failed: []
+  })
+
+  const { active, pending, ready, failed } = state
+  const canRotate = slides.length - failed.length > 1
+  const autoPlay = running && visible && !hovered && !reducedMotion
+
+  useEffect(() => {
+    const update = (): void => setVisible(!document.hidden && document.hasFocus())
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('focus', update)
+    window.addEventListener('blur', update)
+    update()
+    return () => {
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('focus', update)
+      window.removeEventListener('blur', update)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (pending === null) return
+    const timer = window.setTimeout(() => {
+      dispatch({ type: ready ? 'commit' : 'failed', index: pending })
+    }, ready ? (reducedMotion ? 0 : SLIDE_FADE_MS) : SLIDE_LOAD_TIMEOUT_MS)
+    return () => window.clearTimeout(timer)
+  }, [pending, ready, reducedMotion])
+
+  useEffect(() => {
+    if (!autoPlay || !canRotate || active === null || pending !== null) return
+    const next = nextSlide(active, failed, slides.length)
+    if (next === null) return
+    const timer = window.setTimeout(() => dispatch({ type: 'select', index: next }), SLIDE_INTERVAL_MS)
+    return () => window.clearTimeout(timer)
+  }, [active, pending, failed, autoPlay, canRotate])
+
+  const layers = [active, pending].filter((index): index is number => index !== null)
+
+  return (
+    <aside
+      aria-label={copy.gallery}
+      className="relative isolate my-3 w-3/4 min-h-0 min-w-0 self-stretch justify-self-center overflow-hidden rounded-xl"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      {layers.map((index) => (
+        <img
+          key={index}
+          src={slides[index]}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          onLoad={() => dispatch({ type: 'loaded', index })}
+          onError={() => dispatch({ type: 'failed', index })}
+          className={`pointer-events-none absolute inset-0 h-full w-full select-none object-cover motion-safe:transition-opacity motion-safe:duration-[450ms] motion-safe:ease-out ${index === active || ready ? 'opacity-100' : 'opacity-0'}`}
+        />
+      ))}
+
+    </aside>
+  )
+})
 
 function knownError(error: unknown): string {
   const code =
@@ -75,7 +277,8 @@ function knownError(error: unknown): string {
 export default function LoginPage(): React.JSX.Element {
   const navigate = useNavigate()
   const { t, i18n } = useTranslation('auth')
-  const { mode: themeMode, setMode } = useTheme()
+  const { resolved: resolvedTheme, setMode } = useTheme()
+  const wideLayout = useMediaMatch('(min-width: 1024px)')
 
   const [mode, setPageMode] = useState<PageMode>('checking')
   const [attempt, setAttempt] = useState(0)
@@ -90,6 +293,10 @@ export default function LoginPage(): React.JSX.Element {
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [languageOpen, setLanguageOpen] = useState(false)
+  const [settingsPending, setSettingsPending] = useState(false)
+  const languageRoot = useRef<HTMLDivElement>(null)
+  const languageTrigger = useRef<HTMLButtonElement>(null)
 
   const text = (key: string, fallback: string): string =>
     t(key, { defaultValue: fallback })
@@ -99,6 +306,52 @@ export default function LoginPage(): React.JSX.Element {
     : i18n.language.startsWith('en')
       ? 'en'
       : 'fa'
+
+  const copy = COPY[language]
+
+  const languageOptions = [
+    { value: 'fa', label: 'دری' },
+    { value: 'ps', label: 'پښتو' },
+    { value: 'en', label: 'English' }
+  ] as const
+
+  useEffect(() => {
+    if (!languageOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !languageRoot.current?.contains(event.target)) {
+        setLanguageOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [languageOpen])
+
+  async function chooseLanguage(next: 'fa' | 'ps' | 'en'): Promise<void> {
+    setLanguageOpen(false)
+    languageTrigger.current?.focus()
+    if (next === language || settingsPending) return
+    setSettingsPending(true)
+    try {
+      await setLanguage(next)
+    } catch {
+      setError('SETTINGS')
+    } finally {
+      setSettingsPending(false)
+    }
+  }
+
+  async function toggleTheme(): Promise<void> {
+    if (settingsPending) return
+    setLanguageOpen(false)
+    setSettingsPending(true)
+    try {
+      await setMode(resolvedTheme === 'dark' ? 'light' : 'dark')
+    } catch {
+      setError('SETTINGS')
+    } finally {
+      setSettingsPending(false)
+    }
+  }
 
   useEffect(() => {
     ensureAuthTranslations()
@@ -274,113 +527,95 @@ export default function LoginPage(): React.JSX.Element {
   }
 
   return (
-    <div className="min-h-dvh bg-app font-app text-content">
-      <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 py-6 sm:px-8 lg:px-12">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <BrandLogo size="md" decorative />
-
-            <div>
-              <div className="text-lg font-bold tracking-tight">
-                MetaBase
-              </div>
-              <div className="text-[11px] text-content-muted">
-                DESKTOP
-              </div>
+    <div
+      dir={language === 'en' ? 'ltr' : 'rtl'}
+      className="min-h-dvh bg-app font-app text-content [--mb-surface-secondary:#f4f4f5] [--mb-text:#18181b] [--mb-text-secondary:#52525b] [--mb-text-muted:#71717a] [--mb-border:#e4e4e7] [--mb-input-bg:#fafafa] [--mb-primary:#18181b] [--mb-primary-hover:#3f3f46] [--mb-primary-text:#fafafa] [--mb-focus:#52525b] dark:bg-[#050507] dark:[--mb-surface:#101012] dark:[--mb-text:#fafafa] dark:[--mb-text-secondary:#a1a1aa] dark:[--mb-text-muted:#a1a1aa] dark:[--mb-border:#303036] dark:[--mb-input-bg:#09090b] dark:[--mb-primary:#f4f4f5] dark:[--mb-primary-hover:#d4d4d8] dark:[--mb-primary-text:#09090b] dark:[--mb-focus:#d4d4d8] dark:[--mb-surface-secondary:#18181b]"
+    >
+      <main className="grid min-h-dvh grid-cols-1 lg:grid-cols-2">
+        <section className="flex min-h-dvh min-w-0 flex-col px-5 py-5 sm:px-9 sm:py-7 lg:px-10">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <BrandLogo size="lg" decorative className="size-16! sm:size-[72px]!" />
+              <h1 dir="ltr" className="text-xl font-bold tracking-tight sm:text-2xl">MetaBase</h1>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3">
-              <Languages size={16} aria-hidden="true" />
-              <select
-                value={language}
-                aria-label={text('controls.language', 'Language')}
-                onChange={(event) => {
-                  const next = event.target.value
-
-                  if (
-                    next === 'fa' ||
-                    next === 'ps' ||
-                    next === 'en'
-                  ) {
-                    void setLanguage(next).catch(() => {
-                      setError('SETTINGS')
-                    })
+            <div className="flex items-center gap-2">
+              <div
+                ref={languageRoot}
+                className="relative z-20"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && languageOpen) {
+                    event.preventDefault()
+                    setLanguageOpen(false)
+                    languageTrigger.current?.focus()
                   }
                 }}
-                className="max-w-24 bg-transparent text-xs outline-none"
-              >
-                <option value="fa">دری</option>
-                <option value="ps">پښتو</option>
-                <option value="en">English</option>
-              </select>
-            </label>
-
-            <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3">
-              {themeMode === 'dark'
-                ? <Moon size={16} aria-hidden="true" />
-                : <Sun size={16} aria-hidden="true" />}
-
-              <select
-                value={themeMode}
-                aria-label={text('controls.theme', 'Appearance')}
-                onChange={(event) => {
-                  const next = event.target.value
-
-                  if (
-                    next === 'light' ||
-                    next === 'dark' ||
-                    next === 'system'
-                  ) {
-                    void setMode(next).catch(() => {
-                      setError('SETTINGS')
-                    })
-                  }
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setLanguageOpen(false)
                 }}
-                className="max-w-24 bg-transparent text-xs outline-none"
               >
-                <option value="system">
-                  {text('controls.system', 'System')}
-                </option>
-                <option value="light">
-                  {text('controls.light', 'Light')}
-                </option>
-                <option value="dark">
-                  {text('controls.dark', 'Dark')}
-                </option>
-              </select>
-            </label>
-          </div>
-        </header>
+                <button
+                  ref={languageTrigger}
+                  type="button"
+                  aria-label={`${text('controls.language', 'Language')}: ${languageOptions.find((option) => option.value === language)?.label ?? language}`}
+                  aria-expanded={languageOpen}
+                  aria-controls={languageOpen ? 'login-language-options' : undefined}
+                  aria-disabled={settingsPending}
+                  onClick={() => {
+                    if (!settingsPending) setLanguageOpen((value) => !value)
+                  }}
+                  className={`${controlClass} px-3`}
+                >
+                  <Languages size={17} aria-hidden="true" />
+                  <span>{languageOptions.find((option) => option.value === language)?.label}</span>
+                  <ChevronDown size={14} aria-hidden="true" className={`transition-transform motion-reduce:transition-none ${languageOpen ? 'rotate-180' : ''}`} />
+                </button>
 
-        <main className="grid flex-1 items-center gap-12 py-12 lg:grid-cols-[1fr_1fr] lg:gap-20">
-          <section className="hidden max-w-md lg:block">
-            <div className="mb-7 flex size-14 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-              <Building2 size={27} strokeWidth={1.7} aria-hidden="true" />
+                {languageOpen && (
+                  <div
+                    id="login-language-options"
+                    role="group"
+                    aria-label={text('controls.language', 'Language')}
+                    className="absolute end-0 top-full mt-2 w-44 rounded-2xl border border-white/70 bg-white/85 p-1.5 shadow-lg backdrop-blur-md dark:border-white/10 dark:bg-[#18181b]/90"
+                  >
+                    {languageOptions.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        lang={option.value}
+                        aria-pressed={language === option.value}
+                        onClick={() => void chooseLanguage(option.value)}
+                        className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-start text-sm transition-colors ${language === option.value ? 'bg-black/5 font-semibold text-content dark:bg-white/10' : 'text-content-secondary hover:bg-black/5 hover:text-content dark:hover:bg-white/10'}`}
+                      >
+                        <span dir="auto">{option.label}</span>
+                        {language === option.value && <Check size={16} aria-hidden="true" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={settingsPending}
+                aria-label={resolvedTheme === 'dark' ? text('controls.light', 'Light') : text('controls.dark', 'Dark')}
+                title={resolvedTheme === 'dark' ? text('controls.light', 'Light') : text('controls.dark', 'Dark')}
+                onClick={() => void toggleTheme()}
+                className={`${controlClass} w-11 px-0`}
+              >
+                {resolvedTheme === 'dark'
+                  ? <Moon size={20} aria-hidden="true" />
+                  : <Sun size={20} aria-hidden="true" />}
+              </button>
             </div>
+          </header>
 
-            <h1 className="text-4xl font-bold leading-tight tracking-tight">
-              {text('hero.title', 'Your business. One workspace.')}
-            </h1>
-
-            <p className="mt-5 max-w-sm text-sm leading-7 text-content-secondary">
-              {text(
-                'hero.description',
-                'Secure access to your business, branches and daily operations.'
-              )}
-            </p>
-
-            <div className="mt-9 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-xs text-content-secondary">
-              <LockKeyhole size={15} className="text-brand" aria-hidden="true" />
-              {text('hero.security', 'Protected local access')}
-            </div>
-          </section>
-
-          <section className="mx-auto w-full max-w-md">
-            <div className="rounded-3xl border border-line bg-surface p-6 shadow-app-md sm:p-9">
+          <div className="flex flex-1 items-center justify-center py-8 sm:py-12">
+            <div className="w-full max-w-[460px] rounded-3xl border border-line bg-surface p-6 shadow-[0_16px_48px_-28px_rgba(24,24,27,0.25)] sm:p-9 dark:shadow-none">
               {mode === 'checking' ? (
-                <div className="min-h-80" aria-hidden="true" />
+                <div role="status" aria-label={copy.checking} className="flex min-h-64 items-center justify-center text-content-secondary">
+                  <LoadingBars />
+                </div>
               ) : mode === 'blocked' ? (
                 <div className="flex min-h-80 flex-col items-center justify-center gap-5 text-center">
                   <div className="flex size-14 items-center justify-center rounded-2xl bg-danger/10 text-danger">
@@ -407,17 +642,16 @@ export default function LoginPage(): React.JSX.Element {
                   </button>
                 </div>
               ) : mode === 'login' ? (
-                <form onSubmit={(event) => void login(event)} noValidate>
-                  <div className="mb-7">
-                    <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                      <KeyRound size={21} aria-hidden="true" />
+                <form onSubmit={(event) => void login(event)} noValidate aria-busy={submitting}>
+                  <div className="mb-8">
+                    <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-line bg-surface-secondary text-content" aria-hidden="true">
+                      <ShieldCheck size={24} strokeWidth={1.7} />
                     </div>
-
-                    <h2 className="text-2xl font-bold tracking-tight">
+                    <h2 className="text-[30px] font-semibold leading-tight tracking-tight sm:text-[32px]">
                       {text('login.title', 'Sign in')}
                     </h2>
 
-                    <p className="mt-2 text-sm text-content-secondary">
+                    <p className="mt-3 text-sm leading-6 text-content-secondary">
                       {text(
                         'login.description',
                         'Enter your account credentials.'
@@ -427,35 +661,39 @@ export default function LoginPage(): React.JSX.Element {
 
                   <div className="space-y-5">
                     <label className="block space-y-2">
-                      <span className="flex items-center gap-2 text-xs font-semibold text-content-secondary">
-                        <UserRound size={15} aria-hidden="true" />
+                      <span className="flex items-center gap-2 text-sm font-medium text-content">
                         {text('fields.username', 'Username')}
                       </span>
 
-                      <input
-                        value={username}
-                        onChange={(event) => {
-                          setUsername(event.target.value)
-                          setError(null)
-                        }}
-                        maxLength={32}
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        dir="ltr"
-                        autoFocus
-                        required
-                        className={inputClass}
-                      />
+                      <span dir="ltr" className="group relative block">
+                        <UserRound size={19} strokeWidth={1.7} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-content-muted group-focus-within:text-content" />
+                        <input
+                          value={username}
+                          onChange={(event) => {
+                            setUsername(event.target.value)
+                            setError(null)
+                          }}
+                          maxLength={32}
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          dir="ltr"
+                          autoFocus
+                          disabled={submitting}
+                          placeholder={copy.username}
+                          required
+                          className={`${inputClass} pr-4`}
+                        />
+                      </span>
                     </label>
 
                     <label className="block space-y-2">
-                      <span className="flex items-center gap-2 text-xs font-semibold text-content-secondary">
-                        <LockKeyhole size={15} aria-hidden="true" />
+                      <span className="flex items-center gap-2 text-sm font-medium text-content">
                         {text('fields.password', 'Password')}
                       </span>
 
-                      <span className="relative block">
+                      <span dir="ltr" className="group relative block">
+                        <LockKeyhole size={19} strokeWidth={1.7} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-content-muted group-focus-within:text-content" />
                         <input
                           type={visible ? 'text' : 'password'}
                           value={password}
@@ -465,19 +703,23 @@ export default function LoginPage(): React.JSX.Element {
                           }}
                           autoComplete="current-password"
                           maxLength={512}
+                          disabled={submitting}
+                          placeholder={copy.password}
                           dir="ltr"
                           required
-                          className={`${inputClass} pe-12`}
+                          className={`${inputClass} pr-14`}
                         />
 
                         <button
                           type="button"
+                          disabled={submitting}
+                          aria-pressed={visible}
                           onClick={() => setVisible((value) => !value)}
                           aria-label={text(
                             'actions.togglePassword',
                             'Show or hide password'
                           )}
-                          className="absolute inset-y-0 end-0 flex w-12 items-center justify-center text-content-muted transition-colors hover:text-content"
+                          className="absolute inset-y-1 right-1 flex w-11 items-center justify-center rounded-lg text-content-muted transition-colors hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
                         >
                           {visible
                             ? <EyeOff size={18} aria-hidden="true" />
@@ -488,7 +730,7 @@ export default function LoginPage(): React.JSX.Element {
                   </div>
 
                   {error && (
-                    <div role="alert" className="mt-5 flex items-start gap-2 text-xs leading-6 text-danger">
+                    <div role="alert" className="mt-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/5 px-3.5 py-3 text-xs leading-6 text-danger">
                       <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
                       {text(`errors.${error}`, 'Sign-in failed.')}
                     </div>
@@ -503,21 +745,23 @@ export default function LoginPage(): React.JSX.Element {
                         password
                       })
                     }
-                    className="mt-7 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    className={submitClass}
                   >
-                    {text('actions.login', 'Sign in')}
-                    <ArrowRight size={18} className="rtl:rotate-180" aria-hidden="true" />
+                    <span>{submitting ? copy.signingIn : text('actions.login', 'Sign in')}</span>
+                    {submitting ? <LoadingBars /> : <ArrowRight size={19} strokeWidth={1.8} className="rtl:rotate-180" aria-hidden="true" />}
                   </button>
                 </form>
               ) : (
                 <form
                   onSubmit={(event) => void changePassword(event)}
                   noValidate
+                  aria-busy={submitting}
                 >
                   <div className="mb-7">
-                    <BrandLogo size="md" decorative />
-
-                    <h2 className="text-xl font-bold">
+                    <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-line bg-surface-secondary text-content" aria-hidden="true">
+                      <KeyRound size={24} strokeWidth={1.7} />
+                    </div>
+                    <h2 className="text-2xl font-semibold tracking-tight">
                       {text('password.title', 'Change password')}
                     </h2>
 
@@ -531,65 +775,79 @@ export default function LoginPage(): React.JSX.Element {
 
                   <div className="space-y-4">
                     <label className="block space-y-2">
-                      <span className="text-xs font-semibold text-content-secondary">
+                      <span className="text-sm font-medium text-content">
                         {text('fields.currentPassword', 'Current password')}
                       </span>
-                      <input
-                        type="password"
-                        value={currentPassword}
-                        onChange={(e) => {
-                          setCurrentPassword(e.target.value)
-                          setError(null)
-                        }}
-                        autoComplete="current-password"
-                        dir="ltr"
-                        required
-                        className={inputClass}
-                      />
+                      <span dir="ltr" className="group relative block">
+                        <LockKeyhole size={19} strokeWidth={1.7} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-content-muted group-focus-within:text-content" />
+                        <input
+                          type="password"
+                          value={currentPassword}
+                          onChange={(e) => {
+                            setCurrentPassword(e.target.value)
+                            setError(null)
+                          }}
+                          autoComplete="current-password"
+                          maxLength={512}
+                          disabled={submitting}
+                          dir="ltr"
+                          required
+                          className={`${inputClass} pr-4`}
+                        />
+                      </span>
                     </label>
 
                     <label className="block space-y-2">
-                      <span className="text-xs font-semibold text-content-secondary">
+                      <span className="text-sm font-medium text-content">
                         {text('fields.newPassword', 'New password')}
                       </span>
-                      <input
-                        type="password"
-                        value={newPassword}
-                        onChange={(e) => {
-                          setNewPassword(e.target.value)
-                          setError(null)
-                        }}
-                        autoComplete="new-password"
-                        dir="ltr"
-                        minLength={8}
-                        maxLength={128}
-                        required
-                        className={inputClass}
-                      />
+                      <span dir="ltr" className="group relative block">
+                        <KeyRound size={19} strokeWidth={1.7} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-content-muted group-focus-within:text-content" />
+                        <input
+                          type="password"
+                          value={newPassword}
+                          onChange={(e) => {
+                            setNewPassword(e.target.value)
+                            setError(null)
+                          }}
+                          autoComplete="new-password"
+                          disabled={submitting}
+                          dir="ltr"
+                          minLength={8}
+                          maxLength={128}
+                          required
+                          className={`${inputClass} pr-4`}
+                        />
+                      </span>
                     </label>
 
                     <label className="block space-y-2">
-                      <span className="text-xs font-semibold text-content-secondary">
+                      <span className="text-sm font-medium text-content">
                         {text('fields.confirmPassword', 'Confirm password')}
                       </span>
-                      <input
-                        type="password"
-                        value={confirmPassword}
-                        onChange={(e) => {
-                          setConfirmPassword(e.target.value)
-                          setError(null)
-                        }}
-                        autoComplete="new-password"
-                        dir="ltr"
-                        required
-                        className={inputClass}
-                      />
+                      <span dir="ltr" className="group relative block">
+                        <ShieldCheck size={19} strokeWidth={1.7} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-content-muted group-focus-within:text-content" />
+                        <input
+                          type="password"
+                          value={confirmPassword}
+                          maxLength={128}
+                          onChange={(e) => {
+                            setConfirmPassword(e.target.value)
+                            setError(null)
+                          }}
+                          autoComplete="new-password"
+                          disabled={submitting}
+                          dir="ltr"
+                          required
+                          className={`${inputClass} pr-4`}
+                        />
+                      </span>
                     </label>
                   </div>
 
                   {error && (
-                    <p role="alert" className="mt-4 flex items-center gap-2 text-xs text-danger">
-                      <AlertCircle size={15} aria-hidden="true" />
+                    <p role="alert" className="mt-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/5 px-3.5 py-3 text-xs leading-6 text-danger">
+                      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
                       {text(`errors.${error}`, 'Unable to change password.')}
                     </p>
                   )}
@@ -604,25 +862,29 @@ export default function LoginPage(): React.JSX.Element {
                         newPassword
                       })
                     }
-                    className="mt-7 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    className={submitClass}
                   >
-                    <Check size={17} aria-hidden="true" />
-                    {text('actions.changePassword', 'Update password')}
+                    {submitting ? <LoadingBars /> : <Check size={17} aria-hidden="true" />}
+                    {submitting ? copy.changing : text('actions.changePassword', 'Update password')}
                   </button>
                 </form>
               )}
+              {error === 'SETTINGS' && (mode === 'checking' || mode === 'blocked') && (
+                <p role="alert" className="mt-4 text-sm text-danger">{text('errors.SETTINGS', 'Unable to update settings.')}</p>
+              )}
             </div>
+          </div>
 
-            <p className="mt-6 text-center text-xs text-content-muted">
-              {text('footer.local', 'Secure desktop access')}
-            </p>
-          </section>
-        </main>
+        </section>
 
-        <footer className="border-t border-line py-4 text-center text-xs text-content-muted">
-          MetaBase Desktop
-        </footer>
-      </div>
+        {wideLayout && (
+          mode === 'login' || mode === 'change-password' ? (
+            <LoginSlider copy={copy} running={mode === 'login' && !submitting} />
+          ) : (
+            <div aria-hidden="true" />
+          )
+        )}
+      </main>
     </div>
   )
 }
