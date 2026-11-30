@@ -29,11 +29,11 @@ export async function resolveDashboardOperationsAccess(context: RpcContext, inpu
       throw error
     }
   }
-  const inventoryGate = await check(INVENTORY_RPC_GATE_PERMISSION, tenant)
-  const inventoryView = inventoryGate && await check(INVENTORY_PERMISSIONS.VIEW, branch)
-  const balances = inventoryView && await check(INVENTORY_PERMISSIONS.BALANCES_VIEW, branch)
+  const inventoryGate = base.inventory || await check(INVENTORY_RPC_GATE_PERMISSION, tenant)
+  const inventoryView = base.inventory || (inventoryGate && await check(INVENTORY_PERMISSIONS.VIEW, branch))
+  const balances = base.inventory || (inventoryView && await check(INVENTORY_PERMISSIONS.BALANCES_VIEW, branch))
   const tracking = balances && await check(INVENTORY_PERMISSIONS.TRACKING_VIEW, branch)
-  const movements = inventoryView && await check(INVENTORY_PERMISSIONS.MOVEMENTS_VIEW, branch)
+  const movements = base.inventory || (inventoryView && await check(INVENTORY_PERMISSIONS.MOVEMENTS_VIEW, branch))
   const posGate = await check(POS_RPC_GATE_PERMISSION, tenant)
   const terminals = posGate && await check(POS_PERMISSIONS.TERMINALS_VIEW, branch)
   const sessions = terminals && await check(POS_PERMISSIONS.SESSIONS_VIEW, branch)
@@ -43,7 +43,7 @@ export async function resolveDashboardOperationsAccess(context: RpcContext, inpu
   const newCustomer = base.customers && await check(PARTIES_PERMISSIONS.MANAGE, tenant)
   const receivePayment = base.receipts && await check(PAYMENTS_PERMISSIONS.RECEIPTS_MANAGE, branch)
   const makePayment = base.receipts && base.disbursements && base.purchases && await check(PAYMENTS_PERMISSIONS.DISBURSEMENTS_MANAGE, branch)
-  const reports = await check(REPORTING_RPC_GATE_PERMISSION, tenant) && await check(REPORTING_PERMISSIONS.SALES_VIEW, branch) && base.sales
+  const reports = base.sales && await check(REPORTING_RPC_GATE_PERMISSION, tenant) && await check(REPORTING_PERMISSIONS.SALES_VIEW, branch)
   return { ...base, inventoryView, balances, tracking, movements, terminals, sessions, newSale, newPurchase, newProduct, newCustomer, receivePayment, makePayment, reports }
 }
 

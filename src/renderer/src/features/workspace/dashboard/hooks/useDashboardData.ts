@@ -54,16 +54,54 @@ export function nextDashboardRefresh(snapshot: DashboardContextResult): number |
   return dayBoundary === null ? nextExpiry : Math.min(dayBoundary, nextExpiry)
 }
 
+interface DashboardJob {
+  readonly priority: number
+  readonly execute: () => Promise<void>
+}
+
+const pendingJobs = new Set<DashboardJob>()
+let executing = false
+let drainScheduled = false
+
+function drainDashboardJobs(): void {
+  if (executing || drainScheduled || pendingJobs.size === 0) return
+  drainScheduled = true
+  queueMicrotask(() => {
+    drainScheduled = false
+    if (executing) return
+    const job = [...pendingJobs].sort((a, b) => a.priority - b.priority)[0]
+    if (!job) return
+    pendingJobs.delete(job)
+    executing = true
+    void job.execute().catch(() => {
+      console.error('[MetaBase] Dashboard request coordinator failed')
+    }).finally(() => {
+      executing = false
+      drainDashboardJobs()
+    })
+  })
+}
+
+function enqueueDashboardJob(method: string, execute: () => Promise<void>): () => void {
+  const priority = method === DASHBOARD_METHODS.SNAPSHOT ? 0
+    : method === DASHBOARD_METHODS.ACTIVITY ? 1
+      : method === DASHBOARD_METHODS.ALERTS ? 2 : 3
+  const job = { priority, execute }
+  pendingJobs.add(job)
+  drainDashboardJobs()
+  return () => { pendingJobs.delete(job) }
+}
+
 function useDashboardResource<T extends DashboardContextResult>(method: string, request: DashboardContextRequest | null, sessionKey: string | null, enabled: boolean): {
   readonly state: DashboardDataState<T>; readonly refresh: () => void
 } {
   const key = enabled && sessionKey && request && isDashboardContextRequest(request) ? JSON.stringify([sessionKey, request]) : null
   const [entry, setEntry] = useState<{ key: string; state: DashboardDataState<T> } | null>(null)
-  const refreshRef = useRef<((secure?: boolean) => void) | null>(null)
+  const refreshRef = useRef<((secure?: boolean, invalidated?: boolean) => void) | null>(null)
   const refresh = useCallback(() => { refreshRef.current?.() }, [])
   const invalidate = useCallback((topics: readonly string[]) => {
     const action = dashboardInvalidation(method, topics)
-    if (action !== 'IGNORE') refreshRef.current?.(action === 'SECURE')
+    if (action !== 'IGNORE') refreshRef.current?.(action === 'SECURE', true)
   }, [method])
   useDashboardRealtime(invalidate, key !== null)
   useEffect(() => {
@@ -71,48 +109,67 @@ function useDashboardResource<T extends DashboardContextResult>(method: string, 
     const [, payload] = JSON.parse(key) as [string, DashboardContextRequest]
     let active = true
     let running = false
+    let dispatched = false
     let queued = false
     let latest: T | null = null
     let boundary: ReturnType<typeof setTimeout> | undefined
+    let cancelPending: (() => void) | undefined
     const publish = (state: DashboardDataState<T>): void => { if (active) setEntry({ key, state }) }
-    const schedule = (snapshot: T): void => {
+    const clearBoundary = (): void => {
       if (boundary !== undefined) clearTimeout(boundary)
-      const next = nextDashboardRefresh(snapshot)
-      if (next !== null) boundary = setTimeout(() => { if (active && !document.hidden) run() }, Math.max(1, Math.min(2_147_483_647, next - Date.now())))
+      boundary = undefined
     }
-    const run = (secure = false): void => {
+    const schedule = (snapshot: T): void => {
+      clearBoundary()
+      const next = nextDashboardRefresh(snapshot)
+      if (next !== null) boundary = setTimeout(() => run(false, true), Math.max(1, Math.min(2_147_483_647, next - Date.now())))
+    }
+    const run = (secure = false, invalidated = false): void => {
       if (!active) return
       if (secure) {
         latest = null
-        if (boundary !== undefined) clearTimeout(boundary)
+        clearBoundary()
         publish(LOADING)
       }
-      if (running) { queued = true; return }
+      if (running) {
+        if (invalidated && dispatched) queued = true
+        return
+      }
+      if (document.hidden) return
       running = true
+      clearBoundary()
       publish(latest ? { status: 'REFRESHING', data: latest, error: null } : LOADING)
-      void window.api.rpc.invoke<T>(method, payload).then(data => {
-        if (!active) return
-        if (data.legalEntityId !== payload.legalEntityId || data.branchId !== payload.branchId || data.period.kind !== payload.period.kind || (payload.period.kind === 'CUSTOM' && (data.period.fromDate !== payload.period.fromDate || data.period.toDate !== payload.period.toDate))) {
-          throw new Error('INVALID_RPC_RESPONSE')
+      cancelPending = enqueueDashboardJob(method, async () => {
+        cancelPending = undefined
+        if (!active || document.hidden) { running = false; return }
+        dispatched = true
+        try {
+          const data = await window.api.rpc.invoke<T>(method, payload)
+          if (!active) return
+          if (data.legalEntityId !== payload.legalEntityId || data.branchId !== payload.branchId || data.period.kind !== payload.period.kind || (payload.period.kind === 'CUSTOM' && (data.period.fromDate !== payload.period.fromDate || data.period.toDate !== payload.period.toDate))) {
+            throw new Error('INVALID_RPC_RESPONSE')
+          }
+          if (queued) return
+          latest = data
+          schedule(data)
+          publish({ status: 'READY', data, error: null })
+        } catch (error: unknown) {
+          if (!active) return
+          const code = error instanceof Error ? error.message : 'UNAVAILABLE'
+          if (queued && !ACCESS_ERRORS.has(code)) return
+          latest = null
+          clearBoundary()
+          if (ACCESS_ERRORS.has(code)) {
+            queued = false
+            publish({ status: 'DENIED', data: null, error: code })
+          } else {
+            publish({ status: 'ERROR', data: null, error: code })
+          }
+        } finally {
+          running = false
+          dispatched = false
+          if (active && queued) { queued = false; run() }
         }
-        if (queued) return
-        latest = data
-        publish({ status: 'READY', data, error: null })
-        schedule(data)
-      }).catch((error: unknown) => {
-        if (!active) return
-        const code = error instanceof Error ? error.message : 'UNAVAILABLE'
-        if (queued && !ACCESS_ERRORS.has(code)) return
-        latest = null
-        if (boundary !== undefined) clearTimeout(boundary)
-        if (ACCESS_ERRORS.has(code)) {
-          publish({ status: 'DENIED', data: null, error: code })
-        } else {
-          publish({ status: 'ERROR', data: null, error: code })
-        }
-      }).finally(() => {
-        running = false
-        if (active && queued) { queued = false; run() }
       })
     }
     refreshRef.current = run
@@ -121,7 +178,8 @@ function useDashboardResource<T extends DashboardContextResult>(method: string, 
       active = false
       queued = false
       latest = null
-      if (boundary !== undefined) clearTimeout(boundary)
+      cancelPending?.()
+      clearBoundary()
       if (refreshRef.current === run) refreshRef.current = null
     }
   }, [key, method])

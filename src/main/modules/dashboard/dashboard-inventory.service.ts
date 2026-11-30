@@ -26,7 +26,7 @@ export async function readDashboardInventoryValue(
 
   try {
     const [movementCount, balances] = await Promise.all([
-      tx.stockMovement.count({ where: scope }),
+      tx.stockMovement.count({ where: scope, take: MAX_MOVEMENTS + 1 }),
       tx.stockBalance.findMany({ where: scope, orderBy: { id: 'asc' }, take: MAX_BALANCES + 1,
         select: { warehouseId: true, productId: true, productVariantId: true, unitId: true,
           storageLocationId: true, storageBinId: true, lotId: true, status: true,
@@ -58,21 +58,22 @@ export async function readDashboardInventoryValue(
     }
     if (projectedCount !== BigInt(movementCount)) return dashboardUnavailable('INCOMPLETE_SOURCE')
 
-    const unsupported = await tx.stockMovement.count({ where: { ...scope, OR: [
+    const unsupported = await tx.stockMovement.findFirst({ select: { id: true }, where: { ...scope, OR: [
       { movementType: { notIn: ['PURCHASE_RECEIPT', 'SALES_ISSUE', 'SALES_RETURN_RECEIPT'] } },
       { reversesMovementId: { not: null } }, { reversalMovements: { some: {} } },
       { postedAt: { gt: now } }, { effectiveAt: { gt: now } }
     ] } })
     checkBudget()
-    if (unsupported > 0) return dashboardUnavailable('SOURCE_NOT_VERIFIED')
+    if (unsupported) return dashboardUnavailable('SOURCE_NOT_VERIFIED')
 
     const amounts = new Map<string, bigint>()
+    const effectiveAt = now.toISOString()
     for (const row of balances) {
       checkBudget()
       const basis = await readVerifiedWeightedAverageStock(tx, actor, {
         ...scope, warehouseId: row.warehouseId, productId: row.productId, productVariantId: row.productVariantId,
         unitId: row.unitId, storageLocationId: null, storageBinId: null, lotId: null,
-        conversionNumerator: '1', conversionDenominator: '1', effectiveAt: now.toISOString()
+        conversionNumerator: '1', conversionDenominator: '1', effectiveAt
       }, checkBudget)
       if (BigInt(basis.movementCount) !== row.sourceMovementCount || basis.quantityScale !== row.quantityScale ||
         basis.quantityScaled !== row.onHandQuantityScaled || basis.availableQuantityScaled !== row.availableQuantityScaled ||

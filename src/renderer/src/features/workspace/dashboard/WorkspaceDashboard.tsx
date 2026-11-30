@@ -1,6 +1,6 @@
 // src/renderer/src/features/workspace/dashboard/WorkspaceDashboard.tsx
 
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DashboardContextRequest, DashboardPeriodSelection } from '../../../../../shared/contracts/dashboard/dashboard'
 import type { DashboardLanguage } from './lib/dashboard-formatters'
@@ -9,15 +9,25 @@ import { useDashboardData, useDashboardAnalytics, useDashboardAlerts, useDashboa
 import DashboardHeader from './components/DashboardHeader'
 import DashboardFilters from './components/DashboardFilters'
 import DashboardStates from './components/DashboardStates'
-import DashboardKpiGrid from './components/DashboardKpiGrid'
-import DashboardPerformance from './components/DashboardPerformance'
-import DashboardTopProducts from './components/DashboardTopProducts'
-import DashboardPaymentMethods from './components/DashboardPaymentMethods'
-import DashboardCustomerGrowth from './components/DashboardCustomerGrowth'
-import DashboardAlerts from './components/DashboardAlerts'
-import DashboardQuickActions from './components/DashboardQuickActions'
-import DashboardRecentActivity from './components/DashboardRecentActivity'
-import DashboardBranchAnalytics from './components/DashboardBranchAnalytics'
+import DashboardKpiGridComponent from './components/DashboardKpiGrid'
+import DashboardPerformanceComponent from './components/DashboardPerformance'
+import DashboardTopProductsComponent from './components/DashboardTopProducts'
+import DashboardPaymentMethodsComponent from './components/DashboardPaymentMethods'
+import DashboardCustomerGrowthComponent from './components/DashboardCustomerGrowth'
+import DashboardAlertsComponent from './components/DashboardAlerts'
+import DashboardQuickActionsComponent from './components/DashboardQuickActions'
+import DashboardRecentActivityComponent from './components/DashboardRecentActivity'
+import DashboardBranchAnalyticsComponent from './components/DashboardBranchAnalytics'
+
+const DashboardKpiGrid = memo(DashboardKpiGridComponent)
+const DashboardPerformance = memo(DashboardPerformanceComponent)
+const DashboardTopProducts = memo(DashboardTopProductsComponent)
+const DashboardPaymentMethods = memo(DashboardPaymentMethodsComponent)
+const DashboardCustomerGrowth = memo(DashboardCustomerGrowthComponent)
+const DashboardAlerts = memo(DashboardAlertsComponent)
+const DashboardQuickActions = memo(DashboardQuickActionsComponent)
+const DashboardRecentActivity = memo(DashboardRecentActivityComponent)
+const DashboardBranchAnalytics = memo(DashboardBranchAnalyticsComponent)
 
 interface Props {
   readonly licenseExpiresAt?: string
@@ -39,11 +49,11 @@ export default function WorkspaceDashboard({ licenseExpiresAt, username, languag
   const alertsRequest = useMemo<DashboardContextRequest | null>(() => legalEntityId && branchId ? { legalEntityId, branchId, period: { kind: 'TODAY' } } : null, [legalEntityId, branchId])
   const alerts = useDashboardAlerts(alertsRequest, sessionKey, enabled && overview.state.status !== 'DENIED')
   const activity = useDashboardActivity(request, sessionKey, enabled && overview.state.data !== null)
-  const refresh = (): void => { overview.refresh(); analytics.refresh(); alerts.refresh(); activity.refresh() }
+  const refresh = useCallback((): void => { overview.refresh(); analytics.refresh(); alerts.refresh(); activity.refresh() }, [overview.refresh, analytics.refresh, alerts.refresh, activity.refresh])
   return <div className="min-w-0 space-y-6" dir={language === 'en' ? 'ltr' : 'rtl'}>
-    <DashboardHeader username={username} language={language} state={overview.state} refresh={refresh} />
+    <DashboardHeader username={username} language={language} state={overview.state} secondaryStates={[alerts.state.status, activity.state.status, analytics.state.status]} refresh={refresh} />
     <DashboardFilters branchName={branchName || t('filters.noBranches')} period={period} onChange={setPeriod} />
-    <DashboardStates state={overview.state} retry={overview.refresh} />
+    <DashboardStates state={overview.state} retry={overview.refresh} overview />
     {overview.state.data && <>
       <p className="text-xs text-content-muted">{dashboardRangeLabel(overview.state.data.period.fromDate, overview.state.data.period.toDate, language)} · {overview.state.data.period.timeZone}</p>
       <DashboardKpiGrid snapshot={overview.state.data} language={language} />

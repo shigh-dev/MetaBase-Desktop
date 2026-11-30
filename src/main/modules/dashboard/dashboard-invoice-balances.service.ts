@@ -12,7 +12,7 @@ import { readVerifiedSalesReturnCredits } from '../sales-returns/sales-returns.p
 import { addDashboardAmount } from './dashboard-commerce.service'
 import type { DashboardReadScope } from './dashboard-commerce.service'
 
-const PAGE_SIZE = 32
+const PAGE_SIZE = 64
 const SCAN_BUDGET_MS = 1200
 
 type InvoiceKind = 'receivables' | 'payables'
@@ -50,13 +50,14 @@ export async function scanDashboardInvoiceBalances(
       },
       select: { id: true },
       orderBy: { id: 'asc' as const },
-      take: PAGE_SIZE
+      take: PAGE_SIZE + 1
     }
     const rows: readonly { id: string }[] = kind === 'receivables'
       ? await tx.salesInvoice.findMany(query)
       : await tx.purchaseInvoice.findMany(query)
 
-    for (const row of rows) {
+    const page = rows.slice(0, PAGE_SIZE)
+    for (const row of page) {
       if (performance.now() >= deadline) return dashboardUnavailable('UNSUPPORTED_SCOPE')
       const request = { legalEntityId: scope.legalEntityId, branchId: scope.branchId, invoiceId: row.id }
       try {
@@ -77,8 +78,8 @@ export async function scanDashboardInvoiceBalances(
     }
 
     if (performance.now() >= deadline) return dashboardUnavailable('UNSUPPORTED_SCOPE')
-    if (rows.length < PAGE_SIZE) return dashboardReady({ amounts, outstandingCount })
-    const nextId = rows[rows.length - 1]?.id
+    if (rows.length <= PAGE_SIZE) return dashboardReady({ amounts, outstandingCount })
+    const nextId = page[page.length - 1]?.id
     if (!nextId || nextId === afterId) return dashboardUnavailable('INCOMPLETE_SOURCE')
     afterId = nextId
   }

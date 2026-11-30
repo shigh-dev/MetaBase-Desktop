@@ -21,7 +21,9 @@ const MONEY_KEYS = ['netSales', 'purchases', 'grossProfit'] as const
 export default function DashboardBranchAnalytics({ request, sessionKey, language, enabled }: Props): React.JSX.Element {
   const { t } = useTranslation('dashboard')
   const [open, setOpen] = useState(false)
-  const [selected, setSelected] = useState('')
+  const [selection, setSelection] = useState<{ key: string; branchId: string } | null>(null)
+  const selectionKey = JSON.stringify([sessionKey, request?.legalEntityId, request?.branchId, request?.period])
+  const selected = selection?.key === selectionKey ? selection.branchId : ''
   const resource = useDashboardBranchAnalytics(request, sessionKey, enabled && open)
   const data = resource.state.data
   const branch = data?.branches.find(row => row.branchId === selected)
@@ -41,7 +43,7 @@ export default function DashboardBranchAnalytics({ request, sessionKey, language
   return <section className="space-y-3 rounded-2xl border border-line bg-surface p-4" aria-label={t('branches.title')}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2"><Building2 size={20} aria-hidden="true" /><h2 className="text-base font-semibold text-content">{t('branches.title')}</h2></div>
-      <button type="button" aria-expanded={open} className="rounded-lg border border-line px-3 py-2 text-sm font-medium text-content hover:bg-surface-secondary" onClick={() => { setOpen(value => !value); setSelected('') }}>{t(open ? 'branches.hide' : 'branches.show')}</button>
+      <button type="button" aria-expanded={open} aria-disabled={!enabled && !open} disabled={!enabled && !open} className="rounded-lg border border-line px-3 py-2 text-sm font-medium text-content hover:bg-surface-secondary" onClick={() => { setOpen(value => !value); setSelection(null) }}>{t(open ? 'branches.hide' : 'branches.show')}</button>
     </div>
     <p className="text-xs text-content-secondary">{t('branches.description')}</p>
     {open && <>
@@ -49,7 +51,7 @@ export default function DashboardBranchAnalytics({ request, sessionKey, language
       {data && <>
         <p className="text-xs text-content-muted">{dashboardRangeLabel(data.period.fromDate, data.period.toDate, language)} · <bdi>{data.period.timeZone}</bdi> · {t('header.lastUpdated', { time: formatDashboardDate(data.asOfUtc, language, data.period.timeZone, true) })}</p>
         <label className="flex flex-wrap items-center gap-2 text-sm text-content-secondary">{t('filters.branch')}
-          <select value={active} onChange={event => setSelected(event.target.value)} className="min-h-10 rounded-lg border border-line bg-field px-3 text-sm text-content">
+          <select value={active} onChange={event => setSelection({ key: selectionKey, branchId: event.target.value })} className="min-h-10 rounded-lg border border-line bg-field px-3 text-sm text-content">
             <option value="">{t('filters.allBranches')}</option>
             {data.branches.map(row => <option key={row.branchId} value={row.branchId}>{row.name} ({row.code})</option>)}
           </select>

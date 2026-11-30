@@ -37,9 +37,7 @@ function AlertSettingsForm({ configuration, legalEntityId, branchId }: { readonl
       setStatus(error instanceof Error && error.message === 'CONFLICT' ? 'conflict' : 'error')
     } finally { busy.current = false }
   }
-  return <details className="mt-4 rounded-xl border border-line p-3">
-    <summary className="cursor-pointer text-sm font-semibold text-content focus-visible:outline-2 focus-visible:outline-brand">{t('alertSettings.title')}</summary>
-    <form onSubmit={event => void submit(event)} className="mt-3 space-y-3">
+  return <form onSubmit={event => void submit(event)} className="mt-3 space-y-3">
       <p className="text-xs text-content-secondary">{t('alertSettings.description')}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-xs text-content-secondary"><span>{t('alertSettings.lowStockUnits')}</span><input type="number" dir="ltr" min={1} max={DASHBOARD_MAX_LOW_STOCK_UNITS} step={1} value={low} onChange={event => { setLow(event.target.value); setStatus('idle') }} disabled={status === 'saving' || status === 'conflict'} className="block w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-content" /></label>
@@ -48,7 +46,6 @@ function AlertSettingsForm({ configuration, legalEntityId, branchId }: { readonl
       <button type="submit" disabled={status === 'saving' || status === 'conflict'} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-content hover:bg-surface-secondary disabled:opacity-50">{t(status === 'saving' ? 'alertSettings.saving' : 'alertSettings.save')}</button>
       {status !== 'idle' && status !== 'saving' && <p role="status" className={status === 'saved' ? 'text-xs text-content-secondary' : 'text-xs text-danger'}>{t(`alertSettings.${status}`)}</p>}
     </form>
-  </details>
 }
 
 export default function DashboardAlerts({ data, language, licenseExpiresAt }: { readonly data: DashboardAlertsResult; readonly language: DashboardLanguage; readonly licenseExpiresAt?: string }): React.JSX.Element {
@@ -70,7 +67,10 @@ export default function DashboardAlerts({ data, language, licenseExpiresAt }: { 
     </div>
     {positive.length === 0 && visible.some(alert => alert.count.status === 'READY') && <p className="py-3 text-sm text-content-secondary">{t('alerts.noVerifiedAlerts')}</p>}
     {unresolved.length > 0 && <div className="mt-3 space-y-2 rounded-xl bg-surface-secondary p-3">{unresolved.map(alert => <div key={alert.kind} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="text-content-secondary">{t(`alerts.${alert.kind}`)}</span><span className="text-content-muted">{t(alert.count.status === 'UNAVAILABLE' && alert.count.reason === 'CONFIGURATION_REQUIRED' ? 'alerts.configurationRequired' : 'states.unavailable')}</span></div>)}</div>}
-    {data.canConfigure && data.configuration && <AlertSettingsForm key={`${data.legalEntityId}:${data.branchId}:${data.configuration.version}`} configuration={data.configuration} legalEntityId={data.legalEntityId} branchId={data.branchId} />}
+    {data.canConfigure && data.configuration && <details key={`${data.legalEntityId}:${data.branchId}`} className="mt-4 rounded-xl border border-line p-3">
+      <summary className="cursor-pointer text-sm font-semibold text-content focus-visible:outline-2 focus-visible:outline-brand">{t('alertSettings.title')}</summary>
+      <AlertSettingsForm key={data.configuration.version} configuration={data.configuration} legalEntityId={data.legalEntityId} branchId={data.branchId} />
+    </details>}
     {hasRestricted && <p className="mt-3 flex items-center gap-2 text-xs text-content-muted"><ShieldAlert size={14} aria-hidden="true" />{t('alerts.restricted')}</p>}
   </section>
 }

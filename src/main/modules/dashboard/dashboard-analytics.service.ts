@@ -5,14 +5,14 @@ import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { dashboardDenied, dashboardReady, dashboardUnavailable } from '../../../shared/contracts/dashboard/dashboard'
-import type { DashboardAnalytics, DashboardContextRequest, DashboardMetric, DashboardRankedAmount, DashboardResolvedPeriod, DashboardTrendPoint } from '../../../shared/contracts/dashboard/dashboard'
+import type { DashboardAnalytics, DashboardContextRequest, DashboardMetric, DashboardRankedAmount, DashboardResolvedPeriod, DashboardTrendPoint, DashboardMoney } from '../../../shared/contracts/dashboard/dashboard'
 import { resolveDashboardReadAccess, requireUnchangedDashboardReadAccess } from './dashboard.service'
 import { requireDashboardActiveBranch } from './dashboard.scope'
 import { DashboardPeriodError, resolveDashboardPeriod } from './dashboard-period'
-import { readDashboardNetSales, readDashboardPurchases } from './dashboard-commerce.service'
+import { readDashboardNetSales, readDashboardPurchases, addDashboardAmount, dashboardMoneyFromAmounts } from './dashboard-commerce.service'
 import type { DashboardReadScope, DashboardReadPeriod } from './dashboard-commerce.service'
 import { readDashboardGrossProfit } from './dashboard-finance.service'
-import { readDashboardNewCustomers } from './dashboard-customers.service'
+import { readDashboardNewCustomerTrend } from './dashboard-customers.service'
 
 const DAY = 86_400_000
 const MAX_GROUPS = 5000
@@ -23,6 +23,7 @@ type RankedRow = { id: string; name: string; currencyCode: string; amount: bigin
 async function rank(tx: Prisma.TransactionClient, rows: readonly RankedRow[], limit: number): Promise<DashboardMetric<readonly DashboardRankedAmount[]>> {
   const codes = [...new Set(rows.map(row => row.currencyCode))].sort()
   if (codes.length > MAX_CURRENCIES) return dashboardUnavailable('UNSUPPORTED_SCOPE')
+  if (codes.length === 0) return dashboardReady([])
   const currencies = await tx.currency.findMany({ where: { code: { in: codes } }, select: { code: true, minorUnits: true } })
   const output: DashboardRankedAmount[] = []
   for (const code of codes) {
@@ -35,8 +36,7 @@ async function rank(tx: Prisma.TransactionClient, rows: readonly RankedRow[], li
   return dashboardReady(output)
 }
 
-async function readTopProducts(tx: Prisma.TransactionClient, scope: DashboardReadScope, period: DashboardReadPeriod): Promise<DashboardMetric<readonly DashboardRankedAmount[]>> {
-  const verified = await readDashboardNetSales(tx, scope, period)
+async function readTopProducts(tx: Prisma.TransactionClient, scope: DashboardReadScope, period: DashboardReadPeriod, verified: DashboardMoney): Promise<DashboardMetric<readonly DashboardRankedAmount[]>> {
   if (verified.status !== 'READY') return verified
   const [sold, returned] = await Promise.all([
     tx.salesInvoiceLine.groupBy({ by: ['productId', 'currencyCode'], where: { ...scope, status: 'POSTED', invoice: { ...scope, status: 'POSTED', accountingDate: period } },
@@ -57,6 +57,7 @@ async function readTopProducts(tx: Prisma.TransactionClient, scope: DashboardRea
   if (verified.value.some(row => totals.get(row.currencyCode) !== BigInt(row.amountMinor)) || totals.size !== verified.value.length) return dashboardUnavailable('INCOMPLETE_SOURCE')
   const ranked = await rank(tx, [...amounts.values()].map(row => ({ ...row, name: '' })), 5)
   if (ranked.status !== 'READY') return ranked
+  if (!ranked.value.length) return ranked
   const products = await tx.product.findMany({ where: { tenantId: scope.tenantId, id: { in: [...new Set(ranked.value.map(row => row.id))] } }, select: { id: true, name: true } })
   const names = new Map(products.map(product => [product.id, product.name]))
   if (ranked.value.some(row => !names.has(row.id))) return dashboardUnavailable('INCOMPLETE_SOURCE')
@@ -66,13 +67,14 @@ async function readTopProducts(tx: Prisma.TransactionClient, scope: DashboardRea
 async function readPaymentMethods(tx: Prisma.TransactionClient, scope: DashboardReadScope, period: DashboardReadPeriod): Promise<DashboardMetric<readonly DashboardRankedAmount[]>> {
   const receiptScope = { ...scope, status: 'POSTED' as const, direction: 'RECEIPT' as const, source: 'SALES_INVOICE' as const, sourceDocumentType: 'SALES_INVOICE' }
   const where = { ...receiptScope, postedAt: period }
-  if (await tx.payment.count({ where: { ...receiptScope, postedAt: null } })) return dashboardUnavailable('INCOMPLETE_SOURCE')
-  if (await tx.payment.count({ where: { ...where, OR: [{ postedById: null }, { amountMinor: { lte: 0n } }] } })) return dashboardUnavailable('INCOMPLETE_SOURCE')
+  if (await tx.payment.findFirst({ where: { ...receiptScope, postedAt: null }, select: { id: true } })) return dashboardUnavailable('INCOMPLETE_SOURCE')
+  if (await tx.payment.findFirst({ where: { ...where, OR: [{ postedById: null }, { amountMinor: { lte: 0n } }] }, select: { id: true } })) return dashboardUnavailable('INCOMPLETE_SOURCE')
   const rows = await tx.payment.groupBy({ by: ['paymentMethodId', 'currencyCode'], where, _sum: { amountMinor: true },
     orderBy: [{ paymentMethodId: 'asc' }, { currencyCode: 'asc' }], take: MAX_GROUPS + 1 })
   if (rows.length > MAX_GROUPS) return dashboardUnavailable('UNSUPPORTED_SCOPE')
   const ranked = await rank(tx, rows.map(row => ({ id: row.paymentMethodId, currencyCode: row.currencyCode, amount: row._sum.amountMinor ?? 0n, name: '' })), 8)
   if (ranked.status !== 'READY') return ranked
+  if (!ranked.value.length) return ranked
   const methods = await tx.paymentMethod.findMany({ where: { tenantId: scope.tenantId, id: { in: [...new Set(ranked.value.map(row => row.id))] } }, select: { id: true, name: true } })
   const names = new Map(methods.map(method => [method.id, method.name]))
   if (ranked.value.some(row => !names.has(row.id))) return dashboardUnavailable('INCOMPLETE_SOURCE')
@@ -108,18 +110,33 @@ export async function readDashboardAnalytics(context: RpcContext, input: Dashboa
     const toReadPeriod = (value: DashboardResolvedPeriod): DashboardReadPeriod => ({ gte: new Date(value.fromInclusive), lt: new Date(Math.min(Date.parse(value.toExclusive), now.getTime() + 1)) })
     const period = toReadPeriod(resolved)
     const trend: DashboardTrendPoint[] = []
-    for (const range of dashboardTrendRanges(resolved)) {
-      const bucket = toReadPeriod(resolveDashboardPeriod({ kind: 'CUSTOM', ...range }, branch.timeZone, now))
-      const [sales, purchases, profit, customers] = await Promise.all([
+    const ranges = dashboardTrendRanges(resolved)
+    const buckets = ranges.map(range => toReadPeriod(resolveDashboardPeriod({ kind: 'CUSTOM', ...range }, branch.timeZone, now)))
+    const customerCounts = access.customers ? await readDashboardNewCustomerTrend(tx, actor.tenantId, buckets, access.sensitive) : []
+    for (const [index, range] of ranges.entries()) {
+      const bucket = buckets[index]
+      const [sales, purchases, profit] = await Promise.all([
         access.salesReturns ? readDashboardNetSales(tx, scope, bucket) : dashboardDenied(),
         access.purchases ? readDashboardPurchases(tx, scope, bucket) : dashboardDenied(),
-        access.finance && access.salesReturns ? readDashboardGrossProfit(tx, scope, bucket) : dashboardDenied(),
-        access.customers ? readDashboardNewCustomers(tx, actor.tenantId, bucket, access.sensitive).then(dashboardReady) : dashboardDenied()
+        access.finance && access.salesReturns ? readDashboardGrossProfit(tx, scope, bucket) : dashboardDenied()
       ])
-      trend.push({ ...range, sales, purchases, profit, customers })
+      trend.push({ ...range, sales, purchases, profit, customers: access.customers ? dashboardReady(customerCounts[index]) : dashboardDenied() })
     }
     const [topProducts, paymentMethods] = await Promise.all([
-      access.products ? readTopProducts(tx, scope, period) : dashboardDenied(),
+      access.products ? (async () => {
+        const covered = buckets.length > 0 && buckets[0].gte.getTime() === period.gte.getTime() &&
+          buckets[buckets.length - 1].lt.getTime() === period.lt.getTime() &&
+          buckets.every((bucket, index) => bucket.gte <= bucket.lt && (index === 0 || buckets[index - 1].lt.getTime() === bucket.gte.getTime()))
+        let verified: DashboardMoney
+        if (covered && trend.every(point => point.sales.status === 'READY')) {
+          const amounts = new Map<string, bigint>()
+          for (const point of trend) {
+            if (point.sales.status === 'READY') for (const row of point.sales.value) addDashboardAmount(amounts, row.currencyCode, BigInt(row.amountMinor))
+          }
+          verified = await dashboardMoneyFromAmounts(tx, amounts)
+        } else verified = await readDashboardNetSales(tx, scope, period)
+        return readTopProducts(tx, scope, period, verified)
+      })() : dashboardDenied(),
       access.paymentMethods ? readPaymentMethods(tx, scope, period) : dashboardDenied()
     ])
     return { legalEntityId: input.legalEntityId, branchId: input.branchId, period: resolved, asOfUtc: now.toISOString(), trend, topProducts, paymentMethods }

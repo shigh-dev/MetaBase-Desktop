@@ -93,19 +93,20 @@ export async function readDashboardSnapshot(context: RpcContext, input: Dashboar
     }
     const scope = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId }
     const period = { gte: new Date(resolved.fromInclusive), lt: new Date(Math.min(Date.parse(resolved.toExclusive), now.getTime() + 1)) }
-    const [netSales, grossProfit, purchaseValue, totalCustomers, inventoryValue, salesTransactions] = await Promise.all([
+    const [netSales, grossProfit, purchaseValue, totalCustomers, inventoryValue, salesTransactions, cashBalance] = await Promise.all([
       salesReturns ? readDashboardNetSales(tx, scope, period) : dashboardDenied(),
       finance && salesReturns ? readDashboardGrossProfit(tx, scope, period) : dashboardDenied(),
       purchases ? readDashboardPurchases(tx, scope, period) : dashboardDenied(),
       customers ? readDashboardCustomers(tx, actor.tenantId, period, sensitive) : dashboardDenied(),
       inventory ? readDashboardInventoryValue(tx, actor, scope, now) : dashboardDenied(),
-      sales ? readDashboardSalesCount(tx, scope, period) : dashboardDenied()
+      sales ? readDashboardSalesCount(tx, scope, period) : dashboardDenied(),
+      finance && access.cash ? readDashboardCashLedger(tx, scope, now) : dashboardDenied()
     ])
     const receivables = finance && salesReturns && access.receipts
       ? await readDashboardInvoiceBalances(tx, actor, scope, 'receivables') : dashboardDenied()
     const payables = finance && purchases && access.disbursements
       ? await readDashboardInvoiceBalances(tx, actor, scope, 'payables') : dashboardDenied()
-    const balances = { cashBalance: finance && access.cash ? await readDashboardCashLedger(tx, scope, now) : dashboardDenied(), receivables, payables }
+    const balances = { cashBalance, receivables, payables }
     const window = resolveDashboardComparisonWindow(resolved, now)
     let comparison: DashboardComparison | null = null
     if (window) {

@@ -40,12 +40,14 @@ async function stockAlerts(tx: Prisma.TransactionClient, scope: DashboardReadSco
       const amount = row.availableQuantityScaled * 10n ** BigInt(18 - row.quantityScale)
       totals.set(row.productVariantId, (totals.get(row.productVariantId) ?? 0n) + amount)
     }
-    const values = [...totals.values()]
-    out = dashboardReady(values.filter(value => value <= 0n).length)
-    if (config?.lowStockUnits != null) {
-      const threshold = BigInt(config.lowStockUnits) * 10n ** 18n
-      low = dashboardReady(values.filter(value => value > 0n && value <= threshold).length)
+    let outCount = 0, lowCount = 0
+    const threshold = config?.lowStockUnits == null ? null : BigInt(config.lowStockUnits) * 10n ** 18n
+    for (const value of totals.values()) {
+      if (value <= 0n) outCount++
+      else if (threshold !== null && value <= threshold) lowCount++
     }
+    out = dashboardReady(outCount)
+    if (threshold !== null) low = dashboardReady(lowCount)
   }
   let expired: DashboardCount = dashboardDenied()
   let expiring: DashboardCount = dashboardDenied()
@@ -53,7 +55,7 @@ async function stockAlerts(tx: Prisma.TransactionClient, scope: DashboardReadSco
   if (tracking) {
     const days = config?.expiryWarningDays ?? null
     expiring = days === null ? dashboardUnavailable('CONFIGURATION_REQUIRED') : dashboardUnavailable('INCOMPLETE_SOURCE')
-    const incomplete = await tx.stockBalance.count({ where: { ...scope, lotId: { not: null }, status: { not: 'CURRENT' } } })
+    const incomplete = await tx.stockBalance.findFirst({ select: { id: true }, where: { ...scope, lotId: { not: null }, status: { not: 'CURRENT' } } })
     if (incomplete) {
       expired = dashboardUnavailable('INCOMPLETE_SOURCE')
     } else {
@@ -95,12 +97,18 @@ export async function readDashboardAlerts(context: RpcContext, input: DashboardC
     const receivables = access.finance && access.salesReturns && access.receipts ? await overdue(tx, access.actor, scope, new Date(today.fromInclusive), true) : dashboardDenied()
     const payables = access.finance && access.purchases && access.disbursements ? await overdue(tx, access.actor, scope, new Date(today.fromInclusive), false) : dashboardDenied()
     const openTills = access.sessions ? dashboardReady(await tx.posSession.count({ where: { ...scope, cashierUserId: access.actor.userId, status: { in: ['OPENING', 'OPEN', 'SUSPENDED', 'CLOSING', 'PENDING_APPROVAL'] } } })) : dashboardDenied()
-    const canReadInvoices = access.sales && access.purchases
-    const countInvoices = async (pending: boolean): Promise<DashboardCount> => {
-      if (!canReadInvoices) return dashboardDenied()
-      const status = pending ? 'PENDING_APPROVAL' as const : 'DRAFT' as const
-      const [sales, purchases] = await Promise.all([tx.salesInvoice.count({ where: { ...scope, status } }), tx.purchaseInvoice.count({ where: { ...scope, status } })])
-      return dashboardReady(sales + purchases)
+    let incompleteDocuments: DashboardCount = dashboardDenied()
+    let pendingApproval: DashboardCount = dashboardDenied()
+    if (access.sales && access.purchases) {
+      const status = { in: ['DRAFT', 'PENDING_APPROVAL'] as ('DRAFT' | 'PENDING_APPROVAL')[] }
+      const [sales, purchases] = await Promise.all([
+        tx.salesInvoice.groupBy({ by: ['status'], where: { ...scope, status }, _count: { _all: true } }),
+        tx.purchaseInvoice.groupBy({ by: ['status'], where: { ...scope, status }, _count: { _all: true } })
+      ])
+      const total = (key: 'DRAFT' | 'PENDING_APPROVAL'): number =>
+        (sales.find(row => row.status === key)?._count._all ?? 0) + (purchases.find(row => row.status === key)?._count._all ?? 0)
+      incompleteDocuments = dashboardReady(total('DRAFT'))
+      pendingApproval = dashboardReady(total('PENDING_APPROVAL'))
     }
     const alerts: DashboardAlert[] = [
       { kind: 'outOfStock', count: stock.out, destination: 'inventory' },
@@ -110,8 +118,8 @@ export async function readDashboardAlerts(context: RpcContext, input: DashboardC
       { kind: 'overdueReceivables', count: receivables, destination: 'sales' },
       { kind: 'overduePayables', count: payables, destination: 'purchasing' },
       { kind: 'openTills', count: openTills, destination: 'pos' },
-      { kind: 'incompleteDocuments', count: await countInvoices(false) },
-      { kind: 'pendingApproval', count: await countInvoices(true) }
+      { kind: 'incompleteDocuments', count: incompleteDocuments },
+      { kind: 'pendingApproval', count: pendingApproval }
     ]
     return { legalEntityId: input.legalEntityId, branchId: input.branchId, period, asOfUtc: now.toISOString(), nextRefreshAtUtc: stock.nextRefreshAtUtc, configuration: mayConfigure ? configuration : null, canConfigure: mayConfigure && configuration !== null, alerts }
   })

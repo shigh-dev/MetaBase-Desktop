@@ -6,7 +6,7 @@ import { scanDashboardInvoiceBalances } from './dashboard-invoice-balances.servi
 import type { Prisma } from '../../../../generated/prisma/client'
 import { dashboardUnavailable } from '../../../shared/contracts/dashboard/dashboard'
 import type { DashboardMoney } from '../../../shared/contracts/dashboard/dashboard'
-import { addDashboardAmount, dashboardMoneyFromAmounts } from './dashboard-commerce.service'
+import { addDashboardAmount, dashboardMoneyFromAmounts, dashboardHasMissingAccountingDate } from './dashboard-commerce.service'
 import type { DashboardReadScope, DashboardReadPeriod } from './dashboard-commerce.service'
 
 export async function readDashboardGrossProfit(
@@ -18,17 +18,17 @@ export async function readDashboardGrossProfit(
     tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: period } }),
     tx.salesReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: period } }),
     tx.journalEntry.count({ where: journalWhere }),
-    tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: period,
+    tx.salesInvoice.findFirst({ select: { id: true }, where: { ...scope, status: 'POSTED', accountingDate: period,
       journalEntries: { none: { ...journalWhere, sourceType: 'SALES_INVOICE' } } } }),
-    tx.salesReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: period,
+    tx.salesReturn.findFirst({ select: { id: true }, where: { ...scope, status: 'POSTED', accountingDate: period,
       journalEntries: { none: { ...journalWhere, sourceType: 'SALES_RETURN' } } } }),
-    tx.journalEntry.count({ where: { ...journalWhere, OR: [
+    tx.journalEntry.findFirst({ select: { id: true }, where: { ...journalWhere, OR: [
       { postingHash: null }, { lines: { none: { accountTypeSnapshot: 'REVENUE' } } },
       { lines: { none: { accountTypeSnapshot: 'COST_OF_GOODS_SOLD' } } },
       { lines: { some: { accountTypeSnapshot: null } } },
       { reversedAt: { not: null } }, { reversesJournalEntryId: { not: null } }
     ] } }),
-    tx.journalEntry.count({ where: { ...scope, accountingDate: period, OR: [
+    tx.journalEntry.findFirst({ select: { id: true }, where: { ...scope, accountingDate: period, OR: [
       { status: 'REVERSED' }, { type: 'REVERSAL', status: 'POSTED' }
     ] } })
   ])
@@ -36,8 +36,8 @@ export async function readDashboardGrossProfit(
     return dashboardUnavailable('INCOMPLETE_SOURCE')
   }
   const [missingInvoiceDate, missingReturnDate] = await Promise.all([
-    tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: null } }),
-    tx.salesReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: null } })
+    dashboardHasMissingAccountingDate(tx, scope, 'salesInvoice'),
+    dashboardHasMissingAccountingDate(tx, scope, 'salesReturn')
   ])
   if (missingInvoiceDate || missingReturnDate) return dashboardUnavailable('INCOMPLETE_SOURCE')
   const rows = await tx.journalLine.groupBy({ by: ['currencyCode', 'accountTypeSnapshot'],
@@ -73,9 +73,9 @@ export async function readDashboardCashLedger(
   const accountWhere = { ...entity, ledgerAccountId: { in: accounts.map(account => account.id) } }
   const branchEntry = { ...scope, status: 'POSTED' as const }
   const [unassigned, reversed, invalid] = await Promise.all([
-    tx.journalLine.count({ where: { ...accountWhere, entry: { ...entity, branchId: null, status: { in: ['POSTED', 'REVERSED'] } } } }),
-    tx.journalLine.count({ where: { ...accountWhere, entry: { ...scope, OR: [{ status: 'REVERSED' }, { status: 'POSTED', type: 'REVERSAL' }] } } }),
-    tx.journalLine.count({ where: { ...accountWhere, entry: branchEntry, OR: [
+    tx.journalLine.findFirst({ select: { id: true }, where: { ...accountWhere, entry: { ...entity, branchId: null, status: { in: ['POSTED', 'REVERSED'] } } } }),
+    tx.journalLine.findFirst({ select: { id: true }, where: { ...accountWhere, entry: { ...scope, OR: [{ status: 'REVERSED' }, { status: 'POSTED', type: 'REVERSAL' }] } } }),
+    tx.journalLine.findFirst({ select: { id: true }, where: { ...accountWhere, entry: branchEntry, OR: [
       { accountTypeSnapshot: null }, { accountTypeSnapshot: { not: 'ASSET' } }, { normalBalanceSnapshot: null }, { normalBalanceSnapshot: { not: 'DEBIT' } },
       { debitMinor: { lt: 0n } }, { creditMinor: { lt: 0n } }, { debitMinor: { gt: 0n }, creditMinor: { gt: 0n } },
       { entry: { OR: [{ postingHash: null }, { postedAt: null }, { postedById: null }, { accountingDate: { gt: now } }, { postedAt: { gt: now } }, { reversedAt: { not: null } }, { reversesJournalEntryId: { not: null } }] } }

@@ -31,16 +31,14 @@ export interface VerifiedWeightedAverageStock {
 export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionClient, actor: SalesActor,
   draft: StockCostIdentity, checkBudget: () => void = () => {}): Promise<VerifiedWeightedAverageStock> {
   checkBudget()
-  if (draft.tenantId !== actor.tenantId || !Number.isFinite(Date.parse(draft.effectiveAt))) throw new RpcFault('CONFLICT')
+  const effectiveTime = Date.parse(draft.effectiveAt)
+  if (draft.tenantId !== actor.tenantId || !Number.isFinite(effectiveTime)) throw new RpcFault('CONFLICT')
   const scope = { tenantId: actor.tenantId, legalEntityId: draft.legalEntityId, branchId: draft.branchId }
-  const [settings, product, balance, movements] = await Promise.all([
+  const [settings, product, balance] = await Promise.all([
     tx.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: draft.legalEntityId },
       select: { functionalCurrencyCode: true, inventoryValuationMethod: true, moneyRoundingMode: true } }),
     tx.product.findFirst({ where: { tenantId: actor.tenantId, id: draft.productId }, select: { baseUnitId: true } }),
-    tx.stockBalance.findFirst({ where: { ...balanceIdentityWhere(draft), balanceKey: deriveStockBalanceKey(draft) } }),
-    tx.stockMovement.findMany({ where: { ...scope, warehouseId: draft.warehouseId,
-      productId: draft.productId, productVariantId: draft.productVariantId },
-      orderBy: [{ postedAt: 'asc' }, { id: 'asc' }], take: 1001 })
+    tx.stockBalance.findFirst({ where: { ...balanceIdentityWhere(draft), balanceKey: deriveStockBalanceKey(draft) } })
   ])
   checkBudget()
   if (!settings || settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' || settings.moneyRoundingMode !== 'HALF_UP' ||
@@ -48,8 +46,12 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
     draft.conversionDenominator !== '1' || !balance || balance.status !== 'CURRENT' ||
     balance.inventoryValueMinor !== null || balance.valuationCurrencyCode !== null ||
     balance.valuationMethodSnapshot !== null || balance.sourceLedgerHash !== null ||
-    movements.length < 1 || movements.length > 1000 ||
-    balance.sourceMovementCount !== BigInt(movements.length)) throw new RpcFault('CONFLICT')
+    balance.sourceMovementCount < 1n || balance.sourceMovementCount > 1000n) throw new RpcFault('CONFLICT')
+  const movements = await tx.stockMovement.findMany({ where: { ...scope, warehouseId: draft.warehouseId,
+    productId: draft.productId, productVariantId: draft.productVariantId },
+    orderBy: [{ postedAt: 'asc' }, { id: 'asc' }], take: Number(balance.sourceMovementCount) + 1 })
+  checkBudget()
+  if (balance.sourceMovementCount !== BigInt(movements.length)) throw new RpcFault('CONFLICT')
   const currency = settings.functionalCurrencyCode
   let quantity = 0n, value = 0n, lastTime = -1, latestInvoiceTime = -1
   const scale = balance.quantityScale
@@ -60,7 +62,7 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       movement.storageBinId !== null || movement.lotId !== null || movement.serialNumberId !== null ||
       movement.reversesMovementId !== null || movement.conversionNumerator !== 1n || movement.conversionDenominator !== 1n ||
       movement.effectiveAt.getTime() !== movement.occurredAt.getTime() ||
-      movement.effectiveAt.getTime() > timestamp || timestamp > Date.parse(draft.effectiveAt)) throw new RpcFault('CONFLICT')
+      movement.effectiveAt.getTime() > timestamp || timestamp > effectiveTime) throw new RpcFault('CONFLICT')
     lastTime = timestamp
     const delta = rescaleStockQuantity(movement.quantityDeltaScaled, movement.quantityScale, scale)
     if (delta !== rescaleStockQuantity(movement.baseQuantityDeltaScaled, movement.baseQuantityScale, scale)) throw new RpcFault('CONFLICT')
@@ -75,7 +77,7 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       const invoice = invoices[0]
       const integrity = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
       const lines = invoice.lines.filter(line => line.goodsReceiptLineId === receipts[0].id)
-      if (!integrity.valid || !integrity.payablesPosted || !invoice.postedAt || invoice.postedAt.getTime() > Date.parse(draft.effectiveAt) ||
+      if (!integrity.valid || !integrity.payablesPosted || !invoice.postedAt || invoice.postedAt.getTime() > effectiveTime ||
         lines.length !== 1) throw new RpcFault('CONFLICT')
       const line = lines[0]
       if (line.currencyCode !== currency || line.unitId !== movement.unitId || line.productId !== movement.productId ||
@@ -131,7 +133,7 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
     balance.lastMovementEventId !== movements[movements.length - 1].eventId || quantity !== balance.onHandQuantityScaled ||
     balance.quarantinedQuantityScaled !== 0n || balance.damagedQuantityScaled !== 0n) throw new RpcFault('CONFLICT')
   checkBudget()
-  if (latestInvoiceTime > Date.parse(draft.effectiveAt)) throw new RpcFault('CONFLICT')
+  if (latestInvoiceTime > effectiveTime) throw new RpcFault('CONFLICT')
   return { valueMinor: value, quantityScaled: quantity, availableQuantityScaled: balance.availableQuantityScaled,
     quantityScale: scale, currencyCode: currency, movementCount: movements.length,
     lastMovementPostedAt: movements[movements.length - 1].postedAt }

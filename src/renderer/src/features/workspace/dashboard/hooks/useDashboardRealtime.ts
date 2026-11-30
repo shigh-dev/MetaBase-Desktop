@@ -17,30 +17,36 @@ function notify(topics: readonly string[]): void {
 
 function start(): () => void {
   let active = true
-  const isFocused = (): boolean => !document.hidden && document.hasFocus()
-  let focused = isFocused()
-  let visible = !document.hidden
+  let recoveryPending = document.hidden
   const unsubscribe = window.api?.businessEvents?.subscribe(event => {
     if (!active) return
-    if (!document.hidden || event.topics.some(topic => securityTopics.has(topic))) notify(event.topics)
+    if (document.hidden && !event.topics.some(topic => securityTopics.has(topic))) {
+      recoveryPending = true
+      return
+    }
+    notify(event.topics)
   })
   const recover = (): void => {
-    const next = isFocused()
-    const nextVisible = !document.hidden
-    const regained = nextVisible && (!visible || (next && !focused))
-    visible = nextVisible
-    focused = next
-    if (active && regained) notify([ALL_BUSINESS_TOPICS])
+    if (!active) return
+    if (document.hidden) {
+      recoveryPending = true
+      return
+    }
+    if (recoveryPending && document.hasFocus()) {
+      recoveryPending = false
+      notify([ALL_BUSINESS_TOPICS])
+    }
   }
+  const blur = (): void => { recoveryPending = true }
   document.addEventListener('visibilitychange', recover)
   window.addEventListener('focus', recover)
-  window.addEventListener('blur', recover)
+  window.addEventListener('blur', blur)
   return () => {
     active = false
     unsubscribe?.()
     document.removeEventListener('visibilitychange', recover)
     window.removeEventListener('focus', recover)
-    window.removeEventListener('blur', recover)
+    window.removeEventListener('blur', blur)
   }
 }
 

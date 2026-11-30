@@ -19,14 +19,27 @@ export function addDashboardAmount(target: Map<string, bigint>, currency: string
   target.set(currency, (target.get(currency) ?? 0n) + value)
 }
 
+const currencyChecks = new WeakMap<Prisma.TransactionClient, Map<string, Promise<number | undefined>>>()
+
+async function readDashboardCurrencyUnits(tx: Prisma.TransactionClient, codes: readonly string[]): Promise<Map<string, number | undefined>> {
+  let checks = currencyChecks.get(tx)
+  if (!checks) { checks = new Map(); currencyChecks.set(tx, checks) }
+  const cache = checks
+  const missing = codes.filter(code => !cache.has(code))
+  if (missing.length) {
+    const pending = tx.currency.findMany({ where: { code: { in: missing } }, select: { code: true, minorUnits: true } })
+      .then(rows => new Map(rows.map(row => [row.code, row.minorUnits])))
+    for (const code of missing) cache.set(code, pending.then(rows => rows.get(code)))
+  }
+  const units = await Promise.all(codes.map(async code => [code, await cache.get(code)] as const))
+  return new Map(units)
+}
+
 export async function dashboardMoneyFromAmounts(
   tx: Prisma.TransactionClient, amounts: ReadonlyMap<string, bigint>
 ): Promise<DashboardMoney> {
   if (amounts.size === 0) return dashboardReady([])
-  const currencies = await tx.currency.findMany({
-    where: { code: { in: [...amounts.keys()] } }, select: { code: true, minorUnits: true }
-  })
-  const byCode = new Map(currencies.map(currency => [currency.code, currency.minorUnits]))
+  const byCode = await readDashboardCurrencyUnits(tx, [...amounts.keys()])
   const result: DashboardCurrencyAmount[] = []
   for (const [currencyCode, amount] of [...amounts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const minorUnits = byCode.get(currencyCode)
@@ -38,10 +51,30 @@ export async function dashboardMoneyFromAmounts(
   return dashboardReady(result)
 }
 
+type DateSource = 'salesInvoice' | 'salesReturn' | 'purchaseInvoice' | 'purchaseReturn'
+
+const dateChecks = new WeakMap<Prisma.TransactionClient, Map<string, Promise<boolean>>>()
+
+export function dashboardHasMissingAccountingDate(tx: Prisma.TransactionClient, scope: DashboardReadScope, source: DateSource): Promise<boolean> {
+  let checks = dateChecks.get(tx)
+  if (!checks) { checks = new Map(); dateChecks.set(tx, checks) }
+  const key = JSON.stringify([scope.tenantId, scope.legalEntityId, scope.branchId, source])
+  const existing = checks.get(key)
+  if (existing) return existing
+  const where = { ...scope, status: 'POSTED' as const, accountingDate: null }
+  const query = source === 'salesInvoice' ? tx.salesInvoice.findFirst({ where, select: { id: true } })
+    : source === 'salesReturn' ? tx.salesReturn.findFirst({ where, select: { id: true } })
+      : source === 'purchaseInvoice' ? tx.purchaseInvoice.findFirst({ where, select: { id: true } })
+        : tx.purchaseReturn.findFirst({ where, select: { id: true } })
+  const pending = query.then(row => row !== null)
+  checks.set(key, pending)
+  return pending
+}
+
 export async function readDashboardSalesCount(
   tx: Prisma.TransactionClient, scope: DashboardReadScope, period: DashboardReadPeriod
 ): Promise<DashboardCount> {
-  if (await tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: null } })) {
+  if (await dashboardHasMissingAccountingDate(tx, scope, 'salesInvoice')) {
     return dashboardUnavailable('INCOMPLETE_SOURCE')
   }
   return dashboardReady(await tx.salesInvoice.count({
@@ -55,13 +88,13 @@ export async function readDashboardNetSales(
   const invoiceWhere = { ...scope, status: 'POSTED' as const, accountingDate: period }
   const returnWhere = { ...scope, status: 'POSTED' as const, accountingDate: period }
   const [missingInvoice, missingReturn, invalidInvoice, invalidReturn] = await Promise.all([
-    tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: null } }),
-    tx.salesReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: null } }),
-    tx.salesInvoice.count({ where: { ...invoiceWhere, OR: [
+    dashboardHasMissingAccountingDate(tx, scope, 'salesInvoice'),
+    dashboardHasMissingAccountingDate(tx, scope, 'salesReturn'),
+    tx.salesInvoice.findFirst({ select: { id: true }, where: { ...invoiceWhere, OR: [
       { currencyTotals: { none: {} } }, { currencyTotals: { some: { isFinalized: false } } },
       { lines: { none: {} } }, { lines: { some: { status: { not: 'POSTED' } } } }
     ] } }),
-    tx.salesReturn.count({ where: { ...returnWhere, OR: [
+    tx.salesReturn.findFirst({ select: { id: true }, where: { ...returnWhere, OR: [
       { lines: { none: {} } }, { lines: { some: { status: { not: 'POSTED' } } } }
     ] } })
   ])
@@ -84,12 +117,12 @@ export async function readDashboardPurchases(
   const invoiceWhere = { ...scope, status: 'POSTED' as const, accountingDate: period }
   const returnWhere = { ...scope, status: 'POSTED' as const, accountingDate: period }
   const [missingInvoice, missingReturn, invalidInvoice, invalidReturn] = await Promise.all([
-    tx.purchaseInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: null } }),
-    tx.purchaseReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: null } }),
-    tx.purchaseInvoice.count({ where: { ...invoiceWhere, OR: [
+    dashboardHasMissingAccountingDate(tx, scope, 'purchaseInvoice'),
+    dashboardHasMissingAccountingDate(tx, scope, 'purchaseReturn'),
+    tx.purchaseInvoice.findFirst({ select: { id: true }, where: { ...invoiceWhere, OR: [
       { lines: { none: {} } }, { lines: { some: { status: { not: 'POSTED' } } } }
     ] } }),
-    tx.purchaseReturn.count({ where: { ...returnWhere, OR: [
+    tx.purchaseReturn.findFirst({ select: { id: true }, where: { ...returnWhere, OR: [
       { lines: { none: {} } }, { lines: { some: { status: { not: 'POSTED' } } } }
     ] } })
   ])

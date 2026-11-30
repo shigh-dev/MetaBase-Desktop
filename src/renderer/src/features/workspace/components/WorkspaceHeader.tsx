@@ -2,7 +2,6 @@
 
 import type { ReactNode } from 'react'
 import {
-  MapPin,
   Menu,
   UserRound
 } from 'lucide-react'
@@ -47,10 +46,6 @@ export default function WorkspaceHeader({
         ? 'مېنو پرانیستل'
         : 'Open navigation'
 
-  const activeBranch = context.branches.find(
-    (branch) =>
-      branch.id === context.activeBranchId
-  )
 
   const displayName = context.user.displayName.trim() || username
 

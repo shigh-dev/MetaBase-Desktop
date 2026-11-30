@@ -1,13 +1,13 @@
 // src/renderer/src/features/workspace/WorkspacePage.tsx
 
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import WorkspaceLayout from './WorkspaceLayout'
 import WorkspaceDashboard from './dashboard/WorkspaceDashboard'
 import { ensureDashboardTranslations } from './dashboard/lib/dashboard-translations'
 
 export default function WorkspacePage(): React.JSX.Element | null {
   const [ready, setReady] = useState(false)
-  useEffect(() => { ensureDashboardTranslations(); setReady(true) }, [])
+  useLayoutEffect(() => { ensureDashboardTranslations(); setReady(true) }, [])
   if (!ready) return null
   return <WorkspaceLayout>{({ auth, license, workspace, language, busy }) => {
     const branch = workspace.branches.find(item => item.id === workspace.activeBranchId && item.id === workspace.device.branchId && item.legalEntityId === workspace.device.legalEntityId)

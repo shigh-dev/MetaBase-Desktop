@@ -10,13 +10,15 @@ interface Props {
   readonly username: string
   readonly language: DashboardLanguage
   readonly state: DashboardDataState
+  readonly secondaryStates?: readonly DashboardDataState['status'][]
   readonly refresh: () => void
 }
 
-export default function DashboardHeader({ username, language, state, refresh }: Props): React.JSX.Element {
+export default function DashboardHeader({ username, language, state, secondaryStates = [], refresh }: Props): React.JSX.Element {
   const { t } = useTranslation('dashboard')
-  const updating = state.status === 'LOADING' || state.status === 'REFRESHING'
-  const live = state.status === 'READY' && typeof window.api.businessEvents?.subscribe === 'function'
+  const statuses = [state.status, ...secondaryStates]
+  const updating = statuses.some(status => status === 'LOADING' || status === 'REFRESHING')
+  const live = state.status === 'READY' && statuses.every(status => status === 'READY' || status === 'DENIED') && typeof window.api?.businessEvents?.subscribe === 'function'
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 space-y-2">

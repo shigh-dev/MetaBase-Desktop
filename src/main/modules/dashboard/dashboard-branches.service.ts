@@ -74,9 +74,12 @@ export async function readDashboardBranchAnalytics(context: RpcContext, input: D
   const actor = await authorizeDashboardBranch(context, input)
   await requireBranchAnalyticsAccess(context, input, actor)
   const db = await connectDatabase()
-  const anchor = await db.$transaction(tx => requireDashboardActiveBranch(tx, actor, input))
   const where = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId, status: 'ACTIVE' as const, archivedAt: null }
-  const candidates = await db.branch.findMany({ where, select: { id: true, name: true, code: true }, orderBy: { id: 'asc' }, take: MAX_BRANCHES + 1 })
+  const { anchor, candidates } = await db.$transaction(async tx => {
+    const anchor = await requireDashboardActiveBranch(tx, actor, input)
+    const candidates = await tx.branch.findMany({ where, select: { id: true }, orderBy: { id: 'asc' }, take: MAX_BRANCHES + 1 })
+    return { anchor, candidates }
+  })
   if (candidates.length > MAX_BRANCHES) throw new RpcFault('UNAVAILABLE')
   const allowed: { request: DashboardContextRequest; access: Awaited<ReturnType<typeof resolveDashboardReadAccess>> }[] = []
   for (const candidate of candidates) {
@@ -104,9 +107,10 @@ export async function readDashboardBranchAnalytics(context: RpcContext, input: D
     const date = { gte: new Date(period.fromInclusive), lt: new Date(Math.min(Date.parse(period.toExclusive), now.getTime() + 1)) }
     const current = await tx.branch.findMany({ where, select: { id: true, name: true, code: true }, orderBy: { id: 'asc' }, take: MAX_BRANCHES + 1 })
     if (current.length !== candidates.length || current.some((branch, index) => branch.id !== candidates[index].id)) throw new RpcFault('CONFLICT')
+    const byId = new Map(current.map(branch => [branch.id, branch]))
     const rows: DashboardBranchAnalyticsRow[] = []
     for (const { request, access } of allowed) {
-      const branch = current.find(item => item.id === request.branchId)
+      const branch = byId.get(request.branchId)
       if (!branch) throw new RpcFault('ACCESS_DENIED')
       const scope = { tenantId: actor.tenantId, legalEntityId: request.legalEntityId, branchId: request.branchId }
       const [netSales, purchases, grossProfit, salesTransactions] = await Promise.all([
@@ -122,7 +126,12 @@ export async function readDashboardBranchAnalytics(context: RpcContext, input: D
   })
   await requireBranchAnalyticsAccess(context, input, actor)
   for (const { request, access } of allowed) await requireUnchangedDashboardReadAccess(context, request, access)
-  await db.$transaction(tx => requireDashboardActiveBranch(tx, actor, input))
+  await db.$transaction(async tx => {
+    const currentAnchor = await requireDashboardActiveBranch(tx, actor, input)
+    if (currentAnchor.timeZone !== anchor.timeZone) throw new RpcFault('CONFLICT')
+    const current = await tx.branch.findMany({ where, select: { id: true }, orderBy: { id: 'asc' }, take: MAX_BRANCHES + 1 })
+    if (current.length !== candidates.length || current.some((branch, index) => branch.id !== candidates[index].id)) throw new RpcFault('CONFLICT')
+  })
   await requireDashboardCurrentSession(context, actor)
   return result
 }
