@@ -1,5 +1,5 @@
-// src\renderer\src\features\purchase-returns\navigation.ts
-import { RotateCcw } from 'lucide-react'
+// src/renderer/src/features/purchase-returns/navigation.ts
+import { PackageMinus } from 'lucide-react'
 import { defineNavigationFeature } from '../../app/navigation/types'
 
 export const PURCHASE_RETURN_UI_PERMISSIONS = {
@@ -16,7 +16,7 @@ export default defineNavigationFeature({
   id: 'purchase-returns',
   order: 55,
   label: { fa: 'برگشت خرید', ps: 'د پېرود بېرته ستنول', en: 'Purchase returns' },
-  icon: RotateCcw,
+  icon: PackageMinus,
   items: [
     {
       id: 'purchase-returns-list', path: '/purchase-returns',

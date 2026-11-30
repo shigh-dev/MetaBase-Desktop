@@ -1,5 +1,4 @@
 // src/renderer/src/features/workspace/components/WorkspaceSidebar.tsx
-
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
@@ -15,6 +14,9 @@ import {
 
 import BrandLogo from '@renderer/components/BrandLogo'
 import WorkspaceNavigation from './WorkspaceNavigation'
+
+const sidebarTheme =
+  '[--mb-surface:#ffffff] [--mb-surface-secondary:#f4f4f5] [--mb-surface-hover:#eaeaec] [--mb-text:#18181b] [--mb-text-secondary:#52525b] [--mb-text-muted:#71717a] [--mb-border:#e4e4e7] [--mb-border-strong:#a1a1aa] [--mb-primary:#52525b] [--mb-primary-soft:#f4f4f5] [--mb-focus:#52525b] dark:[--mb-surface:#101012] dark:[--mb-surface-secondary:#18181b] dark:[--mb-surface-hover:#242428] dark:[--mb-text:#f4f4f5] dark:[--mb-text-secondary:#d4d4d8] dark:[--mb-text-muted:#a1a1aa] dark:[--mb-border:#303036] dark:[--mb-border-strong:#71717a] dark:[--mb-primary:#d4d4d8] dark:[--mb-primary-soft:#242428] dark:[--mb-focus:#d4d4d8]'
 
 interface WorkspaceSidebarProps {
   context: WorkspaceContextResult
@@ -49,35 +51,35 @@ function SidebarContent({
 
   return (
     <>
-      <div className="flex min-h-19 items-center gap-3 border-b border-line px-5 py-4">
-        <BrandLogo size="md" decorative />
+      <div className="flex min-h-16 shrink-0 items-center gap-3 border-b border-line ps-4 pe-14 py-3 lg:pe-4">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-secondary">
+          <BrandLogo size="sm" decorative />
+        </div>
 
         <div className="min-w-0">
-          <p className="truncate text-base font-bold tracking-tight text-content">
+          <p className="truncate text-sm font-semibold leading-5 tracking-tight text-content">
             MetaBase
-          </p>
-
-          <p className="truncate text-xs text-content-muted">
-            Desktop ERP
           </p>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 [scrollbar-width:thin] [scrollbar-color:var(--mb-border-strong)_transparent]">
         <WorkspaceNavigation
           context={context}
           onNavigate={onNavigate}
         />
       </div>
 
-      <div className="border-t border-line p-3">
-        <p className="px-3 pb-2 text-[11px] font-semibold text-content-muted">
-          {securityLabel}
-        </p>
+      <div className="shrink-0 border-t border-line px-3 py-3">
+        <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-line bg-surface-secondary ps-3 pe-1 py-1">
+          <p className="min-w-0 break-words text-xs font-medium leading-5 text-content-secondary">
+            {securityLabel}
+          </p>
 
-        <div className="flex items-center gap-1 px-1">
-          {lockAction}
-          {logoutAction}
+          <div className="flex shrink-0 items-center gap-0.5 [&>button]:size-9 [&>button]:rounded-lg [&>button]:hover:bg-surface-hover">
+            {lockAction}
+            {logoutAction}
+          </div>
         </div>
       </div>
     </>
@@ -182,7 +184,7 @@ export default function WorkspaceSidebar({
 
   return (
     <>
-      <aside className="hidden w-64 shrink-0 flex-col border-e border-line bg-surface lg:flex">
+      <aside className={`${sidebarTheme} sticky top-0 hidden h-dvh w-64 shrink-0 self-start flex-col border-e border-line bg-surface text-content lg:flex`}>
         <SidebarContent
           context={context}
           lockAction={lockAction}
@@ -196,7 +198,7 @@ export default function WorkspaceSidebar({
             type="button"
             aria-label={closeLabel}
             onClick={onClose}
-            className="absolute inset-0 bg-black/50"
+            className="absolute inset-0 bg-black/60"
           />
 
           <div
@@ -210,17 +212,18 @@ export default function WorkspaceSidebar({
                   ? 'د پروګرام لارښود'
                   : 'Application navigation'
             }
-            className="absolute inset-y-0 start-0 flex w-[min(19rem,calc(100vw-2rem))] flex-col bg-surface shadow-2xl"
+            className={`${sidebarTheme} absolute inset-y-0 start-0 flex w-[min(19rem,calc(100vw-2rem))] flex-col border-e border-line bg-surface text-content shadow-2xl`}
           >
-            <div className="absolute end-3 top-4 z-10">
+            <div className="absolute end-3 top-3 z-10">
               <button
                 type="button"
                 aria-label={closeLabel}
                 onClick={onClose}
-                className="flex size-10 items-center justify-center rounded-xl text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
+                className="flex size-10 items-center justify-center rounded-lg border border-line bg-surface-secondary text-content-secondary transition-colors hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none"
               >
                 <X
-                  size={20}
+                  size={18}
+                  strokeWidth={1.8}
                   aria-hidden="true"
                 />
               </button>

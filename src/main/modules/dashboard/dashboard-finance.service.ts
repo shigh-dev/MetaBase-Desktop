@@ -1,0 +1,89 @@
+// src/main/modules/dashboard/dashboard-finance.service.ts
+
+import type { AuthorizedFeatureActor } from '../../platform/authorization/feature.authorization'
+import { scanDashboardInvoiceBalances } from './dashboard-invoice-balances.service'
+
+import type { Prisma } from '../../../../generated/prisma/client'
+import { dashboardUnavailable } from '../../../shared/contracts/dashboard/dashboard'
+import type { DashboardMoney } from '../../../shared/contracts/dashboard/dashboard'
+import { addDashboardAmount, dashboardMoneyFromAmounts } from './dashboard-commerce.service'
+import type { DashboardReadScope, DashboardReadPeriod } from './dashboard-commerce.service'
+
+export async function readDashboardGrossProfit(
+  tx: Prisma.TransactionClient, scope: DashboardReadScope, period: DashboardReadPeriod
+): Promise<DashboardMoney> {
+  const journalWhere = { ...scope, status: 'POSTED' as const, accountingDate: period,
+    sourceType: { in: ['SALES_INVOICE', 'SALES_RETURN'] as ('SALES_INVOICE' | 'SALES_RETURN')[] } }
+  const [invoices, returns, journalCount, missingInvoices, missingReturns, invalidJournals, reversed] = await Promise.all([
+    tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: period } }),
+    tx.salesReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: period } }),
+    tx.journalEntry.count({ where: journalWhere }),
+    tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: period,
+      journalEntries: { none: { ...journalWhere, sourceType: 'SALES_INVOICE' } } } }),
+    tx.salesReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: period,
+      journalEntries: { none: { ...journalWhere, sourceType: 'SALES_RETURN' } } } }),
+    tx.journalEntry.count({ where: { ...journalWhere, OR: [
+      { postingHash: null }, { lines: { none: { accountTypeSnapshot: 'REVENUE' } } },
+      { lines: { none: { accountTypeSnapshot: 'COST_OF_GOODS_SOLD' } } },
+      { lines: { some: { accountTypeSnapshot: null } } },
+      { reversedAt: { not: null } }, { reversesJournalEntryId: { not: null } }
+    ] } }),
+    tx.journalEntry.count({ where: { ...scope, accountingDate: period, OR: [
+      { status: 'REVERSED' }, { type: 'REVERSAL', status: 'POSTED' }
+    ] } })
+  ])
+  if (missingInvoices || missingReturns || invalidJournals || reversed || journalCount !== invoices + returns) {
+    return dashboardUnavailable('INCOMPLETE_SOURCE')
+  }
+  const [missingInvoiceDate, missingReturnDate] = await Promise.all([
+    tx.salesInvoice.count({ where: { ...scope, status: 'POSTED', accountingDate: null } }),
+    tx.salesReturn.count({ where: { ...scope, status: 'POSTED', accountingDate: null } })
+  ])
+  if (missingInvoiceDate || missingReturnDate) return dashboardUnavailable('INCOMPLETE_SOURCE')
+  const rows = await tx.journalLine.groupBy({ by: ['currencyCode', 'accountTypeSnapshot'],
+    where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId, entry: journalWhere,
+      accountTypeSnapshot: { in: ['REVENUE', 'COST_OF_GOODS_SOLD'] } },
+    _sum: { debitMinor: true, creditMinor: true } })
+  const amounts = new Map<string, bigint>()
+  for (const row of rows) {
+    addDashboardAmount(amounts, row.currencyCode, (row._sum.creditMinor ?? 0n) - (row._sum.debitMinor ?? 0n))
+  }
+  return dashboardMoneyFromAmounts(tx, amounts)
+}
+
+export async function readDashboardInvoiceBalances(
+  tx: Prisma.TransactionClient, actor: AuthorizedFeatureActor, scope: DashboardReadScope,
+  kind: 'receivables' | 'payables'
+): Promise<DashboardMoney> {
+  const result = await scanDashboardInvoiceBalances(tx, actor, scope, kind)
+  if (result.status !== 'READY') return result
+  return dashboardMoneyFromAmounts(tx, result.value.amounts)
+}
+
+export async function readDashboardCashLedger(
+  tx: Prisma.TransactionClient, scope: DashboardReadScope, now: Date
+): Promise<DashboardMoney> {
+  const entity = { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId }
+  const accounts = await tx.ledgerAccount.findMany({
+    where: { ...entity, isCashAccount: true }, select: { id: true, type: true, normalBalance: true, isBankAccount: true, requiresPartyAccount: true }, take: 201
+  })
+  if (accounts.length === 0) return dashboardUnavailable('SOURCE_NOT_VERIFIED')
+  if (accounts.length > 200) return dashboardUnavailable('UNSUPPORTED_SCOPE')
+  if (accounts.some(account => account.type !== 'ASSET' || account.normalBalance !== 'DEBIT' || account.isBankAccount || account.requiresPartyAccount)) return dashboardUnavailable('INCOMPLETE_SOURCE')
+  const accountWhere = { ...entity, ledgerAccountId: { in: accounts.map(account => account.id) } }
+  const branchEntry = { ...scope, status: 'POSTED' as const }
+  const [unassigned, reversed, invalid] = await Promise.all([
+    tx.journalLine.count({ where: { ...accountWhere, entry: { ...entity, branchId: null, status: { in: ['POSTED', 'REVERSED'] } } } }),
+    tx.journalLine.count({ where: { ...accountWhere, entry: { ...scope, OR: [{ status: 'REVERSED' }, { status: 'POSTED', type: 'REVERSAL' }] } } }),
+    tx.journalLine.count({ where: { ...accountWhere, entry: branchEntry, OR: [
+      { accountTypeSnapshot: null }, { accountTypeSnapshot: { not: 'ASSET' } }, { normalBalanceSnapshot: null }, { normalBalanceSnapshot: { not: 'DEBIT' } },
+      { debitMinor: { lt: 0n } }, { creditMinor: { lt: 0n } }, { debitMinor: { gt: 0n }, creditMinor: { gt: 0n } },
+      { entry: { OR: [{ postingHash: null }, { postedAt: null }, { postedById: null }, { accountingDate: { gt: now } }, { postedAt: { gt: now } }, { reversedAt: { not: null } }, { reversesJournalEntryId: { not: null } }] } }
+    ] } })
+  ])
+  if (unassigned || reversed || invalid) return dashboardUnavailable('INCOMPLETE_SOURCE')
+  const rows = await tx.journalLine.groupBy({ by: ['currencyCode'], where: { ...accountWhere, entry: branchEntry }, _sum: { debitMinor: true, creditMinor: true } })
+  const amounts = new Map<string, bigint>()
+  for (const row of rows) addDashboardAmount(amounts, row.currencyCode, (row._sum.debitMinor ?? 0n) - (row._sum.creditMinor ?? 0n))
+  return dashboardMoneyFromAmounts(tx, amounts)
+}

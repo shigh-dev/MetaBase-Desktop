@@ -1,0 +1,138 @@
+// src/main/modules/inventory/inventory.weighted-average-cost.service.ts
+import { createHash } from 'node:crypto'
+import { isInventoryRecord } from '../../../shared/contracts/inventory-validation'
+import type { Prisma } from '../../../../generated/prisma/client'
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import { balanceIdentityWhere, rescaleStockQuantity, assertInventoryInt64 } from './inventory.balances.projection'
+import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
+import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
+import { inspectPurchaseInvoiceIntegrity } from '../purchasing/purchasing.invoices.integrity'
+import type { SalesActor } from '../sales/sales.permission-definitions'
+
+export function allocateWeightedAverageIssueCost(value: bigint, quantity: bigint, issue: bigint): bigint {
+  if (value < 0n || quantity <= 0n || issue <= 0n || issue > quantity) throw new RpcFault('CONFLICT')
+  return assertInventoryInt64((value * issue + quantity / 2n) / quantity)
+}
+
+type StockCostIdentity = Pick<StockMovementDraft, 'tenantId' | 'legalEntityId' | 'branchId' | 'warehouseId' |
+  'productId' | 'productVariantId' | 'unitId' | 'storageLocationId' | 'storageBinId' | 'lotId' |
+  'conversionNumerator' | 'conversionDenominator' | 'effectiveAt'>
+
+export interface VerifiedWeightedAverageStock {
+  readonly valueMinor: bigint
+  readonly quantityScaled: bigint
+  readonly availableQuantityScaled: bigint
+  readonly quantityScale: number
+  readonly currencyCode: string
+  readonly movementCount: number
+  readonly lastMovementPostedAt: Date
+}
+
+export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionClient, actor: SalesActor,
+  draft: StockCostIdentity, checkBudget: () => void = () => {}): Promise<VerifiedWeightedAverageStock> {
+  checkBudget()
+  if (draft.tenantId !== actor.tenantId || !Number.isFinite(Date.parse(draft.effectiveAt))) throw new RpcFault('CONFLICT')
+  const scope = { tenantId: actor.tenantId, legalEntityId: draft.legalEntityId, branchId: draft.branchId }
+  const [settings, product, balance, movements] = await Promise.all([
+    tx.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: draft.legalEntityId },
+      select: { functionalCurrencyCode: true, inventoryValuationMethod: true, moneyRoundingMode: true } }),
+    tx.product.findFirst({ where: { tenantId: actor.tenantId, id: draft.productId }, select: { baseUnitId: true } }),
+    tx.stockBalance.findFirst({ where: { ...balanceIdentityWhere(draft), balanceKey: deriveStockBalanceKey(draft) } }),
+    tx.stockMovement.findMany({ where: { ...scope, warehouseId: draft.warehouseId,
+      productId: draft.productId, productVariantId: draft.productVariantId },
+      orderBy: [{ postedAt: 'asc' }, { id: 'asc' }], take: 1001 })
+  ])
+  checkBudget()
+  if (!settings || settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' || settings.moneyRoundingMode !== 'HALF_UP' ||
+    !product || product.baseUnitId !== draft.unitId || draft.conversionNumerator !== '1' ||
+    draft.conversionDenominator !== '1' || !balance || balance.status !== 'CURRENT' ||
+    balance.inventoryValueMinor !== null || balance.valuationCurrencyCode !== null ||
+    balance.valuationMethodSnapshot !== null || balance.sourceLedgerHash !== null ||
+    movements.length < 1 || movements.length > 1000 ||
+    balance.sourceMovementCount !== BigInt(movements.length)) throw new RpcFault('CONFLICT')
+  const currency = settings.functionalCurrencyCode
+  let quantity = 0n, value = 0n, lastTime = -1, latestInvoiceTime = -1
+  const scale = balance.quantityScale
+  for (const movement of movements) {
+    checkBudget()
+    const timestamp = movement.postedAt.getTime()
+    if (timestamp <= lastTime || movement.unitId !== draft.unitId || movement.storageLocationId !== null ||
+      movement.storageBinId !== null || movement.lotId !== null || movement.serialNumberId !== null ||
+      movement.reversesMovementId !== null || movement.conversionNumerator !== 1n || movement.conversionDenominator !== 1n ||
+      movement.effectiveAt.getTime() !== movement.occurredAt.getTime() ||
+      movement.effectiveAt.getTime() > timestamp || timestamp > Date.parse(draft.effectiveAt)) throw new RpcFault('CONFLICT')
+    lastTime = timestamp
+    const delta = rescaleStockQuantity(movement.quantityDeltaScaled, movement.quantityScale, scale)
+    if (delta !== rescaleStockQuantity(movement.baseQuantityDeltaScaled, movement.baseQuantityScale, scale)) throw new RpcFault('CONFLICT')
+    if (movement.movementType === 'PURCHASE_RECEIPT' && movement.sourceType === 'GOODS_RECEIPT' && delta > 0n &&
+      movement.goodsReceiptId && movement.sourceDocumentId === movement.goodsReceiptId && movement.sourceEventId === movement.goodsReceiptId) {
+      const receipts = await tx.goodsReceiptLine.findMany({ where: { ...scope, goodsReceiptId: movement.goodsReceiptId,
+        lineKey: movement.sourceLineKey, warehouseId: draft.warehouseId }, select: { id: true }, take: 2 })
+      if (receipts.length !== 1) throw new RpcFault('CONFLICT')
+      const invoices = await tx.purchaseInvoice.findMany({ where: { ...scope, status: 'POSTED', source: 'GOODS_RECEIPT',
+        sourceEventId: movement.goodsReceiptId }, include: { lines: true }, take: 2 })
+      if (invoices.length !== 1) throw new RpcFault('CONFLICT')
+      const invoice = invoices[0]
+      const integrity = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
+      const lines = invoice.lines.filter(line => line.goodsReceiptLineId === receipts[0].id)
+      if (!integrity.valid || !integrity.payablesPosted || !invoice.postedAt || invoice.postedAt.getTime() > Date.parse(draft.effectiveAt) ||
+        lines.length !== 1) throw new RpcFault('CONFLICT')
+      const line = lines[0]
+      if (line.currencyCode !== currency || line.unitId !== movement.unitId || line.productId !== movement.productId ||
+        line.productVariantId !== movement.productVariantId || line.invoicedQuantityScaled !== movement.quantityDeltaScaled ||
+        line.quantityScale !== movement.quantityScale || line.taxMinor !== 0n || line.isTaxIncluded ||
+        line.grossAmountMinor <= 0n || line.discountMinor < 0n || line.discountMinor >= line.grossAmountMinor) throw new RpcFault('CONFLICT')
+      latestInvoiceTime = Math.max(latestInvoiceTime, invoice.postedAt.getTime())
+      const cost = line.grossAmountMinor - line.discountMinor
+      if (movement.totalCostMinor !== null && (movement.totalCostMinor !== cost || movement.costCurrencyCode !== currency ||
+        movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE')) throw new RpcFault('CONFLICT')
+      value = assertInventoryInt64(value + cost)
+      quantity = assertInventoryInt64(quantity + delta)
+    } else if (movement.movementType === 'SALES_ISSUE' && movement.sourceType === 'DELIVERY_NOTE' && delta < 0n) {
+      if (latestInvoiceTime > timestamp || movement.costCurrencyCode !== currency ||
+        movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE' || movement.totalCostMinor !== allocateWeightedAverageIssueCost(value, quantity, -delta)) throw new RpcFault('CONFLICT')
+      const delivered = await tx.deliveryNoteLine.findMany({ where: { ...scope, deliveryNoteId: movement.sourceDocumentId,
+        sourceStockMovementId: movement.id, sourceStockMovementEventId: movement.eventId, status: 'POSTED',
+        productId: draft.productId, productVariantId: draft.productVariantId, unitId: draft.unitId,
+        lineKey: movement.sourceLineKey, warehouseId: draft.warehouseId,
+        postedQuantityScaled: -movement.quantityDeltaScaled, postedBaseQuantityScaled: -movement.baseQuantityDeltaScaled,
+        quantityScale: movement.quantityScale, baseQuantityScale: movement.baseQuantityScale,
+        deliveryNote: { is: { status: 'POSTED' } } },
+        select: { id: true }, take: 2 })
+      const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: 'DELIVERY_NOTE',
+        resourceId: movement.sourceDocumentId, actionCode: 'SALES_DELIVERY_POST_STOCK', outcome: 'SUCCESS' },
+        select: { afterSnapshot: true, afterStateHash: true }, take: 2 })
+      const event = events[0]
+      const snapshot = event?.afterSnapshot
+      if (delivered.length !== 1 || events.length !== 1 || !isInventoryRecord(snapshot) ||
+        snapshot.status !== 'POSTED' || !Array.isArray(snapshot.costEvidence) ||
+        event.afterStateHash !== createHash('sha256').update(JSON.stringify(snapshot), 'utf8').digest('hex')) throw new RpcFault('CONFLICT')
+      const evidence = snapshot.costEvidence.filter(row => isInventoryRecord(row) && row.movementId === movement.id)
+      const entry = evidence[0]
+      if (evidence.length !== 1 || !isInventoryRecord(entry) || entry.eventId !== movement.eventId ||
+        entry.totalCostMinor !== movement.totalCostMinor.toString() || entry.currencyCode !== currency ||
+        entry.valuationMethod !== 'WEIGHTED_AVERAGE' || entry.quantityDeltaScaled !== movement.quantityDeltaScaled.toString() ||
+        entry.quantityScale !== movement.quantityScale) throw new RpcFault('CONFLICT')
+      value -= movement.totalCostMinor
+      quantity += delta
+    } else if (movement.movementType === 'SALES_RETURN_RECEIPT' && movement.sourceType === 'SALES_RETURN' && delta > 0n) {
+      if (latestInvoiceTime > timestamp || !movement.salesReturnId || movement.sourceDocumentId !== movement.salesReturnId ||
+        movement.sourceEventId !== movement.salesReturnId || movement.totalCostMinor === null || movement.totalCostMinor < 0n ||
+        movement.costCurrencyCode !== currency || movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE') throw new RpcFault('CONFLICT')
+      const { verifySalesReturnMovementCost } = await import('../sales-returns/sales-returns.posting')
+      const cost = await verifySalesReturnMovementCost(tx, actor, { legalEntityId: draft.legalEntityId,
+        branchId: draft.branchId, salesReturnId: movement.salesReturnId }, movement.id, currency)
+      if (cost !== movement.totalCostMinor) throw new RpcFault('CONFLICT')
+      value = assertInventoryInt64(value + cost)
+      quantity = assertInventoryInt64(quantity + delta)
+    } else throw new RpcFault('CONFLICT')
+  }
+  if (balance.lastMovementId !== movements[movements.length - 1].id ||
+    balance.lastMovementEventId !== movements[movements.length - 1].eventId || quantity !== balance.onHandQuantityScaled ||
+    balance.quarantinedQuantityScaled !== 0n || balance.damagedQuantityScaled !== 0n) throw new RpcFault('CONFLICT')
+  checkBudget()
+  if (latestInvoiceTime > Date.parse(draft.effectiveAt)) throw new RpcFault('CONFLICT')
+  return { valueMinor: value, quantityScaled: quantity, availableQuantityScaled: balance.availableQuantityScaled,
+    quantityScale: scale, currencyCode: currency, movementCount: movements.length,
+    lastMovementPostedAt: movements[movements.length - 1].postedAt }
+}

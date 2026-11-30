@@ -3,6 +3,7 @@
 import type {
   BootstrapStatus
 } from '../shared/contracts/bootstrap'
+import type { BusinessEventsAPI } from '../shared/contracts/business-events/business-events'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ResolvedTheme = 'light' | 'dark'
@@ -14,6 +15,8 @@ export interface ThemeState {
 }
 
 export interface MetaBaseAPI {
+  businessEvents: BusinessEventsAPI
+
   rpc: {
     invoke: <T = unknown>(
       method: string,

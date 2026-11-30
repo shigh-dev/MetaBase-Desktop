@@ -14,7 +14,11 @@ import {
 
 import type { RpcAccess, RpcErrorCode, RpcResponse } from '../../../shared/contracts/rpc'
 
-import { registerProtectedIpcHandler } from '../../security/ipc-guard'
+import { assertTrustedIpcSender, registerProtectedIpcHandler } from '../../security/ipc-guard'
+import { BUSINESS_EVENT_CHANNEL } from '../../../shared/contracts/business-events/business-events'
+import { discoverBusinessEventRegistry } from '../events/business-event-registry'
+import type { BusinessEventRegistry } from '../events/business-event-registry'
+import { BusinessEventDispatcher } from '../events/business-event-dispatcher'
 
 export type RpcPrincipal =
   | {
@@ -110,6 +114,8 @@ export class RpcRouter {
   private readonly buckets = new Map<number, RequestBucket>()
 
   private installed = false
+  private businessEvents: BusinessEventRegistry | undefined
+  private readonly businessEventDispatcher = new BusinessEventDispatcher()
 
   constructor(private readonly authorizers: RpcAuthorizers = {}) {}
 
@@ -156,6 +162,10 @@ export class RpcRouter {
     if (this.installed) {
       throw new Error('RPC_ROUTER_ALREADY_INSTALLED')
     }
+
+    this.businessEvents = discoverBusinessEventRegistry(
+      (method) => this.operations.get(method)?.access === 'session'
+    )
 
     registerProtectedIpcHandler(RPC_CHANNEL, (event, ...args: unknown[]) =>
       this.dispatch(event, args)
@@ -309,7 +319,24 @@ export class RpcRouter {
         principal: Object.freeze(principal)
       })
 
+      const originatingFrame = event.senderFrame
       const result = await operation.handle(context, raw.payload)
+
+      if (principal.kind === 'session') {
+        try {
+          const topics = this.businessEvents?.topicsAfterCommit(operation.method, result, raw.payload) ?? []
+          const frame = originatingFrame
+          if (topics.length > 0 && frame) {
+            this.businessEventDispatcher.enqueue(frame, topics, (notification) => {
+              assertTrustedIpcSender(event)
+              if (frame.isDestroyed() || event.sender.mainFrame !== frame) return
+              frame.send(BUSINESS_EVENT_CHANNEL, notification)
+            })
+          }
+        } catch {
+          console.error('[MetaBase] Business event scheduling unavailable')
+        }
+      }
 
       const data = result === undefined ? null : result
 
@@ -320,8 +347,6 @@ export class RpcRouter {
         data
       }
 
-      // Validate the complete envelope using
-      // the same limits as the preload layer.
       if (!isRpcResponse(response)) {
         console.error('[MetaBase] RPC response rejected:', {
           requestId,
@@ -343,8 +368,6 @@ export class RpcRouter {
 
         errorName: error instanceof Error ? error.name : 'Unknown',
 
-        // Never expose request payloads, SQL,
-        // credentials or raw exception messages.
         prismaCode:
           typeof error === 'object' &&
           error !== null &&

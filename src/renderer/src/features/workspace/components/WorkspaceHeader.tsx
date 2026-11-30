@@ -36,13 +36,9 @@ export default function WorkspaceHeader({
   onSettingsError,
   onOpenNavigation
 }: WorkspaceHeaderProps): React.JSX.Element {
-  const { t, i18n } = useTranslation('auth')
+  const { i18n } = useTranslation('auth')
 
   const language = navigationLanguage(i18n.language)
-
-  const workspaceLabel = t('workspace.workspace', {
-    defaultValue: 'Workspace'
-  })
 
   const menuLabel =
     language === 'fa'
@@ -56,98 +52,47 @@ export default function WorkspaceHeader({
       branch.id === context.activeBranchId
   )
 
-  const activeLegalEntity = activeBranch
-    ? context.legalEntities.find(
-        (entity) =>
-          entity.id === activeBranch.legalEntityId
-      )
-    : null
+  const displayName = context.user.displayName.trim() || username
 
   return (
-    <header className="flex min-h-19 flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-8">
-      <div className="flex min-w-0 items-center gap-3">
-        <button
-          type="button"
-          aria-label={menuLabel}
-          aria-haspopup="dialog"
-          onClick={onOpenNavigation}
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl text-content-secondary transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand lg:hidden"
-        >
-          <Menu size={21} aria-hidden="true" />
-        </button>
-
-        <div className="md:hidden">
-          <BrandLogo size="sm" decorative />
-        </div>
-
-        <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-content">
-            MetaBase
-          </p>
-
-          <p className="truncate text-xs text-content-muted">
-            {workspaceLabel}
-          </p>
-        </div>
-
-        <div className="ms-3 hidden min-w-0 border-s border-line ps-4 lg:block">
-          <p
-            title={context.tenant.name}
-            className="max-w-52 truncate text-sm font-semibold text-content"
+    <header className="relative z-20 flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-6 [--mb-surface:#ffffff] [--mb-surface-secondary:#f4f4f5] [--mb-surface-hover:#eaeaec] [--mb-text:#18181b] [--mb-text-secondary:#52525b] [--mb-text-muted:#71717a] [--mb-border:#e4e4e7] [--mb-border-strong:#a1a1aa] [--mb-primary:#52525b] [--mb-focus:#52525b] dark:[--mb-surface:#101012] dark:[--mb-surface-secondary:#18181b] dark:[--mb-surface-hover:#242428] dark:[--mb-text:#f4f4f5] dark:[--mb-text-secondary:#d4d4d8] dark:[--mb-text-muted:#a1a1aa] dark:[--mb-border:#303036] dark:[--mb-border-strong:#71717a] dark:[--mb-primary:#d4d4d8] dark:[--mb-focus:#d4d4d8] text-content">
+      <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-4 gap-y-2 md:basis-0">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            title={menuLabel}
+            aria-label={menuLabel}
+            aria-haspopup="dialog"
+            onClick={onOpenNavigation}
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary transition-colors hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none lg:hidden"
           >
-            {context.tenant.name}
-          </p>
+            <Menu size={20} strokeWidth={1.8} aria-hidden="true" />
+          </button>
 
-          {activeLegalEntity && (
-            <p
-              title={activeLegalEntity.name}
-              className="max-w-52 truncate text-xs text-content-muted"
-            >
-              {activeLegalEntity.name}
-            </p>
-          )}
-        </div>
-
-        {activeBranch && (
-          <div
-            title={activeBranch.name}
-            className="hidden max-w-48 items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2 text-content-secondary xl:flex"
-          >
-            <MapPin
-              size={15}
-              className="shrink-0"
-              aria-hidden="true"
-            />
-
-            <span className="truncate text-xs font-medium">
-              {activeBranch.name}
-            </span>
+          <div className="shrink-0 md:hidden">
+            <BrandLogo size="sm" decorative />
           </div>
-        )}
+        </div>
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-        <WorkspacePreferences
-          onError={onSettingsError}
-        />
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 ms-auto justify-end">
+        <WorkspacePreferences onError={onSettingsError} />
 
-        <div className="ms-1 flex min-w-0 items-center gap-2 border-s border-line ps-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
-            <UserRound
-              size={18}
-              aria-hidden="true"
-            />
+        <div className="flex min-w-0 max-w-full items-center gap-2 border-s border-line ps-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface-secondary text-content-secondary">
+            <UserRound size={18} strokeWidth={1.8} aria-hidden="true" />
           </div>
-
-          <span
-            title={username}
-            className="hidden max-w-32 truncate text-xs font-semibold sm:block"
-          >
-            {username}
-          </span>
+          <div className="min-w-0 max-w-36 sm:max-w-48">
+            <p dir="auto" title={displayName} className="truncate text-sm font-semibold leading-5 text-content">
+              {displayName}
+            </p>
+            <p dir="auto" title={username} className="truncate text-[11px] leading-4 text-content-muted">
+              {username}
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1 lg:hidden">
+        <div className="flex shrink-0 items-center gap-0.5 lg:hidden">
           {lockAction}
           {logoutAction}
         </div>

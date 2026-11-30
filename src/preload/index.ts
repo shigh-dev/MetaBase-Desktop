@@ -2,6 +2,8 @@
 
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
+import { BUSINESS_EVENT_CHANNEL, isBusinessInvalidation } from '../shared/contracts/business-events/business-events'
+import type { BusinessEventsAPI, BusinessEventSubscriber } from '../shared/contracts/business-events/business-events'
 import {
   BOOTSTRAP_CONTRACT_VERSION,
   BOOTSTRAP_IPC_CHANNELS
@@ -25,6 +27,7 @@ interface ThemeState {
 }
 
 interface MetaBaseAPI {
+  businessEvents: BusinessEventsAPI
   rpc: {
     invoke: <T = unknown>(
       method: string,
@@ -310,7 +313,40 @@ function subscribeLanguage(
   }
 }
 
+const businessSubscribers = new Set<BusinessEventSubscriber>()
+
+function receiveBusinessEvent(_event: IpcRendererEvent, value: unknown): void {
+  if (!isBusinessInvalidation(value)) return
+  for (const callback of [...businessSubscribers]) {
+    try {
+      callback({ version: value.version, topics: [...value.topics] })
+    } catch {
+      console.error('[MetaBase] Business event subscriber failed')
+    }
+  }
+}
+
+function subscribeBusinessEvents(callback: BusinessEventSubscriber): () => void {
+  if (typeof callback !== 'function') throw new Error('INVALID_BUSINESS_EVENT_SUBSCRIBER')
+  // A distinct wrapper gives each subscription independent cleanup.
+  const subscriber: BusinessEventSubscriber = (event) => callback(event)
+  if (businessSubscribers.size === 0) {
+    ipcRenderer.on(BUSINESS_EVENT_CHANNEL, receiveBusinessEvent)
+  }
+  businessSubscribers.add(subscriber)
+  return (): void => {
+    if (!businessSubscribers.delete(subscriber)) return
+    if (businessSubscribers.size === 0) {
+      ipcRenderer.removeListener(BUSINESS_EVENT_CHANNEL, receiveBusinessEvent)
+    }
+  }
+}
+
 const api: MetaBaseAPI = {
+  businessEvents: {
+    subscribe: subscribeBusinessEvents
+  },
+
   rpc: {
     invoke: invokeRpc
   },

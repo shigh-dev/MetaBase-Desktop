@@ -1,4 +1,4 @@
-// src\renderer\src\features\workspace\components\WorkspaceNavigation.tsx
+// src/renderer/src/features/workspace/components/WorkspaceNavigation.tsx
 import { useEffect, useId, useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import { ChevronDown, LockKeyhole } from 'lucide-react'
@@ -53,7 +53,7 @@ export default function WorkspaceNavigation({
     const items = feature.items.filter((item) => !hasNavigationPermission(context, item.permission))
     return items.length ? [{ feature, items }] : []
   }) : []
-  const unavailableLabel = language === 'fa' ? 'بخش‌های در دسترس نیست' : language === 'ps' ? 'نه لاسرسي وړ برخې' : 'Unavailable modules'
+  const unavailableLabel = language === 'fa' ? 'بخش‌های خارج از دسترس' : language === 'ps' ? 'نه لاسرسي وړ برخې' : 'Unavailable modules'
   const featuresLabel = language === 'fa' ? 'قابلیت‌های لایسنس تأییدشده' : language === 'ps' ? 'د تایید شوي جواز وړتیاوې' : 'Verified license features'
   const noFeaturesLabel = language === 'fa' ? 'هیچ قابلیت اضافی ثبت نشده است' : language === 'ps' ? 'اضافي وړتیا نشته' : 'No additional features'
   const reasonFor = (code: string): string => {
@@ -90,25 +90,21 @@ export default function WorkspaceNavigation({
   }, [activeFeature?.feature.id])
 
   const baseLink =
-    'flex min-h-11 min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+    'relative flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none'
 
   const activeLink =
-    'bg-brand-soft text-brand'
+    'border-line bg-brand-soft font-semibold text-content before:absolute before:inset-y-2 before:start-0 before:w-0.5 before:rounded-full before:bg-brand'
 
   const inactiveLink =
-    'text-content-secondary hover:bg-surface-secondary hover:text-content'
+    'border-transparent text-content-secondary hover:bg-surface-secondary hover:text-content'
+
+  const navigationLabel = language === 'fa' ? 'منوی اصلی' : language === 'ps' ? 'اصلي مېنو' : 'Main navigation'
 
   return (
-    <nav
-      aria-label={
-        language === 'fa'
-          ? 'منوی اصلی'
-          : language === 'ps'
-            ? 'اصلي مېنو'
-            : 'Main navigation'
-      }
-      className="flex flex-col gap-1"
-    >
+    <nav aria-label={navigationLabel} className="flex flex-col gap-1">
+      <p aria-hidden="true" className="px-2.5 pb-2 text-[11px] font-semibold leading-4 text-content-muted">
+        {navigationLabel}
+      </p>
       {visibleFeatures.map(({ feature, items }) => {
         const Icon = feature.icon
 
@@ -128,14 +124,11 @@ export default function WorkspaceNavigation({
                 }`
               }
             >
-              <Icon
-                size={19}
-                strokeWidth={1.8}
-                className="shrink-0"
-                aria-hidden="true"
-              />
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
+                <Icon size={19} strokeWidth={1.8} />
+              </span>
 
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 break-words">
                 {navigationText(feature.label, language)}
               </span>
             </NavLink>
@@ -158,6 +151,7 @@ export default function WorkspaceNavigation({
               type="button"
               aria-expanded={expanded}
               aria-controls={contentId}
+              title={navigationText(feature.label, language)}
               onClick={() => {
                 setExpandedId(
                   expanded ? null : feature.id
@@ -169,20 +163,18 @@ export default function WorkspaceNavigation({
                   : inactiveLink
               }`}
             >
-              <Icon
-                size={19}
-                strokeWidth={1.8}
-                className="shrink-0"
-                aria-hidden="true"
-              />
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
+                <Icon size={19} strokeWidth={1.8} />
+              </span>
 
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 break-words">
                 {navigationText(feature.label, language)}
               </span>
 
               <ChevronDown
-                size={16}
-                className={`shrink-0 transition-transform ${
+                size={14}
+                strokeWidth={1.8}
+                className={`shrink-0 text-content-muted transition-transform motion-reduce:transition-none ${
                   expanded ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
@@ -192,7 +184,7 @@ export default function WorkspaceNavigation({
             {expanded && (
               <div
                 id={contentId}
-                className="ms-5 mt-1 flex flex-col gap-1 border-s border-line ps-3"
+                className="ms-6 mt-1 mb-1 flex flex-col gap-0.5 border-s border-line ps-2"
               >
                 {items.map((item) => (
                   <NavLink
@@ -205,14 +197,15 @@ export default function WorkspaceNavigation({
                       language
                     )}
                     className={({ isActive }) =>
-                      `flex min-h-10 min-w-0 items-center rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand ${
+                      `relative flex min-h-9 min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none ${
                         isActive
                           ? activeLink
                           : inactiveLink
                       }`
                     }
                   >
-                    <span className="truncate">
+                    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current opacity-50" />
+                    <span className="min-w-0 break-words">
                       {navigationText(
                         item.label,
                         language
@@ -226,22 +219,22 @@ export default function WorkspaceNavigation({
         )
       })}
       {access && (
-        <section className="mt-4 space-y-2 border-t border-line pt-3" aria-label={unavailableLabel}>
+        <section className="mt-4 space-y-2 border-t border-line pt-4" aria-label={unavailableLabel}>
           {unavailableFeatures.length > 0 && (
             <>
-              <h2 className="px-3 text-xs font-semibold text-content-secondary">
+              <h2 className="px-2.5 text-[11px] font-semibold leading-4 text-content-muted">
                 {unavailableLabel} ({unavailableFeatures.length})
               </h2>
               {unavailableFeatures.map(({ feature, items }) => {
                 const Icon = feature.icon
                 return (
-                  <div key={feature.id} className="rounded-xl px-3 py-2 text-content-secondary">
-                    <div className="flex items-center gap-3 text-sm font-medium">
-                      <Icon size={19} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 flex-1">{navigationText(feature.label, language)}</span>
-                      <LockKeyhole size={14} className="shrink-0" aria-hidden="true" />
+                  <div key={feature.id} className="rounded-lg border border-line bg-surface-secondary px-2.5 py-2 text-content-secondary">
+                    <div className="flex items-center gap-2 text-xs font-medium leading-5">
+                      <Icon size={17} strokeWidth={1.8} className="shrink-0 text-content-muted" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 break-words">{navigationText(feature.label, language)}</span>
+                      <LockKeyhole size={13} strokeWidth={1.8} className="shrink-0 text-content-muted" aria-hidden="true" />
                     </div>
-                    <div className="ms-8 mt-1 space-y-1 text-xs text-content-muted">
+                    <div className="ms-6 mt-1 space-y-1 break-words text-[11px] leading-4 text-content-muted">
                       {items.map((item) => (
                         <p key={item.id}>
                           {feature.items.length > 1 ? `${navigationText(item.label, language)}: ` : ''}
@@ -254,8 +247,8 @@ export default function WorkspaceNavigation({
               })}
             </>
           )}
-          <details className="rounded-xl border border-line px-3 py-2 text-xs text-content-secondary">
-            <summary className="cursor-pointer font-medium">{featuresLabel}</summary>
+          <details className="rounded-lg border border-line px-2.5 py-2.5 text-xs text-content-secondary">
+            <summary className="cursor-pointer rounded-sm font-medium leading-5 focus-visible:outline-2 focus-visible:outline-brand">{featuresLabel}</summary>
             <p className="mt-2 break-words" dir="ltr">
               {access.licensedFeatures.length ? access.licensedFeatures.join(', ') : noFeaturesLabel}
             </p>

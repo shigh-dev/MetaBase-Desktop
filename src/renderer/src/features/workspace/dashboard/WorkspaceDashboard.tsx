@@ -1,213 +1,67 @@
+// src/renderer/src/features/workspace/dashboard/WorkspaceDashboard.tsx
 
- // src/renderer/src/features/workspace/dashboard/WorkspaceDashboard.tsx
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { DashboardContextRequest, DashboardPeriodSelection } from '../../../../../shared/contracts/dashboard/dashboard'
+import type { DashboardLanguage } from './lib/dashboard-formatters'
+import { dashboardRangeLabel } from './lib/dashboard-formatters'
+import { useDashboardData, useDashboardAnalytics, useDashboardAlerts, useDashboardActivity } from './hooks/useDashboardData'
+import DashboardHeader from './components/DashboardHeader'
+import DashboardFilters from './components/DashboardFilters'
+import DashboardStates from './components/DashboardStates'
+import DashboardKpiGrid from './components/DashboardKpiGrid'
+import DashboardPerformance from './components/DashboardPerformance'
+import DashboardTopProducts from './components/DashboardTopProducts'
+import DashboardPaymentMethods from './components/DashboardPaymentMethods'
+import DashboardCustomerGrowth from './components/DashboardCustomerGrowth'
+import DashboardAlerts from './components/DashboardAlerts'
+import DashboardQuickActions from './components/DashboardQuickActions'
+import DashboardRecentActivity from './components/DashboardRecentActivity'
+import DashboardBranchAnalytics from './components/DashboardBranchAnalytics'
 
- import { useTranslation } from 'react-i18next'
- import {
-   CheckCircle2,
-   Clock3,
-   KeyRound,
-   LockKeyhole,
-   LogOut,
-   Monitor
- } from 'lucide-react'
+interface Props {
+  readonly licenseExpiresAt?: string
+  readonly username: string
+  readonly language: DashboardLanguage
+  readonly legalEntityId: string | null
+  readonly branchId: string | null
+  readonly branchName: string
+  readonly sessionKey: string
+  readonly enabled: boolean
+}
 
- import BrandLogo from '@renderer/components/BrandLogo'
- import DashboardInfoCard from './DashboardInfoCard'
-
- type WorkspaceLanguage = 'fa' | 'ps' | 'en'
-
- interface WorkspaceDashboardProps {
-   username: string
-   language: WorkspaceLanguage
-   licenseExpiresAt?: string
-   sessionExpiresAt?: string
-   busy: boolean
-   onLock: () => void
-   onLogout: () => void
- }
-
- function formatDate(
-   value: string | undefined,
-   language: WorkspaceLanguage
- ): string {
-   if (!value) return '—'
-
-   const date = new Date(value)
-
-   if (!Number.isFinite(date.getTime())) {
-     return '—'
-   }
-
-   const locale =
-     language === 'ps'
-       ? 'ps-AF'
-       : language === 'fa'
-         ? 'fa-AF'
-         : 'en-US'
-
-   try {
-     return new Intl.DateTimeFormat(locale, {
-       dateStyle: 'medium',
-       timeStyle: 'short'
-     }).format(date)
-   } catch {
-     return date.toISOString()
-   }
- }
-
- export default function WorkspaceDashboard({
-   username,
-   language,
-   licenseExpiresAt,
-   sessionExpiresAt,
-   busy,
-   onLock,
-   onLogout
- }: WorkspaceDashboardProps): React.JSX.Element {
-   const { t } = useTranslation('auth')
-
-   const text = (key: string, fallback: string): string =>
-     t(`workspace.${key}`, { defaultValue: fallback })
-
-   return (
-     <>
-       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-         <div>
-           <p className="text-xs font-medium text-content-muted">
-             {text('overview', 'Overview')}
-           </p>
-
-           <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-             {text('welcome', 'Welcome')},{' '}
-             <span className="break-all">
-               {username}
-             </span>
-           </h1>
-
-           <p className="mt-3 text-sm text-content-secondary">
-             {text(
-               'description',
-               'Your secure business workspace.'
-             )}
-           </p>
-         </div>
-
-         <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-2 text-xs font-medium text-content-secondary">
-           <CheckCircle2
-             size={16}
-             className="text-brand"
-             aria-hidden="true"
-           />
-
-           {text('verified', 'Access verified')}
-         </div>
-       </div>
-
-       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-         <DashboardInfoCard
-           icon={KeyRound}
-           title={text('license', 'License')}
-           value={text('active', 'Active')}
-           description={`${text(
-             'licenseExpires',
-             'Valid until'
-           )}: ${formatDate(
-             licenseExpiresAt,
-             language
-           )}`}
-         >
-           <CheckCircle2
-             size={17}
-             className="text-brand"
-             aria-hidden="true"
-           />
-         </DashboardInfoCard>
-
-         <DashboardInfoCard
-           icon={Clock3}
-           title={text('session', 'Session')}
-           value={text('authenticated', 'Authenticated')}
-           description={`${text(
-             'sessionExpires',
-             'Session expires'
-           )}: ${formatDate(
-             sessionExpiresAt,
-             language
-           )}`}
-         >
-           <CheckCircle2
-             size={17}
-             className="text-brand"
-             aria-hidden="true"
-           />
-         </DashboardInfoCard>
-
-         <DashboardInfoCard
-           icon={Monitor}
-           title={text('device', 'Device')}
-           value={text('linked', 'Verified device')}
-           description={text(
-             'deviceDescription',
-             'Access is bound to this registered installation.'
-           )}
-         >
-           <BrandLogo size="md" decorative />
-         </DashboardInfoCard>
-       </div>
-
-       <section className="mt-6 rounded-2xl border border-line bg-surface p-5 sm:p-6">
-         <div className="flex items-center gap-3">
-           <div className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
-             <LockKeyhole
-               size={20}
-               aria-hidden="true"
-             />
-           </div>
-
-           <div>
-             <h2 className="text-sm font-semibold">
-               {text('accountSecurity', 'Account security')}
-             </h2>
-
-             <p className="mt-1 text-xs text-content-muted">
-               {text(
-                 'accountDescription',
-                 'Protect your workspace when leaving the device.'
-               )}
-             </p>
-           </div>
-         </div>
-
-         <div className="mt-5 flex flex-wrap gap-3">
-           <button
-             type="button"
-             disabled={busy}
-             onClick={onLock}
-             className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-xs font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
-           >
-             <LockKeyhole
-               size={16}
-               aria-hidden="true"
-             />
-
-             {text('lock', 'Lock')}
-           </button>
-
-           <button
-             type="button"
-             disabled={busy}
-             onClick={onLogout}
-             className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-4 text-xs font-semibold text-content-secondary transition-colors hover:bg-surface-secondary disabled:opacity-50"
-           >
-             <LogOut
-               size={16}
-               aria-hidden="true"
-             />
-
-             {text('logout', 'Sign out')}
-           </button>
-         </div>
-       </section>
-     </>
-   )
- }
+export default function WorkspaceDashboard({ licenseExpiresAt, username, language, legalEntityId, branchId, branchName, sessionKey, enabled }: Props): React.JSX.Element {
+  const { t } = useTranslation('dashboard')
+  const [period, setPeriod] = useState<DashboardPeriodSelection>({ kind: 'TODAY' })
+  const request = useMemo<DashboardContextRequest | null>(() => legalEntityId && branchId ? { legalEntityId, branchId, period } : null, [legalEntityId, branchId, period])
+  const overview = useDashboardData(request, sessionKey, enabled)
+  const analytics = useDashboardAnalytics(request, sessionKey, enabled && overview.state.data !== null)
+  const alertsRequest = useMemo<DashboardContextRequest | null>(() => legalEntityId && branchId ? { legalEntityId, branchId, period: { kind: 'TODAY' } } : null, [legalEntityId, branchId])
+  const alerts = useDashboardAlerts(alertsRequest, sessionKey, enabled && overview.state.status !== 'DENIED')
+  const activity = useDashboardActivity(request, sessionKey, enabled && overview.state.data !== null)
+  const refresh = (): void => { overview.refresh(); analytics.refresh(); alerts.refresh(); activity.refresh() }
+  return <div className="min-w-0 space-y-6" dir={language === 'en' ? 'ltr' : 'rtl'}>
+    <DashboardHeader username={username} language={language} state={overview.state} refresh={refresh} />
+    <DashboardFilters branchName={branchName || t('filters.noBranches')} period={period} onChange={setPeriod} />
+    <DashboardStates state={overview.state} retry={overview.refresh} />
+    {overview.state.data && <>
+      <p className="text-xs text-content-muted">{dashboardRangeLabel(overview.state.data.period.fromDate, overview.state.data.period.toDate, language)} · {overview.state.data.period.timeZone}</p>
+      <DashboardKpiGrid snapshot={overview.state.data} language={language} />
+      <DashboardBranchAnalytics request={request} sessionKey={sessionKey} language={language} enabled={enabled} />
+      {activity.state.data && <DashboardQuickActions actions={activity.state.data.actions} />}
+      <div className="grid items-start gap-3 xl:grid-cols-2">
+        <div><DashboardStates state={alerts.state} retry={alerts.refresh} />{alerts.state.data && <DashboardAlerts data={alerts.state.data} language={language} licenseExpiresAt={licenseExpiresAt} />}</div>
+        <div><DashboardStates state={activity.state} retry={activity.refresh} />{activity.state.data && <DashboardRecentActivity data={activity.state.data} language={language} />}</div>
+      </div>
+      <section className="space-y-3" aria-label={t('analytics.title')}>
+        <h2 className="text-base font-semibold text-content">{t('analytics.title')}</h2>
+        <DashboardStates state={analytics.state} retry={analytics.refresh} />
+        {analytics.state.data && <>
+          <DashboardPerformance trend={analytics.state.data.trend} language={language} />
+          <div className="grid gap-3 lg:grid-cols-2"><DashboardTopProducts metric={analytics.state.data.topProducts} language={language} /><DashboardPaymentMethods metric={analytics.state.data.paymentMethods} language={language} /></div>
+          <DashboardCustomerGrowth trend={analytics.state.data.trend} language={language} />
+        </>}
+      </section>
+    </>}
+  </div>
+}
