@@ -35,6 +35,9 @@ export interface CatalogTableProps<T> {
   readonly onPageChange: (page: number) => void
   readonly onRetry: () => void
 
+  readonly onRowActivate?: (record: T) => void
+  readonly selectedRowId?: string | null
+  readonly keepRowsOnRefresh?: boolean
   readonly emptyTitle?: string
   readonly emptyDescription?: string
 }
@@ -51,6 +54,9 @@ export default function CatalogTable<T>({
   total,
   onPageChange,
   onRetry,
+  onRowActivate,
+  selectedRowId,
+  keepRowsOnRefresh = false,
   emptyTitle,
   emptyDescription
 }: CatalogTableProps<T>): React.JSX.Element {
@@ -110,7 +116,7 @@ export default function CatalogTable<T>({
             {t('retry')}
           </button>
         </div>
-      ) : loading ? (
+      ) : loading && !(keepRowsOnRefresh && items.length > 0) ? (
         <div
           role="status"
           aria-live="polite"
@@ -160,7 +166,12 @@ export default function CatalogTable<T>({
               {items.map((record) => (
                 <tr
                   key={getRowId(record)}
-                  className="transition-colors hover:bg-surface-secondary/60"
+                  onClick={onRowActivate ? (event) => {
+                    const target = event.target
+                    if (target instanceof Element && target.closest('button, a, input, select, textarea, [role="button"]')) return
+                    onRowActivate(record)
+                  } : undefined}
+                  className={`transition-colors hover:bg-surface-secondary/60${onRowActivate ? ' cursor-pointer' : ''}${selectedRowId === getRowId(record) ? ' bg-surface-secondary' : ''}`}
                 >
                   {columns.map((column) => (
                     <td

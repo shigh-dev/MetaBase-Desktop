@@ -9,6 +9,8 @@ import {
   isCatalogIdRequest,
   isCatalogCategoryCreateRequest,
   isCatalogCategoryUpdateRequest,
+  isCatalogCategoryDeleteRequest,
+  isCatalogCategoryStatusRequest,
   isCatalogBrandCreateRequest,
   isCatalogBrandUpdateRequest,
   isCatalogUnitCreateRequest,
@@ -44,14 +46,6 @@ export default defineBackendModule({
     }),
 
     defineRpcOperation({
-      method: CATALOG_METHODS.CATEGORIES_NEXT_CODE,
-      access: 'session',
-      policy: CATALOG_PERMISSIONS.CATEGORIES_MANAGE,
-      validate: isCatalogCodePreviewRequest,
-      handle: (context) => catalogCategoriesService.nextCode(context)
-    }),
-
-    defineRpcOperation({
       method: CATALOG_METHODS.CATEGORIES_CREATE,
       access: 'session',
       policy: CATALOG_PERMISSIONS.CATEGORIES_MANAGE,
@@ -66,12 +60,25 @@ export default defineBackendModule({
       validate: isCatalogCategoryUpdateRequest,
       handle: (context, payload) => catalogCategoriesService.update(context, payload)
     }),
-
+    defineRpcOperation({
+      method: CATALOG_METHODS.CATEGORIES_DELETE_PREVIEW,
+      access: 'session',
+      policy: CATALOG_PERMISSIONS.CATEGORIES_MANAGE,
+      validate: isCatalogIdRequest,
+      handle: (context, payload) => catalogCategoriesService.deletePreview(context, payload)
+    }),
+    defineRpcOperation({
+      method: CATALOG_METHODS.CATEGORIES_DELETE,
+      access: 'session',
+      policy: CATALOG_PERMISSIONS.CATEGORIES_MANAGE,
+      validate: isCatalogCategoryDeleteRequest,
+      handle: (context, payload) => catalogCategoriesService.delete(context, payload)
+    }),
     defineRpcOperation({
       method: CATALOG_METHODS.CATEGORIES_STATUS,
       access: 'session',
       policy: CATALOG_PERMISSIONS.CATEGORIES_MANAGE,
-      validate: isCatalogStatusRequest,
+      validate: isCatalogCategoryStatusRequest,
       handle: (context, payload) => catalogCategoriesService.changeStatus(context, payload)
     }),
 

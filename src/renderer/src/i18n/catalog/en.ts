@@ -33,11 +33,16 @@ const en = {
   units: 'Units of measure',
 
   categoriesDescription:
-    'Manage product categories and their hierarchy.',
+    'Create and browse product categories.',
+  categoryDetails: 'Category details',
+  legacyChildCategory: 'Existing subcategory',
   brandsDescription:
     'Manage product brands and manufacturer information.',
   unitsDescription:
-    'Manage units of measure and quantity specifications.',
+    'Browse the predefined units of measure available for products.',
+
+  clearUnitFilters: 'Clear filters',
+  standardUnitsEmptyDescription: 'Change the search or filters to find a standard unit.',
 
   search: 'Search',
   searchPlaceholder: 'Search by name or code...',
@@ -133,7 +138,7 @@ const en = {
   protectedCannotEdit:
     'This record is protected by the system.',
   globalUnitInfo:
-    'Shared standard units are read-only and cannot be modified.',
+    'Standard units are prepared automatically by the system and cannot be created or edited manually.',
   productUnitInfo:
     'Product-specific units and conversions are configured in product management.',
 
@@ -172,7 +177,32 @@ const en = {
   yes: 'Yes',
   no: 'No',
 
+  categoryDescriptionSource: "Source code is not a valid category description. Enter a normal description.",
+  categoryDescriptionReview: "This description appears to contain project source code. Edit the category to replace or clear it; the stored value has not been changed.",
+  legacyInactiveCategory: "Inactive (legacy)",
+  categoryDeleteChecking: "Checking linked products…",
+  confirmDeleteCategoryProducts: "This category and all {{count}} linked products will be permanently deleted. This cannot be undone.",
+  categoryDeleteConfirm: "I understand and confirm permanent deletion.",
+  deleteCategory: "Delete category",
+  restoreCategory: "Restore as active",
+  restoreInactiveCategory: "Restore as inactive",
+  confirmDeleteCategory: "Permanently delete this category? This cannot be undone.",
+  confirmRestoreCategory: "Restore this category as active?",
+  confirmRestoreInactiveCategory: "Restore this category as inactive?",
+  categoryDeleted: "Category deleted successfully.",
+  categoryRenderError: "Unable to display categories.",
+  categoryRenderRetry: "Try again to reload the category list.",
+
   errors: {
+    categoryActiveProducts: "This category contains active products. Deactivate those products before deleting the category.",
+    categoryProductDependencies: "One or more linked products are protected or have commercial dependencies. Nothing was deleted.",
+    categoryDeleteChanged: "The linked products changed. Review the new deletion preview and confirm again.",
+    categoryProductPermission: "Permission to manage products is required to delete a category containing products.",
+    categoryDeleteInUse: "This category has linked products or subcategories and cannot be deleted.",
+    categoryDeleteRequiresArchive: "Archive this category before deleting it.",
+    categoryRestoreRequired: "Restore this category before editing it.",
+    categoryBusy: "Another category operation is in progress.",
+
     invalidRequest: 'The submitted data is invalid.',
     duplicate: 'This code or identifier already exists.',
     conflict:
@@ -190,7 +220,7 @@ const en = {
     categoryTreeConflict:
       'The category hierarchy is inconsistent or has changed.',
     categoryInUse:
-      'The category has child categories or linked products.',
+      'The category has active child categories or products that are not archived.',
     brandNotFound: 'Brand not found.',
     brandLocked:
       'The brand is protected, archived or has changed.',
@@ -198,7 +228,7 @@ const en = {
       'The brand is referenced by products.',
     unitNotFound: 'Unit not found.',
     unitReadOnly:
-      'The unit is system-managed, standard, archived or outside the tenant’s ownership.',
+      'Unit definitions are managed by the system and are read-only.',
     unitInUse:
       'The unit is referenced by products or business documents.',
     globalCodeReserved:

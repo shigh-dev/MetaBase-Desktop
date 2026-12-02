@@ -1,6 +1,6 @@
 // src/main/modules/catalog/catalog.units.service.ts
 
-import { Prisma } from '../../../../generated/prisma/client'
+import type { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
@@ -30,26 +30,8 @@ import {
   authorizeCatalogOperation
 } from './catalog.permissions'
 
-type Transaction = Prisma.TransactionClient
-
 function fail(code: CatalogRpcErrorCode): never {
   throw new RpcFault(code)
-}
-
-function handleWriteError(error: unknown): never {
-  if (
-    error instanceof Prisma.PrismaClientKnownRequestError
-  ) {
-    if (error.code === 'P2002') {
-      fail('CATALOG_DUPLICATE_VALUE')
-    }
-
-    if (error.code === 'P2034') {
-      fail('CATALOG_CONCURRENT_MODIFICATION')
-    }
-  }
-
-  throw error
 }
 
 function toUnit(
@@ -74,8 +56,7 @@ function toUnit(
     version: number
     createdAt: Date
     updatedAt: Date
-  },
-  tenantId: string
+  }
 ): CatalogUnit {
   return {
     id: value.id,
@@ -92,11 +73,7 @@ function toUnit(
     status: value.status,
     isStandard: value.isStandard,
     isSystemProtected: value.isSystemProtected,
-    isReadOnly:
-      value.tenantId !== tenantId ||
-      value.ownerKey !== tenantId ||
-      value.isSystemProtected ||
-      value.isStandard,
+    isReadOnly: true,
     allowsFractionalQuantity:
       value.allowsFractionalQuantity,
     quantityScale: value.quantityScale,
@@ -142,108 +119,7 @@ async function findUnit(
     fail('CATALOG_UNIT_NOT_FOUND')
   }
 
-  return toUnit(value, tenantId)
-}
-
-async function loadEditableUnit(
-  tx: Transaction,
-  tenantId: string,
-  id: string
-) {
-  const unit = await tx.unit.findFirst({
-    where: {
-      id,
-      tenantId,
-      ownerKey: tenantId
-    }
-  })
-
-  if (
-    !unit ||
-    unit.isSystemProtected ||
-    unit.isStandard ||
-    unit.status === 'ARCHIVED'
-  ) {
-    fail('CATALOG_UNIT_READ_ONLY')
-  }
-
-  return unit
-}
-
-async function isUnitReferenced(
-  tx: Transaction,
-  ownerKey: string,
-  unitId: string
-): Promise<boolean> {
-  const [
-    productCount,
-    productUnitCount,
-    conversionCount,
-    stockMovementCount
-  ] = await Promise.all([
-    tx.product.count({
-      where: {
-        baseUnitId: unitId
-      }
-    }),
-
-    tx.productUnit.count({
-      where: {
-        unitOwnerKey: ownerKey,
-        unitId
-      }
-    }),
-
-    tx.unitConversion.count({
-      where: {
-        OR: [
-          {
-            fromUnitOwnerKey: ownerKey,
-            fromUnitId: unitId
-          },
-          {
-            toUnitOwnerKey: ownerKey,
-            toUnitId: unitId
-          }
-        ]
-      }
-    }),
-
-    tx.stockMovement.count({
-      where: {
-        unitId
-      }
-    })
-  ])
-
-  return (
-    productCount > 0 ||
-    productUnitCount > 0 ||
-    conversionCount > 0 ||
-    stockMovementCount > 0
-  )
-}
-
-async function ensureNoGlobalCodeConflict(
-  tx: Transaction,
-  code: string
-): Promise<void> {
-  const global = await tx.unit.findFirst({
-    where: {
-      tenantId: null,
-      code,
-      status: {
-        not: 'ARCHIVED'
-      }
-    },
-    select: {
-      id: true
-    }
-  })
-
-  if (global) {
-    fail('CATALOG_GLOBAL_UNIT_CODE_RESERVED')
-  }
+  return toUnit(value)
 }
 
 export class CatalogUnitsService {
@@ -326,7 +202,7 @@ export class CatalogUnitsService {
 
     return {
       items: items.map(
-        (item) => toUnit(item, actor.tenantId)
+        (item) => toUnit(item)
       ),
       total,
       page: request.page,
@@ -361,65 +237,8 @@ export class CatalogUnitsService {
       fail('CATALOG_INVALID_REQUEST')
     }
 
-    const actor = await authorizeCatalogOperation(
-      context,
-      CATALOG_PERMISSIONS.UNITS_MANAGE
-    )
-
-    const db = await connectDatabase()
-
-    try {
-      const id = await db.$transaction(
-        async (tx) => {
-          await ensureNoGlobalCodeConflict(
-            tx,
-            request.code
-          )
-
-          const unit = await tx.unit.create({
-            data: {
-              tenantId: actor.tenantId,
-              ownerKey: actor.tenantId,
-              code: request.code,
-              name: request.name.trim(),
-              normalizedName:
-                normalizeCatalogName(request.name),
-              pluralName:
-                request.pluralName?.trim() ?? null,
-              shortName:
-                request.shortName?.trim() ?? null,
-              symbol:
-                request.symbol?.trim() ?? null,
-              description:
-                request.description?.trim() ?? null,
-              dimension: request.dimension,
-              system: request.system,
-              status: 'ACTIVE',
-              isStandard: false,
-              isSystemProtected: false,
-              allowsFractionalQuantity:
-                request.allowsFractionalQuantity,
-              quantityScale: request.quantityScale,
-              sortOrder: request.sortOrder,
-              createdById: actor.userId,
-              updatedById: actor.userId,
-              originDeviceId: actor.deviceId,
-              activatedAt: new Date()
-            }
-          })
-
-          return unit.id
-        },
-        {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
-        }
-      )
-
-      return findUnit(actor.tenantId, id)
-    } catch (error) {
-      handleWriteError(error)
-    }
+    await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.UNITS_MANAGE)
+    fail('CATALOG_UNIT_READ_ONLY')
   }
 
   async update(
@@ -430,105 +249,8 @@ export class CatalogUnitsService {
       fail('CATALOG_INVALID_REQUEST')
     }
 
-    const actor = await authorizeCatalogOperation(
-      context,
-      CATALOG_PERMISSIONS.UNITS_MANAGE
-    )
-
-    const db = await connectDatabase()
-
-    try {
-      await db.$transaction(
-        async (tx) => {
-          const current = await loadEditableUnit(
-            tx,
-            actor.tenantId,
-            request.id
-          )
-
-          if (current.version !== request.version) {
-            fail('CATALOG_VERSION_CONFLICT')
-          }
-
-          const changesSensitiveFields =
-            current.code !== request.code ||
-            current.dimension !== request.dimension ||
-            current.system !== request.system ||
-            current.quantityScale !== request.quantityScale ||
-            current.allowsFractionalQuantity !==
-              request.allowsFractionalQuantity
-
-          if (
-            changesSensitiveFields &&
-            await isUnitReferenced(
-              tx,
-              current.ownerKey,
-              current.id
-            )
-          ) {
-            fail('CATALOG_UNIT_IN_USE')
-          }
-
-          await ensureNoGlobalCodeConflict(
-            tx,
-            request.code
-          )
-
-          const updated = await tx.unit.updateMany({
-            where: {
-              id: current.id,
-              tenantId: actor.tenantId,
-              ownerKey: actor.tenantId,
-              version: request.version,
-              isSystemProtected: false,
-              isStandard: false,
-              status: {
-                not: 'ARCHIVED'
-              }
-            },
-            data: {
-              code: request.code,
-              name: request.name.trim(),
-              normalizedName:
-                normalizeCatalogName(request.name),
-              pluralName:
-                request.pluralName?.trim() ?? null,
-              shortName:
-                request.shortName?.trim() ?? null,
-              symbol:
-                request.symbol?.trim() ?? null,
-              description:
-                request.description?.trim() ?? null,
-              dimension: request.dimension,
-              system: request.system,
-              allowsFractionalQuantity:
-                request.allowsFractionalQuantity,
-              quantityScale: request.quantityScale,
-              sortOrder: request.sortOrder,
-              updatedById: actor.userId,
-              version: {
-                increment: 1
-              }
-            }
-          })
-
-          if (updated.count !== 1) {
-            fail('CATALOG_VERSION_CONFLICT')
-          }
-        },
-        {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
-        }
-      )
-
-      return findUnit(
-        actor.tenantId,
-        request.id
-      )
-    } catch (error) {
-      handleWriteError(error)
-    }
+    await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.UNITS_MANAGE)
+    fail('CATALOG_UNIT_READ_ONLY')
   }
 
   async changeStatus(
@@ -539,95 +261,9 @@ export class CatalogUnitsService {
       fail('CATALOG_INVALID_REQUEST')
     }
 
-    const actor = await authorizeCatalogOperation(
-      context,
-      CATALOG_PERMISSIONS.UNITS_MANAGE
-    )
-
-    const db = await connectDatabase()
-
-    try {
-      await db.$transaction(
-        async (tx) => {
-          const current = await loadEditableUnit(
-            tx,
-            actor.tenantId,
-            request.id
-          )
-
-          if (current.version !== request.version) {
-            fail('CATALOG_VERSION_CONFLICT')
-          }
-
-          if (current.status === request.status) {
-            return
-          }
-
-          if (
-            request.status !== 'ACTIVE' &&
-            await isUnitReferenced(
-              tx,
-              current.ownerKey,
-              current.id
-            )
-          ) {
-            fail('CATALOG_UNIT_IN_USE')
-          }
-
-          const now = new Date()
-
-          const updated = await tx.unit.updateMany({
-            where: {
-              id: current.id,
-              tenantId: actor.tenantId,
-              ownerKey: actor.tenantId,
-              version: request.version,
-              isSystemProtected: false,
-              isStandard: false,
-              status: {
-                not: 'ARCHIVED'
-              }
-            },
-            data: {
-              status: request.status,
-              activatedAt:
-                request.status === 'ACTIVE'
-                  ? now
-                  : current.activatedAt,
-              deactivatedAt:
-                request.status === 'INACTIVE'
-                  ? now
-                  : current.deactivatedAt,
-              archivedAt:
-                request.status === 'ARCHIVED'
-                  ? now
-                  : null,
-              updatedById: actor.userId,
-              version: {
-                increment: 1
-              }
-            }
-          })
-
-          if (updated.count !== 1) {
-            fail('CATALOG_VERSION_CONFLICT')
-          }
-        },
-        {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable
-        }
-      )
-
-      return findUnit(
-        actor.tenantId,
-        request.id
-      )
-    } catch (error) {
-      handleWriteError(error)
-    }
+    await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.UNITS_MANAGE)
+    fail('CATALOG_UNIT_READ_ONLY')
   }
 }
 
-export const catalogUnitsService =
-  new CatalogUnitsService()
+export const catalogUnitsService = new CatalogUnitsService()

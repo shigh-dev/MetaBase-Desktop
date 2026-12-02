@@ -11,8 +11,12 @@ import type {
   CatalogBrandUpdateRequest,
   CatalogCategory,
   CatalogCategoryCreateRequest,
-  CatalogCategoryListRequest,
   CatalogCategoryUpdateRequest,
+  CatalogCategoryDeleteRequest,
+  CatalogCategoryDeleteResult,
+  CatalogCategoryDeletePreview,
+  CatalogCategoryListRequest,
+  CatalogCategoryStatusRequest,
   CatalogIdRequest,
   CatalogListRequest,
   CatalogListResult,
@@ -29,10 +33,6 @@ function invoke<T>(method: string, payload: unknown): Promise<T> {
 
 export const catalogApi = {
   categories: {
-    nextCode(): Promise<string> {
-      return invoke(CATALOG_METHODS.CATEGORIES_NEXT_CODE, null)
-    },
-
     list(request: CatalogCategoryListRequest): Promise<CatalogListResult<CatalogCategory>> {
       return invoke(CATALOG_METHODS.CATEGORIES_LIST, request)
     },
@@ -48,8 +48,15 @@ export const catalogApi = {
     update(request: CatalogCategoryUpdateRequest): Promise<CatalogCategory> {
       return invoke(CATALOG_METHODS.CATEGORIES_UPDATE, request)
     },
-
-    changeStatus(request: CatalogStatusRequest): Promise<CatalogCategory> {
+    async deletePreview(request: CatalogIdRequest): Promise<CatalogCategoryDeletePreview> {
+      const result = await invoke<CatalogCategoryDeletePreview>(CATALOG_METHODS.CATEGORIES_DELETE_PREVIEW, request)
+      if (!result || !Number.isSafeInteger(result.productCount) || result.productCount < 0 || typeof result.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(result.fingerprint)) throw new Error('INVALID_CATALOG_RESPONSE')
+      return result
+    },
+    delete(request: CatalogCategoryDeleteRequest): Promise<CatalogCategoryDeleteResult> {
+      return invoke(CATALOG_METHODS.CATEGORIES_DELETE, request)
+    },
+    changeStatus(request: CatalogCategoryStatusRequest): Promise<CatalogCategory> {
       return invoke(CATALOG_METHODS.CATEGORIES_STATUS, request)
     }
   },
@@ -112,6 +119,18 @@ const ERROR_CODES: Record<string, string> = {
   CATALOG_DUPLICATE_VALUE: 'errors.duplicate',
   CATALOG_CONCURRENT_MODIFICATION: 'errors.conflict',
   CATALOG_VERSION_CONFLICT: 'errors.conflict',
+  CATALOG_CATEGORY_DELETE_IN_USE: 'errors.categoryDeleteInUse',
+  CATALOG_CATEGORY_ACTIVE_PRODUCTS: 'errors.categoryActiveProducts',
+  CATALOG_CATEGORY_PRODUCT_DEPENDENCIES: 'errors.categoryProductDependencies',
+  CATALOG_CATEGORY_DELETE_CHANGED: 'errors.categoryDeleteChanged',
+  CATALOG_CATEGORY_PRODUCT_PERMISSION: 'errors.categoryProductPermission',
+  CATALOG_CATEGORY_DELETE_REQUIRES_ARCHIVE: 'errors.categoryDeleteRequiresArchive',
+  CATALOG_CATEGORY_PROTECTED: 'protectedCannotEdit',
+  CATALOG_CATEGORY_RESTORE_REQUIRED: 'errors.categoryRestoreRequired',
+  AUTH_REQUIRED: 'errors.accessDenied',
+  CATALOG_OPERATION_BUSY: 'errors.categoryBusy',
+  BUSY: 'errors.categoryBusy',
+  RATE_LIMITED: 'errors.categoryBusy',
   CATALOG_CATEGORY_NOT_FOUND: 'errors.categoryNotFound',
   CATALOG_CATEGORY_LOCKED_OR_CONFLICT: 'errors.categoryLocked',
   CATALOG_CATEGORY_PARENT_INACTIVE: 'errors.parentInactive',
@@ -130,7 +149,7 @@ const ERROR_CODES: Record<string, string> = {
 }
 
 export function catalogErrorKey(error: unknown): string {
-  const message = error instanceof Error ? error.message : ''
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
 
   for (const [code, key] of Object.entries(ERROR_CODES)) {
     if (
@@ -293,7 +312,7 @@ export const CATALOG_DEFAULT_QUERY: CatalogListRequest = {
 }
 
 export function useCatalogCodePreview(
-  kind: 'brands' | 'categories',
+  kind: 'brands',
   enabled: boolean,
   identityKey: string
 ) {
@@ -322,11 +341,9 @@ export function useCatalogCodePreview(
         .then((code) => {
           if (cancelled) return
 
-          const prefix = kind === 'brands' ? 'BRD' : 'CAT'
-
           if (
             typeof code !== 'string' ||
-            !new RegExp(`^${prefix}-[0-9]{6,36}$`).test(code)
+            !/^BRD-[0-9]{6,36}$/.test(code)
           ) {
             throw new Error('INVALID_CATALOG_RESPONSE')
           }
@@ -354,5 +371,109 @@ export function useCatalogCodePreview(
   return {
     ...state,
     retry
+  }
+}
+function validCategoryRow(row: CatalogCategory): boolean {
+  return !!row && typeof row.id === 'string' && typeof row.name === 'string' && typeof row.code === 'string' &&
+    (row.description === null || typeof row.description === 'string') &&
+    (row.descriptionNeedsReview === undefined || typeof row.descriptionNeedsReview === 'boolean') &&
+    (row.status === 'ACTIVE' || row.status === 'INACTIVE' || row.status === 'ARCHIVED') &&
+    Number.isSafeInteger(row.version) && row.version > 0 &&
+    Number.isSafeInteger(row.productCount) && row.productCount >= 0 &&
+    Number.isSafeInteger(row.childCount) && row.childCount >= 0 &&
+    typeof row.isFeatured === 'boolean' && typeof row.isSystemProtected === 'boolean' &&
+    typeof row.createdAt === 'string' && typeof row.updatedAt === 'string'
+}
+
+interface CategorySnapshot {
+  identityKey: string
+  query: CatalogCategoryListRequest
+  result: CatalogListResult<CatalogCategory> | null
+  revision: number
+  error: string | null
+}
+
+export function useCategoryList(
+  pageSize: number,
+  identityKey: string
+): CatalogListState<CatalogCategory, CatalogCategoryListRequest> {
+  const [query, setQuery] = useState<CatalogCategoryListRequest>(() => ({
+    page: 1, pageSize, search: '', status: 'ALL'
+  }))
+  const [revision, setRevision] = useState(0)
+  const [snapshot, setSnapshot] = useState<CategorySnapshot | null>(null)
+  const securityEpoch = useRef(0)
+  const pendingRefresh = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const refresh = useCallback(() => {
+    if (pendingRefresh.current !== null) {
+      clearTimeout(pendingRefresh.current)
+      pendingRefresh.current = null
+    }
+    setRevision((current) => current + 1)
+  }, [])
+  const scheduleRefresh = useCallback(() => {
+    if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+    pendingRefresh.current = setTimeout(() => {
+      pendingRefresh.current = null
+      refresh()
+    }, 80)
+  }, [refresh])
+
+  useEffect(() => {
+    const unsubscribe = window.api.businessEvents.subscribe((event) => {
+      if (event.topics.some((topic) => topic === '*' || topic === 'auth' || topic === 'permissions' || topic === 'license')) {
+        securityEpoch.current += 1
+        setSnapshot(null)
+        refresh()
+      } else if (event.topics.some((topic) => topic === 'catalog' || topic === 'products')) {
+        scheduleRefresh()
+      }
+    })
+    return () => {
+      unsubscribe()
+      if (pendingRefresh.current !== null) {
+        clearTimeout(pendingRefresh.current)
+        pendingRefresh.current = null
+      }
+    }
+  }, [identityKey, refresh, scheduleRefresh])
+
+  useEffect(() => {
+    setQuery((current) => current.pageSize === pageSize ? current : { ...current, page: 1, pageSize })
+  }, [pageSize])
+
+  useEffect(() => {
+    let cancelled = false
+    const epoch = securityEpoch.current
+    void catalogApi.categories.list(query).then((result) => {
+      if (cancelled || epoch !== securityEpoch.current) return
+      if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.total) ||
+          result.total < 0 || result.page !== query.page || result.pageSize !== query.pageSize ||
+          result.items.length > query.pageSize || !result.items.every(validCategoryRow)) {
+        throw new Error('INVALID_CATALOG_RESPONSE')
+      }
+      const lastPage = Math.max(1, Math.ceil(result.total / query.pageSize))
+      if (query.page > lastPage) {
+        setQuery((current) => current === query ? { ...current, page: lastPage } : current)
+        return
+      }
+      setSnapshot({ identityKey, query, result, revision, error: null })
+    }).catch((error: unknown) => {
+      if (!cancelled && epoch === securityEpoch.current) {
+        setSnapshot({ identityKey, query, result: null, revision, error: catalogErrorKey(error) })
+      }
+    })
+    return () => { cancelled = true }
+  }, [identityKey, query, revision])
+
+  const current = snapshot?.identityKey === identityKey && snapshot.query === query ? snapshot : null
+  return {
+    items: current?.result?.items ?? [],
+    total: current?.result?.total ?? 0,
+    query,
+    loading: current?.revision !== revision,
+    error: current?.revision === revision ? current.error : null,
+    setQuery,
+    refresh
   }
 }

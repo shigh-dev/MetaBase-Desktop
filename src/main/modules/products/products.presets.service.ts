@@ -19,7 +19,10 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 
 import type { ProductActor } from './products.permissions'
 
-const OWNER_KEY = 'SYSTEM:AF-PRESET'
+import {
+  STANDARD_UNIT_OWNER_KEY,
+  isValidStandardUnit
+} from '../../database/standard-units'
 
 export async function allocateProductCode(
   tx: Prisma.TransactionClient,
@@ -56,50 +59,16 @@ export async function resolvePresetUnit(
     throw new RpcFault('PRODUCT_BASE_UNIT_INVALID')
   }
 
-  const scale = preset.fractional ? 6 : 0
-
-  const unit = await tx.unit.upsert({
+  const unit = await tx.unit.findUnique({
     where: {
       ownerKey_code: {
-        ownerKey: OWNER_KEY,
+        ownerKey: STANDARD_UNIT_OWNER_KEY,
         code: preset.code
       }
-    },
-    create: {
-      tenantId: null,
-      ownerKey: OWNER_KEY,
-      code: preset.code,
-      name: preset.names.fa,
-      normalizedName: preset.names.fa
-        .normalize('NFKC')
-        .trim()
-        .toLocaleLowerCase('en-US'),
-      symbol: preset.symbol,
-      dimension: preset.dimension,
-      system: preset.system,
-      status: 'ACTIVE',
-      isStandard: true,
-      isSystemProtected: true,
-      allowsFractionalQuantity: preset.fractional,
-      quantityScale: scale,
-      localization: preset.names,
-      activatedAt: new Date()
-    },
-    update: {}
+    }
   })
 
-  if (
-    unit.tenantId !== null ||
-    unit.ownerKey !== OWNER_KEY ||
-    unit.status !== 'ACTIVE' ||
-    unit.archivedAt !== null ||
-    !unit.isSystemProtected ||
-    !unit.isStandard ||
-    unit.dimension !== preset.dimension ||
-    unit.system !== preset.system ||
-    unit.allowsFractionalQuantity !== preset.fractional ||
-    unit.quantityScale !== scale
-  ) {
+  if (!unit || !isValidStandardUnit(unit, preset)) {
     throw new RpcFault('PRODUCT_BASE_UNIT_INVALID')
   }
 

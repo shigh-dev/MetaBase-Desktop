@@ -1,5 +1,6 @@
 // src/main/modules/products/products.service.ts
 
+import { deleteUnusedProductInTransaction } from './products.deletion.service'
 import { Prisma } from '../../../../generated/prisma/client'
 
 import { connectDatabase } from '../../database/client'
@@ -489,29 +490,9 @@ export class ProductsService {
     if (!isDeleteProductRequest(request)) productError('PRODUCT_INVALID_REQUEST')
     const actor = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.MANAGE)
     const db = await connectDatabase()
-    const scope = { tenantId: actor.tenantId, productId: request.productId }
     try {
       return await db.$transaction(async tx => {
-        const row = await tx.product.findFirst({ where: { tenantId: actor.tenantId, id: request.productId }, select: {
-          id: true, version: true, isSystemProtected: true,
-          _count: { select: { mediaAssets: true, priceListItems: true, branchPrices: true, priceChanges: true,
-            discountRules: true, taxRules: true, stockMovements: true, stockBalances: true, stockReservations: true,
-            stockCountLines: true, stockLots: true, serialNumbers: true, stockAllocations: true, stockTransferLines: true,
-            purchaseOrderLines: true, goodsReceiptLines: true, purchaseInvoiceLines: true, purchaseReturnLines: true,
-            salesOrderLines: true, deliveryNoteLines: true, salesInvoiceLines: true, salesReturnLines: true } }
-        } })
-        if (!row) productError('PRODUCT_NOT_FOUND')
-        if (row.isSystemProtected) productError('PRODUCT_READ_ONLY')
-        if (row.version !== request.version) productError('PRODUCT_VERSION_CONFLICT')
-        if (Object.values(row._count).some(count=>count>0)) productError('PRODUCT_DEPENDENCIES_EXIST')
-        await tx.productBarcode.deleteMany({where:scope})
-        await tx.productAttributeValue.deleteMany({where:scope})
-        await tx.unitConversion.deleteMany({where:scope})
-        await tx.productUnit.deleteMany({where:scope})
-        await tx.productVariant.deleteMany({where:scope})
-        const deleted = await tx.product.deleteMany({where:{tenantId:actor.tenantId,id:request.productId,version:request.version,isSystemProtected:false}})
-        if (deleted.count!==1) productError('PRODUCT_VERSION_CONFLICT')
-        return {deleted:true as const,productId:row.id}
+        return deleteUnusedProductInTransaction(tx, actor.tenantId, request.productId, request.version)
       }, {isolationLevel: Prisma.TransactionIsolationLevel.Serializable,maxWait:5000,timeout:15000})
     } catch (error: unknown) { return handleProductWriteError(error) }
   }

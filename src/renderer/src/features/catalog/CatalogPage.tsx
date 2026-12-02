@@ -44,6 +44,7 @@ import {
 } from '../settings/SettingsProvider'
 
 import CategoryManager from './components/CategoryManager'
+import CategoryErrorBoundary from './components/CategoryErrorBoundary'
 import BrandManager from './components/BrandManager'
 import UnitManager from './components/UnitManager'
 
@@ -196,12 +197,13 @@ function CatalogContent({
       </nav>
 
       {section === 'categories' && (
-        <CategoryManager
-          key={`${identityKey}:categories`}
-          identityKey={identityKey}
-          pageSize={pageSize}
-          canManage={canManageCategories}
-        />
+        <CategoryErrorBoundary key={`${identityKey}:categories`}>
+          <CategoryManager
+            identityKey={identityKey}
+            pageSize={pageSize}
+            canManage={canManageCategories}
+          />
+        </CategoryErrorBoundary>
       )}
 
       {section === 'brands' && (

@@ -4,8 +4,9 @@ export const CATALOG_METHODS = {
   CATEGORIES_LIST: 'catalog.categories.list',
   CATEGORIES_GET: 'catalog.categories.get',
   CATEGORIES_CREATE: 'catalog.categories.create',
-  CATEGORIES_NEXT_CODE: 'catalog.categories.next-code',
   CATEGORIES_UPDATE: 'catalog.categories.update',
+  CATEGORIES_DELETE_PREVIEW: 'catalog.categories.delete-preview',
+  CATEGORIES_DELETE: 'catalog.categories.delete',
   CATEGORIES_STATUS: 'catalog.categories.status',
 
   BRANDS_LIST: 'catalog.brands.list',
@@ -64,22 +65,41 @@ export interface CatalogStatusRequest {
   status: CatalogRecordStatus
 }
 
-export interface CatalogCategoryValues {
-  code: string
+export interface CatalogCategoryCreateRequest {
   name: string
-  slug: string | null
   description: string | null
-  parentCategoryId: string | null
-  sortOrder: number
   isFeatured: boolean
-  iconKey: string | null
 }
-
-export type CatalogCategoryCreateRequest = Omit<CatalogCategoryValues, 'code' | 'slug'>
 
 export interface CatalogCategoryUpdateRequest extends CatalogCategoryCreateRequest {
   id: string
   version: number
+}
+
+export interface CatalogCategoryDeleteRequest {
+  id: string
+  version: number
+  confirm: true
+  productCount: number
+  fingerprint: string
+}
+
+export interface CatalogCategoryDeletePreview {
+  productCount: number
+  fingerprint: string
+}
+
+export interface CatalogCategoryDeleteResult {
+  id: string
+  version: number
+  deleted: true
+  deletedProductCount: number
+}
+
+export type CatalogCategoryStatus = 'ACTIVE' | 'INACTIVE'
+
+export interface CatalogCategoryStatusRequest extends CatalogStatusRequest {
+  status: CatalogCategoryStatus
 }
 
 export interface CatalogBrandValues {
@@ -133,6 +153,7 @@ export interface CatalogCategory {
   name: string
   slug: string | null
   description: string | null
+  descriptionNeedsReview?: boolean
   status: CatalogRecordStatus
   hierarchyPath: string | null
   depth: number
@@ -261,6 +282,15 @@ function isDescription(value: unknown): value is string | null {
   )
 }
 
+export function isCatalogCategorySourceDescription(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  const text = value.trim()
+  return (/^(?:\/\/|\/\*)\s*(?:src[\\/]|prisma[\\/])[^\r\n]*\.(?:tsx?|jsx?|mjs|css|prisma)(?:\s*\*\/)?\s*(?:\r?\n|$)/i.test(text) &&
+    /(?:^|\n)\s*(?:import\s|export\s|(?:const|let|function|interface|type|class)\s+\w+|model\s+\w+)/m.test(text)) || (
+    /(?:^|\n)\s*(?:export\s+default\s+)?const\s+(?:en|fa|ps)\s*=\s*\{/.test(text) &&
+    /\bautomaticCode\s*:/.test(text) && /\b(?:categoryNamePlaceholder|loadingCode)\s*:/.test(text))
+}
+
 export function isCatalogCodePreviewRequest(value: unknown): value is null {
   return value === null
 }
@@ -348,42 +378,36 @@ export function isCatalogStatusRequest(value: unknown): value is CatalogStatusRe
   )
 }
 
-const CATEGORY_FIELDS = [
-  'name',
-  'description',
-  'parentCategoryId',
-  'sortOrder',
-  'isFeatured',
-  'iconKey'
-] as const
-
-function validCategoryValues(value: Record<string, unknown>): boolean {
-  return (
-    isText(value.name, 2, 160) &&
-    isDescription(value.description) &&
-    (value.parentCategoryId === null || isId(value.parentCategoryId)) &&
-    isInteger(value.sortOrder, -100_000, 100_000) &&
-    typeof value.isFeatured === 'boolean' &&
-    isOptionalText(value.iconKey, 80)
-  )
-}
+const CATEGORY_FIELDS = ['name', 'description', 'isFeatured'] as const
 
 export function isCatalogCategoryCreateRequest(
   value: unknown
 ): value is CatalogCategoryCreateRequest {
-  return isRecord(value) && exactKeys(value, CATEGORY_FIELDS) && validCategoryValues(value)
-}
-
-export function isCatalogCategoryUpdateRequest(
-  value: unknown
-): value is CatalogCategoryUpdateRequest {
   return (
     isRecord(value) &&
-    exactKeys(value, ['id', 'version', ...CATEGORY_FIELDS]) &&
-    isId(value.id) &&
-    isInteger(value.version, 1, 2_147_483_647) &&
-    validCategoryValues(value)
+    exactKeys(value, CATEGORY_FIELDS) &&
+    isText(value.name, 2, 160) &&
+    isDescription(value.description) &&
+    !isCatalogCategorySourceDescription(value.description) &&
+    typeof value.isFeatured === 'boolean'
   )
+}
+
+export function isCatalogCategoryStatusRequest(value: unknown): value is CatalogCategoryStatusRequest {
+  return isCatalogStatusRequest(value) && value.version < 2_147_483_647 && (value.status === 'ACTIVE' || value.status === 'INACTIVE')
+}
+
+export function isCatalogCategoryUpdateRequest(value: unknown): value is CatalogCategoryUpdateRequest {
+  return isRecord(value) && exactKeys(value, ['id', 'version', ...CATEGORY_FIELDS]) &&
+    isId(value.id) && isInteger(value.version, 1, 2_147_483_646) &&
+    isCatalogCategoryCreateRequest({ name: value.name, description: value.description, isFeatured: value.isFeatured })
+}
+
+export function isCatalogCategoryDeleteRequest(value: unknown): value is CatalogCategoryDeleteRequest {
+  return isRecord(value) && exactKeys(value, ['id', 'version', 'confirm', 'productCount', 'fingerprint']) &&
+    isId(value.id) && isInteger(value.version, 1, 2_147_483_647) && value.confirm === true &&
+    isInteger(value.productCount, 0, Number.MAX_SAFE_INTEGER) &&
+    typeof value.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.fingerprint)
 }
 
 const BRAND_FIELDS = ['name', 'description', 'manufacturerName', 'isFeatured'] as const
@@ -422,13 +446,7 @@ export function catalogBrandValidationError(value: CatalogBrandCreateRequest): s
 export function catalogCategoryValidationError(value: CatalogCategoryCreateRequest): string | null {
   if (!isText(value.name, 2, 160)) return 'invalidName'
   if (!isDescription(value.description)) return 'invalidDescription'
-
-  if (value.parentCategoryId !== null && !isId(value.parentCategoryId)) {
-    return 'invalidParent'
-  }
-
-  if (!isInteger(value.sortOrder, -100_000, 100_000)) return 'invalidSortOrder'
-  if (!isOptionalText(value.iconKey, 80)) return 'invalidIconKey'
+  if (isCatalogCategorySourceDescription(value.description)) return 'categoryDescriptionSource'
 
   return isCatalogCategoryCreateRequest(value) ? null : 'errors.invalidRequest'
 }

@@ -1,5 +1,6 @@
 // src/main/modules/catalog/catalog.categories.service.ts
 
+import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -9,11 +10,13 @@ import type { CatalogRpcErrorCode } from '../../../shared/contracts/rpc'
 import {
   CATALOG_PERMISSIONS,
   normalizeCatalogName,
+  isCatalogCategorySourceDescription,
   nextCatalogCode,
   isCatalogCategoryListRequest,
   isCatalogCategoryCreateRequest,
   isCatalogCategoryUpdateRequest,
-  isCatalogStatusRequest,
+  isCatalogCategoryDeleteRequest,
+  isCatalogCategoryStatusRequest,
   isCatalogIdRequest
 } from '../../../shared/contracts/catalog'
 
@@ -22,12 +25,18 @@ import type {
   CatalogCategoryListRequest,
   CatalogCategoryCreateRequest,
   CatalogCategoryUpdateRequest,
-  CatalogStatusRequest,
+  CatalogCategoryDeleteRequest,
+  CatalogCategoryDeleteResult,
+  CatalogCategoryDeletePreview,
+  CatalogCategoryStatusRequest,
   CatalogIdRequest,
   CatalogListResult
 } from '../../../shared/contracts/catalog'
 
 import { authorizeCatalogOperation } from './catalog.permissions'
+import { appendCategoryAudit } from './catalog.categories.audit'
+import { authorizeProductOperation, PRODUCT_PERMISSIONS } from '../products/products.permissions'
+import { deleteUnusedProductInTransaction, hasUnusedProductDependencies, unusedProductSelection } from '../products/products.deletion.service'
 
 const MAX_CATEGORY_DEPTH = 63
 
@@ -56,6 +65,10 @@ function handleWriteError(error: unknown): never {
       fail('CATALOG_DUPLICATE_VALUE')
     }
 
+    if (error.code === 'P2003') fail('CATALOG_CATEGORY_DELETE_IN_USE')
+    if (error.code === 'P2025') fail('CATALOG_VERSION_CONFLICT')
+    if (error.code === 'P2028') throw new RpcFault('BUSY')
+
     if (error.code === 'P2034') {
       fail('CATALOG_CONCURRENT_MODIFICATION')
     }
@@ -65,6 +78,7 @@ function handleWriteError(error: unknown): never {
 }
 
 function toCategory(value: CategoryRow): CatalogCategory {
+  const descriptionNeedsReview = isCatalogCategorySourceDescription(value.description)
   return {
     id: value.id,
     tenantId: value.tenantId,
@@ -72,7 +86,8 @@ function toCategory(value: CategoryRow): CatalogCategory {
     code: value.code,
     name: value.name,
     slug: value.slug,
-    description: value.description,
+    description: descriptionNeedsReview ? null : value.description,
+    descriptionNeedsReview,
     status: value.status,
     hierarchyPath: value.hierarchyPath,
     depth: value.depth,
@@ -107,8 +122,7 @@ async function loadCategory(
 async function getAncestorIds(
   db: Transaction,
   tenantId: string,
-  parentCategoryId: string | null,
-  movingCategoryId?: string
+  parentCategoryId: string | null
 ): Promise<string[]> {
   const ancestors: string[] = []
   const visited = new Set<string>()
@@ -118,7 +132,6 @@ async function getAncestorIds(
   while (currentId !== null) {
     if (
       visited.has(currentId) ||
-      currentId === movingCategoryId ||
       ancestors.length >= MAX_CATEGORY_DEPTH
     ) {
       fail('CATALOG_CATEGORY_CYCLE_OR_DEPTH')
@@ -176,7 +189,14 @@ async function allocateCode(
     select: { code: true }
   })
 
-  const code = nextCatalogCode(rows.map((row) => row.code), 'CAT')
+  const deleted = await db.auditEvent.findMany({
+    where: { tenantId, actionCode: 'CATALOG_CATEGORY_DELETE', resourceType: 'CATEGORY' },
+    select: { resourceCodeSnapshot: true }
+  })
+  const code = nextCatalogCode([
+    ...rows.map((row) => row.code),
+    ...deleted.flatMap((row) => row.resourceCodeSnapshot === null ? [] : [row.resourceCodeSnapshot])
+  ], 'CAT')
 
   if (code === null) {
     throw new RpcFault('CONFLICT')
@@ -186,15 +206,6 @@ async function allocateCode(
 }
 
 export class CatalogCategoriesService {
-  async nextCode(context: RpcContext): Promise<string> {
-    const actor = await authorizeCatalogOperation(
-      context,
-      CATALOG_PERMISSIONS.CATEGORIES_MANAGE
-    )
-
-    return allocateCode(await connectDatabase(), actor.tenantId)
-  }
-
   async list(
     context: RpcContext,
     request: CatalogCategoryListRequest
@@ -214,7 +225,7 @@ export class CatalogCategoriesService {
     const where: Prisma.CategoryWhereInput = {
       tenantId: actor.tenantId,
       ...(request.status && request.status !== 'ALL'
-        ? { status: request.status }
+        ? request.status === 'INACTIVE' ? { status: { in: ['INACTIVE', 'ARCHIVED'] } } : { status: request.status }
         : {}),
       ...(request.parentCategoryId !== undefined
         ? { parentCategoryId: request.parentCategoryId }
@@ -242,7 +253,6 @@ export class CatalogCategoriesService {
         where,
         include: categoryInclude,
         orderBy: [
-          { sortOrder: 'asc' },
           { name: 'asc' },
           { id: 'asc' }
         ],
@@ -293,24 +303,14 @@ export class CatalogCategoriesService {
     const db = await connectDatabase()
 
     try {
-      const id = await db.$transaction(
+      return await db.$transaction(
         async (tx) => {
-          const ancestors = await getAncestorIds(
-            tx,
-            actor.tenantId,
-            request.parentCategoryId
-          )
-
-          if (ancestors.length > MAX_CATEGORY_DEPTH) {
-            fail('CATALOG_CATEGORY_DEPTH_EXCEEDED')
-          }
-
           const code = await allocateCode(tx, actor.tenantId)
 
           const created = await tx.category.create({
             data: {
               tenantId: actor.tenantId,
-              parentCategoryId: request.parentCategoryId,
+              parentCategoryId: null,
               code,
               slug: null,
               name: request.name.trim(),
@@ -318,204 +318,130 @@ export class CatalogCategoriesService {
               description: request.description?.trim() ?? null,
               status: 'ACTIVE',
               hierarchyPath: null,
-              depth: ancestors.length,
-              sortOrder: request.sortOrder,
+              depth: 0,
+              sortOrder: 0,
               isFeatured: request.isFeatured,
               isSystemProtected: false,
-              iconKey: request.iconKey,
+              iconKey: null,
               createdById: actor.userId,
               updatedById: actor.userId,
               activatedAt: new Date()
             }
           })
 
-          await tx.category.update({
+          const row = await tx.category.update({
             where: { id: created.id },
-            data: {
-              hierarchyPath: hierarchyPath(ancestors, created.id)
-            }
+            data: { hierarchyPath: hierarchyPath([], created.id) },
+            include: categoryInclude
           })
 
-          return created.id
+          return toCategory(row)
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable
         }
       )
-
-      return findCategoryRow(actor.tenantId, id)
     } catch (error) {
       handleWriteError(error)
     }
   }
 
-  async update(
-    context: RpcContext,
-    request: CatalogCategoryUpdateRequest
-  ): Promise<CatalogCategory> {
-    if (!isCatalogCategoryUpdateRequest(request)) {
-      fail('CATALOG_INVALID_REQUEST')
-    }
-
-    const actor = await authorizeCatalogOperation(
-      context,
-      CATALOG_PERMISSIONS.CATEGORIES_MANAGE
-    )
-
+  async update(context: RpcContext, request: CatalogCategoryUpdateRequest): Promise<CatalogCategory> {
+    if (!isCatalogCategoryUpdateRequest(request)) fail('CATALOG_INVALID_REQUEST')
+    const actor = await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.CATEGORIES_MANAGE)
     const db = await connectDatabase()
-
     try {
-      await db.$transaction(
-        async (tx) => {
-          const current = await loadCategory(
-            tx,
-            actor.tenantId,
-            request.id
-          )
-
-          if (
-            current.version !== request.version ||
-            current.isSystemProtected ||
-            current.status === 'ARCHIVED'
-          ) {
-            fail('CATALOG_CATEGORY_LOCKED_OR_CONFLICT')
-          }
-
-          const ancestors = await getAncestorIds(
-            tx,
-            actor.tenantId,
-            request.parentCategoryId,
-            current.id
-          )
-
-          const newDepth = ancestors.length
-          const newPath = hierarchyPath(ancestors, current.id)
-          const parentChanged =
-            current.parentCategoryId !== request.parentCategoryId
-
-          if (parentChanged && newDepth > MAX_CATEGORY_DEPTH) {
-            fail('CATALOG_CATEGORY_DEPTH_EXCEEDED')
-          }
-
-          const updated = await tx.category.updateMany({
-            where: {
-              id: current.id,
-              tenantId: actor.tenantId,
-              version: request.version,
-              isSystemProtected: false,
-              status: { not: 'ARCHIVED' }
-            },
-            data: {
-              name: request.name.trim(),
-              normalizedName: normalizeCatalogName(request.name),
-              description: request.description?.trim() ?? null,
-              parentCategoryId: request.parentCategoryId,
-              hierarchyPath: newPath,
-              depth: newDepth,
-              sortOrder: request.sortOrder,
-              isFeatured: request.isFeatured,
-              iconKey: request.iconKey,
-              updatedById: actor.userId,
-              version: { increment: 1 }
-            }
+      return await db.$transaction(async (tx) => {
+        const current = await loadCategory(tx, actor.tenantId, request.id)
+        if (current.isSystemProtected) fail('CATALOG_CATEGORY_PROTECTED')
+        if (current.version !== request.version) fail('CATALOG_VERSION_CONFLICT')
+        const name = request.name.trim()
+        const description = request.description?.trim() ?? null
+        const data = { name, normalizedName: normalizeCatalogName(name), description, isFeatured: request.isFeatured }
+        if (current.name !== name || current.description !== description || current.isFeatured !== request.isFeatured) {
+          const changed = await tx.category.updateMany({
+            where: { id: current.id, tenantId: actor.tenantId, version: request.version, isSystemProtected: false, status: current.status },
+            data: { ...data, updatedById: actor.userId, version: { increment: 1 } }
           })
-
-          if (updated.count !== 1) {
-            fail('CATALOG_VERSION_CONFLICT')
-          }
-
-          if (!parentChanged) return
-
-          const rows = await tx.category.findMany({
-            where: { tenantId: actor.tenantId },
-            select: {
-              id: true,
-              parentCategoryId: true,
-              version: true,
-              isSystemProtected: true
-            }
-          })
-
-          const children = new Map<string, typeof rows>()
-
-          for (const row of rows) {
-            if (row.parentCategoryId === null) continue
-
-            const list = children.get(row.parentCategoryId) ?? []
-
-            list.push(row)
-            children.set(row.parentCategoryId, list)
-          }
-
-          const visited = new Set<string>([current.id])
-
-          const queue: Array<{
-            id: string
-            path: string
-            depth: number
-          }> = [
-            {
-              id: current.id,
-              path: newPath,
-              depth: newDepth
-            }
-          ]
-
-          while (queue.length > 0) {
-            const parent = queue.shift()!
-
-            for (const child of children.get(parent.id) ?? []) {
-              if (
-                visited.has(child.id) ||
-                child.isSystemProtected ||
-                parent.depth >= MAX_CATEGORY_DEPTH
-              ) {
-                fail('CATALOG_CATEGORY_TREE_CONFLICT')
-              }
-
-              visited.add(child.id)
-
-              const path = `${parent.path}/${child.id}`
-              const depth = parent.depth + 1
-
-              const result = await tx.category.updateMany({
-                where: {
-                  tenantId: actor.tenantId,
-                  id: child.id,
-                  version: child.version
-                },
-                data: {
-                  hierarchyPath: path,
-                  depth,
-                  updatedById: actor.userId,
-                  version: { increment: 1 }
-                }
-              })
-
-              if (result.count !== 1) {
-                fail('CATALOG_VERSION_CONFLICT')
-              }
-
-              queue.push({ id: child.id, path, depth })
-            }
-          }
-        },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+          if (changed.count !== 1) fail('CATALOG_VERSION_CONFLICT')
         }
-      )
+        const row = await tx.category.findFirst({ where: { id: current.id, tenantId: actor.tenantId }, include: categoryInclude })
+        if (!row) fail('CATALOG_CATEGORY_NOT_FOUND')
+        if (row.version !== current.version) await appendCategoryAudit(tx, actor, 'UPDATE', current, row)
+        return toCategory(row)
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    } catch (error) { handleWriteError(error) }
+  }
 
-      return findCategoryRow(actor.tenantId, request.id)
+  private async requireProductDeletionPermission(context: RpcContext, tenantId: string): Promise<void> {
+    try {
+      const actor = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.MANAGE)
+      if (actor.tenantId !== tenantId) fail('CATALOG_CATEGORY_PRODUCT_PERMISSION')
     } catch (error) {
-      handleWriteError(error)
+      if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') fail('CATALOG_CATEGORY_PRODUCT_PERMISSION')
+      throw error
     }
+  }
+
+  private async deletionSnapshot(tx: Transaction, tenantId: string, id: string) {
+    const category = await loadCategory(tx, tenantId, id)
+    if (category.isSystemProtected) fail('CATALOG_CATEGORY_PROTECTED')
+    const child = await tx.category.findFirst({ where: { tenantId, parentCategoryId: id }, select: { id: true } })
+    if (child) fail('CATALOG_CATEGORY_DELETE_IN_USE')
+    const products = await tx.product.findMany({ where: { tenantId, categoryId: id }, orderBy: { id: 'asc' }, select: unusedProductSelection })
+    if (products.some((row) => row.isSystemProtected || hasUnusedProductDependencies(row))) fail('CATALOG_CATEGORY_PRODUCT_DEPENDENCIES')
+    const fingerprint = createHash('sha256').update(JSON.stringify([tenantId, category.id, category.version, products.map((row) => [row.id, row.version, row.status])])).digest('hex')
+    return { category, products, fingerprint }
+  }
+
+  async deletePreview(context: RpcContext, request: CatalogIdRequest): Promise<CatalogCategoryDeletePreview> {
+    if (!isCatalogIdRequest(request)) fail('CATALOG_INVALID_REQUEST')
+    const actor = await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.CATEGORIES_MANAGE)
+    const db = await connectDatabase()
+    try {
+      const preview = await db.$transaction(async (tx) => {
+        const snapshot = await this.deletionSnapshot(tx, actor.tenantId, request.id)
+        return { productCount: snapshot.products.length, fingerprint: snapshot.fingerprint }
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+      if (preview.productCount > 0) await this.requireProductDeletionPermission(context, actor.tenantId)
+      return preview
+    } catch (error) { handleWriteError(error) }
+  }
+
+  async delete(context: RpcContext, request: CatalogCategoryDeleteRequest): Promise<CatalogCategoryDeleteResult> {
+    if (!isCatalogCategoryDeleteRequest(request)) fail('CATALOG_INVALID_REQUEST')
+    const actor = await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.CATEGORIES_MANAGE)
+    if (request.productCount > 0) await this.requireProductDeletionPermission(context, actor.tenantId)
+    const db = await connectDatabase()
+    try {
+      return await db.$transaction(async (tx) => {
+        const { category: current, products, fingerprint } = await this.deletionSnapshot(tx, actor.tenantId, request.id)
+        if (current.version !== request.version) fail('CATALOG_VERSION_CONFLICT')
+        if (products.length !== request.productCount || fingerprint !== request.fingerprint) fail('CATALOG_CATEGORY_DELETE_CHANGED')
+        for (const product of products) {
+          try {
+            await deleteUnusedProductInTransaction(tx, actor.tenantId, product.id, product.version)
+          } catch (error) {
+            if (error instanceof RpcFault) {
+              if (error.code === 'PRODUCT_READ_ONLY' || error.code === 'PRODUCT_DEPENDENCIES_EXIST') fail('CATALOG_CATEGORY_PRODUCT_DEPENDENCIES')
+              if (error.code === 'PRODUCT_NOT_FOUND' || error.code === 'PRODUCT_VERSION_CONFLICT') fail('CATALOG_CATEGORY_DELETE_CHANGED')
+            }
+            throw error
+          }
+        }
+        const deleted = await tx.category.deleteMany({ where: { tenantId: actor.tenantId, id: current.id, version: request.version, status: current.status, isSystemProtected: false } })
+        if (deleted.count !== 1) fail('CATALOG_VERSION_CONFLICT')
+        await appendCategoryAudit(tx, actor, 'DELETE', current, null, products.map((row) => row.id))
+        return { id: current.id, version: current.version, deleted: true, deletedProductCount: products.length }
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 })
+    } catch (error) { handleWriteError(error) }
   }
 
   async changeStatus(
     context: RpcContext,
-    request: CatalogStatusRequest
+    request: CatalogCategoryStatusRequest
   ): Promise<CatalogCategory> {
-    if (!isCatalogStatusRequest(request)) {
+    if (!isCatalogCategoryStatusRequest(request)) {
       fail('CATALOG_INVALID_REQUEST')
     }
 
@@ -527,7 +453,7 @@ export class CatalogCategoriesService {
     const db = await connectDatabase()
 
     try {
-      await db.$transaction(
+      return await db.$transaction(
         async (tx) => {
           const current = await loadCategory(
             tx,
@@ -535,15 +461,17 @@ export class CatalogCategoriesService {
             request.id
           )
 
-          if (
-            current.isSystemProtected ||
-            current.version !== request.version ||
-            current.status === 'ARCHIVED'
-          ) {
-            fail('CATALOG_CATEGORY_LOCKED_OR_CONFLICT')
-          }
+          if (current.isSystemProtected) fail('CATALOG_CATEGORY_PROTECTED')
+          if (current.version !== request.version) fail('CATALOG_VERSION_CONFLICT')
 
-          if (current.status === request.status) return
+          if (current.status === request.status) {
+            const row = await tx.category.findFirst({
+              where: { id: current.id, tenantId: actor.tenantId },
+              include: categoryInclude
+            })
+            if (!row) fail('CATALOG_CATEGORY_NOT_FOUND')
+            return toCategory(row)
+          }
 
           if (request.status === 'ACTIVE') {
             await getAncestorIds(
@@ -552,27 +480,26 @@ export class CatalogCategoriesService {
               current.parentCategoryId
             )
           } else {
-            const childCount = await tx.category.count({
+            const child = await tx.category.findFirst({
               where: {
                 tenantId: actor.tenantId,
                 parentCategoryId: current.id,
-                ...(request.status === 'INACTIVE'
-                  ? { status: 'ACTIVE' as const }
-                  : {})
-              }
+                status: 'ACTIVE'
+              },
+              select: { id: true }
             })
+            if (child) fail('CATALOG_CATEGORY_IN_USE')
 
-            const productCount = await tx.product.count({
+            const product = await tx.product.findFirst({
               where: {
                 tenantId: actor.tenantId,
                 categoryId: current.id,
-                ...(request.status === 'INACTIVE'
-                  ? { status: { not: 'ARCHIVED' as const } }
-                  : {})
-              }
+                status: { not: 'ARCHIVED' }
+              },
+              select: { id: true }
             })
 
-            if (childCount > 0 || productCount > 0) {
+            if (product) {
               fail('CATALOG_CATEGORY_IN_USE')
             }
           }
@@ -585,7 +512,7 @@ export class CatalogCategoriesService {
               id: current.id,
               version: request.version,
               isSystemProtected: false,
-              status: { not: 'ARCHIVED' }
+              status: current.status
             },
             data: {
               status: request.status,
@@ -593,8 +520,7 @@ export class CatalogCategoriesService {
                 request.status === 'ACTIVE' ? now : current.activatedAt,
               deactivatedAt:
                 request.status === 'INACTIVE' ? now : current.deactivatedAt,
-              archivedAt:
-                request.status === 'ARCHIVED' ? now : null,
+              archivedAt: null,
               updatedById: actor.userId,
               version: { increment: 1 }
             }
@@ -603,13 +529,19 @@ export class CatalogCategoriesService {
           if (updated.count !== 1) {
             fail('CATALOG_VERSION_CONFLICT')
           }
+
+          const row = await tx.category.findFirst({
+            where: { id: current.id, tenantId: actor.tenantId },
+            include: categoryInclude
+          })
+          if (!row) fail('CATALOG_CATEGORY_NOT_FOUND')
+          await appendCategoryAudit(tx, actor, 'STATUS', current, row)
+          return toCategory(row)
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable
         }
       )
-
-      return findCategoryRow(actor.tenantId, request.id)
     } catch (error) {
       handleWriteError(error)
     }

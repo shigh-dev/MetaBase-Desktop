@@ -4,6 +4,8 @@ import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
 import { PrismaClient } from '../../../generated/prisma/client'
 import { requireExistingDatabase } from './paths'
 import { bootstrapDatabase } from './bootstrap'
+import { initializeStandardUnits } from './standard-units'
+
 export type DatabaseStartupErrorCode =
   | 'DATABASE_INTEGRITY_FAILED'
   | 'DATABASE_MIGRATION_REQUIRED'
@@ -138,6 +140,7 @@ async function initializeDatabase(): Promise<PrismaClient> {
   try {
     await prisma.$connect()
     await verifyDatabase(prisma)
+    await initializeStandardUnits(prisma)
 
     client = prisma
 
