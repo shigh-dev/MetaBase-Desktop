@@ -1,6 +1,7 @@
 // src/renderer/src/features/products/ProductEditorPage.tsx
 
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 
 import {
   useLocation,
@@ -34,10 +35,11 @@ import type {
 } from '../../../../shared/contracts/workspace'
 
 import type {
-  ProductRecord
+  ProductRecord,
+  ProductOpeningStockResult
 } from '../../../../shared/contracts/products'
 
-import { isProductId, PRODUCT_METHODS } from '../../../../shared/contracts/products'
+import { isProductId } from '../../../../shared/contracts/products'
 
 import {
   hasNavigationPermission
@@ -46,10 +48,10 @@ import {
 import { useSettings } from '../settings/SettingsProvider'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
 
-import { useProductDetails, invokeProductRpc, productErrorKey } from './hooks/useProducts'
+import { useProductDetails } from './hooks/useProducts'
 
 import ProductDetails from './components/ProductDetails'
-import ProductStatusActions from './components/ProductStatusActions'
+import ProductDeleteDialog from './components/ProductDeleteDialog'
 import ProductForm from './components/ProductForm'
 import ProductVariantManager from './components/ProductVariantManager'
 import ProductAttributeManager from './components/ProductAttributeManager'
@@ -163,21 +165,14 @@ function ProductEditorContent({
   const product = details.product
   const [replenish,setReplenish]=useState(false)
   const [purchaseNotice,setPurchaseNotice]=useState<string|null>(null)
-  const [deleting,setDeleting]=useState(false)
-  const [deleteError,setDeleteError]=useState<string|null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null)
   const tr=(fa:string,ps:string,en:string)=>i18n.language.startsWith('ps')?ps:i18n.language.startsWith('en')?en:fa
   const branch=workspace.branches.find(row=>row.id===workspace.activeBranchId)
   const branchCan=(code:string)=>!!branch&&workspace.permissions.some(p=>p.code===code&&(p.scope==='TENANT'||p.legalEntityId===branch.legalEntityId&&(p.scope==='LEGAL_ENTITY'||p.scope==='BRANCH'&&p.branchId===branch.id)))
   const canReplenish = !!branch && ['purchasing.orders.manage','purchasing.receipts.manage','purchasing.invoices.manage','purchasing.invoices.view','purchasing.receipts.local','purchasing.invoices.local','purchasing.invoices.post','inventory.balances.view','accounting.posting.manage'].every(branchCan) && workspace.permissions.some(p=>p.code==='settings.manage'&&p.scope==='TENANT') && workspace.roles.some(role=>role.code==='OWNER'&&role.scope==='TENANT')
-  async function deleteProduct(record: ProductRecord): Promise<void> {
-    if(deleting||record.isSystemProtected||!canManage||details.refreshing||details.error)return
-    if(!window.confirm(tr('حذف دائمی این محصول فقط در صورت نداشتن سابقه و وابستگی مجاز است. ادامه می‌دهید؟','د محصول دایمي حذف یوازې له سوداګریزې سابقې پرته ممکن دی. دوام ورکړئ؟','Permanent deletion is allowed only without dependencies or business history. Continue?')+'\n'+record.name+' · '+record.code))return
-    setDeleting(true);setDeleteError(null)
-    try {
-      const result=await invokeProductRpc<{deleted:boolean;productId:string}>(PRODUCT_METHODS.DELETE,{productId:record.id,version:record.version,confirmed:true})
-      if(result?.deleted!==true||result.productId!==record.id)throw new Error('INVALID_RESPONSE')
-      navigate('/products',{replace:true})
-    } catch(error:unknown){setDeleteError(productErrorKey(error))} finally{setDeleting(false)}
+  function deleteProduct(record: ProductRecord): void {
+    if (deleteTarget || record.isSystemProtected || !canManage || details.refreshing || details.error) return
+    setDeleteTarget(record)
   }
 
 
@@ -196,7 +191,7 @@ function ProductEditorContent({
     setTab('general')
     setAdvanced(false)
     setReplenish(false)
-    setDeleteError(null)
+    setDeleteTarget(null)
     setPurchaseNotice(null)
 
     setNotice(
@@ -212,6 +207,7 @@ function ProductEditorContent({
 
   const canManage =
     permission(PRODUCT_UI_PERMISSIONS.MANAGE)
+  useEffect(() => { if (!canManage) setDeleteTarget(null) }, [canManage])
 
   const readOnly =
     product?.isSystemProtected === true ||
@@ -257,13 +253,14 @@ function ProductEditorContent({
 
   const rtl = !i18n.language.startsWith('en')
 
-  function saved(record: ProductRecord): void {
+  function saved(record: ProductRecord, opening?: ProductOpeningStockResult | null): void {
     if (record.tenantId !== auth.identity.tenantId) {
       return
     }
 
+    toast.success(t(isCreate ? opening?.status === 'POSTED' ? 'opening.posted' : opening?.status === 'IN_PROGRESS' ? 'opening.pending' : 'messages.created' : 'messages.updated'))
     if (isCreate) {
-      navigate(`/products/${record.id}/edit`, {
+      navigate(`/products/${record.id}`, {
         replace: true,
 
         state: {
@@ -292,11 +289,6 @@ function ProductEditorContent({
     setNotice(null)
   }
 
-  function statusChanged(record: ProductRecord): void {
-    details.acceptProduct(record)
-    setNotice('messages.statusChanged')
-  }
-
   function renderSection(
     record: ProductRecord
   ): React.JSX.Element {
@@ -316,7 +308,7 @@ function ProductEditorContent({
             key={`${key}:form`}
             product={record}
             identityKey={identityKey}
-            canManage={canManage}
+            canManage={canManage && !details.error && !details.refreshing}
             onSaved={saved}
             onCancel={cancel}
           />
@@ -498,7 +490,7 @@ function ProductEditorContent({
           <div className="flex flex-wrap gap-2">
             {product.trackInventory && branchCan('inventory.view') && <button type="button" className={buttonClass} title={tr('موجودی گدام','د ګدام زېرمه','Warehouse stock')} aria-label={tr('موجودی گدام','د ګدام زېرمه','Warehouse stock')} onClick={()=>navigate(`/inventory?branchId=${encodeURIComponent(branch?.id??'')}&tab=balances`)}><Warehouse size={17}/></button>}
             {!isEdit && product.trackInventory && product.isPurchasable && product.status==='ACTIVE' && !product.isSystemProtected && canReplenish && <button type="button" className={buttonClass} title={tr('افزایش موجودی از خرید','له پېرود څخه زېرمه زیاته کړئ','Replenish through purchasing')} onClick={()=>{setPurchaseNotice(null);setReplenish(true)}}><PackagePlus size={17}/>{tr('افزایش موجودی','زېرمه زیاتول','Replenish')}</button>}
-            {canManage&&!product.isSystemProtected&&!isEdit&&<button type="button" disabled={deleting||details.refreshing||!!details.error} className={`${buttonClass} text-danger`} title={tr('حذف دائمی','دایمي حذف','Delete permanently')} aria-label={tr('حذف دائمی','دایمي حذف','Delete permanently')} onClick={()=>void deleteProduct(product)}><Trash2 size={17}/></button>}
+            {canManage&&!product.isSystemProtected&&!isEdit&&<button type="button" disabled={!!deleteTarget||details.refreshing||!!details.error} className={`${buttonClass} text-danger`} title={tr('حذف دائمی','دایمي حذف','Delete permanently')} aria-label={tr('حذف دائمی','دایمي حذف','Delete permanently')} onClick={()=>deleteProduct(product)}><Trash2 size={17}/></button>}
             {isEdit ? (
               <button
                 type="button"
@@ -515,7 +507,7 @@ function ProductEditorContent({
                 onClick={() =>
                   navigate(`/products/${product.id}/edit`)
                 }
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-brand"
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand focus-visible:outline-2 focus-visible:outline-brand"
               >
                 <Pencil size={15} />
                 {t('actions.edit')}
@@ -534,7 +526,8 @@ function ProductEditorContent({
       </div>
 
       {purchaseNotice&&<p role="status" className="text-sm font-medium text-emerald-600">{tr('خرید و افزایش موجودی ثبت شد','پېرود او د زېرمې زیاتوالی ثبت شو','Purchase and stock replenishment posted')} · <bdi>{purchaseNotice}</bdi></p>}
-      {deleteError&&<p role="alert" className="rounded-md border border-line p-2 text-sm text-danger">{t(deleteError)} · <bdi>products.delete</bdi></p>}
+      {deleteTarget && canManage && deleteTarget.id === productId && <ProductDeleteDialog key={`${identityKey}:${deleteTarget.id}:${deleteTarget.version}`} product={deleteTarget}
+        onClose={() => setDeleteTarget(null)} onDeleted={() => { setDeleteTarget(null); navigate('/products', { replace: true }) }} />}
       {details.error && product && (
         <div
           role="alert"
@@ -554,8 +547,10 @@ function ProductEditorContent({
 
       {isCreate ? (
         <ProductForm
-          key={`${identityKey}:new`}
+          key={`${identityKey}:new:${branch?.id ?? 'none'}`}
           product={null}
+          openingScope={branch ? { legalEntityId: branch.legalEntityId, branchId: branch.id } : null}
+          canOpenStock={branchCan('warehouses.view') && branchCan('inventory.counts.manage')}
           identityKey={identityKey}
           canManage={canManage}
           onSaved={saved}
@@ -563,16 +558,6 @@ function ProductEditorContent({
         />
       ) : product && (
         <>
-          <ProductStatusActions
-            product={product}
-            canManage={
-              canManage &&
-              !details.refreshing &&
-              !details.error
-            }
-            onChanged={statusChanged}
-          />
-
           <nav
             aria-label={t('productInformation')}
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-2"

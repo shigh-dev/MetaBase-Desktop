@@ -6,6 +6,7 @@ import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 import type { CatalogRpcErrorCode } from '../../../shared/contracts/rpc'
+import type { ProductDeletePreview } from '../../../shared/contracts/products'
 
 import {
   CATALOG_PERMISSIONS,
@@ -35,8 +36,8 @@ import type {
 
 import { authorizeCatalogOperation } from './catalog.permissions'
 import { appendCategoryAudit } from './catalog.categories.audit'
-import { authorizeProductOperation, PRODUCT_PERMISSIONS } from '../products/products.permissions'
-import { deleteUnusedProductInTransaction, hasUnusedProductDependencies, unusedProductSelection } from '../products/products.deletion.service'
+import { deleteUnusedProductInTransaction, inspectProductDeletion, productDeletionCapabilities, unusedProductSelection } from '../products/products.deletion.service'
+import type { ProductDeletionCapabilities } from '../products/products.deletion.service'
 
 const MAX_CATEGORY_DEPTH = 63
 
@@ -373,37 +374,36 @@ export class CatalogCategoriesService {
     } catch (error) { handleWriteError(error) }
   }
 
-  private async requireProductDeletionPermission(context: RpcContext, tenantId: string): Promise<void> {
-    try {
-      const actor = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.MANAGE)
-      if (actor.tenantId !== tenantId) fail('CATALOG_CATEGORY_PRODUCT_PERMISSION')
-    } catch (error) {
-      if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') fail('CATALOG_CATEGORY_PRODUCT_PERMISSION')
-      throw error
-    }
-  }
-
-  private async deletionSnapshot(tx: Transaction, tenantId: string, id: string) {
+  private async deletionSnapshot(tx: Transaction, tenantId: string, id: string, capabilities: ProductDeletionCapabilities) {
     const category = await loadCategory(tx, tenantId, id)
     if (category.isSystemProtected) fail('CATALOG_CATEGORY_PROTECTED')
     const child = await tx.category.findFirst({ where: { tenantId, parentCategoryId: id }, select: { id: true } })
     if (child) fail('CATALOG_CATEGORY_DELETE_IN_USE')
     const products = await tx.product.findMany({ where: { tenantId, categoryId: id }, orderBy: { id: 'asc' }, select: unusedProductSelection })
-    if (products.some((row) => row.isSystemProtected || hasUnusedProductDependencies(row))) fail('CATALOG_CATEGORY_PRODUCT_DEPENDENCIES')
-    const fingerprint = createHash('sha256').update(JSON.stringify([tenantId, category.id, category.version, products.map((row) => [row.id, row.version, row.status])])).digest('hex')
-    return { category, products, fingerprint }
+    if (products.length > 0 && !capabilities.manage) fail('CATALOG_CATEGORY_PRODUCT_PERMISSION')
+    const previews: ProductDeletePreview[] = []
+    for (const row of products) {
+      try { previews.push(await inspectProductDeletion(tx, tenantId, row, capabilities)) }
+      catch (error) {
+        if (error instanceof RpcFault && error.code === 'PRODUCT_DELETE_CONFIGURATION_PERMISSION') fail('CATALOG_CATEGORY_PRODUCT_PERMISSION')
+        if (error instanceof RpcFault && (error.code === 'PRODUCT_READ_ONLY' || error.code.startsWith('PRODUCT_DELETE_'))) fail('CATALOG_CATEGORY_PRODUCT_DEPENDENCIES')
+        throw error
+      }
+    }
+    const fingerprint = createHash('sha256').update(JSON.stringify([tenantId, category.id, category.version, previews.map(row => [row.productId, row.version, row.fingerprint])])).digest('hex')
+    return { category, products: previews, fingerprint }
   }
 
   async deletePreview(context: RpcContext, request: CatalogIdRequest): Promise<CatalogCategoryDeletePreview> {
     if (!isCatalogIdRequest(request)) fail('CATALOG_INVALID_REQUEST')
     const actor = await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.CATEGORIES_MANAGE)
+    const capabilities = await productDeletionCapabilities(context, actor)
     const db = await connectDatabase()
     try {
       const preview = await db.$transaction(async (tx) => {
-        const snapshot = await this.deletionSnapshot(tx, actor.tenantId, request.id)
+        const snapshot = await this.deletionSnapshot(tx, actor.tenantId, request.id, capabilities)
         return { productCount: snapshot.products.length, fingerprint: snapshot.fingerprint }
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
-      if (preview.productCount > 0) await this.requireProductDeletionPermission(context, actor.tenantId)
       return preview
     } catch (error) { handleWriteError(error) }
   }
@@ -411,27 +411,28 @@ export class CatalogCategoriesService {
   async delete(context: RpcContext, request: CatalogCategoryDeleteRequest): Promise<CatalogCategoryDeleteResult> {
     if (!isCatalogCategoryDeleteRequest(request)) fail('CATALOG_INVALID_REQUEST')
     const actor = await authorizeCatalogOperation(context, CATALOG_PERMISSIONS.CATEGORIES_MANAGE)
-    if (request.productCount > 0) await this.requireProductDeletionPermission(context, actor.tenantId)
+    const capabilities = await productDeletionCapabilities(context, actor)
     const db = await connectDatabase()
     try {
       return await db.$transaction(async (tx) => {
-        const { category: current, products, fingerprint } = await this.deletionSnapshot(tx, actor.tenantId, request.id)
+        const { category: current, products, fingerprint } = await this.deletionSnapshot(tx, actor.tenantId, request.id, capabilities)
         if (current.version !== request.version) fail('CATALOG_VERSION_CONFLICT')
         if (products.length !== request.productCount || fingerprint !== request.fingerprint) fail('CATALOG_CATEGORY_DELETE_CHANGED')
         for (const product of products) {
           try {
-            await deleteUnusedProductInTransaction(tx, actor.tenantId, product.id, product.version)
+            await deleteUnusedProductInTransaction(tx, actor, product.productId, product.version, capabilities, product.fingerprint)
           } catch (error) {
             if (error instanceof RpcFault) {
-              if (error.code === 'PRODUCT_READ_ONLY' || error.code === 'PRODUCT_DEPENDENCIES_EXIST') fail('CATALOG_CATEGORY_PRODUCT_DEPENDENCIES')
-              if (error.code === 'PRODUCT_NOT_FOUND' || error.code === 'PRODUCT_VERSION_CONFLICT') fail('CATALOG_CATEGORY_DELETE_CHANGED')
+              if (error.code === 'PRODUCT_DELETE_CONFIGURATION_PERMISSION') fail('CATALOG_CATEGORY_PRODUCT_PERMISSION')
+              if (error.code === 'PRODUCT_READ_ONLY' || error.code === 'PRODUCT_DEPENDENCIES_EXIST' || (error.code.startsWith('PRODUCT_DELETE_') && error.code !== 'PRODUCT_DELETE_CHANGED')) fail('CATALOG_CATEGORY_PRODUCT_DEPENDENCIES')
+              if (error.code === 'PRODUCT_NOT_FOUND' || error.code === 'PRODUCT_VERSION_CONFLICT' || error.code === 'PRODUCT_DELETE_CHANGED') fail('CATALOG_CATEGORY_DELETE_CHANGED')
             }
             throw error
           }
         }
         const deleted = await tx.category.deleteMany({ where: { tenantId: actor.tenantId, id: current.id, version: request.version, status: current.status, isSystemProtected: false } })
         if (deleted.count !== 1) fail('CATALOG_VERSION_CONFLICT')
-        await appendCategoryAudit(tx, actor, 'DELETE', current, null, products.map((row) => row.id))
+        await appendCategoryAudit(tx, actor, 'DELETE', current, null, products.map((row) => row.productId))
         return { id: current.id, version: current.version, deleted: true, deletedProductCount: products.length }
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 })
     } catch (error) { handleWriteError(error) }

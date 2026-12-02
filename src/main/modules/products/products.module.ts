@@ -3,12 +3,11 @@
 import {
   PRODUCT_METHODS,
   isProductListRequest,
-  isProductCodePreviewRequest,
   isProductIdRequest,
   isCreateProductRequest,
   isUpdateProductRequest,
-  isChangeProductStatusRequest,
   isDeleteProductRequest,
+  isProductDeletePreviewRequest,
   isProductStockRequest
 } from '../../../shared/contracts/products'
 
@@ -48,7 +47,6 @@ import { defineBackendModule } from '../../platform/modules/registry'
 import { PRODUCT_PERMISSIONS } from './products.permissions'
 
 import { productsService } from './products.service'
-import { productsLifecycleService } from './products.lifecycle.service'
 import { productsVariantsService } from './products.variants.service'
 import { productsBarcodesService } from './products.barcodes.service'
 import { productsAttributesService } from './products.attributes.service'
@@ -61,6 +59,8 @@ export default defineBackendModule({
   id: 'products',
 
   operations: [
+    defineRpcOperation({ method: PRODUCT_METHODS.DELETE_PREVIEW, access: 'session', policy: PRODUCT_PERMISSIONS.MANAGE,
+      validate: isProductDeletePreviewRequest, handle: (context, payload) => productsService.deletePreview(context, payload) }),
     defineRpcOperation({ method: PRODUCT_METHODS.DELETE, access: 'session', policy: PRODUCT_PERMISSIONS.MANAGE,
       validate: isDeleteProductRequest, handle: (context, payload) => productsService.deleteUnused(context, payload) }),
     defineRpcOperation({ method: PRODUCT_METHODS.STOCK, access: 'session', policy: PRODUCT_PERMISSIONS.VIEW,
@@ -84,15 +84,6 @@ export default defineBackendModule({
     }),
 
     defineRpcOperation({
-      method: PRODUCT_METHODS.NEXT_CODE,
-      access: 'session',
-      policy: PRODUCT_PERMISSIONS.MANAGE,
-      validate: isProductCodePreviewRequest,
-      handle: (context) =>
-        productsService.nextCode(context)
-    }),
-
-    defineRpcOperation({
       method: PRODUCT_METHODS.CREATE,
       access: 'session',
       policy: PRODUCT_PERMISSIONS.MANAGE,
@@ -108,15 +99,6 @@ export default defineBackendModule({
       validate: isUpdateProductRequest,
       handle: (context, payload) =>
         productsService.update(context, payload)
-    }),
-
-    defineRpcOperation({
-      method: PRODUCT_METHODS.CHANGE_STATUS,
-      access: 'session',
-      policy: PRODUCT_PERMISSIONS.MANAGE,
-      validate: isChangeProductStatusRequest,
-      handle: (context, payload) =>
-        productsLifecycleService.changeStatus(context, payload)
     }),
 
     defineRpcOperation({

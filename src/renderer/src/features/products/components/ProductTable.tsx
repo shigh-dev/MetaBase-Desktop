@@ -7,14 +7,14 @@ import {
   FilePenLine,
   Package,
   RefreshCw,
-  SearchX
+  SearchX,
+  Trash2
 } from 'lucide-react'
 
 import { useTranslation } from 'react-i18next'
 
 import type {
-  ProductRecord,
-  ProductStatus
+  ProductRecord
 } from '../../../../../shared/contracts/products'
 
 import { productUnitLabel } from '../product-presentation'
@@ -35,6 +35,8 @@ export interface ProductTableProps {
   onRetry: () => void
   onOpen: (product: ProductRecord) => void
   onEdit?: (product: ProductRecord) => void
+  onDelete?: (product: ProductRecord) => void
+  deleting?: boolean
   onSelect?: (product: ProductRecord) => void
   canEdit?: boolean
   selectedProductId?: string | null
@@ -45,23 +47,6 @@ const actionClass =
   'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 const cellClass = 'px-3 py-2 align-middle'
-
-const statusStyles: Record<ProductStatus, string> = {
-  ACTIVE:
-    'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-
-  DRAFT:
-    'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-
-  SUSPENDED:
-    'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-
-  DISCONTINUED:
-    'bg-surface-secondary text-content-secondary',
-
-  ARCHIVED:
-    'bg-surface-secondary text-content-muted'
-}
 
 export default function ProductTable({
   title,
@@ -77,6 +62,8 @@ export default function ProductTable({
   onRetry,
   onOpen,
   onEdit,
+  onDelete,
+  deleting = false,
   onSelect,
   canEdit = false,
   selectedProductId = null,
@@ -107,7 +94,6 @@ export default function ProductTable({
     'fields.baseUnit',
     'stock.available',
     'table.category',
-    'table.status',
     'table.actions'
   ]
 
@@ -254,22 +240,6 @@ export default function ProductTable({
                         {product.category?.name ?? '—'}
                       </div>
 
-                      {product.brand && (
-                        <div className="mt-1 break-words">
-                          {product.brand.name}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className={cellClass}>
-                      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[product.status]}`}>
-                        <span
-                          className="size-1.5 rounded-full bg-current"
-                          aria-hidden="true"
-                        />
-
-                        {t(`statuses.${product.status}`)}
-                      </span>
                     </td>
 
                     <td className={cellClass}>
@@ -296,6 +266,13 @@ export default function ProductTable({
                               size={16}
                               aria-hidden="true"
                             />
+                          </button>
+                        )}
+
+                        {canEdit && !product.isSystemProtected && onDelete && (
+                          <button type="button" className={`${actionClass} text-danger`} disabled={deleting}
+                            title={t('actions.delete')} aria-label={`${t('actions.delete')}: ${product.name}`} onClick={() => onDelete(product)}>
+                            <Trash2 size={16} aria-hidden="true" />
                           </button>
                         )}
 

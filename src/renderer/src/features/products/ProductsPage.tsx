@@ -1,6 +1,6 @@
 // src/renderer/src/features/products/ProductsPage.tsx
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { Plus, RefreshCw, Search, X } from 'lucide-react'
@@ -11,21 +11,20 @@ import type { AuthLoginResult } from '../../../../shared/contracts/auth'
 
 import type { WorkspaceContextResult } from '../../../../shared/contracts/workspace'
 
-import type { CatalogCategory, CatalogBrand } from '../../../../shared/contracts/catalog'
+import type { ProductRecord, ProductReference } from '../../../../shared/contracts/products'
 
-import type { ProductKind, ProductStatus } from '../../../../shared/contracts/products'
-
-import { PRODUCT_KINDS, PRODUCT_STATUSES, PRODUCT_METHODS, isMatchingProductStock } from '../../../../shared/contracts/products'
+import { PRODUCT_METHODS, isMatchingProductStock } from '../../../../shared/contracts/products'
 
 import { hasNavigationPermission } from '../../app/navigation/registry'
 
 import { useSettings } from '../settings/SettingsProvider'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
-import { catalogApi } from '../catalog/hooks/useCatalog'
 
-import { DEFAULT_PRODUCT_PAGE_SIZE, useProductsList, invokeProductRpc, productErrorKey } from './hooks/useProducts'
+import { DEFAULT_PRODUCT_PAGE_SIZE, useProductsList, invokeProductRpc, productErrorKey, useProductInvalidation, PRODUCT_STOCK_TOPICS } from './hooks/useProducts'
 
 import ProductTable from './components/ProductTable'
+import ProductDeleteDialog from './components/ProductDeleteDialog'
+import ProductCategoryPicker from './components/ProductCategoryPicker'
 import type { ProductStockResult, ProductStockRequest } from '../../../../shared/contracts/products'
 import { PRODUCT_UI_PERMISSIONS } from './navigation'
 import { ensureProductsTranslations } from './routes'
@@ -37,32 +36,6 @@ const fieldClass =
 
 const buttonClass =
   'inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand'
-
-async function collect<T extends { id: string }>(
-  load: (page: number) => Promise<{
-    items: T[]
-    total: number
-  }>,
-  cancelled: () => boolean
-): Promise<T[]> {
-  const rows = new Map<string, T>()
-
-  for (let page = 1; page <= 1000000; page += 1) {
-    if (cancelled()) return []
-
-    const result = await load(page)
-
-    for (const item of result.items) {
-      rows.set(item.id, item)
-    }
-
-    if (result.items.length === 0 || page * 100 >= result.total) {
-      break
-    }
-  }
-
-  return Array.from(rows.values())
-}
 
 function ProductsContent({
   auth,
@@ -100,34 +73,33 @@ function ProductsContent({
   const branch = workspace.branches.find(b=>b.id===workspace.activeBranchId)
   const canReadStock = !!branch && ['inventory.balances.view','warehouses.view'].every(code=>workspace.permissions.some(p=>p.code===code && (p.scope==='TENANT' || p.legalEntityId===branch.legalEntityId && (p.scope==='LEGAL_ENTITY' || p.scope==='BRANCH' && p.branchId===branch.id))))
   const productIds = list.items.map(row=>row.id).join(',')
-  const stockKey = branch && canReadStock && productIds && !list.loading && !list.error ? JSON.stringify({legalEntityId:branch.legalEntityId,branchId:branch.id,productIds:productIds.split(',')}) : null
+  const stockKey = branch && canReadStock && productIds && !list.loading && !list.refreshing && !list.error ? JSON.stringify({legalEntityId:branch.legalEntityId,branchId:branch.id,productIds:productIds.split(',')}) : null
   const [stockState,setStockState] = useState<{key:string;data:ProductStockResult|null;error:string|null}>({key:'',data:null,error:null})
   const [stockRevision,setStockRevision] = useState(0)
+  const stockEpoch = useRef(0)
+  const refreshStock = useCallback(() => { stockEpoch.current += 1; setStockRevision(value => value + 1) }, [])
+  const clearStock = useCallback(() => { setStockState({key:'',data:null,error:null}); refreshStock() }, [refreshStock])
+  useProductInvalidation(identityKey, refreshStock, clearStock, PRODUCT_STOCK_TOPICS, canReadStock)
+  useEffect(() => { if (!canReadStock) setStockState({key:'',data:null,error:null}) }, [canReadStock])
   const currentStockKey = `${identityKey}:${stockRevision}:${stockKey}`
   useEffect(()=>{
     if (!stockKey) return
     let active=true
+    const epoch = ++stockEpoch.current
     const request=JSON.parse(stockKey) as ProductStockRequest
     void invokeProductRpc<unknown>(PRODUCT_METHODS.STOCK,request).then(result=>{
       if(!isMatchingProductStock(result,request,auth.identity.tenantId))throw new Error('INVALID_RESPONSE')
-      if(active)setStockState({key:currentStockKey,data:result,error:null})
-    }).catch((error:unknown)=>{if(active)setStockState({key:currentStockKey,data:null,error:productErrorKey(error)})})
+      if(active && stockEpoch.current === epoch)setStockState({key:currentStockKey,data:result,error:null})
+    }).catch((error:unknown)=>{if(active && stockEpoch.current === epoch)setStockState({key:currentStockKey,data:null,error:productErrorKey(error)})})
     return ()=>{active=false}
   },[stockKey,currentStockKey,auth.identity.tenantId])
   const stockCurrent=stockState.key===currentStockKey && stockKey!==null
 
 
   const [search, setSearch] = useState('')
-
-  const [categories, setCategories] = useState<CatalogCategory[]>([])
-
-  const [brands, setBrands] = useState<CatalogBrand[]>([])
-
-  const [referenceLoading, setReferenceLoading] = useState(true)
-
-  const [referenceError, setReferenceError] = useState(false)
-
-  const [revision, setRevision] = useState(0)
+  const [category, setCategory] = useState<ProductReference | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null)
+  useEffect(() => { if (!canManage) setDeleteTarget(null) }, [canManage])
 
   useEffect(() => {
     setQuery((current) =>
@@ -158,57 +130,6 @@ function ProductsContent({
   }, [search, setQuery])
 
   useEffect(() => {
-    let cancelled = false
-
-    setReferenceLoading(true)
-    setReferenceError(false)
-
-    void Promise.all([
-      collect(
-        (page) =>
-          catalogApi.categories.list({
-            page,
-            pageSize: 100,
-            status: 'ACTIVE',
-            search: ''
-          }),
-        () => cancelled
-      ),
-
-      collect(
-        (page) =>
-          catalogApi.brands.list({
-            page,
-            pageSize: 100,
-            status: 'ACTIVE',
-            search: ''
-          }),
-        () => cancelled
-      )
-    ])
-      .then(([categoryRows, brandRows]) => {
-        if (!cancelled) {
-          setCategories(categoryRows)
-          setBrands(brandRows)
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setReferenceError(true)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setReferenceLoading(false)
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [identityKey, revision])
-
-  useEffect(() => {
     if (list.loading || list.error) return
 
     const lastPage = Math.max(1, Math.ceil(list.total / pageSize))
@@ -223,6 +144,7 @@ function ProductsContent({
 
   function reset(): void {
     setSearch('')
+    setCategory(null)
 
     setQuery({
       page: 1,
@@ -235,17 +157,15 @@ function ProductsContent({
 
   function reload(): void {
     refresh()
-    setStockRevision(value=>value+1)
-    setRevision((value) => value + 1)
+    refreshStock()
   }
 
-  const filtered = Boolean(
-    search ||
-    list.query.categoryId ||
-    list.query.brandId ||
-    (list.query.kind && list.query.kind !== 'ALL') ||
-    (list.query.status && list.query.status !== 'ALL')
-  )
+  const filtered = Boolean(search || category)
+
+  function deleteProduct(product: ProductRecord): void {
+    if (!canManage || product.isSystemProtected || deleteTarget || list.loading || list.refreshing || list.error) return
+    setDeleteTarget(product)
+  }
 
   return (
     <div className="space-y-4">
@@ -260,7 +180,7 @@ function ProductsContent({
           <button
             type="button"
             onClick={() => navigate('/products/new')}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand"
           >
             <Plus size={18} aria-hidden="true" />
             {t('newProduct')}
@@ -306,143 +226,21 @@ function ProductsContent({
           </button>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <select
-            aria-label={t('filters.status')}
-            className={fieldClass}
-            value={list.query.status ?? 'ALL'}
-            onChange={(event) =>
-              setQuery((current) => ({
-                ...current,
-                status: event.target.value as ProductStatus | 'ALL',
-                page: 1
-              }))
-            }
-          >
-            <option value="ALL">{t('filters.allStatuses')}</option>
-
-            {PRODUCT_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {t(`statuses.${status}`)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label={t('filters.category')}
-            className={fieldClass}
-            disabled={referenceLoading || referenceError}
-            value={list.query.categoryId ?? ''}
-            onChange={(event) => {
-              const value = event.target.value
-
-              setQuery((current) => {
-                const next = {
-                  ...current,
-                  page: 1
-                }
-
-                if (value) {
-                  next.categoryId = value
-                } else {
-                  delete next.categoryId
-                }
-
-                return next
-              })
-            }}
-          >
-            <option value="">{t('filters.allCategories')}</option>
-
-            {list.query.categoryId &&
-              !categories.some((row) => row.id === list.query.categoryId) && (
-                <option value={list.query.categoryId}>{list.query.categoryId}</option>
-              )}
-
-            {categories.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label={t('filters.brand')}
-            className={fieldClass}
-            disabled={referenceLoading || referenceError}
-            value={list.query.brandId ?? ''}
-            onChange={(event) => {
-              const value = event.target.value
-
-              setQuery((current) => {
-                const next = {
-                  ...current,
-                  page: 1
-                }
-
-                if (value) {
-                  next.brandId = value
-                } else {
-                  delete next.brandId
-                }
-
-                return next
-              })
-            }}
-          >
-            <option value="">{t('filters.allBrands')}</option>
-
-            {list.query.brandId && !brands.some((row) => row.id === list.query.brandId) && (
-              <option value={list.query.brandId}>{list.query.brandId}</option>
-            )}
-
-            {brands.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label={t('filters.kind')}
-            className={fieldClass}
-            value={list.query.kind ?? 'ALL'}
-            onChange={(event) =>
-              setQuery((current) => ({
-                ...current,
-                kind: event.target.value as ProductKind | 'ALL',
-                page: 1
-              }))
-            }
-          >
-            <option value="ALL">{t('filters.allKinds')}</option>
-
-            {PRODUCT_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {t(`kinds.${kind}`)}
-              </option>
-            ))}
-          </select>
+        <div className="max-w-md">
+          <ProductCategoryPicker identityKey={identityKey} value={category} label={t('filters.category')}
+            emptyLabel={t('filters.allCategories')} onChange={value => {
+              setCategory(value)
+              setQuery(current => ({ ...current, categoryId: value?.id, page: 1 }))
+            }} />
         </div>
-
-        {referenceError && (
-          <p role="alert" className="text-xs text-danger">
-            {t('errors.unknown')}{' '}
-            <button
-              type="button"
-              className="underline"
-              onClick={() => setRevision((value) => value + 1)}
-            >
-              {t('actions.retry')}
-            </button>
-          </p>
-        )}
       </section>
 
-      {stockCurrent && stockState.error && <p role="alert" className="text-xs text-danger">{t(stockState.error)} · <bdi>products.stock</bdi> <button type="button" className="underline" onClick={()=>setStockRevision(v=>v+1)}>{t('actions.retry')}</button></p>}
+      {stockCurrent && stockState.error && <p role="alert" className="text-xs text-danger">{t(stockState.error)} <button type="button" className="underline" onClick={refreshStock}>{t('actions.retry')}</button></p>}
+      {deleteTarget && canManage && <ProductDeleteDialog key={`${identityKey}:${deleteTarget.id}:${deleteTarget.version}`} product={deleteTarget}
+        onClose={() => setDeleteTarget(null)} onDeleted={() => { setDeleteTarget(null); reload() }} />}
       <ProductTable
         stock={stockCurrent ? stockState.data?.items : undefined}
-        stockLoading={!!stockKey&&!stockCurrent}
+        stockLoading={canReadStock && (list.refreshing || (!!stockKey && !stockCurrent))}
         items={list.items}
         total={list.total}
         page={list.query.page}
@@ -450,6 +248,8 @@ function ProductsContent({
         loading={list.loading}
         error={list.error}
         canEdit={canManage}
+        deleting={!!deleteTarget || list.refreshing}
+        onDelete={deleteProduct}
         onRetry={reload}
         onPageChange={(page) =>
           setQuery((current) => ({

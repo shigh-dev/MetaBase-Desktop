@@ -1,7 +1,34 @@
 // src/renderer/src/i18n/products/en.ts
 
 const en = {
+  opening: {
+    title: "Opening inventory",
+    quantity: "Initial quantity",
+    warehouse: "Warehouse",
+    selectWarehouse: "Select a warehouse",
+    branchRequired: "Select an active branch to enter opening inventory.",
+    permission: "You do not have permission to register opening inventory for this branch. You can register a product with zero stock.",
+    quantityInvalid: "Enter a positive quantity within the selected unit precision and allowed range, or zero.",
+    warehouseRequired: "Select a warehouse for opening inventory.",
+    confirmRequired: "Confirm opening inventory before saving.",
+    warehouseInvalid: "The selected warehouse is not active or cannot receive opening inventory.",
+    conflict: "Opening inventory changed or conflicts with existing records. Nothing was saved.",
+    notEligible: "The product, unit or warehouse is not eligible for opening inventory. Nothing was saved.",
+    posted: "Product created and opening inventory posted.",
+    pending: "Product created. Opening inventory is awaiting review and is not yet available stock.",
+    decimalHint: "Up to 6 decimal places; zero or blank creates no stock movement.",
+    integerHint: "Whole numbers only; zero or blank creates no stock movement.",
+    noWarehouses: "No eligible warehouse on this page.",
+    previous: "Previous",
+    next: "Next",
+    policy: "Enter stock already on hand, not a new purchase. No purchase cost is created. Direct posting is limited to an eligible single owner; otherwise the opening count requires review.",
+    confirm: "I confirm that this quantity is physically on hand in the selected warehouse.",
+  },
   simpleForm: {
+    optional: 'Optional',
+    categorySearch: 'Search categories…',
+    noCategories: 'No matching active categories.',
+    invalidModel: 'Enter a valid model name of at most 160 characters.',
     loadingCode: 'Loading product code...',
     codeHint: 'The final code is assigned on save.',
     nameExample: 'e.g. Premium Sella rice',
@@ -48,6 +75,7 @@ const en = {
   },
 
   actions: {
+    delete: 'Delete',
     new: 'Create new',
     create: 'Create',
     edit: 'Edit',
@@ -245,6 +273,9 @@ const en = {
   },
 
   messages: {
+    deleted: 'Product deleted successfully.',
+    deleteConfirm: 'Permanently delete this product? This is irreversible. Existing protected dependencies prevent deletion.',
+    legacyUnavailable: 'This existing record is not available for commercial operations. It has not been automatically activated.',
     saved: 'Changes saved successfully.',
     created: 'Product created successfully.',
     updated: 'Product updated successfully.',
@@ -267,7 +298,37 @@ const en = {
     confirmation: 'Are you sure you want to proceed?'
   },
 
+  deletion: {
+    title: "Delete permanently",
+    warning: "This action cannot be undone.",
+    description: "The product and eligible product-specific records will be removed. Commercial, inventory and price history are protected.",
+    variants: "Variants",
+    barcodes: "Barcodes",
+    media: "Product images to detach",
+    prices: "Unused price entries to remove",
+    mediaRetention: "Image references will be detached and archived. Stored image files and storage metadata are retained safely.",
+    confirm: "I understand and confirm permanent deletion.",
+    checking: "Checking related records…",
+    deleting: "Deleting…",
+  },
+
   errors: {
+    deleteInventory: "This product has inventory balances, movements, reservations, counts or tracking records. Deletion is blocked to protect inventory history.",
+    deleteCommercial: "This product is referenced by purchase, sale, return or expense records. Deletion is blocked to protect commercial history.",
+    deletePriceHistory: "This product has price history or related price references. Deletion is blocked to protect pricing history.",
+    deleteFiscal: "This product has tax, tax exemption or discount rules. Resolve those dependencies through their management modules before deleting it.",
+    deleteMediaShared: "This product has shared or inconsistent media references. Deletion is blocked to protect other records.",
+    deleteMediaBusy: "A product image is being processed. Retry when processing is complete.",
+    deleteConfigurationPermission: "Deleting this product also requires permission to manage its images or pricing records.",
+    deleteChanged: "Related records changed after the deletion preview. Review the latest information and confirm again.",
+    deleteProtectedChild: "A system-protected related record prevents deletion.",
+    methodUnavailable: 'This operation is not available in the installed version.',
+    rateLimited: 'Too many requests. Try again shortly.',
+    setupRequired: 'Complete application setup before continuing.',
+    internal: 'An internal error occurred. No success has been confirmed. Reload and check the record before retrying.',
+    busy: 'An operation is already in progress. Please try again.',
+    unavailable: 'The operation is currently unavailable. Please try again.',
+    invalidResponse: 'The application received an invalid response. Reload the information before retrying.',
     unknown: 'The operation failed. Please try again.',
     accessDenied: 'Access to this operation is denied.',
     invalidRequest: 'The submitted information is invalid.',

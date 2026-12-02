@@ -34,7 +34,7 @@ const manifest: BusinessEventManifest = {
         result.id === payload.id && typeof payload.version === 'number' &&
         Number.isSafeInteger(payload.version) && result.version === payload.version + 1 },
     { method: CATALOG_METHODS.CATEGORIES_DELETE,
-      topics: ['catalog', 'products', 'inventory'],
+      topics: ['catalog', 'products', 'inventory', 'pricing'],
       didCommit: (result, payload) => object(result) && object(payload) && result.deleted === true &&
         typeof result.id === 'string' && result.id === payload.id &&
         typeof result.version === 'number' && Number.isSafeInteger(result.version) &&

@@ -1,6 +1,8 @@
 // src/main/modules/products/products.service.ts
 
-import { deleteUnusedProductInTransaction } from './products.deletion.service'
+import { deleteUnusedProductInTransaction, inspectProductDeletion, productDeletionCapabilities, unusedProductSelection } from './products.deletion.service'
+import { prepareProductOpening } from '../inventory/inventory.opening.service'
+import { parseOpeningQuantity, validOpeningQuantity } from '../../../shared/contracts/inventory-opening'
 import { Prisma } from '../../../../generated/prisma/client'
 
 import { connectDatabase } from '../../database/client'
@@ -20,6 +22,7 @@ import {
 
 import type {
   CreateProductRequest,
+  CreateProductResult,
   ProductIdRequest,
   ProductListRequest,
   ProductListResult,
@@ -39,8 +42,8 @@ import {
   createDefaultProductUnit
 } from './products.presets.service'
 
-import { isDeleteProductRequest, isProductStockRequest } from '../../../shared/contracts/products'
-import type { DeleteProductRequest, ProductStockRequest, ProductStockResult } from '../../../shared/contracts/products'
+import { isDeleteProductRequest, isProductDeletePreviewRequest, isProductStockRequest } from '../../../shared/contracts/products'
+import type { DeleteProductRequest, DeleteProductResult, ProductDeletePreview, ProductDeletePreviewRequest, ProductStockRequest, ProductStockResult } from '../../../shared/contracts/products'
 import { summarizeInventoryProduct, OVERVIEW_MAX_BALANCES } from '../../../shared/contracts/inventory-overview'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
 import { authorizeWarehouseOperation, WAREHOUSE_PERMISSIONS } from '../warehouses/warehouses.permission-definitions'
@@ -101,8 +104,14 @@ export function handleProductWriteError(
       productError('PRODUCT_DUPLICATE_VALUE')
     }
 
+    if (error.code === 'P2028') throw new RpcFault('BUSY')
+
     if (error.code === 'P2034') {
       productError('PRODUCT_CONCURRENT_MODIFICATION')
+    }
+
+    if (error.code === 'P2025') {
+      productError('PRODUCT_NOT_FOUND')
     }
 
     if (error.code === 'P2003') {
@@ -330,83 +339,6 @@ export async function validateProductReferences(
   }
 }
 
-function changesProtectedFields(
-  current: {
-    kind: ProductValues['kind']
-    baseUnitId: string | null
-    hasVariants: boolean
-    trackInventory: boolean
-    trackLots: boolean
-    trackSerialNumbers: boolean
-    requiresExpiryDate: boolean
-    allowFractionalQuantity: boolean
-  },
-  request: UpdateProductRequest
-): boolean {
-  return (
-    current.kind !== request.kind ||
-    current.baseUnitId !== request.baseUnitId ||
-    current.hasVariants !== request.hasVariants ||
-    current.trackInventory !== request.trackInventory ||
-    current.trackLots !== request.trackLots ||
-    current.trackSerialNumbers !== request.trackSerialNumbers ||
-    current.requiresExpiryDate !== request.requiresExpiryDate ||
-    current.allowFractionalQuantity !==
-      request.allowFractionalQuantity
-  )
-}
-
-async function hasProtectedDependencies(
-  tx: Transaction,
-  tenantId: string,
-  productId: string
-): Promise<boolean> {
-  const product = await tx.product.findFirst({
-    where: {
-      id: productId,
-      tenantId
-    },
-    select: {
-      _count: {
-        select: {
-          variants: true,
-          productUnits: true,
-          unitConversions: true,
-          priceListItems: true,
-          branchPrices: true,
-          priceChanges: true,
-          discountRules: true,
-          taxRules: true,
-          stockMovements: true,
-          stockBalances: true,
-          stockReservations: true,
-          stockCountLines: true,
-          stockLots: true,
-          serialNumbers: true,
-          stockAllocations: true,
-          stockTransferLines: true,
-          purchaseOrderLines: true,
-          goodsReceiptLines: true,
-          purchaseInvoiceLines: true,
-          purchaseReturnLines: true,
-          salesOrderLines: true,
-          deliveryNoteLines: true,
-          salesInvoiceLines: true,
-          salesReturnLines: true
-        }
-      }
-    }
-  })
-
-  if (!product) {
-    productError('PRODUCT_NOT_FOUND')
-  }
-
-  return Object.values(product._count).some(
-    (count) => count > 0
-  )
-}
-
 function productData(values: ProductValues) {
   return {
     code: values.code,
@@ -486,29 +418,30 @@ export class ProductsService {
     })
   }
 
-  async deleteUnused(context: RpcContext, request: DeleteProductRequest): Promise<{ deleted: true; productId: string }> {
-    if (!isDeleteProductRequest(request)) productError('PRODUCT_INVALID_REQUEST')
+  async deletePreview(context: RpcContext, request: ProductDeletePreviewRequest): Promise<ProductDeletePreview> {
+    if (!isProductDeletePreviewRequest(request)) productError('PRODUCT_INVALID_REQUEST')
     const actor = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.MANAGE)
+    const capabilities = await productDeletionCapabilities(context, actor, true)
     const db = await connectDatabase()
     try {
       return await db.$transaction(async tx => {
-        return deleteUnusedProductInTransaction(tx, actor.tenantId, request.productId, request.version)
-      }, {isolationLevel: Prisma.TransactionIsolationLevel.Serializable,maxWait:5000,timeout:15000})
+        const row = await tx.product.findFirst({ where: { tenantId: actor.tenantId, id: request.productId }, select: unusedProductSelection })
+        if (!row) productError('PRODUCT_NOT_FOUND')
+        if (row.version !== request.version) productError('PRODUCT_VERSION_CONFLICT')
+        return inspectProductDeletion(tx, actor.tenantId, row, capabilities)
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     } catch (error: unknown) { return handleProductWriteError(error) }
   }
 
-  async nextCode(
-    context: RpcContext
-  ): Promise<string> {
-    const actor = await authorizeProductOperation(
-      context,
-      PRODUCT_PERMISSIONS.MANAGE
-    )
-
-    return allocateProductCode(
-      await connectDatabase(),
-      actor.tenantId
-    )
+  async deleteUnused(context: RpcContext, request: DeleteProductRequest): Promise<DeleteProductResult> {
+    if (!isDeleteProductRequest(request)) productError('PRODUCT_INVALID_REQUEST')
+    const actor = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.MANAGE)
+    const capabilities = await productDeletionCapabilities(context, actor, true)
+    const db = await connectDatabase()
+    try {
+      return await db.$transaction(tx => deleteUnusedProductInTransaction(tx, actor, request.productId, request.version, capabilities, request.fingerprint),
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 })
+    } catch (error: unknown) { return handleProductWriteError(error) }
   }
 
   async list(
@@ -634,7 +567,7 @@ export class ProductsService {
   async create(
     context: RpcContext,
     request: CreateProductRequest
-  ): Promise<ProductRecord> {
+  ): Promise<CreateProductResult> {
     if (!isCreateProductRequest(request)) {
       productError('PRODUCT_INVALID_REQUEST')
     }
@@ -644,6 +577,7 @@ export class ProductsService {
       PRODUCT_PERMISSIONS.MANAGE
     )
 
+    const opening = request.openingStock ? await prepareProductOpening(context, actor, request.openingStock) : null
     const prisma = await connectDatabase()
 
     try {
@@ -654,17 +588,46 @@ export class ProductsService {
             request.presetUnitCode
           )
 
+          if (request.openingStock) {
+            const quantity = parseOpeningQuantity(request.openingStock.quantity, unit.quantityScale)
+            if (quantity === null || !validOpeningQuantity(quantity, unit.quantityScale, unit.allowsFractionalQuantity, null)) {
+              productError('PRODUCT_OPENING_QUANTITY_INVALID')
+            }
+          }
+
           const code = await allocateProductCode(
             tx,
             actor.tenantId
           )
 
           const values: ProductValues = {
-            ...request,
             code,
+            name: request.name,
+            description: request.description,
+            modelName: request.modelName,
+            categoryId: request.categoryId,
+            defaultLocale: request.defaultLocale,
+            shortName: null,
+            internalNotes: null,
+            kind: 'STOCK_ITEM',
+            brandId: null,
             baseUnitId: unit.id,
-            allowFractionalQuantity:
-              unit.allowsFractionalQuantity
+            hasVariants: false,
+            isSellable: true,
+            isPurchasable: true,
+            isReturnable: true,
+            trackInventory: true,
+            trackLots: false,
+            trackSerialNumbers: false,
+            requiresExpiryDate: false,
+            allowFractionalQuantity: unit.allowsFractionalQuantity,
+            isFeatured: false,
+            manufacturerName: null,
+            manufacturerProductCode: null,
+            countryOfOriginCode: null,
+            searchKeywords: null,
+            tags: [],
+            sortOrder: 0
           }
 
           await validateProductReferences(
@@ -673,15 +636,14 @@ export class ProductsService {
             values
           )
 
-          const ready = !values.hasVariants
-
           const created = await tx.product.create({
             data: {
               tenantId: actor.tenantId,
 
               ...productData(values),
 
-              status: 'DRAFT',
+              status: 'ACTIVE',
+              activatedAt: new Date(),
               isSystemProtected: false,
 
               createdById: actor.userId,
@@ -701,17 +663,7 @@ export class ProductsService {
             values
           )
 
-          if (ready) {
-            await tx.product.update({
-              where: {
-                id: created.id
-              },
-              data: {
-                status: 'ACTIVE',
-                activatedAt: new Date()
-              }
-            })
-          }
+          const openingStock = opening ? await opening(tx, created.id) : null
 
           const record = await tx.product.findFirst({
             where: {
@@ -725,13 +677,13 @@ export class ProductsService {
             productError('PRODUCT_NOT_FOUND')
           }
 
-          return toProductRecord(record)
+          return { ...toProductRecord(record), openingStock }
         },
         {
           isolationLevel:
             Prisma.TransactionIsolationLevel.Serializable,
           maxWait: 5_000,
-          timeout: 15_000
+          timeout: opening ? 20_000 : 15_000
         }
       )
     } catch (error: unknown) {
@@ -755,7 +707,7 @@ export class ProductsService {
     const prisma = await connectDatabase()
 
     try {
-      await prisma.$transaction(
+      return await prisma.$transaction(
         async (tx) => {
           const current = await tx.product.findFirst({
             where: {
@@ -779,67 +731,12 @@ export class ProductsService {
             productError('PRODUCT_READ_ONLY')
           }
 
-          if (request.code !== current.code) {
-            productError('PRODUCT_READ_ONLY')
-          }
-
-          await validateProductReferences(
-            tx,
-            actor.tenantId,
-            request,
-            current
-          )
-
-          if (current.status === 'ACTIVE') {
-            if (request.isSellable && !current.isSellable) {
-              const count = await tx.productUnit.count({
-                where: {
-                  tenantId: actor.tenantId,
-                  productId: current.id,
-                  productVariantId: null,
-                  status: 'ACTIVE',
-                  archivedAt: null,
-                  isSalesUnit: true,
-                  isDefaultSalesUnit: true
-                }
-              })
-
-              if (count !== 1) {
-                productError('PRODUCT_SALES_UNIT_REQUIRED')
-              }
-            }
-
-            if (
-              request.isPurchasable &&
-              !current.isPurchasable
-            ) {
-              const count = await tx.productUnit.count({
-                where: {
-                  tenantId: actor.tenantId,
-                  productId: current.id,
-                  productVariantId: null,
-                  status: 'ACTIVE',
-                  archivedAt: null,
-                  isPurchaseUnit: true,
-                  isDefaultPurchaseUnit: true
-                }
-              })
-
-              if (count !== 1) {
-                productError('PRODUCT_PURCHASE_UNIT_REQUIRED')
-              }
-            }
-          }
-
-          if (
-            changesProtectedFields(current, request) &&
-            await hasProtectedDependencies(
-              tx,
-              actor.tenantId,
-              current.id
-            )
-          ) {
-            productError('PRODUCT_DEPENDENCIES_EXIST')
+          if (request.categoryId !== null && request.categoryId !== current.categoryId) {
+            const category = await tx.category.findFirst({
+              where: { id: request.categoryId, tenantId: actor.tenantId, status: 'ACTIVE', archivedAt: null },
+              select: { id: true }
+            })
+            if (!category) productError('PRODUCT_CATEGORY_INVALID')
           }
 
           const updated = await tx.product.updateMany({
@@ -854,7 +751,11 @@ export class ProductsService {
             },
 
             data: {
-              ...productData(request),
+              name: request.name.trim().replace(/\s+/g, ' '),
+              normalizedName: normalizeProductName(request.name),
+              description: request.description?.trim() || null,
+              modelName: cleanNullable(request.modelName),
+              categoryId: request.categoryId,
 
               updatedById: actor.userId,
 
@@ -867,6 +768,13 @@ export class ProductsService {
           if (updated.count !== 1) {
             productError('PRODUCT_VERSION_CONFLICT')
           }
+
+          const record = await tx.product.findFirst({
+            where: { id: request.productId, tenantId: actor.tenantId },
+            include: productInclude
+          })
+          if (!record) productError('PRODUCT_NOT_FOUND')
+          return toProductRecord(record)
         },
         {
           isolationLevel:
@@ -876,10 +784,6 @@ export class ProductsService {
         }
       )
 
-      return readProductRecord(
-        actor.tenantId,
-        request.productId
-      )
     } catch (error: unknown) {
       handleProductWriteError(error)
     }

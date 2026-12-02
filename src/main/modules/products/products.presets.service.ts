@@ -28,19 +28,20 @@ export async function allocateProductCode(
   tx: Prisma.TransactionClient,
   tenantId: string
 ): Promise<string> {
-  const rows = await tx.product.findMany({
-    where: {
-      tenantId,
-      code: { startsWith: 'PRD-' }
-    },
-    select: {
-      code: true
-    }
-  })
-
-  const code = nextProductCode(
-    rows.map((row) => row.code)
-  )
+  const rows = await tx.$queryRaw<{ code: string }[]>`
+    WITH candidates(code) AS (
+      SELECT "code" FROM "Product" WHERE "tenantId" = ${tenantId} AND "code" LIKE 'PRD-%'
+      UNION ALL
+      SELECT "resourceCodeSnapshot" FROM "AuditEvent"
+      WHERE "tenantId" = ${tenantId} AND "resourceType" = 'PRODUCT' AND "actionCode" = 'PRODUCT_DELETE'
+        AND "resourceCodeSnapshot" LIKE 'PRD-%'
+    )
+    SELECT code FROM candidates
+    WHERE substr(code, 1, 4) = 'PRD-' AND length(code) > 4 AND substr(code, 5) NOT GLOB '*[^0-9]*'
+    ORDER BY length(ltrim(substr(code, 5), '0')) DESC, ltrim(substr(code, 5), '0') DESC
+    LIMIT 1
+  `
+  const code = nextProductCode(rows.map(row => row.code))
 
   if (code === null) {
     throw new RpcFault('PRODUCT_DUPLICATE_VALUE')

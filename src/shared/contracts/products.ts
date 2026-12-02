@@ -2,15 +2,18 @@
 
 import { findPresetUnit } from './product-presets'
 import type { PresetUnitCode } from './product-presets'
+import { parseOpeningQuantity } from './inventory-opening'
+import { isInventoryWarehouseScope, isInventoryUuid } from './inventory-validation'
+import type { InventoryWarehouseScope } from './inventory-validation'
+import { normalizeMoneyDigits } from './money-input'
 
 export const PRODUCT_METHODS = {
   LIST: 'products.list',
   GET: 'products.get',
   CREATE: 'products.create',
-  NEXT_CODE: 'products.next-code',
   UPDATE: 'products.update',
-  CHANGE_STATUS: 'products.status',
   DELETE: 'products.delete',
+  DELETE_PREVIEW: 'products.delete-preview',
   STOCK: 'products.stock',
 
   VARIANTS_LIST: 'products.variants.list',
@@ -127,14 +130,51 @@ export interface ProductValues {
   sortOrder: number
 }
 
-export interface CreateProductRequest extends Omit<
-  ProductValues,
-  'code' | 'baseUnitId' | 'allowFractionalQuantity'
-> {
-  presetUnitCode: PresetUnitCode
+export interface ProductBasicValues {
+  name: string
+  categoryId: string | null
+  description: string | null
+  modelName: string | null
 }
 
-export interface UpdateProductRequest extends ProductValues {
+export interface CreateProductRequest extends ProductBasicValues {
+  presetUnitCode: PresetUnitCode
+  defaultLocale: ProductLocale
+  openingStock?: ProductOpeningStockRequest
+}
+
+export interface ProductOpeningStockRequest extends InventoryWarehouseScope {
+  quantity: string
+  confirmed: true
+}
+
+export interface ProductOpeningStockResult {
+  countId: string
+  status: 'POSTED' | 'IN_PROGRESS'
+}
+
+export interface CreateProductResult extends ProductRecord {
+  openingStock: ProductOpeningStockResult | null
+}
+
+export function isZeroProductOpeningQuantity(value: string): boolean {
+  return value.length <= 48 && /^(?:0(?:[.٫]0+)?|)$/.test(normalizeMoneyDigits(value.trim()))
+}
+
+export function isProductOpeningStockRequest(value: unknown, unitCode: PresetUnitCode): value is ProductOpeningStockRequest {
+  const preset = findPresetUnit(unitCode)
+  return !!preset && isProductObject(value) &&
+    hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'confirmed']) &&
+    isInventoryWarehouseScope(value) && value.confirmed === true &&
+    typeof value.quantity === 'string' && parseOpeningQuantity(value.quantity, preset.fractional ? 6 : 0) !== null
+}
+
+export function isProductOpeningStockResult(value: unknown): value is ProductOpeningStockResult {
+  return isProductObject(value) && hasProductKeys(value, ['countId', 'status']) &&
+    isInventoryUuid(value.countId) && (value.status === 'POSTED' || value.status === 'IN_PROGRESS')
+}
+
+export interface UpdateProductRequest extends ProductBasicValues {
   productId: string
   version: number
 }
@@ -338,12 +378,6 @@ export function isProductMultilineText(
   )
 }
 
-export function isProductCodePreviewRequest(
-  value: unknown
-): value is null {
-  return value === null
-}
-
 export function isProductNullableId(
   value: unknown
 ): value is string | null {
@@ -443,36 +477,6 @@ export function isProductListRequest(
   )
 }
 
-const PRODUCT_VALUE_KEYS = [
-  'code',
-  'name',
-  'shortName',
-  'description',
-  'internalNotes',
-  'kind',
-  'categoryId',
-  'brandId',
-  'baseUnitId',
-  'hasVariants',
-  'isSellable',
-  'isPurchasable',
-  'isReturnable',
-  'trackInventory',
-  'trackLots',
-  'trackSerialNumbers',
-  'requiresExpiryDate',
-  'allowFractionalQuantity',
-  'isFeatured',
-  'manufacturerName',
-  'manufacturerProductCode',
-  'modelName',
-  'countryOfOriginCode',
-  'defaultLocale',
-  'searchKeywords',
-  'tags',
-  'sortOrder'
-] as const
-
 export function isProductValues(
   value: Record<string, unknown>
 ): boolean {
@@ -571,44 +575,29 @@ export function isProductValues(
   return true
 }
 
-export function isCreateProductRequest(
-  value: unknown
-): value is CreateProductRequest {
-  if (!isProductObject(value)) return false
+const BASIC_PRODUCT_KEYS = ['name', 'categoryId', 'description', 'modelName'] as const
 
-  const keys = PRODUCT_VALUE_KEYS.filter(
-    (key) =>
-      key !== 'code' &&
-      key !== 'baseUnitId' &&
-      key !== 'allowFractionalQuantity'
-  )
-
-  if (!hasProductKeys(value, [...keys, 'presetUnitCode'])) {
-    return false
-  }
-
-  const preset = findPresetUnit(value.presetUnitCode)
-
-  if (!preset) return false
-
-  return isProductValues({
-    ...value,
-    code: 'PRD-000001',
-    baseUnitId: '00000000-0000-4000-8000-000000000001',
-    allowFractionalQuantity: preset.fractional
-  })
+function isBasicProductValues(value: Record<string, unknown>): boolean {
+  return isProductText(value.name, 2, 160) &&
+    isProductNullableId(value.categoryId) &&
+    isProductMultilineText(value.description, 4000) &&
+    isProductNullableText(value.modelName, 160)
 }
 
-export function isUpdateProductRequest(
-  value: unknown
-): value is UpdateProductRequest {
-  return (
-    isProductObject(value) &&
-    hasProductKeys(value, ['productId', 'version', ...PRODUCT_VALUE_KEYS]) &&
-    isProductId(value.productId) &&
-    isProductVersion(value.version) &&
-    isProductValues(value)
-  )
+export function isCreateProductRequest(value: unknown): value is CreateProductRequest {
+  return isProductObject(value) &&
+    hasProductKeys(value, [...BASIC_PRODUCT_KEYS, 'presetUnitCode', 'defaultLocale'], ['openingStock']) &&
+    isBasicProductValues(value) &&
+    findPresetUnit(value.presetUnitCode) !== undefined &&
+    PRODUCT_LOCALES.includes(value.defaultLocale as ProductLocale) &&
+    (!Object.hasOwn(value, 'openingStock') || isProductOpeningStockRequest(value.openingStock, value.presetUnitCode as PresetUnitCode))
+}
+
+export function isUpdateProductRequest(value: unknown): value is UpdateProductRequest {
+  return isProductObject(value) &&
+    hasProductKeys(value, ['productId', 'version', ...BASIC_PRODUCT_KEYS]) &&
+    isProductId(value.productId) && isProductVersion(value.version) &&
+    isBasicProductValues(value)
 }
 
 export function isChangeProductStatusRequest(
@@ -623,10 +612,54 @@ export function isChangeProductStatusRequest(
   )
 }
 
-export interface DeleteProductRequest { readonly productId: string; readonly version: number; readonly confirmed: true }
+export interface ProductDeletePreviewRequest extends ProductIdRequest {
+  readonly version: number
+}
+
+export interface ProductDeletePreview {
+  readonly productId: string
+  readonly version: number
+  readonly fingerprint: string
+  readonly mediaCount: number
+  readonly priceCount: number
+  readonly variantCount: number
+  readonly barcodeCount: number
+}
+
+export interface DeleteProductRequest extends ProductDeletePreviewRequest {
+  readonly fingerprint: string
+  readonly confirmed: true
+}
+
+export interface DeleteProductResult {
+  readonly deleted: true
+  readonly productId: string
+  readonly version: number
+}
+
+function isDeletionFingerprint(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+}
+
+export function isProductDeletePreviewRequest(value: unknown): value is ProductDeletePreviewRequest {
+  return isProductObject(value) && hasProductKeys(value, ['productId', 'version']) &&
+    isProductId(value.productId) && isProductVersion(value.version)
+}
+
+export function isProductDeletePreview(value: unknown, request: ProductDeletePreviewRequest): value is ProductDeletePreview {
+  return isProductObject(value) && hasProductKeys(value, ['productId', 'version', 'fingerprint', 'mediaCount', 'priceCount', 'variantCount', 'barcodeCount']) &&
+    value.productId === request.productId && value.version === request.version && isDeletionFingerprint(value.fingerprint) &&
+    [value.mediaCount, value.priceCount, value.variantCount, value.barcodeCount].every(count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0)
+}
+
 export function isDeleteProductRequest(value: unknown): value is DeleteProductRequest {
-  return isProductObject(value) && hasProductKeys(value, ['productId','version','confirmed']) &&
-    isProductId(value.productId) && isProductVersion(value.version) && value.confirmed === true
+  return isProductObject(value) && hasProductKeys(value, ['productId', 'version', 'fingerprint', 'confirmed']) &&
+    isProductId(value.productId) && isProductVersion(value.version) && isDeletionFingerprint(value.fingerprint) && value.confirmed === true
+}
+
+export function isDeleteProductResult(value: unknown, request: ProductDeletePreviewRequest): value is DeleteProductResult {
+  return isProductObject(value) && hasProductKeys(value, ['deleted', 'productId', 'version']) &&
+    value.deleted === true && value.productId === request.productId && value.version === request.version
 }
 export interface ProductStockRequest { readonly legalEntityId: string; readonly branchId: string; readonly productIds: readonly string[] }
 export interface ProductStockRow { readonly productId: string; readonly summary: import('./inventory-overview').InventoryQuantitySummary }

@@ -74,6 +74,7 @@ export default function ProductDetails({
 
   return (
     <div className={`space-y-4 ${className}`}>
+      {product.status !== 'ACTIVE' && <p role="note" className="rounded-xl border border-line bg-surface p-3 text-sm text-content-secondary">{t('messages.legacyUnavailable')}</p>}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <h2 className="mb-5 text-base font-semibold text-content">
           {t('productInformation')}
@@ -94,10 +95,6 @@ export default function ProductDetails({
 
           <Field label={t('fields.category')}>
             {product.category?.name}
-          </Field>
-
-          <Field label={t('fields.brand')}>
-            {product.brand?.name}
           </Field>
 
           <Field label={t('fields.kind')}>

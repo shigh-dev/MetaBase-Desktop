@@ -4,6 +4,9 @@ import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
+import type { ProductActor } from '../products/products.permissions'
+import type { ProductOpeningStockRequest, ProductOpeningStockResult } from '../../../shared/contracts/products'
+import { authorizeWarehouseOperation, WAREHOUSE_PERMISSIONS } from '../warehouses/warehouses.permission-definitions'
 import { authorizeProductOperation, PRODUCT_PERMISSIONS } from '../products/products.permissions'
 import { inventoryReadTenant } from './inventory.movements.service'
 import {
@@ -383,7 +386,8 @@ async function createOpening(
   input: InventoryOpeningRequest,
   expected?: InventoryOpeningBatchLine,
   allocateCode?: () => Promise<string>,
-  ownerChecked = false
+  ownerChecked = false,
+  newProduct = false
 ) {
   const direct = input.ownerConfirmed === true
 
@@ -490,7 +494,7 @@ async function createOpening(
     tx,
     scope,
     input.productId,
-    direct ? actor : undefined
+    direct || newProduct ? actor : undefined
   )
 
   if (
@@ -812,6 +816,66 @@ function transactionError(error: unknown): never {
     conflict()
 
   throw error
+}
+
+export async function prepareProductOpening(
+  context: RpcContext,
+  productActor: ProductActor,
+  input: ProductOpeningStockRequest
+): Promise<(tx: Tx, productId: string) => Promise<ProductOpeningStockResult>> {
+  const scope: Scope = {
+    tenantId: productActor.tenantId,
+    legalEntityId: input.legalEntityId,
+    branchId: input.branchId,
+    warehouseId: input.warehouseId
+  }
+  let actor: AuthorizedInventoryActor
+  let allowed: boolean
+  try {
+    actor = await authorizeOpening(context, scope)
+    const warehouseActor = await authorizeWarehouseOperation(context, WAREHOUSE_PERMISSIONS.VIEW, scope.legalEntityId, scope.branchId)
+    if (actor.tenantId !== productActor.tenantId || actor.userId !== productActor.userId ||
+      actor.deviceId !== productActor.deviceId || warehouseActor.tenantId !== actor.tenantId ||
+      warehouseActor.sessionId !== actor.sessionId || warehouseActor.membershipId !== actor.membershipId ||
+      warehouseActor.userId !== actor.userId || warehouseActor.deviceId !== actor.deviceId) denied()
+    allowed = await directPermitted(context, scope, actor)
+  } catch (error) {
+    if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') throw new RpcFault('PRODUCT_OPENING_PERMISSION')
+    throw error
+  }
+  return async (tx, productId) => {
+    try {
+      await assertOpeningWarehouse(tx, scope)
+    } catch (error) {
+      if (error instanceof RpcFault && error.code === 'INVALID_REQUEST') throw new RpcFault('PRODUCT_OPENING_WAREHOUSE_INVALID')
+      throw error
+    }
+    const direct = await directOwner(tx, actor, allowed)
+    const request: InventoryOpeningRequest = {
+      legalEntityId: scope.legalEntityId,
+      branchId: scope.branchId,
+      warehouseId: scope.warehouseId,
+      productId,
+      type: 'OPENING',
+      quantity: input.quantity,
+      description: null,
+      ...(direct ? { ownerConfirmed: true as const } : {})
+    }
+    if (!isInventoryOpeningRequest(request)) throw new RpcFault('PRODUCT_OPENING_QUANTITY_INVALID')
+    try {
+      const record = await createOpening(tx, actor, request, undefined, undefined, direct, true)
+      if (record.status !== (direct ? 'POSTED' : 'IN_PROGRESS')) conflict()
+      return { countId: record.id, status: direct ? 'POSTED' : 'IN_PROGRESS' }
+    } catch (error) {
+      if (error instanceof RpcFault) {
+        if (error.code === 'INVALID_REQUEST') throw new RpcFault('PRODUCT_OPENING_NOT_ELIGIBLE')
+        if (error.code === 'CONFLICT') throw new RpcFault('PRODUCT_OPENING_CONFLICT')
+        if (error.code === 'ACCESS_DENIED') throw new RpcFault('PRODUCT_OPENING_PERMISSION')
+      }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) throw new RpcFault('PRODUCT_OPENING_CONFLICT')
+      throw error
+    }
+  }
 }
 
 export const inventoryOpeningService = {

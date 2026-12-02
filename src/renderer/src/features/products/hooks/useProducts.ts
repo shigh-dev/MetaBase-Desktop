@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { Dispatch, SetStateAction } from 'react'
 
-import { PRODUCT_METHODS } from '../../../../../shared/contracts/products'
+import { PRODUCT_METHODS, isProductId, isProductStatus, isProductVersion, isProductOpeningStockResult, isProductDeletePreview, isDeleteProductResult } from '../../../../../shared/contracts/products'
 
 import type {
   ProductRecord,
@@ -12,8 +12,11 @@ import type {
   ProductListResult,
   ProductIdRequest,
   CreateProductRequest,
+  CreateProductResult,
   UpdateProductRequest,
-  ChangeProductStatusRequest
+  DeleteProductRequest,
+  ProductDeletePreviewRequest,
+  ProductDeletePreview
 } from '../../../../../shared/contracts/products'
 
 import type {
@@ -71,29 +74,49 @@ export function invokeProductRpc<T>(method: string, payload: unknown): Promise<T
   return window.api.rpc.invoke<T>(method, request)
 }
 
+function matchesProduct(value: unknown, tenantId?: string): value is ProductRecord {
+  if (typeof value !== 'object' || value === null) return false
+  const row = value as Partial<ProductRecord>
+  return isProductId(row.id) && isProductId(row.tenantId) &&
+    (tenantId === undefined || row.tenantId === tenantId) &&
+    typeof row.name === 'string' && typeof row.code === 'string' &&
+    isProductVersion(row.version) && isProductStatus(row.status) &&
+    typeof row.isSystemProtected === 'boolean'
+}
+
 export const productsApi = {
   list(request: ProductListRequest): Promise<ProductListResult> {
     return invokeProductRpc(PRODUCT_METHODS.LIST, request)
   },
 
-  get(request: ProductIdRequest): Promise<ProductRecord> {
-    return invokeProductRpc(PRODUCT_METHODS.GET, request)
+  async get(request: ProductIdRequest): Promise<ProductRecord> {
+    const result = await invokeProductRpc<unknown>(PRODUCT_METHODS.GET, request)
+    if (!matchesProduct(result) || result.id !== request.productId) throw new Error('PRODUCT_INVALID_RESPONSE')
+    return result
   },
 
-  nextCode(): Promise<string> {
-    return invokeProductRpc(PRODUCT_METHODS.NEXT_CODE, null)
+  async create(request: CreateProductRequest): Promise<CreateProductResult> {
+    const result = await invokeProductRpc<unknown>(PRODUCT_METHODS.CREATE, request)
+    if (!matchesProduct(result) || result.status !== 'ACTIVE' || !('openingStock' in result) ||
+      (request.openingStock ? !isProductOpeningStockResult(result.openingStock) : result.openingStock !== null)) throw new Error('PRODUCT_INVALID_RESPONSE')
+    return result as CreateProductResult
   },
 
-  create(request: CreateProductRequest): Promise<ProductRecord> {
-    return invokeProductRpc(PRODUCT_METHODS.CREATE, request)
+  async update(request: UpdateProductRequest): Promise<ProductRecord> {
+    const result = await invokeProductRpc<unknown>(PRODUCT_METHODS.UPDATE, request)
+    if (!matchesProduct(result) || result.id !== request.productId || result.version !== request.version + 1) throw new Error('PRODUCT_INVALID_RESPONSE')
+    return result
   },
 
-  update(request: UpdateProductRequest): Promise<ProductRecord> {
-    return invokeProductRpc(PRODUCT_METHODS.UPDATE, request)
+  async deletePreview(request: ProductDeletePreviewRequest): Promise<ProductDeletePreview> {
+    const result = await invokeProductRpc<unknown>(PRODUCT_METHODS.DELETE_PREVIEW, request)
+    if (!isProductDeletePreview(result, request)) throw new Error('PRODUCT_INVALID_RESPONSE')
+    return result
   },
 
-  changeStatus(request: ChangeProductStatusRequest): Promise<ProductRecord> {
-    return invokeProductRpc(PRODUCT_METHODS.CHANGE_STATUS, request)
+  async delete(request: DeleteProductRequest): Promise<void> {
+    const result = await invokeProductRpc<unknown>(PRODUCT_METHODS.DELETE, request)
+    if (!isDeleteProductResult(result, request)) throw new Error('PRODUCT_INVALID_RESPONSE')
   },
 
   variants: {
@@ -235,10 +258,25 @@ const PRODUCT_ERRORS: Record<string, string> = {
   INVALID_REQUEST: 'errors.invalidRequest',
   INVALID_PAYLOAD: 'errors.invalidRequest',
   CONFLICT: 'errors.conflict',
-  BUSY: 'errors.conflict',
-  UNAVAILABLE: 'errors.unknown',
+  BUSY: 'errors.busy',
+  UNAVAILABLE: 'errors.unavailable',
+  PRODUCT_OPERATION_BUSY: 'errors.busy',
+  PRODUCT_INVALID_RESPONSE: 'errors.invalidResponse',
+  INVALID_RESPONSE: 'errors.invalidResponse',
+  INVALID_RPC_RESPONSE: 'errors.invalidResponse',
+  INVALID_RPC_REQUEST: 'errors.invalidRequest',
+  INVALID_RPC_METHOD: 'errors.methodUnavailable',
+  METHOD_NOT_FOUND: 'errors.methodUnavailable',
+  RATE_LIMITED: 'errors.rateLimited',
+  SETUP_REQUIRED: 'errors.setupRequired',
+  INTERNAL_ERROR: 'errors.internal',
 
   PRODUCT_INVALID_REQUEST: 'errors.invalidRequest',
+  PRODUCT_OPENING_WAREHOUSE_INVALID: 'opening.warehouseInvalid',
+  PRODUCT_OPENING_PERMISSION: 'opening.permission',
+  PRODUCT_OPENING_QUANTITY_INVALID: 'opening.quantityInvalid',
+  PRODUCT_OPENING_CONFLICT: 'opening.conflict',
+  PRODUCT_OPENING_NOT_ELIGIBLE: 'opening.notEligible',
   PRODUCT_DUPLICATE_VALUE: 'errors.duplicate',
   PRODUCT_CONCURRENT_MODIFICATION: 'errors.conflict',
   PRODUCT_VERSION_CONFLICT: 'errors.conflict',
@@ -256,6 +294,15 @@ const PRODUCT_ERRORS: Record<string, string> = {
   PRODUCT_FRACTIONAL_UNIT_INVALID: 'errors.fractionalUnitInvalid',
 
   PRODUCT_DEPENDENCIES_EXIST: 'errors.dependenciesExist',
+  PRODUCT_DELETE_INVENTORY: 'errors.deleteInventory',
+  PRODUCT_DELETE_COMMERCIAL: 'errors.deleteCommercial',
+  PRODUCT_DELETE_PRICE_HISTORY: 'errors.deletePriceHistory',
+  PRODUCT_DELETE_FISCAL: 'errors.deleteFiscal',
+  PRODUCT_DELETE_MEDIA_SHARED: 'errors.deleteMediaShared',
+  PRODUCT_DELETE_MEDIA_BUSY: 'errors.deleteMediaBusy',
+  PRODUCT_DELETE_CONFIGURATION_PERMISSION: 'errors.deleteConfigurationPermission',
+  PRODUCT_DELETE_CHANGED: 'errors.deleteChanged',
+  PRODUCT_DELETE_PROTECTED_CHILD: 'errors.deleteProtectedChild',
 
   PRODUCT_STATUS_TRANSITION_INVALID: 'errors.statusInvalid',
   PRODUCT_REQUIRED_FIELDS_MISSING: 'errors.requiredFields',
@@ -344,9 +391,8 @@ const PRODUCT_ERRORS: Record<string, string> = {
 }
 
 function extractErrorCode(error: unknown): string | null {
-  if (typeof error !== 'object' || error === null) {
-    return null
-  }
+  if (typeof error === 'string') return error.split(/[^A-Z0-9_]+/).find(token => Object.prototype.hasOwnProperty.call(PRODUCT_ERRORS, token)) ?? null
+  if (typeof error !== 'object' || error === null) return null
 
   const record = error as {
     code?: unknown
@@ -383,6 +429,29 @@ export function isProductMediaCancelled(error: unknown): boolean {
   return extractErrorCode(error) === 'PRODUCT_MEDIA_SELECTION_CANCELLED'
 }
 
+const PRODUCT_TOPICS = ['products', 'catalog'] as const
+export const PRODUCT_STOCK_TOPICS = ['inventory', 'products'] as const
+const SECURITY_TOPICS = ['*', 'auth', 'permissions', 'license'] as const
+
+export function useProductInvalidation(identityKey: string, onRefresh: () => void, onSecurity: () => void,
+  topics: readonly string[] = PRODUCT_TOPICS, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const unsubscribe = window.api.businessEvents.subscribe(event => {
+      if (event.topics.some(topic => SECURITY_TOPICS.some(value => value === topic))) {
+        if (timer !== undefined) clearTimeout(timer)
+        timer = undefined
+        onSecurity()
+      } else if (event.topics.some(topic => topics.includes(topic))) {
+        if (timer !== undefined) clearTimeout(timer)
+        timer = setTimeout(() => { timer = undefined; onRefresh() }, 80)
+      }
+    })
+    return () => { unsubscribe(); if (timer !== undefined) clearTimeout(timer) }
+  }, [identityKey, onRefresh, onSecurity, topics, enabled])
+}
+
 export interface ProductPageQuery {
   page: number
   pageSize: number
@@ -400,6 +469,7 @@ export interface ProductPagedState<T, Q extends ProductPageQuery> {
   readonly total: number
   readonly query: Q
   readonly loading: boolean
+  readonly refreshing: boolean
   readonly error: string | null
   readonly setQuery: Dispatch<SetStateAction<Q>>
   readonly refresh: () => void
@@ -424,15 +494,20 @@ export function useProductPagedList<T, Q extends ProductPageQuery>(
   const [snapshot, setSnapshot] = useState<PageSnapshot<T> | null>(null)
 
   const [revision, setRevision] = useState(0)
-
+  const epochRef = useRef(0)
   const key = JSON.stringify([identityKey, method, query])
+  const tenantId = identityKey.split(':')[0]
 
   const refresh = useCallback((): void => {
-    setRevision((value) => value + 1)
+    epochRef.current += 1
+    setRevision(value => value + 1)
   }, [])
+  const clear = useCallback((): void => { setSnapshot(null); refresh() }, [refresh])
+  useProductInvalidation(identityKey, refresh, clear)
 
   useEffect(() => {
     let cancelled = false
+    const epoch = ++epochRef.current
 
     setSnapshot((previous) => {
       if (previous?.key === key && previous.loaded) {
@@ -457,7 +532,7 @@ export function useProductPagedList<T, Q extends ProductPageQuery>(
       try {
         const result = await invokeProductRpc<ProductPagedResult<T>>(method, query)
 
-        if (cancelled) {
+        if (cancelled || epochRef.current !== epoch) {
           return
         }
 
@@ -466,8 +541,10 @@ export function useProductPagedList<T, Q extends ProductPageQuery>(
           !Array.isArray(result.items) ||
           !Number.isSafeInteger(result.total) ||
           result.total < 0 ||
+          result.items.length > query.pageSize ||
           result.page !== query.page ||
-          result.pageSize !== query.pageSize
+          result.pageSize !== query.pageSize ||
+          (method === PRODUCT_METHODS.LIST && result.items.some(item => !matchesProduct(item, tenantId)))
         ) {
           throw new Error('PRODUCT_INVALID_RESPONSE')
         }
@@ -481,7 +558,7 @@ export function useProductPagedList<T, Q extends ProductPageQuery>(
           loaded: true
         })
       } catch (error: unknown) {
-        if (cancelled) {
+        if (cancelled || epochRef.current !== epoch) {
           return
         }
 
@@ -499,7 +576,7 @@ export function useProductPagedList<T, Q extends ProductPageQuery>(
     return () => {
       cancelled = true
     }
-  }, [method, query, key, revision])
+  }, [method, query, key, revision, tenantId])
 
   const current = snapshot?.key === key ? snapshot : null
 
@@ -510,6 +587,7 @@ export function useProductPagedList<T, Q extends ProductPageQuery>(
 
     loading: current === null || (current.pending && !current.loaded),
 
+    refreshing: current?.loaded === true && current.pending,
     error: current?.error ?? null,
 
     setQuery,
@@ -579,9 +657,16 @@ export function useProductDetails(
     setRevision((value) => value + 1)
   }, [])
 
+  const clear = useCallback((): void => {
+    setSnapshot({ key, product: null, pending: productId !== null, error: null })
+    refresh()
+  }, [key, productId, refresh])
+  useProductInvalidation(identityKey, refresh, clear, PRODUCT_TOPICS, productId !== null)
+  const tenantId = identityKey.split(':')[0]
+
   const acceptProduct = useCallback(
     (product: ProductRecord): void => {
-      if (product.id !== productId) {
+      if (product.id !== productId || product.tenantId !== tenantId) {
         return
       }
 
@@ -594,7 +679,7 @@ export function useProductDetails(
         error: null
       })
     },
-    [key, productId]
+    [key, productId, tenantId]
   )
 
   useEffect(() => {
@@ -637,7 +722,7 @@ export function useProductDetails(
           return
         }
 
-        if (!result || result.id !== productId) {
+        if (!result || result.id !== productId || result.tenantId !== tenantId) {
           throw new Error('PRODUCT_INVALID_RESPONSE')
         }
 
@@ -676,7 +761,7 @@ export function useProductDetails(
     return () => {
       cancelled = true
     }
-  }, [key, productId, initialProduct, revision])
+  }, [key, productId, initialProduct, revision, tenantId])
 
   const current = snapshot.key === key ? snapshot : null
 

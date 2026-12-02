@@ -1,7 +1,7 @@
 // src/main/modules/products/products.events.ts
 
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
-import { PRODUCT_METHODS } from '../../../shared/contracts/products'
+import { PRODUCT_METHODS, isDeleteProductRequest, isDeleteProductResult } from '../../../shared/contracts/products'
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -19,17 +19,14 @@ const manifest: BusinessEventManifest = {
   id: 'products',
   rules: [
     { method: PRODUCT_METHODS.CREATE,
-      topics: ['products', 'inventory'],
+      topics: ['products', 'inventory', 'accounting'],
       didCommit: (result) => record(result) },
     { method: PRODUCT_METHODS.UPDATE,
       topics: ['products', 'inventory'],
       didCommit: (result) => record(result) },
-    { method: PRODUCT_METHODS.CHANGE_STATUS,
-      topics: ['products', 'inventory'],
-      didCommit: (result) => record(result) },
     { method: PRODUCT_METHODS.DELETE,
-      topics: ['products', 'inventory'],
-      didCommit: (result) => object(result) && result.deleted === true && typeof result.productId === 'string' && result.productId.length > 0 },
+      topics: ['products', 'catalog', 'inventory', 'pricing'],
+      didCommit: (result, payload) => isDeleteProductRequest(payload) && isDeleteProductResult(result, payload) },
     { method: PRODUCT_METHODS.VARIANTS_CREATE,
       topics: ['products', 'inventory'],
       didCommit: (result) => record(result) },
