@@ -1,8 +1,11 @@
 // src/renderer/src/features/workspace/components/WorkspaceNavigation.tsx
 import { useEffect, useId, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import { ChevronDown, LockKeyhole } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+
+import { showBrandsUnavailableToast } from '../../catalog/routes'
 
 import type {
   WorkspaceContextResult
@@ -98,6 +101,16 @@ export default function WorkspaceNavigation({
   const inactiveLink =
     'border-transparent text-content-secondary hover:bg-surface-secondary hover:text-content'
 
+  const handleNavigation = (event: MouseEvent<HTMLAnchorElement>, path: string): void => {
+    if (path === '/catalog/brands') {
+      event.preventDefault()
+      showBrandsUnavailableToast()
+      return
+    }
+
+    onNavigate?.()
+  }
+
   const navigationLabel = language === 'fa' ? 'منوی اصلی' : language === 'ps' ? 'اصلي مېنو' : 'Main navigation'
 
   return (
@@ -116,7 +129,7 @@ export default function WorkspaceNavigation({
               key={feature.id}
               to={item.path}
               end={item.path === '/workspace'}
-              onClick={onNavigate}
+              onClick={(event) => handleNavigation(event, item.path)}
               title={navigationText(item.label, language)}
               className={({ isActive }) =>
                 `${baseLink} ${
@@ -191,7 +204,7 @@ export default function WorkspaceNavigation({
                     key={item.id}
                     to={item.path}
                     end={item.path === '/workspace'}
-                    onClick={onNavigate}
+                    onClick={(event) => handleNavigation(event, item.path)}
                     title={navigationText(
                       item.label,
                       language

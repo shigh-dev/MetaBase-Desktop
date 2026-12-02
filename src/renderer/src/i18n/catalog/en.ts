@@ -29,6 +29,7 @@ const en = {
 
   categories: 'Categories',
   brands: 'Brands',
+  brandsUnavailable: 'This feature is not yet available in Afghanistan’s markets.',
   units: 'Units of measure',
 
   categoriesDescription:

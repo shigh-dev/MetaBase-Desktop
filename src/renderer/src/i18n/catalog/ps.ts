@@ -28,6 +28,7 @@ const ps = {
 
   categories: 'کټګورۍ',
   brands: 'برانډونه',
+  brandsUnavailable: 'دا برخه لا د افغانستان په بازارونو کې د لاسرسي وړ نه ده.',
   units: 'د اندازه کولو واحدونه',
 
   categoriesDescription:

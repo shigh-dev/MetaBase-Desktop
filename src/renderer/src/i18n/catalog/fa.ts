@@ -27,6 +27,7 @@ const fa = {
 
   categories: 'دسته‌بندی‌ها',
   brands: 'برندها',
+  brandsUnavailable: 'این بخش هنوز در بازارهای افغانستان در دسترس نیست.',
   units: 'واحدهای اندازه‌گیری',
 
   categoriesDescription:

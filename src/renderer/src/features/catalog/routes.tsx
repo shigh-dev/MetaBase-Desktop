@@ -1,10 +1,14 @@
 // src/renderer/src/features/catalog/routes.tsx
 
+import { useEffect } from 'react'
+import { Navigate } from 'react-router'
+import { toast } from 'sonner'
+
 import {
   defineRendererFeature
 } from '../../app/router'
 
-import {
+import i18n, {
   registerFeatureTranslations
 } from '../../i18n'
 
@@ -28,6 +32,22 @@ export function ensureCatalogTranslations(): void {
   translationsRegistered = true
 }
 
+export function showBrandsUnavailableToast(): void {
+  ensureCatalogTranslations()
+
+  toast.info(i18n.t('brandsUnavailable', { ns: 'catalog' }), {
+    id: 'catalog-brands-unavailable'
+  })
+}
+
+function BrandsUnavailableRoute(): React.JSX.Element {
+  useEffect(() => {
+    showBrandsUnavailableToast()
+  }, [])
+
+  return <Navigate to="/catalog/categories" replace />
+}
+
 export default defineRendererFeature({
   id: 'catalog',
 
@@ -45,7 +65,7 @@ export default defineRendererFeature({
     {
       path: '/catalog/brands',
       access: 'session',
-      load: () => import('./CatalogPage')
+      load: async () => ({ default: BrandsUnavailableRoute })
     },
     {
       path: '/catalog/units',
