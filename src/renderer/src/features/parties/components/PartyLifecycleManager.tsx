@@ -518,11 +518,11 @@ function LifecycleContent(props: Props): React.JSX.Element {
     <section
       aria-label={t('sections.lifecycle')}
       aria-busy={lifecycle.loading || lifecycle.refreshing || action.saving}
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5"
+      className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
             <ShieldCheck size={21} aria-hidden="true" />
           </div>
 
@@ -539,13 +539,13 @@ function LifecycleContent(props: Props): React.JSX.Element {
         >
           <RefreshCw
             size={16}
-            className={lifecycle.refreshing ? 'animate-spin' : ''}
+            className={lifecycle.refreshing ? 'opacity-50' : ''}
             aria-hidden="true"
           />
         </button>
       </header>
 
-      <div className="min-h-5 text-xs" aria-live="polite">
+      <div className="empty:hidden text-xs" aria-live="polite">
         {error ? (
           <p role="alert" className="text-danger">
             {t(error)}
@@ -560,7 +560,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
           role="status"
           className="flex min-h-36 items-center justify-center gap-3 text-sm text-content-secondary"
         >
-          <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+          <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
 
           {t('lifecycle.messages.loading')}
         </div>
@@ -649,7 +649,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
             </details>
           )}
 
-          <div className="space-y-3 rounded-xl border border-line p-4">
+          <div className="space-y-3 rounded-lg border border-line bg-surface-secondary/30 p-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-content">
               <Archive size={18} aria-hidden="true" />
 
@@ -763,7 +763,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
                   </fieldset>
                 )}
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {['UNVERIFIED', 'REJECTED', 'EXPIRED'].includes(snapshot.verificationStatus) && (
                     <button
                       type="button"
@@ -815,7 +815,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
           )}
 
           {canWrite && snapshot.status !== 'ARCHIVED' && snapshot.status !== 'MERGED' && (
-            <div className="space-y-3 rounded-xl border border-line p-4">
+            <div className="space-y-3 rounded-lg border border-line bg-surface-secondary/30 p-3">
               <h3 className="flex items-center gap-2 text-sm font-semibold text-content">
                 <ArrowRightLeft size={17} aria-hidden="true" />
 

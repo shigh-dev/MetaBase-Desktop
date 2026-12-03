@@ -1,9 +1,9 @@
 // src/renderer/src/features/parties/components/PartyForm.tsx
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { Building2, Lock, RefreshCw, Save, UserRound, X } from 'lucide-react'
+import { Building2, Lock, Save, UserRound, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -23,8 +23,6 @@ import type {
 
 import { PARTY_ROLE_TYPES } from '../../../../../shared/contracts/party-roles'
 import type { PartyRoleType } from '../../../../../shared/contracts/party-roles'
-
-import { partiesApi, partiesErrorKey } from '../hooks/useParties'
 
 type SubmitRequest = CreatePartyRequest | UpdatePartyRequest
 
@@ -70,10 +68,8 @@ export default function PartyForm({
   const [description, setDescription] = useState(party?.description ?? '')
   const [roles, setRoles] = useState<readonly PartyRoleType[]>(['CUSTOMER'])
   const [phone, setPhone] = useState('')
-  const [preview, setPreview] = useState<string | null>(null)
-  const [previewError, setPreviewError] = useState<string | null>(null)
-  const [previewRevision, setPreviewRevision] = useState(0)
   const [localError, setLocalError] = useState<string | null>(null)
+  const [errorField, setErrorField] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   const submitLock = useRef(false)
@@ -85,34 +81,13 @@ export default function PartyForm({
     ? 'en'
     : i18n.language.startsWith('ps') ? 'ps' : 'fa'
 
+  const automatic = { fa: 'خودکار هنگام ثبت', ps: 'د ثبت پر مهال اتومات', en: 'Assigned on save' }[language]
+
   const optional = { fa: 'اختیاری', ps: 'اختیاري', en: 'Optional' }[language]
 
   const namePlaceholder = type === 'PERSON'
     ? { fa: 'مثلاً احمد محمدی', ps: 'لکه احمد محمدي', en: 'e.g. Ahmad Mohammadi' }[language]
     : { fa: 'مثلاً شرکت تجارتی افغان', ps: 'لکه افغان سوداګریز شرکت', en: 'e.g. Afghan Trading Company' }[language]
-
-  useEffect(() => {
-    if (party !== null) return
-
-    let cancelled = false
-    setPreview(null)
-    setPreviewError(null)
-
-    void partiesApi.nextCode()
-      .then((code) => {
-        if (!/^PTY-[0-9]{6,36}$/.test(code)) {
-          throw new Error('INVALID_REQUEST')
-        }
-        if (!cancelled) setPreview(code)
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setPreviewError(partiesErrorKey(error))
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [party, previewRevision])
 
   function toggleRole(role: PartyRoleType): void {
     setRoles((current) => current.includes(role)
@@ -126,10 +101,12 @@ export default function PartyForm({
     if (disabled || submitDisabled || submitLock.current) return
 
     setLocalError(null)
+    setErrorField(null)
     const name = normalizeName(displayName)
     const notes = normalizeDescription(description)
 
-    if (!name) {
+    if (!name || name.length > PARTY_TEXT_LIMITS.displayName) {
+      setErrorField('fields.displayName')
       setLocalError('errors.invalidFields')
       return
     }
@@ -142,6 +119,7 @@ export default function PartyForm({
         : null
 
       if (roles.length === 0 || (phone.trim() && normalizedPhone === null)) {
+        setErrorField(roles.length === 0 ? 'roles.fields.roleType' : 'contacts.types.MOBILE')
         setLocalError('errors.invalidFields')
         return
       }
@@ -200,18 +178,17 @@ export default function PartyForm({
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="space-y-5" aria-busy={disabled}>
-      <fieldset disabled={disabled} className="space-y-5 disabled:opacity-70">
-        <div className="grid gap-4 sm:grid-cols-2">
+    <form onSubmit={(event) => void submit(event)} className="space-y-4" aria-busy={disabled}>
+      <fieldset disabled={disabled || submitDisabled} className="space-y-4 disabled:opacity-70">
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="block min-w-0">
             <span className={labelClass}>{t('fields.code')}</span>
             <div className="relative">
               <input
                 type="text"
-                dir="ltr"
+                dir={party ? 'ltr' : undefined}
                 readOnly
-                value={party?.code ?? preview ?? ''}
-                placeholder="PTY-000000"
+                value={party?.code ?? automatic}
                 className={`${inputClass} pe-10`}
               />
               <Lock size={16} className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-content-muted" aria-hidden="true" />
@@ -246,16 +223,6 @@ export default function PartyForm({
           </div>
         </div>
 
-        {previewError && !party && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs text-danger">
-            <span>{t(previewError)}{customerOnly && <span dir="ltr"> · {previewError.replace(/^errors\./, '')}</span>}</span>
-            <button type="button" onClick={() => setPreviewRevision((value) => value + 1)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 py-2 hover:bg-surface-secondary">
-              <RefreshCw size={14} aria-hidden="true" />
-              {t('actions.refresh')}
-            </button>
-          </div>
-        )}
-
         <label className="block">
           <span className={labelClass}>
             {t('fields.displayName')} <span className="text-danger">*</span>
@@ -277,7 +244,7 @@ export default function PartyForm({
 
         {!party ? (
           <>
-            <fieldset>
+            <fieldset className={customerOnly ? 'hidden' : ''}>
               <legend className={labelClass}>
                 {t('roles.fields.roleType')} <span className="text-danger">*</span>
               </legend>
@@ -347,11 +314,11 @@ export default function PartyForm({
       </fieldset>
 
       {localError && (
-        <p role="alert" className="rounded-xl border border-line px-4 py-3 text-sm text-danger">{t(localError)}</p>
+        <p role="alert" className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">{errorField && `${t(errorField)}: `}{t(localError)}</p>
       )}
 
-      <div className="flex flex-wrap gap-3 border-t border-line pt-4">
-        <button type="submit" disabled={disabled || submitDisabled || (!party && roles.length === 0)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+        <button type="submit" disabled={disabled || submitDisabled || (!party && roles.length === 0)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
           <Save size={17} aria-hidden="true" />
           {t(disabled ? 'actions.saving' : 'actions.save')}
         </button>

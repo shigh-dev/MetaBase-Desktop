@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { Dispatch, SetStateAction } from 'react'
 
-import { PARTIES_METHODS } from '../../../../../shared/contracts/parties'
+import { PARTIES_METHODS, isPartyRecord, isPartyListResult } from '../../../../../shared/contracts/parties'
 
 import type {
   CreatePartyRequest,
@@ -16,34 +16,44 @@ import type {
   UpdatePartyRequest
 } from '../../../../../shared/contracts/parties'
 
+function checkedRecord(value: unknown, expectedId?: string): PartyRecord {
+  if (!isPartyRecord(value) || (expectedId !== undefined && value.id !== expectedId)) {
+    throw new Error('INVALID_REQUEST')
+  }
+  return value
+}
+
 export const partiesApi = {
-  list(request: PartyListRequest): Promise<PartyListResult> {
-    return window.api.rpc.invoke<PartyListResult>(
+  async list(request: PartyListRequest): Promise<PartyListResult> {
+    const result = await window.api.rpc.invoke<unknown>(
       PARTIES_METHODS.LIST,
       Object.fromEntries(Object.entries(request).filter(([, value]) => value !== undefined))
     )
+    if (!isPartyListResult(result, request)) throw new Error('INVALID_REQUEST')
+    return result
   },
 
-  get(request: PartyIdRequest): Promise<PartyRecord | null> {
-    return window.api.rpc.invoke<PartyRecord | null>(PARTIES_METHODS.GET, request)
+  async get(request: PartyIdRequest): Promise<PartyRecord | null> {
+    const result = await window.api.rpc.invoke<unknown>(PARTIES_METHODS.GET, request)
+    return result === null ? null : checkedRecord(result, request.partyId)
   },
 
-  nextCode(): Promise<string> {
-    return window.api.rpc.invoke<string>(PARTIES_METHODS.NEXT_CODE, null)
+  async create(request: CreatePartyRequest): Promise<PartyRecord> {
+    return checkedRecord(await window.api.rpc.invoke<unknown>(PARTIES_METHODS.CREATE, request))
   },
 
-  create(request: CreatePartyRequest): Promise<PartyRecord> {
-    return window.api.rpc.invoke<PartyRecord>(PARTIES_METHODS.CREATE, request)
+  async update(request: UpdatePartyRequest): Promise<PartyRecord> {
+    return checkedRecord(await window.api.rpc.invoke<unknown>(PARTIES_METHODS.UPDATE, request), request.partyId)
   },
 
-  update(request: UpdatePartyRequest): Promise<PartyRecord> {
-    return window.api.rpc.invoke<PartyRecord>(PARTIES_METHODS.UPDATE, request)
-  },
-
-  changeStatus(request: PartyStatusRequest): Promise<PartyRecord> {
-    return window.api.rpc.invoke<PartyRecord>(PARTIES_METHODS.STATUS, request)
+  async changeStatus(request: PartyStatusRequest): Promise<PartyRecord> {
+    return checkedRecord(await window.api.rpc.invoke<unknown>(PARTIES_METHODS.STATUS, request), request.partyId)
   }
 } as const
+
+export function isPartySecurityTopic(topic: string): boolean {
+  return topic === '*' || topic === 'auth' || topic === 'permissions' || topic === 'license'
+}
 
 export const DEFAULT_PARTY_QUERY: PartyListRequest = {
   page: 1,
@@ -96,28 +106,6 @@ export function partiesErrorKey(error: unknown): string {
   return `errors.${extractErrorCode(error)}`
 }
 
-function validListResult(value: PartyListResult, query: PartyListRequest): boolean {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    Array.isArray(value.items) &&
-    value.items.every(
-      (item) =>
-        item !== null &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        typeof item.code === 'string' &&
-        typeof item.displayName === 'string' &&
-        Number.isSafeInteger(item.version)
-    ) &&
-    Number.isSafeInteger(value.total) &&
-    value.total >= 0 &&
-    value.page === query.page &&
-    value.pageSize === query.pageSize &&
-    value.items.length <= query.pageSize
-  )
-}
-
 export interface PartiesListState {
   readonly items: readonly PartyRecord[]
   readonly total: number
@@ -152,12 +140,44 @@ export function useParties(
 
   const key = JSON.stringify([identityKey, query])
 
+  const epoch = useRef(0)
+  const currentKey = useRef(key)
+  currentKey.current = key
+  const pendingRefresh = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const refresh = useCallback((): void => {
-    setRevision((previous) => previous + 1)
+    if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+    pendingRefresh.current = setTimeout(() => {
+      pendingRefresh.current = null
+      epoch.current += 1
+      setRevision((previous) => previous + 1)
+    }, 80)
   }, [])
 
   useEffect(() => {
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(isPartySecurityTopic)) {
+        if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+        pendingRefresh.current = null
+        epoch.current += 1
+        setSnapshot(null)
+        setRevision((previous) => previous + 1)
+      } else if (topics.includes('parties')) {
+        refresh()
+      }
+    })
+    return () => {
+      unsubscribe()
+      epoch.current += 1
+      if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+      pendingRefresh.current = null
+    }
+  }, [identityKey, refresh])
+
+  useEffect(() => {
     let cancelled = false
+    const expectedEpoch = epoch.current
+    const current = (): boolean => !cancelled && expectedEpoch === epoch.current && currentKey.current === key
 
     setSnapshot((previous) => {
       if (previous?.key === key && previous.loaded) {
@@ -181,10 +201,12 @@ export function useParties(
     void partiesApi
       .list(query)
       .then((result) => {
-        if (cancelled) return
+        if (!current()) return
 
-        if (!validListResult(result, query)) {
-          throw new Error('INVALID_PARTIES_RESPONSE')
+        const identity: unknown = JSON.parse(identityKey)
+        if (Array.isArray(identity) && typeof identity[0] === 'string' &&
+            result.items.some((item) => item.tenantId !== identity[0])) {
+          throw new Error('INVALID_REQUEST')
         }
 
         setSnapshot({
@@ -197,14 +219,15 @@ export function useParties(
         })
       })
       .catch((caught: unknown) => {
-        if (cancelled) return
+        if (!current()) return
 
         const errorCode = extractErrorCode(caught)
 
         const mustClear =
           errorCode === 'ACCESS_DENIED' ||
           errorCode === 'AUTH_REQUIRED' ||
-          errorCode === 'SETUP_REQUIRED'
+          errorCode === 'SETUP_REQUIRED' ||
+          errorCode === 'INVALID_REQUEST' || errorCode === 'INVALID_PAYLOAD'
 
         setSnapshot((previous) => {
           const keep = !mustClear && previous?.key === key && previous.loaded
@@ -226,7 +249,7 @@ export function useParties(
     return () => {
       cancelled = true
     }
-  }, [key, query, revision])
+  }, [identityKey, key, query, revision])
 
   const current = snapshot?.key === key ? snapshot : null
 
@@ -255,6 +278,19 @@ export interface PartyMutationState {
 
 export function usePartyMutation(onCompleted?: () => void): PartyMutationState {
   const busy = useRef(false)
+  const alive = useRef(false)
+  const generation = useRef(0)
+
+  useEffect(() => {
+    alive.current = true
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(isPartySecurityTopic)) {
+        generation.current += 1
+        setError(null)
+      }
+    })
+    return () => { alive.current = false; generation.current += 1; unsubscribe() }
+  }, [])
 
   const completed = useRef(onCompleted)
 
@@ -269,11 +305,12 @@ export function usePartyMutation(onCompleted?: () => void): PartyMutationState {
   }, [])
 
   const execute = useCallback(async <T>(operation: () => Promise<T>): Promise<T> => {
-    if (busy.current) {
+    if (!alive.current || busy.current) {
       throw new Error('BUSY')
     }
 
     busy.current = true
+    const expected = generation.current
 
     setSaving(true)
     setError(null)
@@ -281,15 +318,16 @@ export function usePartyMutation(onCompleted?: () => void): PartyMutationState {
     try {
       const result = await operation()
 
+      if (!alive.current || expected !== generation.current) throw new Error('AUTH_REQUIRED')
       completed.current?.()
 
       return result
     } catch (caught: unknown) {
-      setError(partiesErrorKey(caught))
+      if (alive.current && expected === generation.current) setError(partiesErrorKey(caught))
       throw caught
     } finally {
       busy.current = false
-      setSaving(false)
+      if (alive.current) setSaving(false)
     }
   }, [])
 

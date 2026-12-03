@@ -12,7 +12,6 @@ import {
   PARTIES_METHODS,
   isPartyListRequest,
   isPartyIdRequest,
-  isPartyCodePreviewRequest,
   isCreatePartyRequest,
   isUpdatePartyRequest,
   isPartyStatusRequest
@@ -45,16 +44,6 @@ const operations: readonly RpcOperation[] = [
 
     handle: (context, request) =>
       partiesService.get(context, request)
-  }),
-
-  defineRpcOperation({
-    method: PARTIES_METHODS.NEXT_CODE,
-    access: 'session',
-    policy: PARTIES_PERMISSIONS.MANAGE,
-    validate: isPartyCodePreviewRequest,
-
-    handle: (context) =>
-      partiesService.nextCode(context)
   }),
 
   defineRpcOperation({

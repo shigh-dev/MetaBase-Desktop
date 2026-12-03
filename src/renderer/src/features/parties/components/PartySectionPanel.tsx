@@ -11,8 +11,13 @@ import type { ReactNode } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
+  ContactRound,
+  MapPin,
+  Phone,
   Plus,
-  RefreshCw
+  RefreshCw,
+  Save,
+  X
 } from 'lucide-react'
 
 import { useTranslation } from 'react-i18next'
@@ -52,13 +57,13 @@ export const partyButtonClass =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 export const partyPrimaryClass =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 export const partyFormClass =
-  'space-y-4 rounded-xl border border-line bg-surface-secondary/40 p-4'
+  'space-y-3 rounded-lg border border-line bg-surface-secondary/40 p-3 sm:p-4'
 
 export const partyRowClass =
-  'flex flex-wrap items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4'
+  'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-3'
 
 export function canWritePartySection(
   props: PartySectionProps
@@ -110,6 +115,11 @@ export function usePartySection<T extends SectionRecord>(
   const [notice, setNotice] = useState<string | null>(null)
 
   const lock = useRef(false)
+  const alive = useRef(false)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
 
   const pageSize = 20
 
@@ -327,7 +337,7 @@ export function usePartySection<T extends SectionRecord>(
     operation: () => Promise<T>,
     successKey: string
   ): Promise<boolean> {
-    if (blocked || lock.current) return false
+    if (!alive.current || blocked || lock.current) return false
 
     const operationScope = scope
 
@@ -339,7 +349,7 @@ export function usePartySection<T extends SectionRecord>(
     try {
       const result = await operation()
 
-      if (scopeRef.current !== operationScope) {
+      if (!alive.current || scopeRef.current !== operationScope) {
         return false
       }
 
@@ -358,7 +368,7 @@ export function usePartySection<T extends SectionRecord>(
 
       return true
     } catch (error: unknown) {
-      if (scopeRef.current === operationScope) {
+      if (alive.current && scopeRef.current === operationScope) {
         setMutationError(partiesErrorKey(error))
         refresh()
       }
@@ -366,7 +376,7 @@ export function usePartySection<T extends SectionRecord>(
       return false
     } finally {
       lock.current = false
-      setSaving(false)
+      if (alive.current) setSaving(false)
     }
   }
 
@@ -451,15 +461,18 @@ export function PartySectionPanel({
   const Previous = rtl ? ChevronRight : ChevronLeft
   const Next = rtl ? ChevronLeft : ChevronRight
   const pages = Math.max(1, Math.ceil(total / pageSize))
+  const SectionIcon = { contacts: Phone, addresses: MapPin, roles: ContactRound }[name]
 
   return (
     <section
       aria-label={t(`sections.${name}`)}
       aria-busy={loading || refreshing || saving}
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5"
+      className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <div className="flex items-center gap-3">
+          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-secondary text-content-secondary"><SectionIcon size={18} aria-hidden="true" /></div>
+          <div>
           <h2 className="text-base font-semibold text-content">
             {t(`sections.${name}`)}
           </h2>
@@ -467,6 +480,7 @@ export function PartySectionPanel({
           <p className="mt-1 text-xs text-content-secondary">
             {t(`${name}.messages.total`, { count: total })}
           </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -480,7 +494,7 @@ export function PartySectionPanel({
           >
             <RefreshCw
               size={16}
-              className={refreshing ? 'animate-spin' : ''}
+              className={refreshing ? 'opacity-50' : ''}
               aria-hidden="true"
             />
           </button>
@@ -499,7 +513,7 @@ export function PartySectionPanel({
         </div>
       </header>
 
-      <div className="min-h-5 text-xs" aria-live="polite">
+      <div className="empty:hidden text-xs" aria-live="polite">
         {mutationError || loadError ? (
           <p role="alert" className="text-danger">
             {t(mutationError ?? loadError ?? 'errors.INTERNAL_ERROR')}
@@ -516,7 +530,7 @@ export function PartySectionPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
         <select
           value={status}
-          disabled={saving}
+          disabled={saving || Boolean(editor)}
           aria-label={t('fields.status')}
           className={`${partyInputClass} max-w-56`}
           onChange={(event) => onStatusChange(event.target.value)}
@@ -539,7 +553,7 @@ export function PartySectionPanel({
             role="status"
             className="flex min-h-36 items-center justify-center gap-3 text-sm text-content-secondary"
           >
-            <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+            <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
             {t(`${name}.messages.loading`)}
           </div>
         ) : empty ? (
@@ -560,7 +574,7 @@ export function PartySectionPanel({
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={loading || refreshing || saving || page <= 1}
+              disabled={loading || refreshing || saving || Boolean(editor) || page <= 1}
               className={partyButtonClass}
               onClick={() => onPageChange(page - 1)}
               aria-label={t('actions.previous')}
@@ -570,7 +584,7 @@ export function PartySectionPanel({
 
             <button
               type="button"
-              disabled={loading || refreshing || saving || page >= pages}
+              disabled={loading || refreshing || saving || Boolean(editor) || page >= pages}
               className={partyButtonClass}
               onClick={() => onPageChange(page + 1)}
               aria-label={t('actions.next')}
@@ -634,12 +648,13 @@ export function PartyFormActions({
   const { t } = useTranslation('parties')
 
   return (
-    <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+    <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
       <button
         type="submit"
         disabled={disabled || saving}
         className={partyPrimaryClass}
       >
+        <Save size={15} aria-hidden="true" />
         {t(saving ? 'actions.saving' : 'actions.save')}
       </button>
 
@@ -649,6 +664,7 @@ export function PartyFormActions({
         onClick={onCancel}
         className={partyButtonClass}
       >
+        <X size={15} aria-hidden="true" />
         {t('actions.cancel')}
       </button>
     </div>

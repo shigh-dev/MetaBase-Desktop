@@ -318,7 +318,7 @@ export default function PartyContactManager(
 
           <fieldset
             disabled={state.saving}
-            className="space-y-4 disabled:opacity-60"
+            className="space-y-3 disabled:opacity-60"
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <PartyField label={t('contacts.fields.contactType')}>
@@ -376,7 +376,7 @@ export default function PartyContactManager(
               {t('contacts.fields.isPrimary')}
             </label>
 
-            <details className="rounded-lg border border-line p-3">
+            <details className="rounded-lg border border-line bg-surface p-3">
               <summary className="cursor-pointer text-xs font-semibold text-content">
                 {t('fields.privacyLevel')} / {t('contacts.fields.isPreferred')}
               </summary>
@@ -385,7 +385,7 @@ export default function PartyContactManager(
                 <label className="flex items-center gap-3 text-sm text-content">
                   <input
                     type="checkbox"
-                    className="size-4"
+                    className="size-4 accent-brand"
                     checked={draft.isPreferred}
                     onChange={(event) =>
                       change('isPreferred', event.target.checked)
@@ -430,7 +430,7 @@ export default function PartyContactManager(
         return (
           <article key={row.id} className={partyRowClass}>
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
                 <Icon size={19} aria-hidden="true" />
               </div>
 
@@ -462,19 +462,23 @@ export default function PartyContactManager(
             </div>
 
             {editable(row) && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={state.blocked || editorVisible}
-                  className={partyButtonClass}
+                  className={`${partyButtonClass} min-w-10 px-2`}
                   title={t('contacts.actions.edit')}
+                  aria-label={t('contacts.actions.edit')}
                   onClick={() => open(row)}
                 >
                   <Pencil size={14} aria-hidden="true" />
-                  {t('actions.edit')}
                 </button>
 
-                {transitions[row.status].map((next) => (
+                {transitions[row.status].length > 0 && (
+                  <details className="rounded-lg border border-line">
+                    <summary className="flex min-h-10 cursor-pointer items-center gap-2 px-3 text-xs font-medium text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">{t('actions.changeStatus')}</summary>
+                    <div className="flex flex-wrap gap-1.5 border-t border-line p-2">
+                      {transitions[row.status].map((next) => (
                   <button
                     key={next}
                     type="button"
@@ -484,7 +488,10 @@ export default function PartyContactManager(
                   >
                     {t(`contacts.actions.${statusActions[next]}`)}
                   </button>
-                ))}
+                      ))}
+                    </div>
+                  </details>
+                )}
               </div>
             )}
           </article>

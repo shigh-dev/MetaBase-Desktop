@@ -262,7 +262,8 @@ function mapFailure(error: unknown): never {
   if (error instanceof RpcFault) throw error
 
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === 'P2002' || error.code === 'P2034') {
+    if (error.code === 'P2034') throw new RpcFault('BUSY')
+    if (error.code === 'P2002') {
       conflict()
     }
 
@@ -341,61 +342,20 @@ async function findParty(tx: Tx, tenantId: string, partyId: string): Promise<Par
 }
 
 async function allocatePartyCode(tx: Tx, tenantId: string): Promise<string> {
-  let highest = 0n
-  let after: string | undefined
-
-  for (;;) {
-    const rows = await tx.party.findMany({
-      where: {
-        tenantId,
-
-        code: {
-          startsWith: 'PTY-',
-          ...(after === undefined ? {} : { gt: after })
-        }
-      },
-
-      select: {
-        code: true
-      },
-
-      orderBy: {
-        code: 'asc'
-      },
-
-      take: 250
-    })
-
-    for (const row of rows) {
-      if (!/^PTY-[0-9]{1,36}$/.test(row.code)) {
-        continue
-      }
-
-      const value = BigInt(row.code.slice(4))
-
-      if (value > highest) {
-        highest = value
-      }
-    }
-
-    if (rows.length < 250) {
-      break
-    }
-
-    const next = rows[rows.length - 1]?.code
-
-    if (!next || next === after) {
-      conflict()
-    }
-
-    after = next
-  }
-
+  const rows = await tx.$queryRaw<{ code: string }[]>`
+    SELECT "code" AS code FROM "Party"
+    WHERE "tenantId" = ${tenantId}
+      AND substr("code", 1, 4) = 'PTY-'
+      AND length("code") BETWEEN 5 AND 40
+      AND instr("code", char(0)) = 0
+      AND substr("code", 5) NOT GLOB '*[^0-9]*'
+    ORDER BY length(ltrim(substr("code", 5), '0')) DESC,
+      ltrim(substr("code", 5), '0') COLLATE BINARY DESC
+    LIMIT 1
+  `
+  const highest = rows[0] ? BigInt(rows[0].code.slice(4)) : 0n
   const code = `PTY-${(highest + 1n).toString().padStart(6, '0')}`
-
-  if (code.length > 40) {
-    conflict()
-  }
+  if (code.length > 40) conflict()
 
   return code
 }
@@ -430,14 +390,6 @@ function assertWritable(
 }
 
 export class PartiesService {
-  async nextCode(context: RpcContext): Promise<string> {
-    const actor = await authorizePartiesOperation(context, PARTIES_PERMISSIONS.MANAGE)
-
-    const db = await connectDatabase()
-
-    return allocatePartyCode(db, actor.tenantId)
-  }
-
   async list(context: RpcContext, request: PartyListRequest): Promise<PartyListResult> {
     if (!isPartyListRequest(request)) {
       invalid()

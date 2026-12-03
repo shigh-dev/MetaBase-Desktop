@@ -1,3 +1,5 @@
+// src/renderer/src/i18n/parties/en.ts
+
 export default {
   
   title: 'Parties',
@@ -439,13 +441,13 @@ export default {
     notFound: 'This party is not available or you do not have access to it.',
     INVALID_REQUEST: 'The requested party or operation is not available.',
     METHOD_NOT_FOUND: 'The Parties service is not installed or available.',
-    INVALID_PAYLOAD: 'Some entered values are invalid.',
+    INVALID_PAYLOAD: 'Some entered values are invalid. Check the form before retrying.',
     ACCESS_DENIED: 'You do not have permission for this operation.',
     AUTH_REQUIRED: 'Your session has expired. Sign in again.',
     SETUP_REQUIRED: 'Application setup is required.',
-    CONFLICT: 'This record has changed. Refresh before editing it again.',
+    CONFLICT: 'The record or a unique value conflicts with existing data. Refresh before retrying.',
     RATE_LIMITED: 'Too many requests. Try again shortly.',
-    BUSY: 'The service is busy. Try again.',
+    BUSY: 'The service is busy or a concurrent operation is in progress. Try again.',
     UNAVAILABLE: 'The service is currently unavailable.',
     INTERNAL_ERROR: 'The operation could not be completed.'
   }

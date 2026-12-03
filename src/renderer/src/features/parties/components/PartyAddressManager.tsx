@@ -371,7 +371,7 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
               {t(editor === 'new' ? 'addresses.actions.new' : 'addresses.actions.edit')}
             </h3>
 
-            <fieldset disabled={state.saving} className="space-y-4 disabled:opacity-60">
+            <fieldset disabled={state.saving} className="space-y-3 disabled:opacity-60">
               <div className="grid gap-3 sm:grid-cols-2">
                 <PartyField label={t('addresses.fields.addressType')}>
                   <select
@@ -401,7 +401,7 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
               <label className="flex items-center gap-3 text-sm text-content">
                 <input
                   type="checkbox"
-                  className="size-4"
+                  className="size-4 accent-brand"
                   checked={draft.isPrimary}
                   onChange={(event) => change('isPrimary', event.target.checked)}
                 />
@@ -429,7 +429,7 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
                           type="checkbox"
                           checked={draft[flag]}
                           onChange={(event) => change(flag, event.target.checked)}
-                          className="size-4"
+                          className="size-4 accent-brand"
                         />
 
                         {t(`addresses.fields.${flag}`)}
@@ -483,7 +483,7 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
         return (
           <article key={row.id} className={partyRowClass}>
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
                 <MapPin size={19} aria-hidden="true" />
               </div>
 
@@ -527,18 +527,23 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
             </div>
 
             {editable(row) && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={state.blocked || editorVisible}
-                  className={partyButtonClass}
+                  className={`${partyButtonClass} min-w-10 px-2`}
                   onClick={() => open(row)}
+                  title={t('actions.edit')}
+                  aria-label={t('actions.edit')}
                 >
                   <Pencil size={14} aria-hidden="true" />
-                  {t('actions.edit')}
                 </button>
 
-                {transitions[row.status].map((next) => (
+                {transitions[row.status].length > 0 && (
+                  <details className="rounded-lg border border-line">
+                    <summary className="flex min-h-10 cursor-pointer items-center gap-2 px-3 text-xs font-medium text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">{t('actions.changeStatus')}</summary>
+                    <div className="flex flex-wrap gap-1.5 border-t border-line p-2">
+                      {transitions[row.status].map((next) => (
                   <button
                     key={next}
                     type="button"
@@ -548,7 +553,10 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
                   >
                     {t(`addresses.actions.${statusActions[next]}`)}
                   </button>
-                ))}
+                      ))}
+                    </div>
+                  </details>
+                )}
               </div>
             )}
           </article>

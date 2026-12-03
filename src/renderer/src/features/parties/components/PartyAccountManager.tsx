@@ -1,6 +1,6 @@
 // src/renderer/src/features/parties/components/PartyAccountManager.tsx
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Landmark, Plus, Pencil, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -134,7 +134,9 @@ function clearOnError(key: string): boolean {
 }
 
 function AccountsContent(props: Props): React.JSX.Element {
-  const { party, legalEntityIds } = props
+  const { party } = props
+  const entityKey = JSON.stringify(props.legalEntityIds)
+  const legalEntityIds = useMemo(() => JSON.parse(entityKey) as string[], [entityKey])
   const { t, i18n } = useTranslation('parties')
 
   const canSuspend =
@@ -280,8 +282,10 @@ function AccountsContent(props: Props): React.JSX.Element {
     }
   }, [key, party.id, party.tenantId, page, status, type, revision])
 
+  const creatingAccount = editor === 'new'
+
   useEffect(() => {
-    if (!canWrite) {
+    if (!canWrite || !creatingAccount) {
       setOptions(null)
       setOptionsLoading(false)
       setOptionsError(null)
@@ -291,6 +295,7 @@ function AccountsContent(props: Props): React.JSX.Element {
 
     let cancelled = false
 
+    setOptions(null)
     setOptionsLoading(true)
     setOptionsError(null)
 
@@ -328,6 +333,14 @@ function AccountsContent(props: Props): React.JSX.Element {
         }
 
         setOptions(result)
+        const allowed = result.entities.filter((row) => legalEntityIds.includes(row.id))
+        const entity = allowed.length === 1 ? allowed[0] : null
+        setDraft((current) => ({
+          ...current,
+          legalEntityId: allowed.some((row) => row.id === current.legalEntityId) ? current.legalEntityId : entity?.id ?? '',
+          accountType: current.accountType && result.accountTypes.includes(current.accountType) ? current.accountType : result.accountTypes.length === 1 ? result.accountTypes[0] : '',
+          currencyCode: result.currencies.some((row) => row.code === current.currencyCode) ? current.currencyCode : result.currencies.some((row) => row.code === entity?.defaultCurrencyCode) ? entity?.defaultCurrencyCode ?? '' : ''
+        }))
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
@@ -344,7 +357,7 @@ function AccountsContent(props: Props): React.JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [party.id, canWrite, optionsRevision])
+  }, [party.id, canWrite, creatingAccount, optionsRevision, legalEntityIds])
 
   const current = snapshot?.key === key ? snapshot : null
 
@@ -435,8 +448,10 @@ function AccountsContent(props: Props): React.JSX.Element {
 
   function reload(): void {
     refresh()
-
-    setOptionsRevision((value) => value + 1)
+    if (creatingAccount) {
+      setOptionsLoading(true)
+      setOptionsRevision((value) => value + 1)
+    }
   }
 
   function writable(row: PartyAccountRecord): boolean {
@@ -446,7 +461,7 @@ function AccountsContent(props: Props): React.JSX.Element {
   }
 
   function open(row: PartyAccountRecord | null): void {
-    if (blocked || (row ? !writable(row) : !canCreate)) return
+    if (blocked || (row ? !writable(row) : !canWrite)) return
 
     setError(null)
     setNotice(null)
@@ -458,18 +473,9 @@ function AccountsContent(props: Props): React.JSX.Element {
       return
     }
 
-    const entity = entities.length === 1 ? entities[0] : null
-
-    setDraft({
-      ...blank(),
-
-      legalEntityId: entity?.id ?? '',
-
-      accountType: accountTypes.length === 1 ? accountTypes[0] : '',
-
-      currencyCode: entity?.defaultCurrencyCode ?? ''
-    })
-
+    setOptions(null)
+    setOptionsError(null)
+    setDraft(blank())
     setEditor('new')
   }
 
@@ -662,11 +668,11 @@ function AccountsContent(props: Props): React.JSX.Element {
   return (
     <section
       aria-busy={loading || refreshing || saving}
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5"
+      className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div>
-          <h2 className="text-base font-semibold text-content">{t('sections.accounts')}</h2>
+<h2 className="flex items-center gap-2 text-base font-semibold text-content"><Landmark size={18} aria-hidden="true" />{t('sections.accounts')}</h2>
 
           <p className="mt-1 text-xs text-content-secondary">
             {t('accounts.messages.total', {
@@ -679,19 +685,19 @@ function AccountsContent(props: Props): React.JSX.Element {
           <button
             type="button"
             className={partyButtonClass}
-            disabled={loading || refreshing || saving}
+            disabled={loading || refreshing || saving || optionsLoading}
             onClick={reload}
             aria-label={t('actions.refresh')}
             title={t('actions.refresh')}
           >
-            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+            <RefreshCw size={16} className={refreshing ? 'opacity-50' : ''} aria-hidden="true" />
           </button>
 
           {canWrite && !editorVisible && (
             <button
               type="button"
               className={partyPrimaryClass}
-              disabled={!canCreate || blocked}
+              disabled={blocked}
               onClick={() => open(null)}
             >
               <Plus size={16} aria-hidden="true" />
@@ -702,7 +708,7 @@ function AccountsContent(props: Props): React.JSX.Element {
         </div>
       </header>
 
-      <div aria-live="polite" className="min-h-5 text-xs">
+      <div aria-live="polite" className="empty:hidden text-xs">
         {error || current?.error || optionsError ? (
           <p role="alert" className="text-danger">
             {t(error ?? current?.error ?? optionsError ?? 'errors.INTERNAL_ERROR')}
@@ -728,7 +734,8 @@ function AccountsContent(props: Props): React.JSX.Element {
             {t(editor === 'new' ? 'accounts.actions.add' : 'accounts.actions.edit')}
           </h3>
 
-          <fieldset disabled={saving} className="space-y-4 disabled:opacity-60">
+          {editor === 'new' && (optionsLoading || (!options && !optionsError)) && <p role="status" className="text-xs text-content-secondary">{t('accounts.messages.loading')}</p>}
+          <fieldset disabled={saving || (editor === 'new' && !canCreate)} className="space-y-3 disabled:opacity-60">
             <div className="grid gap-3 sm:grid-cols-2">
               <PartyField label={t('accounts.fields.accountCode')}>
                 <input
@@ -851,7 +858,7 @@ function AccountsContent(props: Props): React.JSX.Element {
               />
             </PartyField>
 
-            <details className="rounded-lg border border-line p-3">
+            <details className="rounded-lg border border-line bg-surface p-3">
               <summary className="cursor-pointer text-sm font-semibold text-content">
                 {labels.advanced}
               </summary>
@@ -861,7 +868,7 @@ function AccountsContent(props: Props): React.JSX.Element {
                   <label key={flag} className="flex items-center gap-2 text-sm text-content">
                     <input
                       type="checkbox"
-                      className="size-4"
+                      className="size-4 accent-brand"
                       checked={draft[flag]}
                       onChange={(event) => change(flag, event.target.checked)}
                     />
@@ -955,7 +962,7 @@ function AccountsContent(props: Props): React.JSX.Element {
           rows.map((row) => (
             <article key={row.id} className={partyRowClass}>
               <div className="flex min-w-0 flex-1 gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
                   <Landmark size={19} aria-hidden="true" />
                 </div>
 
@@ -1001,13 +1008,12 @@ function AccountsContent(props: Props): React.JSX.Element {
                 {writable(row) && (
                   <button
                     type="button"
-                    className={partyButtonClass}
+                    className={`${partyButtonClass} min-w-10 px-2`}
+                    title={t('actions.edit')} aria-label={t('actions.edit')}
                     disabled={blocked || editorVisible}
                     onClick={() => open(row)}
                   >
-                    <Pencil size={14} aria-hidden="true" />
-
-                    {t('actions.edit')}
+                    <Pencil size={16} aria-hidden="true" />
                   </button>
                 )}
 
@@ -1081,7 +1087,7 @@ export default function PartyAccountManager(props: Props): React.JSX.Element {
 
   return (
     <AccountsContent
-      key={JSON.stringify([props.identityKey, props.party.tenantId, props.party.id])}
+      key={JSON.stringify([props.identityKey, props.party.tenantId, props.party.id, props.canManageSensitive, props.canViewSensitive, props.legalEntityIds])}
       {...props}
     />
   )

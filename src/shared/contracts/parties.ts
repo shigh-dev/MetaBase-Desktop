@@ -12,7 +12,6 @@ export const PARTIES_METHODS = {
   LIST: 'parties.core.list',
   GET: 'parties.core.get',
   CREATE: 'parties.core.create',
-  NEXT_CODE: 'parties.core.next-code',
   UPDATE: 'parties.core.update',
   STATUS: 'parties.core.status'
 } as const
@@ -314,6 +313,7 @@ function text(
   return (
     typeof value === 'string' &&
     value.length <= max &&
+    value.normalize('NFKC').length <= max &&
     !(multiline ? MULTILINE_CONTROL : CONTROL).test(value) &&
     (!required || value.trim().length > 0)
   )
@@ -459,12 +459,6 @@ export function isPartyIdRequest(
   )
 }
 
-export function isPartyCodePreviewRequest(
-  value: unknown
-): value is null {
-  return value === null
-}
-
 export function isCreatePartyRequest(
   value: unknown
 ): value is CreatePartyRequest {
@@ -540,4 +534,44 @@ export function isPartyStatusRequest(
     positiveVersion(value.version) &&
     oneOf(value.status, PARTY_OPERATIONAL_STATUSES)
   )
+}
+
+export function isPartyRecord(value: unknown): value is PartyRecord {
+  if (!record(value)) return false
+  const nonempty = (raw: unknown): raw is string => typeof raw === 'string' && raw.length > 0
+  const nullable = (raw: unknown): boolean => raw === null || typeof raw === 'string'
+  if (!nonempty(value.id) || !nonempty(value.tenantId) || !nonempty(value.code) ||
+      !nonempty(value.displayName) || !positiveVersion(value.version) ||
+      !oneOf(value.type, PARTY_TYPES) || !oneOf(value.status, PARTY_STATUSES) ||
+      !oneOf(value.privacyLevel, PARTY_PRIVACY_LEVELS) ||
+      !oneOf(value.verificationStatus, ['UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED']) ||
+      typeof value.isSensitive !== 'boolean' || typeof value.isSystemProtected !== 'boolean' ||
+      typeof value.sensitiveDetailsVisible !== 'boolean' ||
+      !nonempty(value.createdAt) || !nonempty(value.updatedAt)) return false
+  const fields = [
+    'legalName', 'tradingName', 'shortName', 'firstName', 'middleName', 'lastName',
+    'preferredName', 'organizationRegistrationNumber', 'taxIdentificationNumber',
+    'organizationType', 'countryCode', 'preferredLocale', 'preferredCurrencyCode',
+    'description', 'internalNotes', 'externalReference', 'activatedAt', 'suspendedAt',
+    'blockedAt', 'archivedAt'
+  ]
+  if (!fields.every((field) => nullable(value[field]))) return false
+  if (!value.sensitiveDetailsVisible &&
+      (value.isSensitive || value.privacyLevel !== 'TENANT' ||
+        PARTY_SENSITIVE_FIELDS.some((field) => value[field] !== null))) return false
+  return (value.activeRoles === undefined || (Array.isArray(value.activeRoles) &&
+      value.activeRoles.length <= PARTY_ROLE_TYPES.length &&
+      value.activeRoles.every((role) => oneOf(role, PARTY_ROLE_TYPES)) &&
+      new Set(value.activeRoles).size === value.activeRoles.length)) &&
+    (value.primaryPhone === undefined || nullable(value.primaryPhone))
+}
+
+export function isPartyListResult(value: unknown, query: PartyListRequest): value is PartyListResult {
+  if (!record(value) || !Array.isArray(value.items) || !value.items.every(isPartyRecord)) return false
+  const items = value.items
+  return new Set(items.map((item) => item.id)).size === items.length &&
+    typeof value.total === 'number' && Number.isSafeInteger(value.total) && value.total >= 0 &&
+    value.page === query.page && value.pageSize === query.pageSize &&
+    items.length <= query.pageSize && items.length <= value.total &&
+    (items.length === 0 || items.every((item) => item.tenantId === items[0].tenantId))
 }

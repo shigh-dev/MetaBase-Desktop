@@ -285,7 +285,7 @@ export default function PartyRoleManager(
 
           <fieldset
             disabled={state.saving}
-            className="space-y-4 disabled:opacity-60"
+            className="space-y-3 disabled:opacity-60"
           >
             <div>
               <p className="mb-2 text-xs font-semibold text-content-secondary">
@@ -342,7 +342,7 @@ export default function PartyRoleManager(
             <label className="flex cursor-pointer items-center gap-3 text-sm text-content">
               <input
                 type="checkbox"
-                className="size-4"
+                className="size-4 accent-brand"
                 checked={draft.isPreferred}
                 onChange={(event) =>
                   change('isPreferred', event.target.checked)
@@ -398,7 +398,7 @@ export default function PartyRoleManager(
         return (
           <article key={row.id} className={partyRowClass}>
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
                 <Icon size={21} aria-hidden="true" />
               </div>
 
@@ -438,18 +438,23 @@ export default function PartyRoleManager(
             </div>
 
             {editable(row) && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={state.blocked || editorVisible}
-                  className={partyButtonClass}
+                  className={`${partyButtonClass} min-w-10 px-2`}
                   onClick={() => open(row)}
+                  title={t('roles.actions.edit')}
+                  aria-label={t('roles.actions.edit')}
                 >
                   <Pencil size={14} aria-hidden="true" />
-                  {t('roles.actions.edit')}
                 </button>
 
-                {transitions[row.status].map((next) => (
+                {transitions[row.status].length > 0 && (
+                  <details className="rounded-lg border border-line">
+                    <summary className="flex min-h-10 cursor-pointer items-center gap-2 px-3 text-xs font-medium text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">{t('actions.changeStatus')}</summary>
+                    <div className="flex flex-wrap gap-1.5 border-t border-line p-2">
+                      {transitions[row.status].map((next) => (
                   <button
                     key={next}
                     type="button"
@@ -459,7 +464,10 @@ export default function PartyRoleManager(
                   >
                     {t(`roles.actions.to.${next}`)}
                   </button>
-                ))}
+                      ))}
+                    </div>
+                  </details>
+                )}
               </div>
             )}
           </article>

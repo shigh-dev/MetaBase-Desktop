@@ -468,57 +468,20 @@ async function allocateTermCode(
   tx: Tx,
   account: AccountRow
 ): Promise<string> {
-  let highest = 0n
-  let after: string | undefined
-
-  for (;;) {
-    const rows = await tx.partyCreditTerm.findMany({
-      where: {
-        tenantId: account.tenantId,
-        legalEntityId: account.legalEntityId,
-        partyAccountId: account.id,
-
-        termCode: {
-          startsWith: 'PCT-',
-
-          ...(after === undefined
-            ? {}
-            : { gt: after })
-        }
-      },
-      select: {
-        termCode: true
-      },
-      orderBy: {
-        termCode: 'asc'
-      },
-      take: 250
-    })
-
-    for (const row of rows) {
-      if (!/^PCT-[0-9]{1,36}$/.test(row.termCode)) {
-        continue
-      }
-
-      const number = BigInt(row.termCode.slice(4))
-
-      if (number > highest) {
-        highest = number
-      }
-    }
-
-    if (rows.length < 250) break
-
-    const next = rows[rows.length - 1].termCode
-
-    if (next === after) conflict()
-
-    after = next
-  }
-
-  const code =
-    `PCT-${(highest + 1n).toString().padStart(6, '0')}`
-
+  const rows = await tx.$queryRaw<{ code: string }[]>`
+    SELECT "termCode" AS code FROM "PartyCreditTerm"
+    WHERE "tenantId" = ${account.tenantId} AND "legalEntityId" = ${account.legalEntityId}
+      AND "partyAccountId" = ${account.id}
+      AND substr("termCode", 1, 4) = 'PCT-'
+      AND length("termCode") BETWEEN 5 AND 40
+      AND instr("termCode", char(0)) = 0
+      AND substr("termCode", 5) NOT GLOB '*[^0-9]*'
+    ORDER BY length(ltrim(substr("termCode", 5), '0')) DESC,
+      ltrim(substr("termCode", 5), '0') COLLATE BINARY DESC
+    LIMIT 1
+  `
+  const highest = rows[0] ? BigInt(rows[0].code.slice(4)) : 0n
+  const code = `PCT-${(highest + 1n).toString().padStart(6, '0')}`
   if (code.length > 40) conflict()
 
   return code

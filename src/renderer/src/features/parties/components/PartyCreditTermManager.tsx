@@ -1,9 +1,12 @@
+// src/renderer/src/features/parties/components/PartyCreditTermManager.tsx
+
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarClock, Plus, RefreshCw } from 'lucide-react'
+import { CalendarClock, Eye, EyeOff, Pencil, Plus, RefreshCw, Save, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   PARTY_ACCOUNT_METHODS,
-  PARTY_ACCOUNT_TYPES
+  PARTY_ACCOUNT_TYPES,
+  PARTY_ACCOUNT_STATUSES
 } from '../../../../../shared/contracts/party-accounts'
 import type {
   PartyAccountListResult,
@@ -162,10 +165,13 @@ export default function PartyCreditTermManager({
   const { t } = useTranslation('parties')
   const [accounts, setAccounts] = useState<readonly PartyAccountRecord[]>([])
   const [accountCount, setAccountCount] = useState(0)
+  const [accountsKey, setAccountsKey] = useState<string | null>(null)
+  const [accountError, setAccountError] = useState<string | null>(null)
   const [accountPage, setAccountPage] = useState(1)
   const [accountId, setAccountId] = useState('')
   const [accountRevision, setAccountRevision] = useState(0)
   const [terms, setTerms] = useState<readonly PartyCreditTermRecord[]>([])
+  const [termsKey, setTermsKey] = useState<string | null>(null)
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState<PartyCreditTermStatus | 'ALL'>('ALL')
@@ -179,10 +185,19 @@ export default function PartyCreditTermManager({
   const [inspectedId, setInspectedId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft>(initialDraft)
   const busy = useRef(false)
-  const refresh = useCallback(() => setRevision((value) => value + 1), [])
+  const refresh = useCallback(() => { setLoading(true); setRevision((value) => value + 1) }, [])
   const refreshAccounts = useCallback(() => setAccountRevision((value) => value + 1), [])
 
-  const selectedAccount = accounts.find((account) => account.id === accountId) ?? null
+  const accountQueryKey = JSON.stringify([identityKey, party.tenantId, party.id, accountPage])
+  const currentAccounts = accountsKey === accountQueryKey && canViewSensitive ? accounts : []
+  const staleAccounts = accountsKey !== accountQueryKey
+  const selectedAccount = currentAccounts.find((account) => account.id === accountId) ?? null
+  const selectedAccountId = selectedAccount?.id ?? null
+  const accountIdRef = useRef(accountId)
+  accountIdRef.current = accountId
+  const queryKey = JSON.stringify([identityKey, party.tenantId, party.id, selectedAccountId, page, status])
+  const currentTerms = termsKey === queryKey ? terms : []
+  const staleTerms = termsKey !== queryKey
   const canWrite = canViewSensitive && canManage && canManageSensitive &&
     party.status === 'ACTIVE' && !party.isSystemProtected
   const canCreate = canWrite && selectedAccount?.status === 'ACTIVE' && !selectedAccount.isSystemProtected
@@ -192,72 +207,91 @@ export default function PartyCreditTermManager({
       setAccounts([])
       setAccountId('')
       setAccountCount(0)
+      setAccountsKey(null)
+      setAccountError(null)
+      setLoadingAccounts(false)
       return
     }
     let cancelled = false
     setLoadingAccounts(true)
-    setError(null)
+    setAccountError(null)
     void api.accounts(party.id, accountPage).then((result) => {
       if (cancelled) return
       if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.total) ||
         result.total < 0 || result.page !== accountPage || result.pageSize !== accountPageSize ||
         result.items.length > accountPageSize ||
-        !result.items.every((row) => row && row.partyId === party.id &&
-          PARTY_ACCOUNT_TYPES.includes(row.accountType))) {
-        throw new Error('INVALID_PARTY_ACCOUNT_RESPONSE')
+        !result.items.every((row) => row && row.partyId === party.id && row.tenantId === party.tenantId &&
+          PARTY_ACCOUNT_TYPES.includes(row.accountType) && PARTY_ACCOUNT_STATUSES.includes(row.status) &&
+          typeof row.id === 'string' && Number.isSafeInteger(row.version) && row.version > 0)) {
+        throw new Error('INVALID_REQUEST')
       }
       setAccounts(result.items)
+      setAccountsKey(accountQueryKey)
       setAccountCount(result.total)
-      setAccountId((current) => result.items.some((row) => row.id === current)
-        ? current : result.items[0]?.id ?? '')
+      const nextId = result.items.some((row) => row.id === accountIdRef.current)
+        ? accountIdRef.current : result.items[0]?.id ?? ''
+      if (nextId !== accountIdRef.current) {
+        setEditor(null)
+        setInspectedId(null)
+        setPage(1)
+        setStatus('ALL')
+        setError(null)
+        setNotice(null)
+        setAccountId(nextId)
+      }
+      const last = Math.max(1, Math.ceil(result.total / accountPageSize))
+      if (accountPage > last) setAccountPage(last)
     }).catch((caught: unknown) => {
       if (!cancelled) {
         setAccounts([])
         setAccountId('')
         setAccountCount(0)
-        setError(partiesErrorKey(caught))
+        setAccountsKey(null)
+        setEditor(null)
+        setInspectedId(null)
+        setAccountError(partiesErrorKey(caught))
       }
     }).finally(() => { if (!cancelled) setLoadingAccounts(false) })
     return () => { cancelled = true }
-  }, [party.id, identityKey, accountPage, accountRevision, canViewSensitive])
+  }, [party.id, party.tenantId, identityKey, accountQueryKey, accountPage, accountRevision, canViewSensitive])
 
   useEffect(() => {
-    setEditor(null)
-    setInspectedId(null)
-    setPage(1)
-    setStatus('ALL')
-  }, [accountId])
-
-  useEffect(() => {
-    if (!canViewSensitive || !selectedAccount) {
+    if (!canViewSensitive || !selectedAccountId) {
       setTerms([])
+      setTermsKey(null)
       setTotal(0)
+      setLoading(false)
       return
     }
     let cancelled = false
     setLoading(true)
     setError(null)
-    void api.list(party.id, selectedAccount.id, page, status).then((result) => {
+    void api.list(party.id, selectedAccountId, page, status).then((result) => {
       if (cancelled) return
       if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.total) ||
         result.total < 0 || result.page !== page || result.pageSize !== pageSize ||
         result.items.length > pageSize ||
-        !result.items.every((row) => row && row.partyId === party.id &&
-          row.partyAccountId === selectedAccount.id && PARTY_CREDIT_TERM_STATUSES.includes(row.status) &&
+        !result.items.every((row) => row && row.partyId === party.id && row.tenantId === party.tenantId &&
+          row.partyAccountId === selectedAccountId && PARTY_CREDIT_TERM_STATUSES.includes(row.status) &&
+          PARTY_CREDIT_DUE_RULES.includes(row.dueRule) && typeof row.id === 'string' &&
+          typeof row.effectiveFrom === 'string' && (row.effectiveUntil === null || typeof row.effectiveUntil === 'string') &&
           Number.isSafeInteger(row.version) && row.version > 0)) {
-        throw new Error('INVALID_CREDIT_TERM_RESPONSE')
+        throw new Error('INVALID_REQUEST')
       }
       setTerms(result.items)
+      setTermsKey(queryKey)
       setTotal(result.total)
+      const last = Math.max(1, Math.ceil(result.total / pageSize))
+      if (page > last) setPage(last)
     }).catch((caught: unknown) => {
-      if (!cancelled) { setTerms([]); setTotal(0); setError(partiesErrorKey(caught)) }
+      if (!cancelled) { setTerms([]); setTermsKey(null); setTotal(0); setError(partiesErrorKey(caught)) }
     }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [party.id, identityKey, selectedAccount?.id, page, status, revision, canViewSensitive])
+  }, [party.id, party.tenantId, identityKey, selectedAccountId, queryKey, page, status, revision, canViewSensitive])
 
   function openEditor(row: PartyCreditTermRecord | null): void {
-    if (!selectedAccount || !canWrite || selectedAccount.isSystemProtected ||
-      (row === null ? !canCreate : !['DRAFT', 'SUSPENDED'].includes(row.status))) return
+    if (!selectedAccount || !canWrite || loadingAccounts || loading || staleTerms || selectedAccount.isSystemProtected ||
+      (row === null ? !canCreate : row.partyAccountId !== selectedAccount.id || !['DRAFT', 'SUSPENDED'].includes(row.status))) return
     setEditor(row ?? 'new')
     setDraft(row ? draftFrom(row) : initialDraft())
     setError(null)
@@ -266,7 +300,8 @@ export default function PartyCreditTermManager({
 
   async function save(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (!selectedAccount || !canWrite || editor === null || busy.current) return
+    if (!selectedAccount || !canWrite || loadingAccounts || loading || staleTerms || editor === null || busy.current) return
+    if (selectedAccount.isSystemProtected || (editor !== 'new' && editor.partyAccountId !== selectedAccount.id)) return
     const values = draftValues(draft)
     let operation: () => Promise<PartyCreditTermRecord>
     if (editor === 'new') {
@@ -298,7 +333,8 @@ export default function PartyCreditTermManager({
     setError(null)
     setNotice(null)
     try {
-      await operation()
+      const result = await operation()
+      if (!result || result.tenantId !== party.tenantId || result.partyId !== party.id || result.partyAccountId !== selectedAccount.id || (editor !== 'new' && result.id !== editor.id) || !Number.isSafeInteger(result.version)) throw new Error('INVALID_REQUEST')
       setEditor(null)
       setNotice(editor === 'new' ? 'creditTerms.messages.created' : 'creditTerms.messages.updated')
       refresh()
@@ -307,8 +343,8 @@ export default function PartyCreditTermManager({
   }
 
   async function changeStatus(row: PartyCreditTermRecord, next: PartyCreditTermStatus): Promise<void> {
-    if (!selectedAccount || !canWrite || busy.current ||
-      !transitions[row.status].includes(next)) return
+    if (!selectedAccount || !canWrite || loadingAccounts || loading || staleTerms || busy.current ||
+      row.partyAccountId !== selectedAccount.id || !transitions[row.status].includes(next)) return
     if (next === 'ACTIVE' && (selectedAccount.status !== 'ACTIVE' ||
       selectedAccount.requireCreditApproval || row.requireApprovalForNewCredit ||
       row.allowOverLimitWithApproval)) {
@@ -323,10 +359,11 @@ export default function PartyCreditTermManager({
     setError(null)
     setNotice(null)
     try {
-      await api.status({
+      const result = await api.status({
         partyId: party.id, partyAccountId: selectedAccount.id,
         termId: row.id, version: row.version, status: next, reasonCode: null
       })
+      if (!result || result.tenantId !== party.tenantId || result.partyId !== party.id || result.partyAccountId !== selectedAccount.id || result.id !== row.id || result.status !== next || !Number.isSafeInteger(result.version)) throw new Error('INVALID_REQUEST')
       setEditor(null)
       setNotice('creditTerms.messages.statusChanged')
       refresh()
@@ -335,50 +372,52 @@ export default function PartyCreditTermManager({
   }
 
   const accountPages = Math.max(1, Math.ceil(accountCount / accountPageSize))
-  const pages = Math.max(1, Math.ceil(total / pageSize))
-  const inspected = terms.find((term) => term.id === inspectedId) ?? null
+  const pages = Math.max(1, Math.ceil((staleTerms ? 0 : total) / pageSize))
+  const inspected = currentTerms.find((term) => term.id === inspectedId) ?? null
 
   return (
-    <section className="mt-6 rounded-2xl border border-line bg-surface-secondary p-4 sm:p-5" aria-label={t('sections.creditTerms')}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <section aria-busy={loading || loadingAccounts || saving} className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4" aria-label={t('sections.creditTerms')}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-2">
           <CalendarClock size={19} className="text-brand" aria-hidden="true" />
           <h3 className="font-semibold text-content">{t('sections.creditTerms')}</h3>
         </div>
-        {canViewSensitive && <button type="button" disabled={saving} onClick={() => { refreshAccounts(); refresh() }}
+        {canViewSensitive && <button type="button" disabled={saving || loading || loadingAccounts || editor !== null} onClick={() => { setLoadingAccounts(true); refreshAccounts(); refresh() }}
           className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
           <RefreshCw size={15} aria-hidden="true" />{t('actions.refresh')}
         </button>}
       </div>
-      <p className="mb-4 text-xs leading-6 text-content-secondary">{t('creditTerms.messages.guidance')}</p>
+      <p className="rounded-lg bg-surface-secondary p-3 text-xs leading-6 text-content-secondary">{t('creditTerms.messages.guidance')}</p>
       {!canViewSensitive ? <p className="text-sm text-content-secondary">{t('creditTerms.messages.restricted')}</p> : <>
-        {error && <p role="alert" className="mb-3 text-sm text-danger">{t(error)}</p>}
+        {accountError && <p role="alert" className="rounded-lg bg-surface-secondary p-3 text-sm text-danger">{t(accountError)}</p>}
+        {error && <p role="alert" className="rounded-lg bg-surface-secondary p-3 text-sm text-danger">{t(error)}</p>}
         {notice && <p role="status" className="mb-3 text-sm text-content">{t(notice)}</p>}
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <label className="min-w-[210px] flex-1 text-xs text-content-secondary">
             {t('creditTerms.fields.account')}
-            <select className={`${inputClass} mt-2`} value={accountId} disabled={loadingAccounts || saving}
-              onChange={(event) => { setAccountId(event.target.value); setPage(1) }}>
-              {accounts.length === 0 && <option value="">{t('creditTerms.messages.noAccounts')}</option>}
-              {accounts.map((row) => <option key={row.id} value={row.id}>
+            <select className={`${inputClass} mt-2`} value={selectedAccountId ?? ''} disabled={loadingAccounts || staleAccounts || saving || editor !== null}
+              onChange={(event) => { setAccountId(event.target.value); setPage(1); setStatus('ALL'); setInspectedId(null); setError(null); setNotice(null) }}>
+              {currentAccounts.length === 0 && <option value="">{t(loadingAccounts || (staleAccounts && !accountError) ? 'accounts.messages.loading' : 'creditTerms.messages.noAccounts')}</option>}
+              {currentAccounts.map((row) => <option key={row.id} value={row.id}>
                 {row.accountCode} · {row.currencyCode} · {t(`accounts.types.${row.accountType}`)} · {t(`accounts.statuses.${row.status}`)}
               </option>)}
             </select>
           </label>
           {accountCount > accountPageSize && <div className="flex items-center gap-2">
-            <button type="button" disabled={accountPage <= 1 || saving} onClick={() => setAccountPage((current) => current - 1)}
+            <button type="button" disabled={accountPage <= 1 || saving || loadingAccounts || editor !== null} onClick={() => setAccountPage((current) => current - 1)}
               className="min-h-10 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">{t('actions.previous')}</button>
             <span className="text-xs text-content-secondary">{accountPage} / {accountPages}</span>
-            <button type="button" disabled={accountPage >= accountPages || saving} onClick={() => setAccountPage((current) => current + 1)}
+            <button type="button" disabled={accountPage >= accountPages || saving || loadingAccounts || editor !== null} onClick={() => setAccountPage((current) => current + 1)}
               className="min-h-10 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">{t('actions.next')}</button>
           </div>}
-          {canCreate && <button type="button" disabled={saving} onClick={() => openEditor(null)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50">
+          {canCreate && !editor && <button type="button" disabled={saving || loadingAccounts || loading || staleTerms} onClick={() => openEditor(null)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-3 text-xs font-semibold text-on-brand disabled:opacity-50">
             <Plus size={15} aria-hidden="true" />{t('creditTerms.actions.add')}
           </button>}
         </div>
         {editor && selectedAccount && <form onSubmit={(event) => void save(event)} className="mb-5 space-y-4 rounded-xl border border-line bg-surface p-4">
           <h4 className="font-semibold text-content">{t(editor === 'new' ? 'creditTerms.actions.add' : 'creditTerms.actions.edit')}</h4>
+          <fieldset disabled={saving || loading || loadingAccounts || staleTerms || !canWrite} className="space-y-3 disabled:opacity-60">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-xs text-content-secondary">{t('creditTerms.fields.termCode')}
               <input className={`${inputClass} mt-1`} dir="ltr" maxLength={40} required disabled={editor !== 'new'}
@@ -430,18 +469,19 @@ export default function PartyCreditTermManager({
             <textarea rows={2} className={`${inputClass} mt-1`} maxLength={2000} value={draft.internalNotes}
               onChange={(event) => setDraft((current) => ({ ...current, internalNotes: event.target.value }))} />
           </label>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={saving || !canWrite} className="min-h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50">
-              {t(saving ? 'creditTerms.actions.saving' : 'creditTerms.actions.save')}
+          </fieldset>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+            <button type="submit" disabled={saving || !canWrite || loading || loadingAccounts || staleTerms} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50">
+              <Save size={15} aria-hidden="true" />{t(saving ? 'creditTerms.actions.saving' : 'creditTerms.actions.save')}
             </button>
             <button type="button" disabled={saving} onClick={() => setEditor(null)}
-              className="min-h-10 rounded-lg border border-line px-4 text-sm text-content disabled:opacity-50">{t('actions.cancel')}</button>
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-4 text-sm text-content disabled:opacity-50"><X size={15} aria-hidden="true" />{t('actions.cancel')}</button>
           </div>
         </form>}
         {selectedAccount && <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <label className="text-xs text-content-secondary">{t('creditTerms.fields.status')}
-              <select className={`${inputClass} mt-1`} value={status}
+              <select className={`${inputClass} mt-1`} value={status} disabled={saving || editor !== null || loadingAccounts}
                 onChange={(event) => { setStatus(event.target.value as PartyCreditTermStatus | 'ALL'); setPage(1) }}>
                 <option value="ALL">{t('creditTerms.statuses.ALL')}</option>
                 {PARTY_CREDIT_TERM_STATUSES.map((item) => <option key={item} value={item}>{t(`creditTerms.statuses.${item}`)}</option>)}
@@ -455,7 +495,7 @@ export default function PartyCreditTermManager({
                   <th key={key} scope="col" className="p-3 text-start">{t(`creditTerms.fields.${key}`)}</th>)}
                 <th scope="col" className="p-3 text-start">{t('sections.actions')}</th>
               </tr></thead>
-              <tbody className="divide-y divide-line">{terms.map((row) => <tr key={row.id}>
+              <tbody className="divide-y divide-line">{currentTerms.map((row) => <tr key={row.id} className="hover:bg-surface-secondary/60">
                 <td className="p-3 text-content"><span dir="ltr" className="font-semibold">{row.termCode}</span>
                   {row.name && <div className="mt-1 text-xs text-content-secondary">{row.name}</div>}</td>
                 <td className="p-3 text-content-secondary">{t(`creditTerms.dueRules.${row.dueRule}`)}</td>
@@ -465,13 +505,13 @@ export default function PartyCreditTermManager({
                 <td className="p-3 text-content-secondary">{t(`creditTerms.statuses.${row.status}`)}</td>
                 <td className="p-3"><div className="flex flex-wrap gap-1">
                   <button type="button" onClick={() => setInspectedId((id) => id === row.id ? null : row.id)}
-                    className="min-h-9 rounded-lg border border-line px-3 text-xs text-content">
-                    {t(inspectedId === row.id ? 'creditTerms.actions.hideDetails' : 'creditTerms.actions.viewDetails')}
+                    className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content hover:bg-surface-secondary" title={t(inspectedId === row.id ? 'creditTerms.actions.hideDetails' : 'creditTerms.actions.viewDetails')} aria-label={t(inspectedId === row.id ? 'creditTerms.actions.hideDetails' : 'creditTerms.actions.viewDetails')}>
+                    {inspectedId === row.id ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
                   </button>
                   {canWrite && !selectedAccount.isSystemProtected && ['DRAFT', 'SUSPENDED'].includes(row.status) &&
-                    <button type="button" disabled={saving} onClick={() => openEditor(row)}
-                      className="min-h-9 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">{t('creditTerms.actions.edit')}</button>}
-                  {canWrite && transitions[row.status].map((next) => <button key={next} type="button" disabled={saving}
+                    <button type="button" disabled={saving || loading || loadingAccounts || staleTerms || editor !== null} onClick={() => openEditor(row)}
+                      title={t('creditTerms.actions.edit')} aria-label={t('creditTerms.actions.edit')} className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content hover:bg-surface-secondary disabled:opacity-50"><Pencil size={15} aria-hidden="true" /></button>}
+                  {canWrite && transitions[row.status].map((next) => <button key={next} type="button" disabled={saving || loading || loadingAccounts || staleTerms || editor !== null}
                     onClick={() => void changeStatus(row, next)}
                     className="min-h-9 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
                     {t(`creditTerms.actions.to.${next}`)}
@@ -479,7 +519,7 @@ export default function PartyCreditTermManager({
                 </div></td>
               </tr>)}</tbody>
             </table>
-            {!loading && terms.length === 0 && <p className="p-4 text-sm text-content-secondary">{t('creditTerms.messages.empty')}</p>}
+            {!loading && !staleTerms && !error && currentTerms.length === 0 && <p className="p-4 text-sm text-content-secondary">{t('creditTerms.messages.empty')}</p>}
           </div>
           {inspected && <section className="mt-3 rounded-xl border border-line bg-surface p-4" aria-label={t('creditTerms.actions.viewDetails')}>
             <h4 className="mb-3 text-sm font-semibold text-content">{inspected.termCode} · {t(`creditTerms.statuses.${inspected.status}`)}</h4>
@@ -510,14 +550,14 @@ export default function PartyCreditTermManager({
               ))}
             </dl>
           </section>}
-          {loading && <p role="status" className="mt-3 text-sm text-content-secondary">{t('creditTerms.messages.loading')}</p>}
+          {(loading || (staleTerms && !error)) && <p role="status" className="mt-3 text-sm text-content-secondary">{t('creditTerms.messages.loading')}</p>}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-content-secondary">
-            <span>{t('creditTerms.messages.total', { count: total })}</span>
+            <span>{t('creditTerms.messages.total', { count: staleTerms ? 0 : total })}</span>
             <div className="flex items-center gap-2">
-              <button type="button" disabled={page <= 1 || saving} onClick={() => setPage((current) => current - 1)}
+              <button type="button" disabled={page <= 1 || saving || loading || staleTerms || editor !== null} onClick={() => setPage((current) => current - 1)}
                 className="min-h-9 rounded-lg border border-line px-3 disabled:opacity-50">{t('actions.previous')}</button>
               <span>{page} / {pages}</span>
-              <button type="button" disabled={page >= pages || saving} onClick={() => setPage((current) => current + 1)}
+              <button type="button" disabled={page >= pages || saving || loading || staleTerms || editor !== null} onClick={() => setPage((current) => current + 1)}
                 className="min-h-9 rounded-lg border border-line px-3 disabled:opacity-50">{t('actions.next')}</button>
             </div>
           </div>

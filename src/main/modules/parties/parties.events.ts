@@ -6,6 +6,9 @@ import { PARTY_ACCOUNT_METHODS } from '../../../shared/contracts/party-accounts'
 import { PARTY_CREDIT_TERM_METHODS } from '../../../shared/contracts/party-credit-terms'
 import { PARTY_LIFECYCLE_METHODS } from '../../../shared/contracts/party-lifecycle'
 import { PARTY_ROLE_METHODS } from '../../../shared/contracts/party-roles'
+import { PARTY_CONTACT_METHODS } from '../../../shared/contracts/party-contacts'
+import { PARTY_ADDRESS_METHODS } from '../../../shared/contracts/party-addresses'
+import { PARTY_RELATIONSHIP_METHODS } from '../../../shared/contracts/party-relationships'
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -28,6 +31,33 @@ const manifest: BusinessEventManifest = {
       topics: ['parties'],
       didCommit: (result) => record(result) },
     { method: PARTIES_METHODS.STATUS,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_CONTACT_METHODS.CREATE,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_CONTACT_METHODS.UPDATE,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_CONTACT_METHODS.STATUS,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_ADDRESS_METHODS.CREATE,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_ADDRESS_METHODS.UPDATE,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_ADDRESS_METHODS.STATUS,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_RELATIONSHIP_METHODS.CREATE,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_RELATIONSHIP_METHODS.UPDATE,
+      topics: ['parties'],
+      didCommit: (result) => record(result) },
+    { method: PARTY_RELATIONSHIP_METHODS.STATUS,
       topics: ['parties'],
       didCommit: (result) => record(result) },
     { method: PARTY_ROLE_METHODS.CREATE,

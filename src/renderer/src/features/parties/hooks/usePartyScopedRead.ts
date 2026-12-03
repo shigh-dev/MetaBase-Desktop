@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import { partiesErrorKey } from './useParties'
+import { isPartySecurityTopic, partiesErrorKey } from './useParties'
 
 interface Snapshot<T> {
   readonly key: string
@@ -17,7 +17,8 @@ export function isPartyAccessFailure(key: string): boolean {
     'errors.ACCESS_DENIED',
     'errors.AUTH_REQUIRED',
     'errors.SETUP_REQUIRED',
-    'errors.INVALID_REQUEST'
+    'errors.INVALID_REQUEST',
+    'errors.INVALID_PAYLOAD'
   ].includes(key)
 }
 
@@ -39,6 +40,8 @@ export function usePartyScopedRead<T>(
   const keyRef = useRef(key)
   keyRef.current = key
 
+  const generation = useRef(0)
+  const pendingRefresh = useRef<ReturnType<typeof setTimeout> | null>(null)
   const validator = useRef(validate)
   validator.current = validate
 
@@ -49,6 +52,8 @@ export function usePartyScopedRead<T>(
     }
 
     let cancelled = false
+    const expected = generation.current
+    const current = (): boolean => !cancelled && keyRef.current === key && generation.current === expected
 
     const accept = validator.current
 
@@ -70,14 +75,14 @@ export function usePartyScopedRead<T>(
 
     async function load(): Promise<void> {
       try {
-        if (cancelled || keyRef.current !== key) return
+        if (!current()) return
 
         const result = await window.api.rpc.invoke<unknown>(
           method,
           JSON.parse(payloadKey as string)
         )
 
-        if (cancelled || keyRef.current !== key) return
+        if (!current()) return
 
         if (!accept(result)) {
           throw new Error('INVALID_REQUEST')
@@ -91,7 +96,7 @@ export function usePartyScopedRead<T>(
           error: null
         })
       } catch (caught: unknown) {
-        if (cancelled || keyRef.current !== key) return
+        if (!current()) return
 
         const error = partiesErrorKey(caught)
 
@@ -117,9 +122,38 @@ export function usePartyScopedRead<T>(
     }
   }, [key, method, payloadKey, revision, delay])
 
+  useEffect(() => {
+    if (payloadKey === null) return
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(isPartySecurityTopic)) {
+        if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+        pendingRefresh.current = null
+        generation.current += 1
+        setSnapshot(null)
+        setRevision((value) => value + 1)
+      } else if (topics.includes('parties')) {
+        if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+        pendingRefresh.current = setTimeout(() => {
+          pendingRefresh.current = null
+          generation.current += 1
+          setRevision((value) => value + 1)
+        }, 80)
+      }
+    })
+    return () => {
+      unsubscribe()
+      if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+      pendingRefresh.current = null
+    }
+  }, [key, payloadKey])
+
   const current = payloadKey !== null && snapshot?.key === key ? snapshot : null
 
   function refresh(): void {
+    if (keyRef.current !== key || payloadKey === null) return
+    if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+    pendingRefresh.current = null
+    generation.current += 1
     setSnapshot((previous) =>
       previous?.key === key
         ? {
@@ -140,6 +174,7 @@ export function usePartyScopedRead<T>(
       return
     }
 
+    generation.current += 1
     setSnapshot({
       key,
       value,
@@ -150,6 +185,10 @@ export function usePartyScopedRead<T>(
   }
 
   function clear(): void {
+    if (keyRef.current !== key) return
+    generation.current += 1
+    if (pendingRefresh.current !== null) clearTimeout(pendingRefresh.current)
+    pendingRefresh.current = null
     setSnapshot(null)
   }
 
@@ -174,6 +213,7 @@ export function usePartyScopedAction(scope: string) {
   scopeRef.current = scope
 
   const lock = useRef(false)
+  const actionEpoch = useRef(0)
 
   const [saving, setSaving] = useState(false)
 
@@ -183,11 +223,25 @@ export function usePartyScopedAction(scope: string) {
 
   useEffect(() => {
     alive.current = true
-
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(isPartySecurityTopic)) {
+        actionEpoch.current += 1
+        setError(null)
+        setNotice(null)
+      }
+    })
     return () => {
       alive.current = false
+      actionEpoch.current += 1
+      unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    actionEpoch.current += 1
+    setError(null)
+    setNotice(null)
+  }, [scope])
 
   function clearFeedback(): void {
     setError(null)
@@ -204,13 +258,14 @@ export function usePartyScopedAction(scope: string) {
     if (!alive.current || lock.current || scopeRef.current !== scope) return false
 
     const expected = scope
+    const expectedEpoch = actionEpoch.current
 
     lock.current = true
 
     setSaving(true)
     clearFeedback()
 
-    const current = (): boolean => alive.current && scopeRef.current === expected
+    const current = (): boolean => alive.current && scopeRef.current === expected && actionEpoch.current === expectedEpoch
 
     try {
       const value = await operation()
@@ -240,9 +295,7 @@ export function usePartyScopedAction(scope: string) {
     } finally {
       lock.current = false
 
-      if (current()) {
-        setSaving(false)
-      }
+      if (alive.current) setSaving(false)
     }
   }
 

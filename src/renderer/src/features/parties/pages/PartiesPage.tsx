@@ -1,10 +1,18 @@
 // src/renderer/src/features/parties/pages/PartiesPage.tsx
 
-import { useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import {
   ArrowLeft,
   Building2,
+  CalendarClock,
+  ContactRound,
+  Landmark,
+  MapPin,
+  Network,
+  Phone,
+  ShieldCheck,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -22,6 +30,7 @@ import { useTranslation } from 'react-i18next'
 
 import {
   PARTY_OPERATIONAL_STATUSES,
+  PARTY_PRIVACY_LEVELS,
   PARTY_STATUSES,
   PARTY_TYPES
 } from '../../../../../shared/contracts/parties'
@@ -48,13 +57,6 @@ import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
 
 import PartyForm from '../components/PartyForm'
-import PartyContactManager from '../components/PartyContactManager'
-import PartyAddressManager from '../components/PartyAddressManager'
-import PartyRoleManager from '../components/PartyRoleManager'
-import PartyRelationshipManager from '../components/PartyRelationshipManager'
-import PartyAccountManager from '../components/PartyAccountManager'
-import PartyCreditTermManager from '../components/PartyCreditTermManager'
-import PartyLifecycleManager from '../components/PartyLifecycleManager'
 
 import { ensurePartiesTranslations } from '../routes'
 
@@ -64,6 +66,14 @@ import { partiesApi, partiesErrorKey, useParties, usePartyMutation } from '../ho
 
 ensurePartiesTranslations()
 
+const PartyContactManager = lazy(() => import('../components/PartyContactManager'))
+const PartyAddressManager = lazy(() => import('../components/PartyAddressManager'))
+const PartyRoleManager = lazy(() => import('../components/PartyRoleManager'))
+const PartyRelationshipManager = lazy(() => import('../components/PartyRelationshipManager'))
+const PartyAccountManager = lazy(() => import('../components/PartyAccountManager'))
+const PartyCreditTermManager = lazy(() => import('../components/PartyCreditTermManager'))
+const PartyLifecycleManager = lazy(() => import('../components/PartyLifecycleManager'))
+
 const inputClass =
   'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
@@ -71,7 +81,7 @@ const buttonClass =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const iconButton =
   'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
@@ -99,6 +109,8 @@ const mainSections: readonly DetailSection[] = [
 
 const advancedSections: readonly DetailSection[] = ['creditTerms', 'relationships', 'lifecycle']
 
+const sectionIcons = { details: UserRound, contacts: Phone, addresses: MapPin, roles: ContactRound, accounts: Landmark, creditTerms: CalendarClock, relationships: Network, lifecycle: ShieldCheck } as const
+
 const transitions: Record<PartyStatus, readonly PartyOperationalStatus[]> = {
   DRAFT: ['ACTIVE', 'INACTIVE'],
   ACTIVE: ['ON_HOLD', 'BLOCKED', 'INACTIVE'],
@@ -123,6 +135,30 @@ const statusStyles: Record<PartyStatus, string> = {
   MERGED: 'bg-surface-secondary text-content-secondary',
 
   ARCHIVED: 'bg-surface-secondary text-content-muted'
+}
+
+class PartyPanelBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true }
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
+function validPartyRecord(record: PartyRecord, tenantId: string, expectedId?: string): boolean {
+  return Boolean(record && typeof record.id === 'string' && (!expectedId || record.id === expectedId) &&
+    record.tenantId === tenantId && typeof record.displayName === 'string' && typeof record.code === 'string' &&
+    PARTY_TYPES.includes(record.type) && PARTY_STATUSES.includes(record.status) && PARTY_PRIVACY_LEVELS.includes(record.privacyLevel) &&
+    typeof record.isSystemProtected === 'boolean' && typeof record.isSensitive === 'boolean' &&
+    typeof record.sensitiveDetailsVisible === 'boolean' &&
+    (record.description === null || typeof record.description === 'string') &&
+    (record.primaryPhone === undefined || record.primaryPhone === null || typeof record.primaryPhone === 'string') &&
+    (record.activeRoles === undefined || (Array.isArray(record.activeRoles) && record.activeRoles.every((role) => PARTY_ROLE_TYPES.includes(role)))) &&
+    Number.isSafeInteger(record.version) && record.version > 0)
 }
 
 interface ContentProps {
@@ -165,7 +201,7 @@ function PartyRoleLabels({ party }: { party: PartyRecord }): React.JSX.Element {
   )
 }
 
-function PartyOverview({ party }: { party: PartyRecord }): React.JSX.Element {
+function PartyOverview({ party, canViewSensitive }: { party: PartyRecord; canViewSensitive: boolean }): React.JSX.Element {
   const { t } = useTranslation('parties')
 
   const fields: ReadonlyArray<{
@@ -217,7 +253,7 @@ function PartyOverview({ party }: { party: PartyRecord }): React.JSX.Element {
       value: party.preferredCurrencyCode
     },
 
-    ...(party.sensitiveDetailsVisible
+    ...(canViewSensitive && party.sensitiveDetailsVisible
       ? [
           {
             key: 'fields.organizationRegistrationNumber',
@@ -237,7 +273,7 @@ function PartyOverview({ party }: { party: PartyRecord }): React.JSX.Element {
           }
         ]
       : [])
-  ].filter((field) => Boolean(field.value?.trim()))
+  ].filter((field) => typeof field.value === 'string' && Boolean(field.value.trim()))
 
   return (
     <div className="space-y-4">
@@ -321,7 +357,7 @@ function PartyOverview({ party }: { party: PartyRecord }): React.JSX.Element {
         </details>
       )}
 
-      {!party.sensitiveDetailsVisible && (
+      {(!canViewSensitive || !party.sensitiveDetailsVisible) && (
         <p className="text-xs leading-6 text-content-secondary">
           {t('messages.restrictedDetails')}
         </p>
@@ -368,9 +404,13 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
     role: 'ALL'
   })
 
+  const invalidList = list.items.some((party) => !validPartyRecord(party, workspace.tenant.id))
+  const visibleItems = invalidList ? [] : list.items
+  const listError = invalidList ? 'errors.INVALID_REQUEST' : list.error
   const mutation = usePartyMutation(list.refresh)
 
   const [search, setSearch] = useState('')
+  const [showFilters, setShowFilters] = useState(false)
 
   const [editor, setEditor] = useState<Editor>(null)
 
@@ -449,7 +489,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
   }, [search, list.setQuery])
 
   useEffect(() => {
-    if (list.loading || list.refreshing || list.error) {
+    if (list.loading || list.refreshing || listError) {
       return
     }
 
@@ -464,7 +504,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
   }, [
     list.loading,
     list.refreshing,
-    list.error,
+    listError,
     list.total,
     list.query.page,
     list.query.pageSize,
@@ -515,11 +555,15 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
         return
       }
 
-      if (!record || record.id !== partyId) {
+      if (!record) {
         setSelected(null)
         setEditor(null)
         setDetailError('errors.notFound')
         return
+      }
+
+      if (!validPartyRecord(record, workspace.tenant.id, partyId)) {
+        throw new Error('INVALID_REQUEST')
       }
 
       setSelected((previous) =>
@@ -614,9 +658,13 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
   async function save(request: CreatePartyRequest | UpdatePartyRequest): Promise<void> {
     const creating = !('changes' in request)
 
-    const result = await mutation.execute(() =>
-      'changes' in request ? partiesApi.update(request) : partiesApi.create(request)
-    )
+    const result = await mutation.execute(async () => {
+      const saved = await ('changes' in request ? partiesApi.update(request) : partiesApi.create(request))
+      if (!validPartyRecord(saved, workspace.tenant.id, 'changes' in request ? request.partyId : undefined)) {
+        throw new Error('INVALID_REQUEST')
+      }
+      return saved
+    })
 
     detailSequence.current += 1
 
@@ -675,13 +723,17 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
     setNotice(null)
 
     try {
-      const updated = await mutation.execute(() =>
-        partiesApi.changeStatus({
+      const updated = await mutation.execute(async () => {
+        const saved = await partiesApi.changeStatus({
           partyId: selected.id,
           version: selected.version,
           status: statusTarget
         })
-      )
+        if (!validPartyRecord(saved, workspace.tenant.id, selected.id) || saved.status !== statusTarget) {
+          throw new Error('INVALID_REQUEST')
+        }
+        return saved
+      })
 
       detailSequence.current += 1
 
@@ -765,7 +817,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
 
     switch (section) {
       case 'details':
-        return <PartyOverview party={party} />
+        return <PartyOverview party={party} canViewSensitive={canViewSensitive} />
 
       case 'contacts':
         return <PartyContactManager key={`${key}:contacts`} {...common} />
@@ -810,7 +862,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
             {detailMode ? (
               selected?.type === 'ORGANIZATION' ? (
                 <Building2 size={22} />
@@ -836,7 +888,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </button>
             )}
 
-            <h1 className="break-words text-2xl font-bold tracking-tight text-content">
+            <h1 className="break-words text-xl font-semibold tracking-tight text-content">
               {editor?.mode === 'create' ? t('actions.new') : (selected?.displayName ?? t('title'))}
             </h1>
 
@@ -849,7 +901,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                 </div>
               )
             ) : (
-              <p className="mt-1 text-sm text-content-secondary">{t('subtitle')}</p>
+              <p className="mt-1 text-xs text-content-secondary">{t('pagination.total', { count: list.total })}</p>
             )}
           </div>
         </div>
@@ -872,7 +924,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               title={t('actions.refreshDetails')}
               aria-label={t('actions.refreshDetails')}
             >
-              <RefreshCw size={16} className={inspecting ? 'animate-spin' : ''} />
+              <RefreshCw size={16} className={inspecting ? 'opacity-50' : ''} />
             </button>
 
             {canEditSelected && (
@@ -894,7 +946,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
       <div
         role="status"
         aria-live="polite"
-        className="min-h-5 text-xs font-medium text-emerald-600 dark:text-emerald-300"
+        className="empty:hidden text-xs font-medium text-emerald-600 dark:text-emerald-300"
       >
         {notice ? t(notice) : ''}
       </div>
@@ -958,21 +1010,24 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-2"
               >
                 <div className="flex flex-wrap gap-1">
-                  {[...mainSections, ...(advanced ? advancedSections : [])].map((item) => (
+                  {[...mainSections, ...(advanced ? advancedSections : [])].map((item) => {
+                    const Icon = sectionIcons[item]
+                    return (
                     <button
                       key={item}
                       type="button"
                       aria-pressed={section === item}
                       onClick={() => selectSection(item)}
-                      className={`min-h-10 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
+                      className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
                         section === item
                           ? 'bg-brand-soft text-brand'
                           : 'text-content-secondary hover:bg-surface-secondary'
                       }`}
                     >
+                      <Icon size={15} aria-hidden="true" />
                       {t(`sections.${item}`)}
                     </button>
-                  ))}
+                  )})}
                 </div>
 
                 <button
@@ -994,7 +1049,11 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </nav>
 
               <div className="min-w-0" aria-busy={inspecting}>
-                {renderSection(selected)}
+                <PartyPanelBoundary key={`${selected.id}:${section}`} fallback={<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4 text-sm text-danger"><span>{t('errors.INTERNAL_ERROR')}</span><button type="button" className={buttonClass} onClick={backToList}>{t('sections.list')}</button></div>}>
+                  <Suspense fallback={<div role="status" className="rounded-xl border border-line bg-surface p-4 text-sm text-content-secondary">{t('messages.loading')}</div>}>
+                    {renderSection(selected)}
+                  </Suspense>
+                </PartyPanelBoundary>
               </div>
 
               {section === 'details' && canSetSelectedStatus && (
@@ -1044,7 +1103,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               role="status"
               className="flex min-h-48 items-center justify-center gap-3 rounded-xl border border-line bg-surface text-sm text-content-secondary"
             >
-              <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+              <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
 
               {t('messages.loading')}
             </div>
@@ -1103,6 +1162,12 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                 />
               </div>
 
+              <button type="button" className={buttonClass} aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}>
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                {t('sections.filters')}
+                {!showFilters && ((list.query.type && list.query.type !== 'ALL') || (list.query.status && list.query.status !== 'ALL')) && <span className="size-2 rounded-full bg-brand" aria-hidden="true" />}
+              </button>
+
               {filtered && (
                 <button type="button" className={buttonClass} onClick={clearFilters}>
                   <X size={15} />
@@ -1118,11 +1183,11 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                 title={t('actions.refresh')}
                 aria-label={t('actions.refresh')}
               >
-                <RefreshCw size={16} className={list.refreshing ? 'animate-spin' : ''} />
+                <RefreshCw size={16} className={list.refreshing ? 'opacity-50' : ''} />
               </button>
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2">
+            {showFilters && <div className="grid gap-2 sm:grid-cols-2">
               <select
                 className={inputClass}
                 aria-label={t('fields.type')}
@@ -1164,7 +1229,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
           </section>
 
           <section
@@ -1182,12 +1247,12 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </span>
             </div>
 
-            {list.error && (
+            {listError && (
               <div
                 role="alert"
                 className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 text-sm text-danger"
               >
-                <span>{t(list.error)}</span>
+                <span>{t(listError)}</span>
 
                 <button type="button" onClick={list.refresh} className={buttonClass}>
                   {t('actions.refresh')}
@@ -1196,7 +1261,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
             )}
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[650px] text-sm">
+              <table className="w-full min-w-[600px] text-sm">
                 <thead className="border-b border-line bg-surface-secondary">
                   <tr>
                     {[
@@ -1218,12 +1283,15 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                 </thead>
 
                 <tbody className="divide-y divide-line">
-                  {list.items.map((party) => {
+                  {visibleItems.map((party) => {
                     const Icon = party.type === 'ORGANIZATION' ? Building2 : UserRound
 
                     return (
-                      <tr key={party.id} className="hover:bg-surface-secondary/60">
-                        <td className="min-w-48 px-4 py-3.5">
+                      <tr key={party.id} className="cursor-pointer hover:bg-surface-secondary/60" onClick={(event) => {
+                        if (!(event.target instanceof Element) || event.target.closest('button,a,input,select,textarea')) return
+                        void openDetails(party.id)
+                      }}>
+                        <td className="min-w-48 px-3 py-2.5">
                           <div className="flex items-center gap-3">
                             <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
                               <Icon size={17} aria-hidden="true" />
@@ -1245,19 +1313,19 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5">
+                        <td className="px-3 py-2.5">
                           <PartyRoleLabels party={party} />
                         </td>
 
-                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-content-secondary">
+                        <td className="whitespace-nowrap px-3 py-2.5 text-xs text-content-secondary">
                           <bdi>{party.primaryPhone ?? '—'}</bdi>
                         </td>
 
-                        <td className="px-4 py-3.5">
+                        <td className="px-3 py-2.5">
                           <PartyStatusLabel party={party} />
                         </td>
 
-                        <td className="px-4 py-3.5">
+                        <td className="px-3 py-2.5">
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
@@ -1289,18 +1357,18 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </table>
             </div>
 
-            {list.loading && list.items.length === 0 && (
+            {list.loading && visibleItems.length === 0 && (
               <div
                 role="status"
                 className="flex min-h-40 items-center justify-center gap-3 p-6 text-sm text-content-secondary"
               >
-                <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+                <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
 
                 {t('messages.loading')}
               </div>
             )}
 
-            {!list.loading && !list.error && list.items.length === 0 && (
+            {!list.loading && !listError && visibleItems.length === 0 && (
               <div className="flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-center">
                 <Users size={28} className="text-content-muted" aria-hidden="true" />
 
@@ -1370,13 +1438,19 @@ export default function PartiesPage(): React.JSX.Element {
         scope: 'TENANT'
       }}
     >
-      {({ auth, workspace }) => (
-        <PageContent
-          key={`${auth.identity.tenantId}:${auth.identity.userId}`}
-          identityKey={`${auth.identity.tenantId}:${auth.identity.userId}`}
-          workspace={workspace}
-        />
-      )}
+      {({ auth, workspace }) => {
+        const identityKey = JSON.stringify([
+          auth.identity.tenantId,
+          auth.identity.userId,
+          ...Object.values(PARTIES_UI_PERMISSIONS).map((code) =>
+            hasNavigationPermission(workspace, { code, scope: 'TENANT' })
+          ),
+          workspace.activeBranchId,
+          workspace.device.legalEntityId,
+          workspace.branches.map((branch) => branch.legalEntityId).sort()
+        ])
+        return <PageContent key={identityKey} identityKey={identityKey} workspace={workspace} />
+      }}
     </WorkspaceLayout>
   )
 }
