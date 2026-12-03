@@ -95,23 +95,8 @@ export default function PriceListTable({
 
   const NextIcon = rtl ? ChevronLeft : ChevronRight
 
-  const language = i18n.language.startsWith('en')
-    ? 'en'
-    : i18n.language.startsWith('ps')
-      ? 'ps'
-      : 'fa'
-
-  const allCompanies = {
-    fa: 'تمام شرکت‌ها',
-    ps: 'ټول شرکتونه',
-    en: 'All companies'
-  }[language]
-
-  const changeStatusLabel = {
-    fa: 'تغییر وضعیت',
-    ps: 'د حالت بدلون',
-    en: 'Change status'
-  }[language]
+  const allCompanies = t('listEditor.allCompanies')
+  const changeStatusLabel = t('listEditor.changeStatus')
 
   const pages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)))
 
@@ -133,7 +118,7 @@ export default function PriceListTable({
     <section
       aria-busy={loading || refreshing || busy}
       aria-label={t('sections.priceLists')}
-      className="overflow-hidden rounded-2xl border border-line bg-surface"
+      className="overflow-hidden rounded-xl border border-line bg-surface"
     >
       <header className="flex min-h-14 items-center justify-between gap-3 border-b border-line px-4 py-3">
         <h2 className="text-sm font-semibold text-content">{t('sections.priceLists')}</h2>
@@ -151,7 +136,7 @@ export default function PriceListTable({
             title={t('actions.refresh')}
             className={iconButton}
           >
-            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+            <RefreshCw size={16} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -218,9 +203,9 @@ export default function PriceListTable({
 
               return (
                 <tr key={row.id} className="hover:bg-surface-secondary/50">
-                  <td className="min-w-48 px-4 py-4">
+                  <td className="min-w-48 px-3 py-2.5">
                     <div className="flex items-start gap-3">
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                      <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
                         <Tags size={19} aria-hidden="true" />
                       </div>
 
@@ -255,21 +240,21 @@ export default function PriceListTable({
                     </div>
                   </td>
 
-                  <td className="whitespace-nowrap px-4 py-4 text-xs text-content">
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-content">
                     {t(`types.${row.type}`)}
                   </td>
 
-                  <td className="px-4 py-4">
+                  <td className="px-3 py-2.5">
                     <bdi className="rounded-md bg-surface-secondary px-2.5 py-1 text-xs font-medium text-content">
                       {row.currencyCode}
                     </bdi>
                   </td>
 
-                  <td className="px-4 py-4 text-sm tabular-nums text-content-secondary">
+                  <td className="px-3 py-2.5 text-sm tabular-nums text-content-secondary">
                     {row.itemCount.toLocaleString(i18n.language)}
                   </td>
 
-                  <td className="px-4 py-4">
+                  <td className="px-3 py-2.5">
                     <span
                       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${statusColors[row.status]}`}
                     >
@@ -279,7 +264,7 @@ export default function PriceListTable({
                     </span>
                   </td>
 
-                  <td className="px-4 py-4">
+                  <td className="px-3 py-2.5">
                     <div className="flex flex-wrap items-center gap-2">
                       {blocked ? (
                         <button
@@ -351,7 +336,7 @@ export default function PriceListTable({
           role="status"
           className="flex min-h-40 items-center justify-center gap-3 px-6 text-sm text-content-secondary"
         >
-          <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+          <span className="size-5 rounded-full border-2 border-line border-t-brand" />
 
           {t('table.loading')}
         </div>

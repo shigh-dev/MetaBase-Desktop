@@ -56,65 +56,53 @@ export async function readAllPricingReferences<T extends { readonly id: string }
   method: string,
   productId: string,
   validate: (row: unknown) => row is T,
-  current: () => boolean
+  current: () => boolean,
+  options: { readonly largePages?: boolean; readonly retain?: (row: T) => boolean } = {}
 ): Promise<readonly T[]> {
-  const rows: T[] = []
-  const ids = new Set<string>()
-  const pageSize = 50
+  async function read(pageSize: number): Promise<readonly T[]> {
+    const rows: T[] = []
+    const ids = new Set<string>()
+    let expectedTotal: number | null = null
 
-  let expectedTotal: number | null = null
-
-  for (let page = 1; page <= 100; page++) {
-    if (!current()) {
-      throw new Error('INVALID_REQUEST')
-    }
-
-    const result = readPricingPage(
-      await window.api.rpc.invoke<unknown>(method, { productId, page, pageSize }),
-      page,
-      pageSize,
-      validate
-    )
-
-    if (!current()) {
-      throw new Error('INVALID_REQUEST')
-    }
-
-    if (result.total > 5000 || (expectedTotal !== null && result.total !== expectedTotal)) {
-      throw new Error('CONFLICT')
-    }
-
-    expectedTotal = result.total
-
-    for (const row of result.items) {
-      if (ids.has(row.id)) {
+    for (let page = 1; page <= Math.ceil(5000 / pageSize); page++) {
+      if (!current()) throw new Error('INVALID_REQUEST')
+      const result = readPricingPage(
+        await window.api.rpc.invoke<unknown>(method, { productId, page, pageSize }),
+        page, pageSize, validate
+      )
+      if (!current()) throw new Error('INVALID_REQUEST')
+      if (result.total > 5000 || (expectedTotal !== null && result.total !== expectedTotal)) {
         throw new Error('CONFLICT')
       }
-
-      ids.add(row.id)
-      rows.push(row)
+      expectedTotal = result.total
+      const expectedCount = Math.max(0, Math.min(pageSize, result.total - (page - 1) * pageSize))
+      if (result.items.length !== expectedCount) throw new Error('CONFLICT')
+      for (const row of result.items) {
+        if (typeof row.id !== 'string' || !row.id || ids.has(row.id)) throw new Error('CONFLICT')
+        ids.add(row.id)
+        if (!options.retain || options.retain(row)) rows.push(row)
+      }
+      if (ids.size === result.total) return rows
     }
-
-    if (rows.length > result.total) {
-      throw new Error('INVALID_REQUEST')
-    }
-
-    if (rows.length === result.total) {
-      return rows
-    }
-
-    if (result.items.length === 0) {
-      throw new Error('INVALID_REQUEST')
-    }
+    throw new Error('INVALID_REQUEST')
   }
 
-  throw new Error('INVALID_REQUEST')
+  if (!options.largePages) return read(50)
+  try {
+    return await read(100)
+  } catch (error: unknown) {
+    if (!current() || !error || typeof error !== 'object') throw error
+    const fault = error as { code?: unknown; message?: unknown }
+    if (fault.code !== 'INTERNAL_ERROR' && fault.message !== 'INTERNAL_ERROR') throw error
+    return read(50)
+  }
 }
 
 export function usePricingRead<T>(
   key: string | null,
   load: (current: () => boolean) => Promise<T>,
-  delay = 0
+  delay = 0,
+  refreshTopic?: string
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot<T> | null>(null)
 
@@ -143,6 +131,17 @@ export function usePricingRead<T>(
 
     setRevision((value) => value + 1)
   }, [])
+
+  useEffect(() => {
+    if (key === null) return
+    return window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some((topic) => ['*', 'auth', 'permissions', 'license'].includes(topic))) {
+        generation.current += 1
+        setSnapshot(null)
+        setRevision((value) => value + 1)
+      } else if (refreshTopic && topics.includes(refreshTopic)) refresh()
+    })
+  }, [key, refresh, refreshTopic])
 
   useEffect(() => {
     const serial = ++generation.current
@@ -200,7 +199,10 @@ export function usePricingRead<T>(
             const clear = [
               'errors.accessDenied',
               'errors.notFound',
-              'errors.invalidRequest'
+              'errors.invalidRequest',
+              'errors.licenseUnavailable',
+              'errors.productInvalid',
+              'errors.unitInvalid'
             ].includes(error)
 
             setSnapshot((previous) => {

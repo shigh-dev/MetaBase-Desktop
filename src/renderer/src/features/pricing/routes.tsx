@@ -1,4 +1,5 @@
-// src\renderer\src\features\pricing\routes.tsx
+// src/renderer/src/features/pricing/routes.tsx
+
 import { defineRendererFeature } from '../../app/router'
 import { registerFeatureTranslations } from '../../i18n'
 import fa from '../../i18n/pricing/fa'
@@ -19,7 +20,6 @@ export default defineRendererFeature({
     { path: '/pricing/currencies', access: 'session', load: () => import('./pages/CurrenciesPage') },
     { path: '/pricing/price-lists', access: 'session', load: () => import('./pages/PriceListsPage') },
     { path: '/pricing/price-lists/:priceListId', access: 'session', load: () => import('./pages/PriceListDetailsPage') },
-    { path: '/pricing/workbench', access: 'session', load: () => import('./pages/PriceWorkbenchPage') },
-    { path: '/pricing/product-fiscal', access: 'session', load: () => import('./pages/ProductFiscalPage') }
+    { path: '/pricing/product-prices', access: 'session', load: () => import('./pages/ProductPricesPage') }
   ]
 })

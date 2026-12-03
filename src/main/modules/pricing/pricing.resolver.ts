@@ -96,10 +96,12 @@ export async function resolvePriceQuote(
   const lists = listRows.filter((row) => eligiblePriceList(row, request, at))
     .sort((a, b) => comparePriceLists(a, b, request.legalEntityId ?? null))
 
-  for (const list of lists) {
+  for (let offset = 0; offset < lists.length;) {
+    const batch = lists.slice(offset, offset + (offset === 0 ? 1 : 32))
+    offset += batch.length
     const rows = await tx.priceListItem.findMany({
       where: {
-        tenantId, priceListId: list.id, productId: request.productId,
+        tenantId, priceListId: { in: batch.map(list => list.id) }, productId: request.productId,
         currencyCode: request.currencyCode, status: 'ACTIVE', archivedAt: null,
         unitId: request.unitId, unitOwnerKey: request.unitOwnerKey,
         ...(request.productVariantId
@@ -108,30 +110,38 @@ export async function resolvePriceQuote(
       }
     })
 
-    const item = rows.filter((row) => eligiblePriceTier(row, request, quantity, at))
-      .sort(comparePriceTiers)[0]
-    if (!item) continue
-    if (!isMoneyScale(item.unitPriceScale) || item.unitPriceScale !== list.unitPriceScale ||
-      item.unitPriceScaled < 0n ||
-      (item.minimumAllowedPriceScaled !== null && item.unitPriceScaled < item.minimumAllowedPriceScaled) ||
-      (item.maximumAllowedPriceScaled !== null && item.unitPriceScaled > item.maximumAllowedPriceScaled)) {
-      throw new RpcFault('CONFLICT')
+    const byList = new Map<string, typeof rows>()
+    for (const row of rows) {
+      const group = byList.get(row.priceListId)
+      if (group) group.push(row)
+      else byList.set(row.priceListId, [row])
     }
+    for (const list of batch) {
+      const item = (byList.get(list.id) ?? []).filter((row) => eligiblePriceTier(row, request, quantity, at))
+        .sort(comparePriceTiers)[0]
+      if (!item) continue
+      if (!isMoneyScale(item.unitPriceScale) || item.unitPriceScale !== list.unitPriceScale ||
+        item.unitPriceScaled < 0n ||
+        (item.minimumAllowedPriceScaled !== null && item.unitPriceScaled < item.minimumAllowedPriceScaled) ||
+        (item.maximumAllowedPriceScaled !== null && item.unitPriceScaled > item.maximumAllowedPriceScaled)) {
+        throw new RpcFault('CONFLICT')
+      }
 
-    const subtotalMinor = calculateLineSubtotalMinor({
-      unitPriceScaled: item.unitPriceScaled.toString(), unitPriceScale: item.unitPriceScale,
-      quantityScaled: request.quantityScaled, quantityScale: request.quantityScale,
-      currencyMinorUnits: currency.minorUnits, roundingMode: list.roundingMode
-    })
+      const subtotalMinor = calculateLineSubtotalMinor({
+        unitPriceScaled: item.unitPriceScaled.toString(), unitPriceScale: item.unitPriceScale,
+        quantityScaled: request.quantityScaled, quantityScale: request.quantityScale,
+        currencyMinorUnits: currency.minorUnits, roundingMode: list.roundingMode
+      })
 
-    return {
-      productId: request.productId, productVariantId: request.productVariantId,
-      currencyCode: request.currencyCode, currencyMinorUnits: currency.minorUnits,
-      quantityScaled: request.quantityScaled, quantityScale: request.quantityScale,
-      priceListId: list.id, priceListItemId: item.id,
-      unitPriceScaled: item.unitPriceScaled.toString(), unitPriceScale: item.unitPriceScale,
-      subtotalMinor: subtotalMinor.toString(), taxIncluded: item.taxIncluded,
-      roundingMode: list.roundingMode, effectiveAt: at.toISOString()
+      return {
+        productId: request.productId, productVariantId: request.productVariantId,
+        currencyCode: request.currencyCode, currencyMinorUnits: currency.minorUnits,
+        quantityScaled: request.quantityScaled, quantityScale: request.quantityScale,
+        priceListId: list.id, priceListItemId: item.id,
+        unitPriceScaled: item.unitPriceScaled.toString(), unitPriceScale: item.unitPriceScale,
+        subtotalMinor: subtotalMinor.toString(), taxIncluded: item.taxIncluded,
+        roundingMode: list.roundingMode, effectiveAt: at.toISOString()
+      }
     }
   }
   return null

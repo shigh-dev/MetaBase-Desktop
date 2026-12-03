@@ -45,7 +45,7 @@ const secondaryButton =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-4 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 type Editor =
   | { readonly mode: 'create' }
@@ -563,7 +563,7 @@ export default function PriceListsPage(): React.JSX.Element {
       }}
     >
       {({ auth, workspace }) => {
-        const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}`
+        const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}:${JSON.stringify([workspace.activeBranchId, workspace.permissions, workspace.moduleAccess])}`
 
         return <PageContent key={identityKey} identityKey={identityKey} workspace={workspace} />
       }}

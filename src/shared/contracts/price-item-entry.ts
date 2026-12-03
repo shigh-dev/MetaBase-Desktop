@@ -5,6 +5,14 @@ import { parseLocalizedMoney } from './money-input'
 
 export const REGISTER_PRICE_ITEM = 'pricing.items.register'
 
+export interface PurchaseReferenceEntry {
+  readonly priceListId: string
+  readonly priceListVersion: number
+  readonly productUnitId: string
+  readonly productUnitVersion: number
+  readonly unitPriceScaled: string
+}
+
 export interface RegisterPriceItemRequest {
   readonly priceListId: string
   readonly priceListVersion: number
@@ -13,6 +21,7 @@ export interface RegisterPriceItemRequest {
   readonly productUnitId: string
   readonly productUnitVersion: number
   readonly unitPriceScaled: string
+  readonly purchaseReference?: PurchaseReferenceEntry
 }
 
 const UUID =
@@ -50,7 +59,8 @@ export function isRegisterPriceItemRequest(
     'unitPriceScaled'
   ]
 
-  return Object.keys(row).length === keys.length &&
+  const optionalPurchase = Object.hasOwn(row, 'purchaseReference')
+  return Object.keys(row).length === keys.length + Number(optionalPurchase) &&
     keys.every((key) => Object.hasOwn(row, key)) &&
     id(row.priceListId) &&
     version(row.priceListVersion) &&
@@ -61,7 +71,18 @@ export function isRegisterPriceItemRequest(
     ) &&
     id(row.productUnitId) &&
     version(row.productUnitVersion) &&
-    isPositiveScaledIntegerString(row.unitPriceScaled)
+    isPositiveScaledIntegerString(row.unitPriceScaled) &&
+    (!optionalPurchase || (isPurchaseReferenceEntry(row.purchaseReference) &&
+      row.purchaseReference.priceListId !== row.priceListId))
+}
+
+function isPurchaseReferenceEntry(value: unknown): value is PurchaseReferenceEntry {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const row = value as Record<string, unknown>
+  const keys = ['priceListId', 'priceListVersion', 'productUnitId', 'productUnitVersion', 'unitPriceScaled']
+  return Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key)) &&
+    id(row.priceListId) && version(row.priceListVersion) && id(row.productUnitId) &&
+    version(row.productUnitVersion) && isPositiveScaledIntegerString(row.unitPriceScaled)
 }
 
 export interface PriceUnitChoice {

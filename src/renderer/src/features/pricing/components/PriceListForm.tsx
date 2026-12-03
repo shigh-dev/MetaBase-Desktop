@@ -1,9 +1,9 @@
 // src/renderer/src/features/pricing/components/PriceListForm.tsx
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { Boxes, Lock, RefreshCw, Save, ShoppingBag, Truck, X } from 'lucide-react'
+import { RefreshCw, Save, X } from 'lucide-react'
 
 import { useTranslation } from 'react-i18next'
 
@@ -37,23 +37,18 @@ export interface PriceListFormProps {
 }
 
 const inputClass =
-  'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const secondaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-4 text-sm font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line px-4 text-sm font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const TENANT_WIDE = 'TENANT_WIDE'
 
-const typeIcons = {
-  RETAIL: ShoppingBag,
-  WHOLESALE: Boxes,
-  PURCHASE_REFERENCE: Truck
-} as const
 
 function defaultEntity(workspace: WorkspaceContextResult): string {
   const activeBranch = workspace.branches.find((branch) => branch.id === workspace.activeBranchId)
@@ -101,12 +96,20 @@ export default function PriceListForm({
 
   const submitLock = useRef(false)
   const mounted = useRef(false)
+  const cancelRef = useRef(onCancel)
+  cancelRef.current = onCancel
 
   useEffect(() => {
     mounted.current = true
-
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(topic => ['*', 'auth', 'permissions', 'license'].includes(topic))) {
+        mounted.current = false
+        cancelRef.current()
+      }
+    })
     return () => {
       mounted.current = false
+      unsubscribe()
     }
   }, [])
 
@@ -116,50 +119,10 @@ export default function PriceListForm({
       ? 'ps'
       : 'fa'
 
-  const labels = {
-    fa: {
-      company: 'شرکت',
-      allCompanies: 'تمام شرکت‌ها',
-      automatic: 'هنگام ذخیره تعیین می‌شود',
-      optional: 'اختیاری',
-      namePlaceholder: 'مثلاً قیمت فروش پرچون',
-      descriptionPlaceholder: 'توضیحات لیست قیمت...',
-      missingSettings: 'تنظیمات ارز هنوز در دسترس نیست.',
-      defaultHelp:
-        'این لیست در محدوده شرکت، ارز و نوع انتخاب‌شده به‌عنوان لیست پیش‌فرض استفاده می‌شود.',
-      identityHelp: 'کد، شرکت، نوع و ارز لیست موجود در ویرایش عادی تغییر نمی‌کنند.'
-    },
 
-    ps: {
-      company: 'شرکت',
-      allCompanies: 'ټول شرکتونه',
-      automatic: 'د خوندي کولو پر مهال ټاکل کېږي',
-      optional: 'اختیاري',
-      namePlaceholder: 'لکه د پرچون پلور بیې',
-      descriptionPlaceholder: 'د بیو لېست تشریح...',
-      missingSettings: 'د اسعارو تنظیمات لا تر اوسه نشته.',
-      defaultHelp: 'دا لېست د ټاکل شوي شرکت، اسعارو او ډول لپاره د اصلي لېست په توګه کارول کېږي.',
-      identityHelp: 'د موجود لېست کوډ، شرکت، ډول او اسعار په عادي سمون کې نه بدلېږي.'
-    },
-
-    en: {
-      company: 'Company',
-      allCompanies: 'All companies',
-      automatic: 'Assigned on save',
-      optional: 'Optional',
-      namePlaceholder: 'e.g. Retail selling prices',
-      descriptionPlaceholder: 'Price list description...',
-      missingSettings: 'Currency settings are not available yet.',
-      defaultHelp:
-        'Use this list as the default for the selected company, currency and price type.',
-      identityHelp:
-        'The existing code, company, type and currency are fixed in the standard editor.'
-    }
-  }[language]
-
-  const currencies = Array.from(
+  const currencies = useMemo(() => Array.from(
     new Set((snapshot?.activeCurrencies ?? []).filter((code) => /^[A-Z]{3}$/.test(code)))
-  ).sort()
+  ).sort(), [snapshot?.activeCurrencies])
 
   const configuredCurrency =
     entity === TENANT_WIDE
@@ -200,19 +163,23 @@ export default function PriceListForm({
 
   function companyName(id: string | null): string {
     if (id === null) {
-      return labels.allCompanies
+      return t('listEditor.allCompanies')
     }
 
     return workspace.legalEntities.find((row) => row.id === id)?.name ?? '—'
   }
 
+  const currencyNames = useMemo(() => {
+    try {
+      return new Intl.DisplayNames([language === 'fa' ? 'fa-AF' : language === 'ps' ? 'ps-AF' : 'en'], { type: 'currency' })
+    } catch {
+      return null
+    }
+  }, [language])
+
   function currencyLabel(code: string): string {
     try {
-      const display = new Intl.DisplayNames(
-        [language === 'fa' ? 'fa-AF' : language === 'ps' ? 'ps-AF' : 'en'],
-        { type: 'currency' }
-      ).of(code)
-
+      const display = currencyNames?.of(code)
       return display && display !== code ? `${code} — ${display}` : code
     } catch {
       return code
@@ -222,7 +189,7 @@ export default function PriceListForm({
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
-    if (!canSubmit || submitLock.current) return
+    if (!mounted.current || !canSubmit || submitLock.current) return
 
     clearFeedback()
 
@@ -343,29 +310,13 @@ export default function PriceListForm({
   const visibleError = localError ?? mutation.error
 
   return (
-    <form onSubmit={(event) => void save(event)} aria-busy={mutation.saving} className="space-y-5">
-      <fieldset disabled={disabled} className="space-y-5 disabled:opacity-70">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block min-w-0">
-            <span className={labelClass}>{t('fields.code')}</span>
-
-            <div className="relative">
-              <input
-                type="text"
-                readOnly
-                dir={priceList ? 'ltr' : undefined}
-                value={priceList?.code ?? labels.automatic}
-                className={`${inputClass} bg-surface-secondary pe-10`}
-              />
-
-              <Lock
-                size={16}
-                className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-content-muted"
-                aria-hidden="true"
-              />
-            </div>
-          </label>
-
+    <form onSubmit={(event) => void save(event)} aria-busy={mutation.saving} className="space-y-4">
+      <fieldset disabled={disabled} className="space-y-4 disabled:opacity-70">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-content-secondary">
+          <span>{t('fields.code')}</span>
+          <bdi className="font-medium text-content">{priceList?.code ?? t('listEditor.automatic')}</bdi>
+        </div>
+        <div className="grid gap-3">
           <label className="block min-w-0">
             <span className={labelClass}>
               {t('fields.currency')}
@@ -406,7 +357,7 @@ export default function PriceListForm({
             role="alert"
             className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-xs text-content-secondary"
           >
-            <span>{labels.missingSettings}</span>
+            <span>{t('listEditor.missingSettings')}</span>
 
             <button
               type="button"
@@ -437,7 +388,7 @@ export default function PriceListForm({
             required
             maxLength={160}
             value={name}
-            placeholder={labels.namePlaceholder}
+            placeholder={t('listEditor.namePlaceholder')}
             onChange={(event) => {
               setName(event.target.value)
               clearFeedback()
@@ -453,41 +404,27 @@ export default function PriceListForm({
           </span>
 
           {priceList ? (
-            <div className="flex min-h-11 items-center rounded-xl border border-line bg-surface-secondary px-3 text-sm font-medium text-content">
+            <div className="flex min-h-11 items-center rounded-lg border border-line bg-surface-secondary px-3 text-sm font-medium text-content">
               {t(`types.${priceList.type}`)}
             </div>
           ) : (
-            <div role="group" aria-label={t('fields.type')} className="grid gap-2 sm:grid-cols-3">
-              {SIMPLE_PRICE_LIST_TYPES.map((item) => {
-                const Icon = typeIcons[item]
-
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-pressed={type === item}
-                    onClick={() => {
-                      setType(item)
-                      clearFeedback()
-                    }}
-                    className={`flex min-h-20 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border px-3 py-4 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
-                      type === item
-                        ? 'border-brand bg-brand-soft text-brand'
-                        : 'border-line text-content-secondary hover:bg-surface-secondary'
-                    }`}
-                  >
-                    <Icon size={23} aria-hidden="true" />
-                    {t(`types.${item}`)}
-                  </button>
-                )
-              })}
-            </div>
+            <select
+              value={type}
+              aria-label={t('fields.type')}
+              onChange={(event) => {
+                const next = SIMPLE_PRICE_LIST_TYPES.find((item) => item === event.target.value)
+                if (next) { setType(next); clearFeedback() }
+              }}
+              className={inputClass}
+            >
+              {SIMPLE_PRICE_LIST_TYPES.map((item) => <option key={item} value={item}>{t(`types.${item}`)}</option>)}
+            </select>
           )}
         </div>
 
         <label className="block">
           <span className={labelClass}>
-            {labels.company}
+            {t('listEditor.company')}
             <span className="ms-1 text-danger">*</span>
           </span>
 
@@ -512,16 +449,16 @@ export default function PriceListForm({
                 </option>
               ))}
 
-              <option value={TENANT_WIDE}>{labels.allCompanies}</option>
+              <option value={TENANT_WIDE}>{t('listEditor.allCompanies')}</option>
             </select>
           )}
         </label>
 
         {priceList && (
-          <p className="text-xs leading-6 text-content-secondary">{labels.identityHelp}</p>
+          <p className="text-xs leading-6 text-content-secondary">{t('listEditor.identityHelp')}</p>
         )}
 
-        <div className="rounded-xl border border-line p-3">
+        <div className="rounded-lg border border-line p-3">
           <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-content">
             <input
               type="checkbox"
@@ -538,21 +475,21 @@ export default function PriceListForm({
 
           {isDefault && (
             <p className="mt-2 ps-7 text-xs leading-6 text-content-secondary">
-              {labels.defaultHelp}
+              {t('listEditor.defaultHelp')}
             </p>
           )}
         </div>
 
         <label className="block">
           <span className={labelClass}>
-            {t('fields.description')} ({labels.optional})
+            {t('fields.description')} ({t('listEditor.optional')})
           </span>
 
           <textarea
-            rows={3}
+            rows={2}
             maxLength={4000}
             value={description}
-            placeholder={labels.descriptionPlaceholder}
+            placeholder={t('listEditor.descriptionPlaceholder')}
             onChange={(event) => {
               setDescription(event.target.value)
               clearFeedback()
@@ -563,12 +500,12 @@ export default function PriceListForm({
       </fieldset>
 
       {visibleError && (
-        <p role="alert" className="rounded-xl border border-line px-4 py-3 text-sm text-danger">
+        <p role="alert" className="rounded-lg border border-line px-4 py-3 text-sm text-danger">
           {t(visibleError)}
         </p>
       )}
 
-      <div className="flex flex-wrap gap-3 border-t border-line pt-4">
+      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
         <button type="submit" disabled={!canSubmit} className={primaryButton}>
           <Save size={17} aria-hidden="true" />
 

@@ -8,6 +8,7 @@ import type {
 export const PRICING_PERMISSIONS = {
   VIEW: 'pricing.view',
   CURRENCIES_VIEW: 'pricing.currencies.view',
+  CURRENCIES_CREATE: 'pricing.currencies.create',
   LISTS_MANAGE: 'pricing.lists.manage',
   ITEMS_MANAGE: 'pricing.items.manage',
   CHANGES_VIEW: 'pricing.changes.view',
@@ -28,6 +29,14 @@ export const PRICING_PERMISSION_DEFINITIONS = [
     resource: 'currencies',
     action: 'view',
     riskLevel: 'LOW'
+  },
+  {
+    code: PRICING_PERMISSIONS.CURRENCIES_CREATE,
+    module: 'pricing',
+    resource: 'currencies',
+    action: 'create',
+    riskLevel: 'HIGH',
+    allowedScope: 'TENANT'
   },
   {
     code: PRICING_PERMISSIONS.LISTS_MANAGE,
@@ -74,6 +83,7 @@ export interface PricingActor {
   readonly tenantId: string
   readonly deviceId: string
   readonly sessionId: string
+  readonly membershipId: string
 }
 
 export async function authorizePricingOperation(

@@ -155,6 +155,7 @@ export function usePriceItems(
   keyRef.current = key
 
   const generation = useRef(0)
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const refresh = useCallback((): void => {
     generation.current += 1
@@ -163,8 +164,30 @@ export function usePriceItems(
       previous?.key === keyRef.current ? { ...previous, pending: true, error: null } : previous
     )
 
-    setRevision((current) => current + 1)
+    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null
+      setRevision(value => value + 1)
+    }, 80)
   }, [])
+
+  useEffect(() => {
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(topic => ['*', 'auth', 'permissions', 'license'].includes(topic))) {
+        if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+        refreshTimer.current = null
+        generation.current += 1
+        setSnapshot(null)
+        setRevision(value => value + 1)
+      } else if (topics.includes('pricing') || topics.includes('pricing.currencies')) refresh()
+    })
+    return () => {
+      unsubscribe()
+      generation.current += 1
+      if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+      refreshTimer.current = null
+    }
+  }, [identityKey, tenantId, refresh])
 
   useEffect(() => {
     let cancelled = false
@@ -201,7 +224,10 @@ export function usePriceItems(
           result.total < 0 ||
           result.page !== request.page ||
           result.pageSize !== request.pageSize ||
-          !result.items.every((row) => isExpectedPriceItem(row, tenantId, request.priceListId))
+          !result.items.every((row) => isExpectedPriceItem(row, tenantId, request.priceListId) &&
+            (!request.productId || row.productId === request.productId) &&
+            (!request.status || request.status === 'ALL' || row.status === request.status)) ||
+          new Set(result.items.map(row => row.id)).size !== result.items.length
         ) {
           throw new Error('INVALID_REQUEST')
         }

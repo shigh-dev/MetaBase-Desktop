@@ -13,7 +13,8 @@ import {
   currencyLanguage
 } from '../../../../../shared/contracts/currency-reference'
 
-import { pricingApi, pricingErrorKey, useCurrencies } from '../hooks/usePricing'
+import { pricingApi, useCurrencies } from '../hooks/usePricing'
+import { usePricingRead } from '../hooks/usePricingRead'
 
 export interface CurrencyPickerProps {
   value: string | null
@@ -27,12 +28,6 @@ export interface CurrencyPickerProps {
   onlyActive?: boolean
   pageSize?: number
   className?: string
-}
-
-interface SelectedCurrency {
-  readonly key: string
-  readonly row: CurrencyRecord | null
-  readonly error: string | null
 }
 
 const buttonClass =
@@ -58,10 +53,6 @@ function CurrencyPickerContent({
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
 
-  const [selected, setSelected] = useState<SelectedCurrency | null>(null)
-
-  const [selectedRevision, setSelectedRevision] = useState(0)
-
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -85,48 +76,15 @@ function CurrencyPickerContent({
     open && !disabled
   )
 
-  const selectedKey = JSON.stringify([identityKey, value, selectedRevision])
-
-  const selectedKeyRef = useRef(selectedKey)
-  selectedKeyRef.current = selectedKey
-
-  useEffect(() => {
-    if (value === null) {
-      setSelected(null)
-      return
-    }
-
-    let cancelled = false
-
-    const current = (): boolean => !cancelled && selectedKeyRef.current === selectedKey
-
-    void pricingApi.currencies
-      .get({
-        currencyCode: value
-      })
-      .then((row) => {
-        if (!current()) return
-
-        setSelected({
-          key: selectedKey,
-          row,
-          error: row === null ? 'errors.notFound' : null
-        })
-      })
-      .catch((caught: unknown) => {
-        if (!current()) return
-
-        setSelected({
-          key: selectedKey,
-          row: null,
-          error: pricingErrorKey(caught)
-        })
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [value, selectedKey])
+  const selectedRead = usePricingRead(
+    value === null ? null : JSON.stringify([identityKey, value]),
+    async () => {
+      if (value === null) throw new Error('INVALID_REQUEST')
+      const row = await pricingApi.currencies.get({ currencyCode: value })
+      if (row === null) throw new Error('NOT_FOUND')
+      return row
+    }, 0, 'pricing.currencies'
+  )
 
   useEffect(() => {
     list.setQuery((previous) =>
@@ -185,16 +143,14 @@ function CurrencyPickerContent({
     if (disabled) setOpen(false)
   }, [disabled])
 
-  const selectedState = selected?.key === selectedKey ? selected : null
-
-  const selectedRow = selectedState?.row ?? null
+  const selectedRow = selectedRead.value
 
   const displayed = selectedRow
     ? `${selectedRow.code} · ${currencyDisplayName(selectedRow, language)}`
     : (value ?? placeholder ?? t('actions.select'))
 
   const selectedError =
-    selectedState?.error ??
+    selectedRead.error ??
     (onlyActive && selectedRow && selectedRow.status !== 'ACTIVE' ? 'errors.currencyInvalid' : null)
 
   const changingSearch = (list.query.search ?? '') !== search.trim()
@@ -295,7 +251,7 @@ function CurrencyPickerContent({
           aria-labelledby={`${labelId} ${valueId}`}
           aria-expanded={open && !disabled}
           aria-controls={open && !disabled ? popupId : undefined}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 text-start text-sm text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 text-start text-sm text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
         >
           <span id={valueId} className={`truncate ${value === null ? 'text-content-muted' : ''}`}>
             {displayed}
@@ -318,7 +274,7 @@ function CurrencyPickerContent({
             }}
             aria-label={t('actions.clear')}
             title={t('actions.clear')}
-            className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-line text-content-secondary hover:bg-surface-secondary disabled:opacity-50"
+            className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary disabled:opacity-50"
           >
             <X size={17} aria-hidden="true" />
           </button>
@@ -336,7 +292,7 @@ function CurrencyPickerContent({
               type="button"
               disabled={disabled}
               className={buttonClass}
-              onClick={() => setSelectedRevision((previous) => previous + 1)}
+              onClick={selectedRead.refresh}
             >
               {t('actions.retry')}
             </button>
@@ -349,7 +305,7 @@ function CurrencyPickerContent({
           id={popupId}
           aria-labelledby={labelId}
           aria-busy={list.loading || list.refreshing || changingSearch}
-          className="absolute inset-x-0 top-full z-40 mt-2 min-w-[260px] overflow-hidden rounded-2xl border border-line bg-surface shadow-xl"
+          className="absolute inset-x-0 top-full z-40 mt-2 min-w-[260px] overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
         >
           <div className="relative border-b border-line p-3">
             <Search
@@ -366,7 +322,7 @@ function CurrencyPickerContent({
               onChange={(event) => setSearch(event.target.value)}
               placeholder={t('actions.search')}
               aria-label={t('actions.search')}
-              className="min-h-10 w-full rounded-xl border border-line bg-surface-secondary py-2 pe-3 ps-9 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
+              className="min-h-10 w-full rounded-lg border border-line bg-surface-secondary py-2 pe-3 ps-9 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
             />
           </div>
 
@@ -392,7 +348,7 @@ function CurrencyPickerContent({
                 disabled={blocked}
                 aria-pressed={value === row.code}
                 onClick={() => choose(row)}
-                className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-3 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60 ${
+                className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60 ${
                   value === row.code
                     ? 'bg-brand-soft text-brand'
                     : 'text-content hover:bg-surface-secondary'

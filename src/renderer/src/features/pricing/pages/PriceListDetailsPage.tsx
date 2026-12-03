@@ -59,7 +59,7 @@ const inputClass =
   'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const secondaryButton =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
@@ -813,7 +813,7 @@ function ItemsContent({
             role="status"
             className="flex min-h-40 items-center justify-center gap-3 text-sm text-content-secondary"
           >
-            <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+            <span className="size-5 rounded-full border-2 border-line border-t-brand" />
 
             {t('table.loading')}
           </div>
@@ -925,6 +925,7 @@ function PriceListDetailContent({
   keyRef.current = key
 
   const generation = useRef(0)
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const refresh = useCallback((): void => {
     generation.current += 1
@@ -939,8 +940,22 @@ function PriceListDetailContent({
         : previous
     )
 
-    setRevision((value) => value + 1)
+    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+    refreshTimer.current = setTimeout(() => { refreshTimer.current = null; setRevision(value => value + 1) }, 80)
   }, [])
+
+  useEffect(() => {
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(topic => ['*', 'auth', 'permissions', 'license'].includes(topic))) {
+        if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+        refreshTimer.current = null
+        generation.current += 1
+        setSnapshot(null)
+        setRevision(value => value + 1)
+      } else if (topics.includes('pricing')) refresh()
+    })
+    return () => { unsubscribe(); if (refreshTimer.current !== null) clearTimeout(refreshTimer.current); refreshTimer.current = null }
+  }, [identityKey, refresh])
 
   useEffect(() => {
     let cancelled = false
@@ -1033,7 +1048,7 @@ function PriceListDetailContent({
         role="status"
         className="flex min-h-48 items-center justify-center gap-3 rounded-xl border border-line bg-surface p-6 text-sm text-content-secondary"
       >
-        <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
+        <span className="size-5 rounded-full border-2 border-line border-t-brand" />
 
         {t('table.loading')}
       </div>
@@ -1087,7 +1102,7 @@ export default function PriceListDetailsPage(): React.JSX.Element {
       }}
     >
       {({ auth, workspace }) => {
-        const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}`
+        const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}:${JSON.stringify([workspace.activeBranchId, workspace.permissions, workspace.moduleAccess])}`
 
         return (
           <PriceListDetailContent

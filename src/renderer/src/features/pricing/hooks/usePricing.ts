@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 
-import { PRICING_METHODS } from '../../../../../shared/contracts/pricing'
+import { PRICING_METHODS, isCreateCurrencyRequest } from '../../../../../shared/contracts/pricing'
 
 import type {
+  CreateCurrencyRequest,
   CurrencyGetRequest,
   CurrencyListRequest,
   CurrencyListResult,
@@ -25,6 +26,17 @@ function cleanQuery(request: CurrencyListRequest): CurrencyListRequest {
 
 export const pricingApi = {
   currencies: {
+    async create(request: CreateCurrencyRequest): Promise<CurrencyRecord> {
+      if (!isCreateCurrencyRequest(request)) throw new Error('INVALID_PAYLOAD')
+      const result = await window.api.rpc.invoke<CurrencyRecord>(PRICING_METHODS.CURRENCIES_CREATE, request)
+      if (!isCurrencyReference(result) || result.code !== request.code || result.minorUnits !== request.minorUnits ||
+        result.name !== request.name.normalize('NFKC').trim() ||
+        result.nativeName !== (request.nativeName?.normalize('NFKC').trim() ?? null) ||
+        result.symbol !== (request.symbol?.normalize('NFKC').trim() ?? null) || result.status !== 'ACTIVE' ||
+        !result.isCustom || result.isIso4217 || result.version !== 1) throw new Error('INVALID_REQUEST')
+      return result
+    },
+
     async list(request: CurrencyListRequest): Promise<CurrencyListResult> {
       const query = cleanQuery(request)
 
@@ -78,6 +90,8 @@ const knownErrors: Readonly<Record<string, string>> = {
   SETUP_REQUIRED: 'errors.accessDenied',
   INVALID_REQUEST: 'errors.invalidRequest',
   INVALID_PAYLOAD: 'errors.invalidRequest',
+  INVALID_RPC_REQUEST: 'errors.invalidRequest',
+  INVALID_RPC_RESPONSE: 'errors.invalidRequest',
   CONFLICT: 'errors.conflict',
   NOT_FOUND: 'errors.notFound',
   LICENSE_REQUIRED: 'errors.licenseUnavailable',
@@ -89,8 +103,16 @@ const knownErrors: Readonly<Record<string, string>> = {
   MONEY_PRICE_OR_QUANTITY_INVALID: 'errors.invalidAmount',
   MONEY_INT64_OUT_OF_RANGE: 'errors.int64Overflow',
   MONEY_DIVISION_BY_ZERO: 'errors.divisionByZero',
-  RATE_LIMITED: 'errors.unknown',
-  BUSY: 'errors.unknown',
+  PRODUCT_INVALID_REQUEST: 'errors.invalidRequest',
+  PRODUCT_NOT_FOUND: 'errors.productInvalid',
+  PRODUCT_VARIANT_NOT_FOUND: 'errors.productInvalid',
+  PRODUCT_UNIT_NOT_FOUND: 'errors.unitInvalid',
+  PRODUCT_UNIT_INVALID: 'errors.unitInvalid',
+  PRODUCT_VERSION_CONFLICT: 'errors.conflict',
+  PRODUCT_REFERENCE_CONFLICT: 'errors.conflict',
+  RATE_LIMITED: 'errors.busy',
+  BUSY: 'errors.busy',
+  UNAVAILABLE: 'errors.unavailable',
   INTERNAL_ERROR: 'errors.unknown'
 }
 
@@ -165,6 +187,7 @@ export function useCurrencies(
   keyRef.current = key
 
   const generation = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const refresh = useCallback((): void => {
     generation.current += 1
@@ -179,8 +202,31 @@ export function useCurrencies(
         : previous
     )
 
-    setRevision((value) => value + 1)
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      setRevision((value) => value + 1)
+    }, 100)
   }, [])
+
+  useEffect(() => {
+    if (!enabled) return
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some((topic) => ['*', 'auth', 'permissions', 'license'].includes(topic))) {
+        if (timer.current !== null) clearTimeout(timer.current)
+        timer.current = null
+        generation.current += 1
+        setSnapshot(null)
+        setRevision((value) => value + 1)
+      } else if (topics.includes('pricing.currencies')) refresh()
+    })
+    return () => {
+      unsubscribe()
+      generation.current += 1
+      if (timer.current !== null) clearTimeout(timer.current)
+      timer.current = null
+    }
+  }, [enabled, identityKey, refresh])
 
   useEffect(() => {
     const serial = ++generation.current

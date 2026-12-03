@@ -297,7 +297,7 @@ export class PricingListsService {
 
     const db = await connectDatabase()
 
-    const [items, total] = await Promise.all([
+    const [items, total] = await db.$transaction([
       db.priceList.findMany({
         where,
         include: detailInclude,
@@ -391,19 +391,18 @@ export class PricingListsService {
     try {
       return await db.$transaction(
         async (tx: Tx) => {
-          const codes = await tx.priceList.findMany({
-            where: {
-              tenantId: actor.tenantId,
-              code: {
-                startsWith: 'PL-'
-              }
-            },
-            select: {
-              code: true
-            }
-          })
-
-          const code = nextPriceListCode(codes.map((row) => row.code))
+          const codes = await tx.$queryRaw<{ code: string }[]>`
+            SELECT "code" FROM "PriceList"
+            WHERE "tenantId" = ${actor.tenantId}
+              AND substr("code", 1, 3) = 'PL-'
+              AND length("code") BETWEEN 4 AND 40
+              AND instr("code", char(0)) = 0
+              AND substr("code", 4) NOT GLOB '*[^0-9]*'
+            ORDER BY length(ltrim(substr("code", 4), '0')) DESC,
+              ltrim(substr("code", 4), '0') COLLATE BINARY DESC
+            LIMIT 1
+          `
+          const code = nextPriceListCode(codes.map(row => row.code))
 
           if (code === null) conflict()
 

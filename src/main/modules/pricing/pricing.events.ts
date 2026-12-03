@@ -1,0 +1,31 @@
+// src/main/modules/pricing/pricing.events.ts
+
+import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
+import { PRICING_METHODS, isCreateCurrencyRequest } from '../../../shared/contracts/pricing'
+import { isCurrencyReference } from '../../../shared/contracts/currency-reference'
+import { REGISTER_PRICE_LIST } from '../../../shared/contracts/price-list-registration'
+import { REGISTER_PRICE_ITEM } from '../../../shared/contracts/price-item-entry'
+
+function committed(result: unknown): boolean {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return false
+  const row = result as Record<string, unknown>
+  return typeof row.id === 'string' && row.id.length > 0 && typeof row.version === 'number' &&
+    Number.isSafeInteger(row.version) && row.version > 0 && typeof row.status === 'string'
+}
+
+const manifest: BusinessEventManifest = {
+  id: 'pricing',
+  rules: [{
+    method: PRICING_METHODS.CURRENCIES_CREATE,
+    topics: ['pricing.currencies'],
+    didCommit: (result, payload) => isCreateCurrencyRequest(payload) && isCurrencyReference(result) &&
+      result.code === payload.code && result.minorUnits === payload.minorUnits && result.status === 'ACTIVE' &&
+      result.isCustom && !result.isIso4217 && result.version === 1
+  }, ...[
+    REGISTER_PRICE_LIST, PRICING_METHODS.LISTS_CREATE, PRICING_METHODS.LISTS_UPDATE,
+    PRICING_METHODS.LISTS_STATUS, REGISTER_PRICE_ITEM, PRICING_METHODS.ITEMS_CREATE,
+    PRICING_METHODS.ITEMS_UPDATE, PRICING_METHODS.ITEMS_STATUS
+  ].map(method => ({ method, topics: ['pricing'], didCommit: committed }))]
+}
+
+export default manifest

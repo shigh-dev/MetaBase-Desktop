@@ -1,13 +1,14 @@
+// src/renderer/src/features/pricing/navigation.ts
+
 import { Banknote } from 'lucide-react'
 import { defineNavigationFeature } from '../../app/navigation/types'
 
 export const PRICING_UI_PERMISSIONS = {
   VIEW: 'pricing.view',
   CURRENCIES_VIEW: 'pricing.currencies.view',
+  CURRENCIES_CREATE: 'pricing.currencies.create',
   LISTS_MANAGE: 'pricing.lists.manage',
-  ITEMS_MANAGE: 'pricing.items.manage',
-  CHANGES_VIEW: 'pricing.changes.view',
-  QUOTE: 'pricing.quote.calculate'
+  ITEMS_MANAGE: 'pricing.items.manage'
 } as const
 
 export default defineNavigationFeature({
@@ -29,15 +30,9 @@ export default defineNavigationFeature({
       permission: { code: PRICING_UI_PERMISSIONS.VIEW, scope: 'TENANT' }
     },
     {
-      id: 'pricing-workbench',
-      path: '/pricing/workbench',
-      label: { fa: 'محاسبه و تاریخچه قیمت', ps: 'د بیې محاسبه او تاریخچه', en: 'Price workbench' },
-      permission: { code: PRICING_UI_PERMISSIONS.VIEW, scope: 'TENANT' }
-    },
-    {
-      id: 'pricing-product-fiscal',
-      path: '/pricing/product-fiscal',
-      label: { fa: 'قیمت و مالیات محصولات', ps: 'د محصولاتو بیې او مالیات', en: 'Product pricing & tax' },
+      id: 'pricing-product-prices',
+      path: '/pricing/product-prices',
+      label: { fa: 'قیمت اجناس', ps: 'د توکو بیې', en: 'Product prices' },
       permission: { code: PRICING_UI_PERMISSIONS.VIEW, scope: 'TENANT' }
     }
   ]

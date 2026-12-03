@@ -33,6 +33,7 @@ import type { RegisterPriceItemRequest } from '../../../shared/contracts/price-i
 
 import { parseScaledInteger } from '../../platform/money/money'
 import { authorizePricingOperation, PRICING_PERMISSIONS } from './pricing.permissions'
+import type { PricingActor } from './pricing.permissions'
 
 type Tx = Prisma.TransactionClient
 
@@ -214,7 +215,9 @@ async function references(
     where: {
       id: values.unitId,
       ownerKey: values.unitOwnerKey,
-      status: 'ACTIVE'
+      status: 'ACTIVE',
+      archivedAt: null,
+      OR: [{ tenantId: null }, { tenantId }]
     },
     select: { id: true }
   })
@@ -228,6 +231,7 @@ async function references(
       unitId: values.unitId,
       unitOwnerKey: values.unitOwnerKey,
       status: 'ACTIVE',
+      archivedAt: null,
       OR:
         values.productVariantId === null
           ? [{ productVariantId: null }]
@@ -411,6 +415,166 @@ const allowed: Record<PriceListItemStatus, readonly PriceListItemStatus[]> = {
   ARCHIVED: []
 }
 
+async function registerInTransaction(
+  tx: Tx,
+  actor: PricingActor,
+  request: RegisterPriceItemRequest,
+  legalEntityId: string | null,
+  at: Date,
+  expectedPurchase?: { currencyCode: string }
+): Promise<PriceListItemRecord> {
+  const list = await tx.priceList.findFirst({
+    where: {
+      tenantId: actor.tenantId,
+      id: request.priceListId
+    }
+  })
+
+  if (!list) notFound()
+
+  if (
+    list.version !== request.priceListVersion ||
+    list.legalEntityId !== legalEntityId
+  )
+    conflict()
+
+  if (list.status !== 'ACTIVE' || list.archivedAt !== null || list.isSystemProtected) invalid()
+
+  const currency = await tx.currency.findUnique({
+    where: { code: list.currencyCode },
+    select: { status: true }
+  })
+
+  if (!currency || currency.status !== 'ACTIVE') invalid()
+
+  if (expectedPurchase && (list.type !== 'PURCHASE_REFERENCE' || list.currencyCode !== expectedPurchase.currencyCode ||
+      list.customerGroupKey !== null || list.contractReference !== null)) invalid()
+  if (request.purchaseReference && list.type !== 'RETAIL' && list.type !== 'WHOLESALE') invalid()
+
+  const purchase = list.type === 'PURCHASE_REFERENCE'
+
+  const product = await tx.product.findFirst({
+    where: {
+      tenantId: actor.tenantId,
+      id: request.productId,
+      status: 'ACTIVE',
+      archivedAt: null
+    },
+    select: {
+      hasVariants: true,
+      isSellable: true,
+      isPurchasable: true
+    }
+  })
+
+  if (
+    !product ||
+    (purchase ? !product.isPurchasable : !product.isSellable) ||
+    product.hasVariants !== (request.productVariantId !== null)
+  )
+    invalid()
+
+  if (request.productVariantId !== null) {
+    const variant = await tx.productVariant.findFirst({
+      where: {
+        tenantId: actor.tenantId,
+        productId: request.productId,
+        id: request.productVariantId,
+        status: 'ACTIVE',
+        archivedAt: null
+      },
+      select: {
+        isSellable: true,
+        isPurchasable: true
+      }
+    })
+
+    if (!variant || (purchase ? !variant.isPurchasable : !variant.isSellable)) invalid()
+  }
+
+  const units = await tx.productUnit.findMany({
+    where: {
+      tenantId: actor.tenantId,
+      productId: request.productId,
+      status: 'ACTIVE',
+      archivedAt: null,
+      ...(purchase
+        ? {
+            isPurchaseUnit: true,
+            isDefaultPurchaseUnit: true
+          }
+        : {
+            isSalesUnit: true,
+            isDefaultSalesUnit: true
+          }),
+      OR:
+        request.productVariantId === null
+          ? [{ productVariantId: null }]
+          : [{ productVariantId: null }, { productVariantId: request.productVariantId }]
+    }
+  })
+
+  const unit = selectDefaultPriceUnit(units, request.productVariantId, purchase)
+
+  if (
+    !unit ||
+    unit.id !== request.productUnitId ||
+    unit.version !== request.productUnitVersion
+  )
+    conflict()
+
+  const now = at
+
+  const start = list.effectiveFrom && list.effectiveFrom > now ? list.effectiveFrom : now
+
+  const values: PriceListItemValues = {
+    priceListId: list.id,
+    productId: request.productId,
+    productVariantId: request.productVariantId,
+    unitId: unit.unitId,
+    unitOwnerKey: unit.unitOwnerKey,
+    unitPriceScaled: request.unitPriceScaled,
+    unitPriceScale: list.unitPriceScale,
+    compareAtPriceScaled: null,
+    minimumAllowedPriceScaled: null,
+    maximumAllowedPriceScaled: null,
+    minimumQuantityScaled: '0',
+    quantityScale: unit.quantityScale,
+    taxIncluded: list.taxIncluded,
+    allowDiscount: true,
+    requiresApprovalBelowMinimum: true,
+    priority: 0,
+    sortOrder: 0,
+    sourceReference: null,
+    internalNotes: null,
+    effectiveFrom: start.toISOString(),
+    effectiveUntil: iso(list.effectiveUntil)
+  }
+
+  if (!isCreatePriceListItemRequest(values)) invalid()
+
+  await references(tx, actor.tenantId, values, true)
+
+  await ensureNoActiveOverlap(tx, actor.tenantId, values)
+
+  const row = await tx.priceListItem.create({
+    data: {
+      ...valuesData(values, list.currencyCode),
+      tenantId: actor.tenantId,
+      status: 'ACTIVE',
+      activatedAt: now,
+      createdById: actor.userId,
+      updatedById: actor.userId,
+      originDeviceId: actor.deviceId
+    },
+    include
+  })
+
+  await writeEvent(tx, actor, row, 'CREATED')
+
+  return toRecord(row)
+}
+
 class PricingItemsService {
   async list(
     context: RpcContext,
@@ -445,11 +609,12 @@ class PricingItemsService {
     const where: Prisma.PriceListItemWhereInput = {
       tenantId: actor.tenantId,
       priceListId: request.priceListId,
+      priceList: { legalEntityId: parent.legalEntityId },
       ...(request.productId ? { productId: request.productId } : {}),
       ...(request.status && request.status !== 'ALL' ? { status: request.status } : {})
     }
 
-    const [rows, total] = await Promise.all([
+    const [rows, total] = await db.$transaction([
       db.priceListItem.findMany({
         where,
         include,
@@ -501,6 +666,7 @@ class PricingItemsService {
     try {
       return await db.$transaction(async (tx: Tx) => {
         const priceList = await references(tx, actor.tenantId, request, false)
+        if (priceList.legalEntityId !== parent.legalEntityId) conflict()
 
         const row = await tx.priceListItem.create({
           data: {
@@ -556,152 +722,16 @@ class PricingItemsService {
     try {
       return await db.$transaction(
         async (tx: Tx) => {
-          const list = await tx.priceList.findFirst({
-            where: {
-              tenantId: actor.tenantId,
-              id: request.priceListId
-            }
-          })
-
-          if (!list) notFound()
-
-          if (
-            list.version !== request.priceListVersion ||
-            list.legalEntityId !== parent.legalEntityId
-          )
-            conflict()
-
-          if (list.status !== 'ACTIVE' || list.isSystemProtected) invalid()
-
-          const currency = await tx.currency.findUnique({
-            where: { code: list.currencyCode },
-            select: { status: true }
-          })
-
-          if (!currency || currency.status !== 'ACTIVE') invalid()
-
-          const purchase = list.type === 'PURCHASE_REFERENCE'
-
-          const product = await tx.product.findFirst({
-            where: {
-              tenantId: actor.tenantId,
-              id: request.productId,
-              status: 'ACTIVE',
-              archivedAt: null
-            },
-            select: {
-              hasVariants: true,
-              isSellable: true,
-              isPurchasable: true
-            }
-          })
-
-          if (
-            !product ||
-            (purchase ? !product.isPurchasable : !product.isSellable) ||
-            product.hasVariants !== (request.productVariantId !== null)
-          )
-            invalid()
-
-          if (request.productVariantId !== null) {
-            const variant = await tx.productVariant.findFirst({
-              where: {
-                tenantId: actor.tenantId,
-                productId: request.productId,
-                id: request.productVariantId,
-                status: 'ACTIVE',
-                archivedAt: null
-              },
-              select: {
-                isSellable: true,
-                isPurchasable: true
-              }
-            })
-
-            if (!variant || (purchase ? !variant.isPurchasable : !variant.isSellable)) invalid()
-          }
-
-          const units = await tx.productUnit.findMany({
-            where: {
-              tenantId: actor.tenantId,
+          const at = new Date()
+          const sale = await registerInTransaction(tx, actor, request, parent.legalEntityId, at)
+          if (request.purchaseReference) {
+            await registerInTransaction(tx, actor, {
+              ...request.purchaseReference,
               productId: request.productId,
-              status: 'ACTIVE',
-              archivedAt: null,
-              ...(purchase
-                ? {
-                    isPurchaseUnit: true,
-                    isDefaultPurchaseUnit: true
-                  }
-                : {
-                    isSalesUnit: true,
-                    isDefaultSalesUnit: true
-                  }),
-              OR:
-                request.productVariantId === null
-                  ? [{ productVariantId: null }]
-                  : [{ productVariantId: null }, { productVariantId: request.productVariantId }]
-            }
-          })
-
-          const unit = selectDefaultPriceUnit(units, request.productVariantId, purchase)
-
-          if (
-            !unit ||
-            unit.id !== request.productUnitId ||
-            unit.version !== request.productUnitVersion
-          )
-            conflict()
-
-          const now = new Date()
-
-          const start = list.effectiveFrom && list.effectiveFrom > now ? list.effectiveFrom : now
-
-          const values: PriceListItemValues = {
-            priceListId: list.id,
-            productId: request.productId,
-            productVariantId: request.productVariantId,
-            unitId: unit.unitId,
-            unitOwnerKey: unit.unitOwnerKey,
-            unitPriceScaled: request.unitPriceScaled,
-            unitPriceScale: list.unitPriceScale,
-            compareAtPriceScaled: null,
-            minimumAllowedPriceScaled: null,
-            maximumAllowedPriceScaled: null,
-            minimumQuantityScaled: '0',
-            quantityScale: unit.quantityScale,
-            taxIncluded: list.taxIncluded,
-            allowDiscount: true,
-            requiresApprovalBelowMinimum: true,
-            priority: 0,
-            sortOrder: 0,
-            sourceReference: null,
-            internalNotes: null,
-            effectiveFrom: start.toISOString(),
-            effectiveUntil: iso(list.effectiveUntil)
+              productVariantId: request.productVariantId
+            }, parent.legalEntityId, at, { currencyCode: sale.currencyCode })
           }
-
-          if (!isCreatePriceListItemRequest(values)) invalid()
-
-          await references(tx, actor.tenantId, values, true)
-
-          await ensureNoActiveOverlap(tx, actor.tenantId, values)
-
-          const row = await tx.priceListItem.create({
-            data: {
-              ...valuesData(values, list.currencyCode),
-              tenantId: actor.tenantId,
-              status: 'ACTIVE',
-              activatedAt: now,
-              createdById: actor.userId,
-              updatedById: actor.userId,
-              originDeviceId: actor.deviceId
-            },
-            include
-          })
-
-          await writeEvent(tx, actor, row, 'CREATED')
-
-          return toRecord(row)
+          return sale
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable
@@ -760,6 +790,7 @@ class PricingItemsService {
           if (current.status === 'ARCHIVED' || current.status === 'SUPERSEDED') invalid()
 
           const list = await references(tx, actor.tenantId, request, current.status === 'ACTIVE')
+          if (list.legalEntityId !== parent.legalEntityId) conflict()
 
           if (
             current.status !== 'DRAFT' &&
@@ -862,6 +893,12 @@ class PricingItemsService {
           if (!current) notFound()
           if (current.version !== request.version) conflict()
           if (!allowed[current.status].includes(request.status)) invalid()
+          const list = await tx.priceList.findFirst({
+            where: { tenantId: actor.tenantId, id: request.priceListId },
+            select: { legalEntityId: true, isSystemProtected: true }
+          })
+          if (!list || list.legalEntityId !== parent.legalEntityId) conflict()
+          if (list.isSystemProtected) invalid()
 
           if (request.status === 'ACTIVE') {
             const value: PriceListItemValues = {

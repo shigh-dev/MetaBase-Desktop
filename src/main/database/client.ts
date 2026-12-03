@@ -5,6 +5,7 @@ import { PrismaClient } from '../../../generated/prisma/client'
 import { requireExistingDatabase } from './paths'
 import { bootstrapDatabase } from './bootstrap'
 import { initializeStandardUnits } from './standard-units'
+import { initializeStandardCurrencies } from './standard-currencies'
 
 export type DatabaseStartupErrorCode =
   | 'DATABASE_INTEGRITY_FAILED'
@@ -141,6 +142,7 @@ async function initializeDatabase(): Promise<PrismaClient> {
     await prisma.$connect()
     await verifyDatabase(prisma)
     await initializeStandardUnits(prisma)
+    await initializeStandardCurrencies(prisma)
 
     client = prisma
 

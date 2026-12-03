@@ -17,7 +17,7 @@ import {
 
 import { useTranslation } from 'react-i18next'
 
-import { PRODUCT_METHODS } from '../../../../../shared/contracts/products'
+import { PRODUCT_METHODS, isProductId, isProductVersion } from '../../../../../shared/contracts/products'
 
 import type { ProductRecord, ProductListResult } from '../../../../../shared/contracts/products'
 
@@ -47,7 +47,8 @@ import {
   isExpectedPriceItem
 } from '../hooks/usePriceItems'
 
-import { priceListErrorKey, usePriceListMutation } from '../hooks/usePriceLists'
+import { priceListErrorKey, usePriceListMutation, priceListsApi, isExpectedPriceList } from '../hooks/usePriceLists'
+import { readAllPricingReferences } from '../hooks/usePricingRead'
 
 export interface PriceListItemFormProps {
   readonly priceList: PriceListRecord
@@ -77,86 +78,15 @@ interface ReferenceSnapshot {
 const productPageSize = 25
 
 const inputClass =
-  'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
 const secondaryButton =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
-
-async function readAll<T extends { id: string }>(
-  method: string,
-  productId: string,
-  valid: (row: T) => boolean,
-  cancelled: () => boolean
-): Promise<T[]> {
-  const rows: T[] = []
-  const ids = new Set<string>()
-  const pageSize = 50
-
-  let expectedTotal: number | null = null
-
-  for (let page = 1; page <= 100; page++) {
-    if (cancelled()) throw new Error('INVALID_REQUEST')
-
-    const result = await window.api.rpc.invoke<{
-      items: T[]
-      total: number
-      page: number
-      pageSize: number
-    }>(method, {
-      productId,
-      page,
-      pageSize
-    })
-
-    if (
-      !result ||
-      !Array.isArray(result.items) ||
-      result.page !== page ||
-      result.pageSize !== pageSize ||
-      !Number.isSafeInteger(result.total) ||
-      result.total < 0 ||
-      result.total > 5000 ||
-      result.items.length > pageSize ||
-      !result.items.every(valid)
-    ) {
-      throw new Error('INVALID_REQUEST')
-    }
-
-    if (expectedTotal !== null && expectedTotal !== result.total) {
-      throw new Error('CONFLICT')
-    }
-
-    expectedTotal = result.total
-
-    for (const row of result.items) {
-      if (typeof row.id !== 'string' || ids.has(row.id)) {
-        throw new Error('INVALID_REQUEST')
-      }
-
-      ids.add(row.id)
-      rows.push(row)
-    }
-
-    if (rows.length > expectedTotal) {
-      throw new Error('INVALID_REQUEST')
-    }
-
-    if (rows.length === expectedTotal) {
-      return rows
-    }
-
-    if (result.items.length === 0) {
-      throw new Error('INVALID_REQUEST')
-    }
-  }
-
-  throw new Error('INVALID_REQUEST')
-}
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 function existingValues(row: PriceListItemRecord, amount: string): UpdatePriceListItemRequest {
   return {
@@ -206,58 +136,6 @@ export default function PriceListItemForm({
       ? 'ps'
       : 'fa'
 
-  const labels = {
-    fa: {
-      search: 'نام یا کد جنس را جستجو کنید...',
-      change: 'تغییر جنس',
-      automatic: 'واحد پیش‌فرض',
-      salePrice: 'قیمت فروش',
-      buyPrice: 'قیمت مرجع خرید',
-      chooseVariant: 'نوع جنس را انتخاب کنید',
-      noVariant: 'نوع فعال و قابل استفاده برای این جنس وجود ندارد.',
-      noUnit: 'واحد پیش‌فرض معتبر برای این نوع قیمت تعیین نشده است.',
-      inactive: 'ابتدا لیست قیمت را فعال کنید.',
-      duplicate:
-        'ممکن است قیمت فعال مشابهی وجود داشته باشد یا اطلاعات تغییر کرده باشند. تازه‌سازی کنید و قیمت موجود را بررسی کنید.',
-      selectProduct: 'ابتدا جنس را انتخاب کنید.',
-      savedSettings: 'واحد، نوع جنس، تاریخ‌ها و تنظیمات قبلی هنگام تغییر قیمت حفظ می‌شوند.',
-      positiveAmount: 'مبلغ قیمت باید بزرگ‌تر از صفر باشد.'
-    },
-
-    ps: {
-      search: 'د جنس نوم یا کوډ ولټوئ...',
-      change: 'جنس بدل کړئ',
-      automatic: 'اصلي واحد',
-      salePrice: 'د پلور بیه',
-      buyPrice: 'د پېر مرجع بیه',
-      chooseVariant: 'د جنس ډول وټاکئ',
-      noVariant: 'د دې جنس لپاره فعال او د کار وړ ډول نشته.',
-      noUnit: 'د دې بیې لپاره معتبر اصلي واحد نه دی ټاکل شوی.',
-      inactive: 'لومړی د بیو لېست فعال کړئ.',
-      duplicate:
-        'کېدای شي ورته فعاله بیه موجوده وي یا معلومات بدل شوي وي. معلومات نوي او موجوده بیه وګورئ.',
-      selectProduct: 'لومړی جنس وټاکئ.',
-      savedSettings: 'واحد، د جنس ډول، نېټې او پخواني تنظیمات ساتل کېږي.',
-      positiveAmount: 'بیه باید له صفر څخه زیاته وي.'
-    },
-
-    en: {
-      search: 'Search product name or code...',
-      change: 'Change product',
-      automatic: 'Default unit',
-      salePrice: 'Selling price',
-      buyPrice: 'Purchase reference price',
-      chooseVariant: 'Select product variant',
-      noVariant: 'This product has no eligible active variant.',
-      noUnit: 'No valid default unit is configured for this price type.',
-      inactive: 'Activate the price list first.',
-      duplicate:
-        'An overlapping active price may exist, or the data may have changed. Refresh and check the existing price.',
-      selectProduct: 'Select a product first.',
-      savedSettings: 'The original unit, variant, dates and pricing settings are preserved.',
-      positiveAmount: 'The price must be greater than zero.'
-    }
-  }[language]
 
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -269,6 +147,12 @@ export default function PriceListItemForm({
   const [amount, setAmount] = useState(
     initial ? scaledToDecimal(initial.unitPriceScaled, initial.unitPriceScale) : ''
   )
+
+  const [buyAmount, setBuyAmount] = useState('')
+  const [buyPage, setBuyPage] = useState(1)
+  const [buyListId, setBuyListId] = useState('')
+  const [buyRevision, setBuyRevision] = useState(0)
+  const [buyLists, setBuyLists] = useState<{ key: string; rows: readonly PriceListRecord[]; total: number; error: string | null } | null>(null)
 
   const [products, setProducts] = useState<ProductSnapshot | null>(null)
 
@@ -282,12 +166,20 @@ export default function PriceListItemForm({
 
   const submitLock = useRef(false)
   const mounted = useRef(false)
+  const cancelRef = useRef(onCancel)
+  cancelRef.current = onCancel
 
   useEffect(() => {
     mounted.current = true
-
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(topic => ['*', 'auth', 'permissions', 'license'].includes(topic))) {
+        mounted.current = false
+        cancelRef.current()
+      }
+    })
     return () => {
       mounted.current = false
+      unsubscribe()
     }
   }, [])
 
@@ -325,7 +217,7 @@ export default function PriceListItemForm({
           kind: 'ALL'
         })
         .then((result) => {
-          if (cancelled || productKeyRef.current !== productKey) return
+          if (!mounted.current || cancelled || productKeyRef.current !== productKey) return
 
           if (
             !result ||
@@ -334,16 +226,18 @@ export default function PriceListItemForm({
             result.pageSize !== productPageSize ||
             result.items.length > productPageSize ||
             !Number.isSafeInteger(result.total) ||
-            result.total < 0 ||
+            result.total < 0 || result.items.length > result.total ||
+            new Set(result.items.map(row => row?.id)).size !== result.items.length ||
             !result.items.every(
               (row) =>
                 row &&
                 row.tenantId === priceList.tenantId &&
                 row.status === 'ACTIVE' &&
-                typeof row.id === 'string' &&
+                isProductId(row.id) &&
                 typeof row.code === 'string' &&
                 typeof row.name === 'string' &&
-                typeof row.hasVariants === 'boolean'
+                typeof row.hasVariants === 'boolean' &&
+                typeof row.isSellable === 'boolean' && typeof row.isPurchasable === 'boolean' && isProductVersion(row.version)
             )
           ) {
             throw new Error('INVALID_REQUEST')
@@ -362,7 +256,7 @@ export default function PriceListItemForm({
           if (page > pages) setPage(pages)
         })
         .catch((error: unknown) => {
-          if (cancelled || productKeyRef.current !== productKey) return
+          if (!mounted.current || cancelled || productKeyRef.current !== productKey) return
 
           setProducts({
             key: productKey,
@@ -397,7 +291,7 @@ export default function PriceListItemForm({
     let cancelled = false
     const product = selected
 
-    const current = (): boolean => !cancelled && referenceKeyRef.current === referenceKey
+    const current = (): boolean => mounted.current && !cancelled && referenceKeyRef.current === referenceKey
 
     setReferences({
       key: referenceKey,
@@ -408,30 +302,33 @@ export default function PriceListItemForm({
     })
 
     void Promise.all([
-      readAll<ProductUnitRecord>(
-        PRODUCT_METHODS.UNITS_LIST,
-        product.id,
-        (row) =>
-          Boolean(row) &&
-          row.productId === product.id &&
-          typeof row.unitId === 'string' &&
-          typeof row.unitOwnerKey === 'string' &&
-          typeof row.unitName === 'string' &&
-          Number.isSafeInteger(row.version) &&
-          row.version > 0,
-        () => !current()
+      readAllPricingReferences<ProductUnitRecord>(
+        PRODUCT_METHODS.UNITS_LIST, product.id,
+        (value): value is ProductUnitRecord => {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+          const row = value as Partial<ProductUnitRecord>
+          return isProductId(row.id) && row.productId === product.id &&
+            isProductId(row.unitId) && typeof row.unitOwnerKey === 'string' &&
+            typeof row.unitName === 'string' && isProductVersion(row.version) &&
+            (row.productVariantId === null || isProductId(row.productVariantId)) &&
+            ['ACTIVE', 'SUSPENDED', 'ARCHIVED'].some(status => status === row.status) &&
+            [row.isSalesUnit, row.isPurchaseUnit, row.isDefaultSalesUnit, row.isDefaultPurchaseUnit].every(flag => typeof flag === 'boolean')
+        }, current, { largePages: true, retain: row => row.status === 'ACTIVE' &&
+          ((row.isSalesUnit && row.isDefaultSalesUnit) || (row.isPurchaseUnit && row.isDefaultPurchaseUnit)) }
       ),
-
       product.hasVariants
-        ? readAll<ProductVariantRecord>(
-            PRODUCT_METHODS.VARIANTS_LIST,
-            product.id,
-            (row) =>
-              Boolean(row) &&
-              row.tenantId === priceList.tenantId &&
-              row.productId === product.id &&
-              typeof row.variantKey === 'string',
-            () => !current()
+        ? readAllPricingReferences<ProductVariantRecord>(
+            PRODUCT_METHODS.VARIANTS_LIST, product.id,
+            (value): value is ProductVariantRecord => {
+              if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+              const row = value as Partial<ProductVariantRecord>
+              return isProductId(row.id) && row.tenantId === priceList.tenantId && row.productId === product.id &&
+                isProductVersion(row.version) && typeof row.variantKey === 'string' &&
+                (row.name === null || typeof row.name === 'string') &&
+                (row.displayName === null || typeof row.displayName === 'string') &&
+                ['DRAFT', 'ACTIVE', 'SUSPENDED', 'DISCONTINUED', 'ARCHIVED'].some(status => status === row.status) &&
+                typeof row.isPurchasable === 'boolean' && typeof row.isSellable === 'boolean'
+            }, current, { retain: row => row.status === 'ACTIVE' && (purchase ? row.isPurchasable : row.isSellable) }
           )
         : Promise.resolve([] as ProductVariantRecord[])
     ])
@@ -461,7 +358,7 @@ export default function PriceListItemForm({
     return () => {
       cancelled = true
     }
-  }, [initial, selected, referenceKey, priceList.tenantId])
+  }, [initial, selected, referenceKey, priceList.tenantId, purchase])
 
   const productState = products?.key === productKey ? products : null
 
@@ -503,6 +400,43 @@ export default function PriceListItemForm({
     return unit.unitName
   })()
 
+  const showBuy = initial === null && (priceList.type === 'RETAIL' || priceList.type === 'WHOLESALE') && selected !== null
+  const buyUnit = showBuy && selected?.isPurchasable && (!selected.hasVariants || chosenVariant?.isPurchasable) && referenceState && !referenceState.pending && !referenceState.error
+    ? selectDefaultPriceUnit(referenceState.units, chosenVariant?.id ?? null, true) : null
+  const wantsBuy = showBuy && buyAmount.trim().length > 0
+  const buyKey = JSON.stringify([identityKey, priceList.id, priceList.version, selected?.id, chosenVariant?.id, buyPage, buyRevision])
+  const buyKeyRef = useRef(buyKey)
+  buyKeyRef.current = buyKey
+  const buyState = buyLists?.key === buyKey ? buyLists : null
+  const buyList = buyState?.rows.find(row => row.id === buyListId) ?? null
+  const buyScaled = wantsBuy && buyList ? decimalToScaled(buyAmount, buyList.unitPriceScale) : null
+  const buyValid = !wantsBuy || (buyUnit !== null && buyList !== null && !buyState?.error && buyScaled !== null && BigInt(buyScaled) > 0n)
+
+  useEffect(() => {
+    if (!wantsBuy || !buyUnit) {
+      setBuyLists(null)
+      return
+    }
+    let cancelled = false
+    setBuyLists(null)
+    void priceListsApi.list({ page: buyPage, pageSize: 25, type: 'PURCHASE_REFERENCE', status: 'ACTIVE', currencyCode: priceList.currencyCode, legalEntityId: priceList.legalEntityId })
+      .then(result => {
+        if (!mounted.current || cancelled || buyKeyRef.current !== buyKey) return
+        if (!result || !Array.isArray(result.items) || result.page !== buyPage || result.pageSize !== 25 ||
+          result.items.length > 25 || !Number.isSafeInteger(result.total) || result.total < 0 ||
+          !result.items.every(row => isExpectedPriceList(row, priceList.tenantId) && row.type === 'PURCHASE_REFERENCE' &&
+            row.status === 'ACTIVE' && row.currencyCode === priceList.currencyCode && row.legalEntityId === priceList.legalEntityId)) throw new Error('INVALID_REQUEST')
+        const rows = result.items.filter(row => !row.isSystemProtected && row.archivedAt === null && row.customerGroupKey === null && row.contractReference === null &&
+          (row.effectiveUntil === null || Date.parse(row.effectiveUntil) > Date.now()))
+        setBuyLists({ key: buyKey, rows, total: result.total, error: null })
+        setBuyListId(previous => rows.some(row => row.id === previous) ? previous : rows.length === 1 && result.total === 1 ? rows[0].id : '')
+      }).catch(error => {
+        if (mounted.current && !cancelled && buyKeyRef.current === buyKey) setBuyLists({ key: buyKey, rows: [], total: 0, error: priceListErrorKey(error) })
+      })
+    return () => { cancelled = true }
+  }, [wantsBuy, buyUnit, buyKey, buyPage, priceList.currencyCode, priceList.legalEntityId, priceList.tenantId])
+
+
   const productPages = Math.max(1, Math.ceil((productState?.total ?? 0) / productPageSize))
 
   const productLoading =
@@ -531,6 +465,7 @@ export default function PriceListItemForm({
   const canSave =
     !disabled &&
     amountValid &&
+    buyValid &&
     (initial !== null ||
       (selected !== null &&
         unit !== null &&
@@ -547,7 +482,8 @@ export default function PriceListItemForm({
       disabled ||
       submitLock.current ||
       product.tenantId !== priceList.tenantId ||
-      product.status !== 'ACTIVE'
+      product.status !== 'ACTIVE' ||
+      productState?.pending || productState?.error || !eligibleProducts.some(row => row.id === product.id && row.version === product.version)
     )
       return
 
@@ -555,6 +491,9 @@ export default function PriceListItemForm({
     setVariantSelection('')
     setReferences(null)
     setAmount('')
+    setBuyAmount('')
+    setBuyListId('')
+    setBuyPage(1)
     clearFeedback()
   }
 
@@ -566,6 +505,9 @@ export default function PriceListItemForm({
     setReferences(null)
     setProducts(null)
     setAmount('')
+    setBuyAmount('')
+    setBuyListId('')
+    setBuyPage(1)
     setPage(1)
     setSearch('')
     setProductRevision((value) => value + 1)
@@ -575,14 +517,14 @@ export default function PriceListItemForm({
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
-    if (disabled || submitLock.current) return
+    if (!mounted.current || !canSave || submitLock.current) return
 
     clearFeedback()
 
     const price = decimalToScaled(amount, scale)
 
     if (price === null || BigInt(price) <= 0n) {
-      setLocalError(labels.positiveAmount)
+      setLocalError(t('itemEditor.positiveAmount'))
       return
     }
 
@@ -642,7 +584,7 @@ export default function PriceListItemForm({
         referenceState?.error ||
         (selected.hasVariants && chosenVariant === null)
       ) {
-        setLocalError(labels.selectProduct)
+        setLocalError(t('itemEditor.selectProduct'))
         return
       }
 
@@ -653,7 +595,13 @@ export default function PriceListItemForm({
         productVariantId: chosenVariant?.id ?? null,
         productUnitId: unit.id,
         productUnitVersion: unit.version,
-        unitPriceScaled: price
+        unitPriceScaled: price,
+        ...(wantsBuy && buyList && buyUnit && buyScaled !== null ? {
+          purchaseReference: {
+            priceListId: buyList.id, priceListVersion: buyList.version,
+            productUnitId: buyUnit.id, productUnitVersion: buyUnit.version, unitPriceScaled: buyScaled
+          }
+        } : {})
       }
 
       if (!isRegisterPriceItemRequest(request)) {
@@ -695,7 +643,7 @@ export default function PriceListItemForm({
         const key = priceListErrorKey(error)
 
         if (key === 'errors.conflict') {
-          setLocalError(labels.duplicate)
+          setLocalError(t('itemEditor.duplicate'))
         }
       }
     } finally {
@@ -710,8 +658,8 @@ export default function PriceListItemForm({
   const visibleError = localError ?? (mutation.error ? t(mutation.error) : null)
 
   return (
-    <form onSubmit={(event) => void save(event)} className="space-y-5" aria-busy={mutation.saving}>
-      <fieldset disabled={disabled} className="space-y-5 disabled:opacity-70">
+    <form onSubmit={(event) => void save(event)} className="space-y-4" aria-busy={mutation.saving}>
+      <fieldset disabled={disabled} className="space-y-4 disabled:opacity-70">
         <div>
           <span className={labelClass}>
             {t('fields.product')}
@@ -719,8 +667,8 @@ export default function PriceListItemForm({
           </span>
 
           {initial || selected ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-4">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-4">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
                 <Package size={21} aria-hidden="true" />
               </div>
 
@@ -738,7 +686,7 @@ export default function PriceListItemForm({
                 <Lock size={17} className="text-content-muted" aria-hidden="true" />
               ) : (
                 <button type="button" onClick={changeProduct} className={secondaryButton}>
-                  {labels.change}
+                  {t('itemEditor.change')}
                 </button>
               )}
             </div>
@@ -755,8 +703,8 @@ export default function PriceListItemForm({
                   type="search"
                   value={search}
                   maxLength={120}
-                  aria-label={labels.search}
-                  placeholder={labels.search}
+                  aria-label={t('itemEditor.search')}
+                  placeholder={t('itemEditor.search')}
                   className={`${inputClass} ps-10`}
                   onChange={(event) => {
                     setSearch(event.target.value)
@@ -766,13 +714,13 @@ export default function PriceListItemForm({
                 />
               </div>
 
-              <div className="max-h-60 min-h-36 space-y-1 overflow-y-auto rounded-xl border border-line bg-surface p-2">
+              <div className="max-h-60 min-h-36 space-y-1 overflow-y-auto rounded-lg border border-line bg-surface p-2">
                 {productLoading ? (
                   <div
                     role="status"
                     className="flex min-h-32 items-center justify-center gap-2 text-xs text-content-secondary"
                   >
-                    <span className="size-4 animate-spin rounded-full border-2 border-line border-t-brand" />
+                    <span className="size-4 rounded-full border-2 border-line border-t-brand" />
                     {t('table.loading')}
                   </div>
                 ) : productState?.error ? (
@@ -856,9 +804,9 @@ export default function PriceListItemForm({
         {referenceLoading && (
           <div
             role="status"
-            className="flex min-h-16 items-center gap-3 rounded-xl border border-line p-3 text-xs text-content-secondary"
+            className="flex min-h-16 items-center gap-3 rounded-lg border border-line p-3 text-xs text-content-secondary"
           >
-            <span className="size-4 animate-spin rounded-full border-2 border-line border-t-brand" />
+            <span className="size-4 rounded-full border-2 border-line border-t-brand" />
 
             {t('table.loading')}
           </div>
@@ -867,7 +815,7 @@ export default function PriceListItemForm({
         {!initial && selected && referenceState?.error && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3"
           >
             <p className="text-xs text-danger">{t(referenceState.error)}</p>
 
@@ -908,10 +856,13 @@ export default function PriceListItemForm({
               onChange={(event) => {
                 setVariantSelection(event.target.value)
                 setAmount('')
+                setBuyAmount('')
+                setBuyListId('')
+                setBuyPage(1)
                 clearFeedback()
               }}
             >
-              <option value="">{labels.chooseVariant}</option>
+              <option value="">{t('itemEditor.chooseVariant')}</option>
 
               {variants.map((row) => (
                 <option key={row.id} value={row.id}>
@@ -921,14 +872,14 @@ export default function PriceListItemForm({
             </select>
 
             {variants.length === 0 && (
-              <span className="mt-2 block text-xs text-danger">{labels.noVariant}</span>
+              <span className="mt-2 block text-xs text-danger">{t('itemEditor.noVariant')}</span>
             )}
           </label>
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block">
-            <span className={labelClass}>{initial ? t('fields.unit') : labels.automatic}</span>
+            <span className={labelClass}>{initial ? t('fields.unit') : t('itemEditor.automatic')}</span>
 
             <div className="relative">
               <input
@@ -950,16 +901,16 @@ export default function PriceListItemForm({
               !referenceLoading &&
               !referenceState?.error &&
               (!selected.hasVariants || chosenVariant) &&
-              !unit && <p className="mt-2 text-xs leading-6 text-danger">{labels.noUnit}</p>}
+              !unit && <p className="mt-2 text-xs leading-6 text-danger">{t('itemEditor.noUnit')}</p>}
           </label>
 
           <label className="block">
             <span className={labelClass}>
-              {purchase ? labels.buyPrice : labels.salePrice}
+              {purchase ? t('itemEditor.buyPrice') : t('itemEditor.salePrice')}
               <span className="ms-1 text-danger">*</span>
             </span>
 
-            <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
               <input
                 type="text"
                 inputMode="decimal"
@@ -986,10 +937,46 @@ export default function PriceListItemForm({
           </label>
         </div>
 
+        {showBuy && (
+          <div className="space-y-3 rounded-lg border border-line p-3">
+            <label className="block">
+              <span className={labelClass}>{t('purchaseEditor.optional')}</span>
+              <div className="flex items-center gap-2">
+                <input type="text" dir="ltr" inputMode="decimal" maxLength={48} value={buyAmount}
+                  disabled={!buyUnit} placeholder="—" className={inputClass}
+                  onChange={event => { setBuyAmount(event.target.value); clearFeedback() }} />
+                <bdi className="text-xs text-content-secondary">{priceList.currencyCode}</bdi>
+              </div>
+            </label>
+            <p className="text-xs text-content-secondary">{buyUnit ? `${t('purchaseEditor.unit')}: ${buyUnit.unitName}` : t('purchaseEditor.unavailable')}</p>
+            {wantsBuy && buyUnit && (
+              buyState === null ? <p role="status" className="text-xs text-content-secondary">{t('table.loading')}</p> :
+              buyState.error ? <div role="alert" className="flex items-center gap-2 text-xs text-danger">
+                {t(buyState.error)} <button type="button" className={secondaryButton} onClick={() => setBuyRevision(v => v + 1)}>{t('actions.retry')}</button>
+              </div> : <>
+                <label className="block"><span className={labelClass}>{t('purchaseEditor.list')}</span>
+                  <select className={inputClass} required value={buyListId} onChange={event => { setBuyListId(event.target.value); clearFeedback() }}>
+                    <option value="">{t('purchaseEditor.choose')}</option>
+                    {buyState.rows.map(row => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}
+                  </select>
+                </label>
+                {buyState.rows.length === 0 && <p role="alert" className="text-xs text-danger">{t('purchaseEditor.missing')}</p>}
+                {buyState.total > 25 && <div className="flex items-center justify-between gap-2">
+                  <button type="button" className={secondaryButton} disabled={buyPage <= 1} onClick={() => {setBuyListId(''); setBuyPage(v => v - 1)}}>{t('table.previous')}</button>
+                  <span className="text-xs text-content-secondary">{buyPage} / {Math.max(1, Math.ceil(buyState.total / 25))}</span>
+                  <button type="button" className={secondaryButton} disabled={buyPage * 25 >= buyState.total} onClick={() => {setBuyListId(''); setBuyPage(v => v + 1)}}>{t('table.next')}</button>
+                </div>}
+                {buyList && !buyValid && <p role="alert" className="text-xs text-danger">{t('errors.invalidAmount')}</p>}
+              </>
+            )}
+            <p className="text-xs text-content-secondary">{t('purchaseEditor.hint')}</p>
+          </div>
+        )}
+
         {initial ? (
-          <p className="text-xs leading-6 text-content-secondary">{labels.savedSettings}</p>
+          <p className="text-xs leading-6 text-content-secondary">{t('itemEditor.savedSettings')}</p>
         ) : unit && amountValid ? (
-          <div className="flex items-center gap-2 rounded-xl border border-line bg-surface-secondary p-3 text-sm">
+          <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-secondary p-3 text-sm">
             <CheckCircle2 size={18} className="shrink-0 text-emerald-600" aria-hidden="true" />
 
             <bdi className="font-semibold text-content">
@@ -1003,12 +990,12 @@ export default function PriceListItemForm({
 
       {!initial && priceList.status !== 'ACTIVE' && (
         <p role="alert" className="text-xs text-danger">
-          {labels.inactive}
+          {t('itemEditor.inactive')}
         </p>
       )}
 
       {visibleError && (
-        <p role="alert" className="rounded-xl border border-line px-4 py-3 text-sm text-danger">
+        <p role="alert" className="rounded-lg border border-line px-4 py-3 text-sm text-danger">
           {visibleError}
         </p>
       )}

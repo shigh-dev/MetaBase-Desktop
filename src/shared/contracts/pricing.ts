@@ -1,8 +1,8 @@
 // src/shared/contracts/pricing.ts
-// All RPC requests use JSON-compatible values. Prisma bigint fields travel as strings.
 
 import {
   isCurrencyCode,
+  hasOnlyMoneyKeys,
   isMoneyRecord,
   isMoneyRoundingMode,
   isMoneyScale,
@@ -12,6 +12,7 @@ import type { MoneyRoundingMode } from './money'
 export const PRICING_METHODS = {
   CURRENCIES_LIST: 'pricing.currencies.list',
   CURRENCIES_GET: 'pricing.currencies.get',
+  CURRENCIES_CREATE: 'pricing.currencies.create',
   LISTS_LIST: 'pricing.lists.list',
   LISTS_GET: 'pricing.lists.get',
   LISTS_CREATE: 'pricing.lists.create',
@@ -20,9 +21,7 @@ export const PRICING_METHODS = {
   ITEMS_LIST: 'pricing.items.list',
   ITEMS_CREATE: 'pricing.items.create',
   ITEMS_UPDATE: 'pricing.items.update',
-  ITEMS_STATUS: 'pricing.items.status',
-  CHANGES_LIST: 'pricing.changes.list',
-  QUOTE_CALCULATE: 'pricing.quote.calculate'
+  ITEMS_STATUS: 'pricing.items.status'
 } as const
 
 export const PRICE_LIST_TYPES = [
@@ -39,12 +38,6 @@ export const PRICE_LIST_ITEM_STATUSES = [
   'DRAFT', 'ACTIVE', 'SUSPENDED', 'SUPERSEDED', 'ARCHIVED'
 ] as const
 export type PriceListItemStatus = (typeof PRICE_LIST_ITEM_STATUSES)[number]
-
-export const PRICE_CHANGE_TYPES = [
-  'CREATED', 'PRICE_UPDATED', 'ACTIVATED', 'SUSPENDED',
-  'SUPERSEDED', 'ARCHIVED', 'CORRECTED'
-] as const
-export type PriceChangeType = (typeof PRICE_CHANGE_TYPES)[number]
 
 export const PRICE_CHANGE_REASONS = [
   'MANUAL', 'COST_CHANGE', 'MARKET_CHANGE', 'PROMOTION',
@@ -89,6 +82,35 @@ export interface CurrencyGetRequest {
   readonly currencyCode: string
 }
 export type CurrencyListResult = PricingPageResult<CurrencyRecord>
+
+export interface CreateCurrencyRequest {
+  readonly code: string
+  readonly name: string
+  readonly nativeName: string | null
+  readonly symbol: string | null
+  readonly minorUnits: number
+}
+
+export const CUSTOM_CURRENCY_MAX_MINOR_UNITS = 6
+
+function validCurrencyText(value: unknown, limit: number, optional: boolean): boolean {
+  if (value === null) return optional
+  if (typeof value !== 'string' || value.length > limit * 2) return false
+  const normalized = value.normalize('NFKC').trim()
+  return normalized.length > 0 && normalized.length <= limit &&
+    !/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(value)
+}
+
+export function isCreateCurrencyRequest(value: unknown): value is CreateCurrencyRequest {
+  return isMoneyRecord(value) &&
+    hasOnlyMoneyKeys(value, ['code', 'name', 'nativeName', 'symbol', 'minorUnits']) &&
+    isCurrencyCode(value.code) && value.code !== 'AFN' && value.code !== 'USD' &&
+    validCurrencyText(value.name, 120, false) &&
+    validCurrencyText(value.nativeName, 120, true) &&
+    validCurrencyText(value.symbol, 16, true) &&
+    typeof value.minorUnits === 'number' && Number.isInteger(value.minorUnits) &&
+    value.minorUnits >= 0 && value.minorUnits <= CUSTOM_CURRENCY_MAX_MINOR_UNITS
+}
 
 export interface PriceListValues {
   readonly code: string
@@ -146,8 +168,6 @@ export interface ChangePriceListStatusRequest {
   readonly reasonCode?: string | null
 }
 
-// Identity (targetKey) is computed on the server, never accepted as input.
-// The currency comes from the parent price list and is returned in records.
 export interface PriceListItemValues {
   readonly priceListId: string
   readonly productId: string
@@ -211,37 +231,6 @@ export interface ChangePriceListItemStatusRequest {
   readonly reasonDetail?: string | null
 }
 
-export interface PriceChangeRecord {
-  readonly id: string
-  readonly eventId: string
-  readonly tenantId: string
-  readonly priceListItemId: string | null
-  readonly branchPriceId: string | null
-  readonly productId: string
-  readonly productVariantId: string | null
-  readonly currencyCode: string
-  readonly source: 'PRICE_LIST_ITEM' | 'BRANCH_PRICE'
-  readonly changeType: PriceChangeType
-  readonly reason: PriceChangeReason
-  readonly oldUnitPriceScaled: string | null
-  readonly newUnitPriceScaled: string | null
-  readonly unitPriceScale: number
-  readonly oldStatus: string | null
-  readonly newStatus: string | null
-  readonly effectiveAt: string
-  readonly occurredAt: string
-  readonly actorUserId: string | null
-  readonly reasonDetail: string | null
-}
-
-export interface PriceChangeListRequest extends PricingPageRequest {
-  readonly productId?: string
-  readonly priceListItemId?: string
-}
-export type PriceChangeListResult = PricingPageResult<PriceChangeRecord>
-
-// Quote is a server calculation, not an instruction to trust client totals.
-// A price list item must match currency, product/variant, unit and quantity.
 export interface PriceQuoteRequest {
   readonly productId: string
   readonly productVariantId: string | null
@@ -453,13 +442,6 @@ export function isChangePriceListItemStatusRequest(value: unknown):
       oneOf(v, PRICE_CHANGE_REASONS)) &&
     optional(value.reasonDetail, (v): v is string | null =>
       nullableText(v, 1000))
-}
-export function isPriceChangeListRequest(value: unknown):
-  value is PriceChangeListRequest {
-  return page(value) && isMoneyRecord(value) &&
-    optional(value.productId, id) &&
-    optional(value.priceListItemId, id) &&
-    (value.productId !== undefined || value.priceListItemId !== undefined)
 }
 export function isPriceQuoteRequest(value: unknown):
   value is PriceQuoteRequest {

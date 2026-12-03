@@ -25,6 +25,7 @@ import { REGISTER_PRICE_LIST } from '../../../../../shared/contracts/price-list-
 import type { RegisterPriceListRequest } from '../../../../../shared/contracts/price-list-registration'
 
 import { pricingErrorKey } from './usePricing'
+import { isMoneyScale } from '../../../../../shared/contracts/money'
 
 function cleanQuery(request: PriceListListRequest): PriceListListRequest {
   return {
@@ -138,6 +139,8 @@ export function isExpectedPriceList(value: unknown, tenantId: string): value is 
     typeof row.itemCount === 'number' &&
     Number.isSafeInteger(row.itemCount) &&
     row.itemCount >= 0 &&
+    isMoneyScale(row.unitPriceScale) &&
+    (row.legalEntityId === null || typeof row.legalEntityId === 'string') &&
     typeof row.isSystemProtected === 'boolean' &&
     typeof row.isDefault === 'boolean'
   )
@@ -164,6 +167,7 @@ export function usePriceLists(
   keyRef.current = key
 
   const generation = useRef(0)
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const refresh = useCallback((): void => {
     generation.current += 1
@@ -178,8 +182,30 @@ export function usePriceLists(
         : previous
     )
 
-    setRevision((value) => value + 1)
+    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null
+      setRevision(value => value + 1)
+    }, 80)
   }, [])
+
+  useEffect(() => {
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(topic => ['*', 'auth', 'permissions', 'license'].includes(topic))) {
+        if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+        refreshTimer.current = null
+        generation.current += 1
+        setSnapshot(null)
+        setRevision(value => value + 1)
+      } else if (topics.includes('pricing') || topics.includes('pricing.currencies')) refresh()
+    })
+    return () => {
+      unsubscribe()
+      generation.current += 1
+      if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+      refreshTimer.current = null
+    }
+  }, [identityKey, tenantId, refresh])
 
   useEffect(() => {
     let cancelled = false
@@ -221,7 +247,12 @@ export function usePriceLists(
           result.total < 0 ||
           result.page !== request.page ||
           result.pageSize !== request.pageSize ||
-          !result.items.every((item) => isExpectedPriceList(item, tenantId))
+          !result.items.every((item) => isExpectedPriceList(item, tenantId) &&
+            (!request.currencyCode || item.currencyCode === request.currencyCode) &&
+            (!request.type || request.type === 'ALL' || item.type === request.type) &&
+            (!request.status || request.status === 'ALL' || item.status === request.status) &&
+            (request.legalEntityId === undefined || item.legalEntityId === request.legalEntityId)) ||
+          new Set(result.items.map(item => item.id)).size !== result.items.length
         ) {
           throw new Error('INVALID_REQUEST')
         }
