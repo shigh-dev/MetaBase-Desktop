@@ -11,7 +11,7 @@ import {
   isUpdateWarehouseRequest,
   isWarehouseIdRequest,
   isWarehouseListRequest,
-  isWarehouseStatusRequest,
+  isWarehouseDeleteRequest,
   isWarehouseRegistrationScope,
   nextWarehouseCode,
   MAX_WAREHOUSE_SEQUENCE_ROWS,
@@ -29,7 +29,8 @@ import type {
   WarehouseListRequest,
   WarehouseListResult,
   WarehouseRecord,
-  WarehouseStatusRequest,
+  WarehouseDeleteRequest,
+  WarehouseDeleteResult,
   UpdateWarehouseRequest,
   WarehouseRegistrationScope,
   WarehouseRegistrationPreview,
@@ -49,13 +50,12 @@ import {
 import type { WarehouseActor } from './warehouses.permission-definitions'
 
 import {
-  canChangeWarehouseStatus,
   isWarehouseConfigurationConsistent,
   mayEditWarehouse,
-  requiresWarehouseEmptyDependencyCheck
+  isWarehouseDeleted
 } from './warehouses.policies'
 
-import { assertWarehouseMayArchive, assertWarehouseMayClose } from './warehouses.dependencies'
+import { warehouseHasDependencies } from './warehouses.dependencies'
 
 import { appendWarehouseAudit } from './warehouses.audit'
 
@@ -404,35 +404,6 @@ async function assertActiveParents(
   }
 }
 
-async function assertOperationalReadiness(tx: Tx, warehouse: WarehouseRow): Promise<void> {
-  validateConfiguration(warehouse)
-
-  if (warehouse.requireLocationTracking) {
-    const locations = await tx.storageLocation.count({
-      where: {
-        ...scopeWhere(warehouse),
-        warehouseId: warehouse.id,
-        status: 'ACTIVE'
-      }
-    })
-
-    if (!locations) fail('INVALID_REQUEST')
-  }
-
-  if (warehouse.requireBinTracking) {
-    const bins = await tx.storageBin.count({
-      where: {
-        ...scopeWhere(warehouse),
-        warehouseId: warehouse.id,
-        status: 'ACTIVE',
-        storageLocation: { status: 'ACTIVE' }
-      }
-    })
-
-    if (!bins) fail('INVALID_REQUEST')
-  }
-}
-
 async function clearOtherDefaults(
   tx: Tx,
   actor: WarehouseActor,
@@ -511,29 +482,14 @@ function sameActor(a: WarehouseActor, b: WarehouseActor): void {
     fail('ACCESS_DENIED')
 }
 
-async function registrationCanActivate(
+async function requireRegistrationPermission(
   context: RpcContext,
   actor: WarehouseActor,
   scope: WarehouseRegistrationScope
-): Promise<boolean> {
-  let other: WarehouseActor
-
-  try {
-    other = await authorizeWarehouseOperation(
-      context,
-      WAREHOUSE_PERMISSIONS.STATUS_MANAGE,
-      scope.legalEntityId,
-      scope.branchId
-    )
-  } catch (error: unknown) {
-    if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return false
-
-    throw error
-  }
-
-  sameActor(actor, other)
-
-  return true
+): Promise<void> {
+  sameActor(actor, await authorizeWarehouseOperation(
+    context, WAREHOUSE_PERMISSIONS.STATUS_MANAGE, scope.legalEntityId, scope.branchId
+  ))
 }
 
 async function allocateWarehouseCode(
@@ -821,6 +777,10 @@ export class WarehousesService {
       }
     }
 
+    if (request.status === 'ARCHIVED') {
+      return { items: [], total: 0, page: request.page, pageSize: request.pageSize }
+    }
+
     const term = request.search?.trim() ?? ''
 
     const where: Prisma.WarehouseWhereInput = {
@@ -833,7 +793,9 @@ export class WarehousesService {
 
       ...(request.type && request.type !== 'ALL' ? { type: request.type } : {}),
 
-      ...(request.status && request.status !== 'ALL' ? { status: request.status } : {}),
+      archivedAt: null,
+      status: request.status && request.status !== 'ALL'
+       ? request.status : { not: 'ARCHIVED' },
 
       ...(term
         ? {
@@ -854,7 +816,7 @@ export class WarehousesService {
         : {})
     }
 
-    const [rows, total] = await Promise.all([
+    const [rows, total] = await db.$transaction([
       db.warehouse.findMany({
         where,
         select: warehouseSelect,
@@ -864,7 +826,7 @@ export class WarehousesService {
       }),
 
       db.warehouse.count({ where })
-    ])
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
 
     const scopes = new Map(
       allowed.map((item) => [`${item.legalEntityId}:${item.branchId}`, item.canViewPrivate])
@@ -889,7 +851,7 @@ export class WarehousesService {
     const db = await connectDatabase()
 
     const row = await db.warehouse.findFirst({
-      where: { tenantId, id: request.warehouseId },
+      where: { tenantId, id: request.warehouseId, archivedAt: null, status: { not: 'ARCHIVED' } },
       select: warehouseSelect
     })
 
@@ -920,7 +882,7 @@ export class WarehousesService {
       request.branchId
     )
 
-    const canActivate = await registrationCanActivate(context, actor, request)
+    await requireRegistrationPermission(context, actor, request)
 
     const db = await connectDatabase()
 
@@ -935,7 +897,7 @@ export class WarehousesService {
           legalEntityId: request.legalEntityId,
           branchId: request.branchId,
           code,
-          canActivate
+          canActivate: true
         }
       },
       {
@@ -962,7 +924,7 @@ export class WarehousesService {
 
     const canReadSensitive = await canViewSensitive(context, request)
 
-    const canActivate = await registrationCanActivate(context, actor, request)
+    await requireRegistrationPermission(context, actor, request)
 
     const name = normalizeLabel(request.name)
 
@@ -971,8 +933,6 @@ export class WarehousesService {
     }
 
     const isDefault = request.isDefault === true
-
-    if (isDefault && !canActivate) fail('ACCESS_DENIED')
 
     const db = await connectDatabase()
 
@@ -1001,7 +961,7 @@ export class WarehousesService {
                 : {}),
 
               type: 'MAIN',
-              status: canActivate ? 'ACTIVE' : 'DRAFT',
+              status: 'ACTIVE',
               isDefault,
 
               allowReceiving: true,
@@ -1018,7 +978,7 @@ export class WarehousesService {
               isQuarantineWarehouse: false,
               isVirtualWarehouse: false,
 
-              ...(canActivate ? { activatedAt: new Date() } : {}),
+              activatedAt: new Date(),
 
               createdById: actor.userId,
               updatedById: actor.userId,
@@ -1045,7 +1005,7 @@ export class WarehousesService {
               'type',
               'status',
               'isDefault',
-              ...(canActivate ? ['activatedAt'] : []),
+              'activatedAt',
               ...(request.addressLine1 !== undefined ? ['addressLine1'] : [])
             ]
           })
@@ -1101,7 +1061,8 @@ export class WarehousesService {
           )
             fail('CONFLICT')
 
-          if (!mayEditWarehouse(current.status, current.isSystemProtected)) fail('INVALID_REQUEST')
+          if (isWarehouseDeleted(current.status, current.archivedAt) ||
+              !mayEditWarehouse(current.status, current.isSystemProtected)) fail('INVALID_REQUEST')
 
           if (
             current.status !== 'DRAFT' &&
@@ -1133,7 +1094,9 @@ export class WarehousesService {
             where: {
               ...scopeWhere(current),
               id: current.id,
-              version: request.version
+              version: request.version,
+              archivedAt: null,
+              isSystemProtected: false
             },
             data: {
               ...data,
@@ -1175,99 +1138,64 @@ export class WarehousesService {
     }
   }
 
-  async changeStatus(
-    context: RpcContext,
-    request: WarehouseStatusRequest
-  ): Promise<WarehouseRecord> {
-    if (!isWarehouseStatusRequest(request)) {
-      fail('INVALID_PAYLOAD')
-    }
+  async delete(context: RpcContext, request: WarehouseDeleteRequest): Promise<WarehouseDeleteResult> {
+    if (!isWarehouseDeleteRequest(request)) fail('INVALID_PAYLOAD')
 
     const tenantId = await requireAuthenticatedPrincipal(context)
     const db = await connectDatabase()
-
     const before = await db.warehouse.findFirst({
       where: { tenantId, id: request.warehouseId },
       select: warehouseSelect
     })
-
     if (!before) fail('INVALID_REQUEST')
 
     const actor = await authorizeWarehouseOperation(
-      context,
-      WAREHOUSE_PERMISSIONS.STATUS_MANAGE,
-      before.legalEntityId,
-      before.branchId
+      context, WAREHOUSE_PERMISSIONS.MANAGE, before.legalEntityId, before.branchId
     )
-
+    sameActor(actor, await authorizeWarehouseOperation(
+      context, WAREHOUSE_PERMISSIONS.STATUS_MANAGE, before.legalEntityId, before.branchId
+    ))
     const canReadSensitive = await canViewSensitive(context, before)
 
     try {
       return await db.$transaction(
-        async (tx: Tx) => {
+        async (tx: Tx): Promise<WarehouseDeleteResult> => {
           const current = await getWarehouse(tx, actor.tenantId, request.warehouseId)
-
-          if (
-            current.legalEntityId !== before.legalEntityId ||
-            current.branchId !== before.branchId ||
-            current.version !== request.version
-          )
+          if (current.legalEntityId !== before.legalEntityId || current.branchId !== before.branchId)
             fail('CONFLICT')
-
-          if (
-            current.isSystemProtected ||
-            !canChangeWarehouseStatus(current.status, request.status)
-          )
-            fail('INVALID_REQUEST')
+          if (isWarehouseDeleted(current.status, current.archivedAt))
+            return { status: 'BLOCKED', reason: 'ALREADY_DELETED' }
+          if (current.version !== request.version || current.version >= 2_147_483_647)
+            return { status: 'BLOCKED', reason: 'STALE' }
+          if (current.isSystemProtected)
+            return { status: 'BLOCKED', reason: 'PROTECTED' }
 
           const { centralId } = await centralSettings(tx, current)
-
-          if (centralId === current.id && request.status !== 'ACTIVE') fail('CONFLICT')
-
-          if (request.status === 'ACTIVE') {
-            await assertActiveParents(tx, actor.tenantId, current.legalEntityId, current.branchId)
-
-            await assertOperationalReadiness(tx, current)
-          }
-
-          if (requiresWarehouseEmptyDependencyCheck(request.status)) {
-            if (request.status === 'CLOSED') {
-              await assertWarehouseMayClose(tx, current)
-            } else {
-              await assertWarehouseMayArchive(tx, current)
-            }
-          }
-
-          const now = new Date()
+          if (centralId === current.id) return { status: 'BLOCKED', reason: 'CENTRAL' }
+          if (await warehouseHasDependencies(tx, current))
+            return { status: 'BLOCKED', reason: 'DEPENDENCIES' }
 
           const changed = await tx.warehouse.updateMany({
             where: {
               ...scopeWhere(current),
               id: current.id,
-              version: current.version
+              version: request.version,
+              status: { not: 'ARCHIVED' },
+              archivedAt: null,
+              isSystemProtected: false
             },
             data: {
-              status: request.status,
-              statusReasonCode: normalizeOptional(request.reasonCode ?? null),
-
-              ...(request.status === 'ACTIVE' ? { activatedAt: now } : {}),
-              ...(request.status === 'PAUSED' ? { pausedAt: now } : {}),
-              ...(request.status === 'CLOSED' ? { closedAt: now } : {}),
-              ...(request.status === 'ARCHIVED' ? { archivedAt: now } : {}),
-
-              ...(['PAUSED', 'CLOSED', 'ARCHIVED'].includes(request.status)
-                ? { isDefault: false }
-                : {}),
-
+              status: 'ARCHIVED',
+              statusReasonCode: 'WAREHOUSE_DELETE',
+              archivedAt: new Date(),
+              isDefault: false,
               updatedById: actor.userId,
               version: { increment: 1 }
             }
           })
-
-          if (changed.count !== 1) fail('CONFLICT')
+          if (changed.count !== 1) return { status: 'BLOCKED', reason: 'STALE' }
 
           const updated = await getWarehouse(tx, actor.tenantId, current.id)
-
           await appendWarehouseAudit(tx, actor, {
             resourceType: 'WAREHOUSE',
             actionCode: 'WAREHOUSE_STATUS',
@@ -1276,22 +1204,14 @@ export class WarehousesService {
             legalEntityId: updated.legalEntityId,
             branchId: updated.branchId,
             changedFields: [
-              'status',
-              'statusReasonCode',
-              ...(request.status === 'ACTIVE' ? ['activatedAt'] : []),
-              ...(request.status === 'PAUSED' ? ['pausedAt'] : []),
-              ...(request.status === 'CLOSED' ? ['closedAt'] : []),
-              ...(request.status === 'ARCHIVED' ? ['archivedAt'] : []),
-              ...(current.isDefault && !updated.isDefault ? ['isDefault'] : [])
+              'status', 'statusReasonCode', 'archivedAt',
+              ...(current.isDefault ? ['isDefault'] : [])
             ],
-            reasonCode: request.reasonCode
+            reasonCode: 'WAREHOUSE_DELETE'
           })
-
-          return toRecord(updated, canReadSensitive)
+          return { status: 'DELETED', record: toRecord(updated, canReadSensitive) }
         },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-        }
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
       )
     } catch (error: unknown) {
       return mapFailure(error)

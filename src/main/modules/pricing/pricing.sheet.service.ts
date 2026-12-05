@@ -124,6 +124,11 @@ function nextBoundary(at: Date, ...dates: (Date | null | undefined)[]): string |
   return times.length ? new Date(Math.min(...times)).toISOString() : null
 }
 
+function currentSheetItemsWhere(tenantId: string, currencyCode: string, at: Date): Prisma.PriceListItemWhereInput {
+  return { tenantId, currencyCode, status: 'ACTIVE', archivedAt: null, effectiveFrom: { lte: at },
+    OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: at } }] }
+}
+
 async function prepareSheet(tx: Tx, tenantId: string, request: PriceSheetRequest, at: Date) {
   const sale = await tx.priceList.findFirst({ where: { ...listWhere(tenantId, request, at, 'SALE'), id: request.saleListId }, select: listSelect })
   if (!sale) throw new RpcFault('CONFLICT')
@@ -135,17 +140,18 @@ async function prepareSheet(tx: Tx, tenantId: string, request: PriceSheetRequest
   const scope = { tenantId, legalEntityId: request.legalEntityId, branchId: request.branchId }
   const term = request.search.trim()
   const category = request.category.trim()
-  const where: Prisma.ProductWhereInput = { tenantId, archivedAt: null,
+  const productWhere: Prisma.ProductWhereInput = { tenantId, archivedAt: null,
     ...(term ? { OR: [{ normalizedName: { contains: normalizeProductName(term) } }, { code: { contains: normalizeProductCode(normalizeMoneyDigits(term)) } }, { modelName: { contains: term } }] } : {}),
     ...(category ? { category: { tenantId, name: { contains: category } } } : {}) }
+  const where: Prisma.ProductWhereInput = { ...productWhere,
+    priceListItems: { some: { ...currentSheetItemsWhere(tenantId, sale.currencyCode, at), priceListId: sale.id } } }
   const total = await tx.product.count({ where })
-  return { sale, purchase, saleList, purchaseList, scope, where, total }
-
+  return { sale, purchase, saleList, purchaseList, scope, productWhere, where, total }
 }
 type PreparedSheet = Awaited<ReturnType<typeof prepareSheet>>
 
 async function readPage(tx: Tx, tenantId: string, request: PriceSheetRequest, at: Date, prepared: PreparedSheet, schedule: boolean): Promise<PriceSheetResult> {
-  const { sale, purchase, saleList, purchaseList, scope, where, total } = prepared
+  const { sale, purchase, saleList, purchaseList, scope, productWhere, where, total } = prepared
   const rows = await tx.product.findMany({ where, orderBy: [{ name: 'asc' }, { code: 'asc' }, { id: 'asc' }],
     skip: (request.page - 1) * request.pageSize, take: request.pageSize,
     select: { id: true, code: true, name: true, modelName: true, status: true, kind: true, hasVariants: true, trackInventory: true,
@@ -153,9 +159,8 @@ async function readPage(tx: Tx, tenantId: string, request: PriceSheetRequest, at
       category: { select: { name: true, tenantId: true } }, baseUnit: { select: unitSelect },
       productUnits: { where: { tenantId, productVariantId: null, status: 'ACTIVE', archivedAt: null },
         orderBy: { id: 'asc' }, take: PRICE_SHEET_REFERENCE_LIMIT + 1, select: assignmentSelect },
-      priceListItems: { where: { tenantId, priceListId: { in: purchase ? [sale.id, purchase.id] : [sale.id] },
-        currencyCode: sale.currencyCode, productVariantId: null, status: 'ACTIVE', archivedAt: null, effectiveFrom: { lte: at },
-        OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: at } }] },
+      priceListItems: { where: { ...currentSheetItemsWhere(tenantId, sale.currencyCode, at),
+        priceListId: { in: purchase ? [sale.id, purchase.id] : [sale.id] }, productVariantId: null },
         orderBy: { id: 'asc' }, take: PRICE_SHEET_REFERENCE_LIMIT + 1, select: itemSelect },
       _count: { select: { stockBalances: { where: scope }, stockMovements: { where: scope } } },
       stockBalances: { where: scope, orderBy: { id: 'asc' }, take: OVERVIEW_MAX_BALANCES, select: balanceSelect }
@@ -171,9 +176,12 @@ async function readPage(tx: Tx, tenantId: string, request: PriceSheetRequest, at
   })
 
   let refreshAt = nextBoundary(at, sale.effectiveUntil, purchase?.effectiveUntil)
-  if (schedule && rows.length) {
-    const candidates: Prisma.PriceListItemWhereInput = { tenantId, priceListId: { in: purchase ? [sale.id, purchase.id] : [sale.id] },
-      productId: { in: rows.map(row => row.id) }, currencyCode: sale.currencyCode, productVariantId: null, status: 'ACTIVE', archivedAt: null }
+  if (schedule) {
+    const candidates: Prisma.PriceListItemWhereInput = { tenantId, currencyCode: sale.currencyCode, status: 'ACTIVE', archivedAt: null,
+      product: productWhere, OR: [
+        { priceListId: sale.id },
+        ...(purchase && rows.length ? [{ priceListId: purchase.id, productVariantId: null, productId: { in: rows.map(row => row.id) } }] : [])
+      ] }
     const start = await tx.priceListItem.findFirst({ where: { ...candidates, effectiveFrom: { gt: at } }, orderBy: { effectiveFrom: 'asc' }, select: { effectiveFrom: true } })
     const end = await tx.priceListItem.findFirst({ where: { ...candidates, effectiveUntil: { gt: at } }, orderBy: { effectiveUntil: 'asc' }, select: { effectiveUntil: true } })
     refreshAt = nextBoundary(at, refreshAt ? new Date(refreshAt) : null, start?.effectiveFrom, end?.effectiveUntil)

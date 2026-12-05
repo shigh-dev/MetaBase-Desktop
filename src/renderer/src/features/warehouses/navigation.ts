@@ -8,6 +8,8 @@ export const WAREHOUSE_UI_PERMISSIONS = {
   VIEW: 'warehouses.view',
   MANAGE: 'warehouses.manage',
   STATUS_MANAGE: 'warehouses.status.manage',
+  CREATE_ACTIVE: 'warehouses.status.manage',
+  DELETE: 'warehouses.status.manage',
   LOCATIONS_VIEW: 'warehouses.locations.view',
   LOCATIONS_MANAGE: 'warehouses.locations.manage',
   BINS_VIEW: 'warehouses.bins.view',
@@ -15,6 +17,9 @@ export const WAREHOUSE_UI_PERMISSIONS = {
   SENSITIVE_VIEW: 'warehouses.sensitive.view',
   SENSITIVE_MANAGE: 'warehouses.sensitive.manage'
 } as const
+
+export const WAREHOUSE_CREATE_PERMISSIONS = [WAREHOUSE_UI_PERMISSIONS.MANAGE, WAREHOUSE_UI_PERMISSIONS.CREATE_ACTIVE] as const
+export const WAREHOUSE_DELETE_PERMISSIONS = [WAREHOUSE_UI_PERMISSIONS.MANAGE, WAREHOUSE_UI_PERMISSIONS.DELETE] as const
 
 export function warehousePanelText(language: string) {
   return {

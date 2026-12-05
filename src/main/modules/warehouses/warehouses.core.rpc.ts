@@ -15,7 +15,7 @@ import {
   isWarehouseIdRequest,
   isCreateWarehouseRequest,
   isUpdateWarehouseRequest,
-  isWarehouseStatusRequest
+  isWarehouseDeleteRequest
 } from '../../../shared/contracts/warehouses'
 
 import {
@@ -106,13 +106,13 @@ const operations: readonly RpcOperation[] = [
   }),
 
   defineRpcOperation({
-    method: WAREHOUSE_METHODS.STATUS,
+    method: WAREHOUSE_METHODS.DELETE,
     access: 'session',
     policy: WAREHOUSE_RPC_GATE_PERMISSION,
-    validate: isWarehouseStatusRequest,
+    validate: isWarehouseDeleteRequest,
 
     handle: (context, request) =>
-      warehousesService.changeStatus(
+      warehousesService.delete(
         context,
         request
       )

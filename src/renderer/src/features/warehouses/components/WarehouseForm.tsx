@@ -1,27 +1,13 @@
 // src/renderer/src/features/warehouses/components/WarehouseForm.tsx
 import { useEffect, useRef, useState } from 'react'
-
 import type { FormEvent } from 'react'
+import { Check, Hash, MapPin, FileText, Star, Warehouse, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
-import {
-  isCreateWarehouseRequest,
-  isUpdateWarehouseRequest,
-  isMatchingWarehouseRegistrationPreview,
-  isWarehouseRegistrationCode
-} from '../../../../../shared/contracts/warehouses'
-
-import type {
-  WarehouseRecord,
-  WarehouseRegistrationPreview,
-  WarehouseEditableFields
-} from '../../../../../shared/contracts/warehouses'
-
+import { isCreateWarehouseRequest, isUpdateWarehouseRequest, isWarehouseRegistrationCode } from '../../../../../shared/contracts/warehouses'
+import type { WarehouseRecord, WarehouseEditableFields } from '../../../../../shared/contracts/warehouses'
 import { isWarehouseUuid } from '../../../../../shared/contracts/warehouse-validation'
-
 import { warehousesApi } from '../hooks/useWarehouseCore'
-
-import { useWarehouseMutation, warehouseErrorKey } from '../hooks/useWarehouseResources'
+import { useWarehouseMutation } from '../hooks/useWarehouseResources'
 
 export interface WarehouseFormProps {
   readonly identityKey: string
@@ -30,442 +16,131 @@ export interface WarehouseFormProps {
   readonly branchId: string
   readonly canManage: boolean
   readonly canManageSensitive: boolean
-
   readonly onSaved: (record: WarehouseRecord) => void
-
   readonly onCancel: () => void
 }
 
-const control =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const control = 'min-h-10 w-full rounded-lg border border-line bg-field px-3 py-2 text-sm text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
-const button = 'min-h-11 rounded-xl border border-line px-4 text-sm disabled:opacity-50'
-
-function Content({
-  record,
-  identityKey,
-  legalEntityId,
-  branchId,
-  canManage,
-  canManageSensitive,
-  onSaved,
-  onCancel
-}: WarehouseFormProps): React.JSX.Element {
-  const { t, i18n } = useTranslation('warehouses')
-
-  const lang = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
-
-  const labels = {
-    fa: {
-      name: 'مثلاً گدام مرکزی',
-      address: 'آدرس گدام (اختیاری)',
-      description: 'توضیحات کوتاه (اختیاری)',
-      auto: 'شماره پیشنهادی؛ هنگام ذخیره قطعی می‌شود.',
-      pending: 'دریافت شماره خودکار…',
-      active: 'گدام پس از ذخیره فعال می‌شود.',
-      draft: 'گدام به‌صورت پیش‌نویس ثبت می‌شود؛ فعال‌سازی نیازمند مجوز است.',
-      default: 'گدام پیش‌فرض این شعبه',
-      defaultHelp: 'انتخاب این گزینه، پیش‌فرض قبلی شعبه را تغییر می‌دهد.'
-    },
-
-    ps: {
-      name: 'لکه مرکزي ګدام',
-      address: 'د ګدام پته (اختیاري)',
-      description: 'لنډ توضیحات (اختیاري)',
-      auto: 'وړاندیز شوې شمېره؛ د ثبت پر مهال وروستۍ کېږي.',
-      pending: 'خودکاره شمېره اخیستل کېږي…',
-      active: 'ګدام له ثبت وروسته فعالېږي.',
-      draft: 'ګدام مسوده ثبتېږي؛ فعالول اجازه غواړي.',
-      default: 'د دې څانګې اصلي ګدام',
-      defaultHelp: 'دا ټاکنه د څانګې پخوانی اصلي ګدام بدلوي.'
-    },
-
-    en: {
-      name: 'e.g. Central warehouse',
-      address: 'Warehouse address (optional)',
-      description: 'Short description (optional)',
-      auto: 'Preview only; the number is assigned on save.',
-      pending: 'Getting automatic number…',
-      active: 'The warehouse will be active on save.',
-      draft: 'Saved as a draft; activation requires permission.',
-      default: 'Default warehouse for this branch',
-      defaultHelp: 'Selecting this replaces the previous branch default.'
-    }
-  }[lang]
-
+function Content({ record, identityKey, legalEntityId, branchId, canManage, canManageSensitive, onSaved, onCancel }: WarehouseFormProps): React.JSX.Element {
+  const { t } = useTranslation('warehouses')
   const tenantId = identityKey.split(':')[0]
-
-  const scope = {
-    legalEntityId,
-    branchId
-  }
-
   const [name, setName] = useState(record?.name ?? '')
-
   const [description, setDescription] = useState(record?.description ?? '')
-
   const [address, setAddress] = useState(record?.addressLine1 ?? '')
-
   const [isDefault, setDefault] = useState(record?.isDefault ?? false)
-
-  const [preview, setPreview] = useState<WarehouseRegistrationPreview | null>(null)
-
-  const [previewError, setPreviewError] = useState<string | null>(null)
-
-  const [attempt, setAttempt] = useState(0)
-
   const [localError, setLocalError] = useState<string | null>(null)
-
   const mounted = useRef(false)
-
+  const submitting = useRef(false)
   const mutation = useWarehouseMutation()
 
   useEffect(() => {
     mounted.current = true
-
-    return () => {
-      mounted.current = false
-    }
+    return () => { mounted.current = false }
   }, [])
 
-  useEffect(() => {
-    if (record || !canManage) {
-      return
-    }
+  const matches = (row: WarehouseRecord): boolean =>
+    !!row && isWarehouseUuid(row.id) && row.tenantId === tenantId &&
+    row.legalEntityId === legalEntityId && row.branchId === branchId &&
+    row.archivedAt === null && row.status !== 'ARCHIVED'
 
-    let active = true
-
-    setPreview(null)
-    setPreviewError(null)
-
-    void warehousesApi
-      .preview({
-        legalEntityId,
-        branchId
-      })
-      .then((result) => {
-        if (!active) return
-
-        if (
-          !isMatchingWarehouseRegistrationPreview(
-            result,
-            {
-              legalEntityId,
-              branchId
-            },
-            tenantId
-          )
-        ) {
-          throw new Error('INTERNAL_ERROR')
-        }
-
-        setPreview(result)
-
-        if (!result.canActivate) {
-          setDefault(false)
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setPreviewError(warehouseErrorKey(error))
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [record, canManage, legalEntityId, branchId, tenantId, attempt])
-
-  const locked =
-    !canManage ||
-    mutation.saving ||
-    !!(
-      record &&
-      (record.isSystemProtected ||
-        !['DRAFT', 'ACTIVE', 'PAUSED'].includes(record.status) ||
-        record.tenantId !== tenantId ||
-        record.legalEntityId !== legalEntityId ||
-        record.branchId !== branchId)
-    )
-
-  const canDefault = record
-    ? record.status === 'ACTIVE' &&
-      ['MAIN', 'RETAIL_BACKROOM', 'DISTRIBUTION', 'WHOLESALE'].includes(record.type)
-    : preview?.canActivate === true
-
-  function matches(result: WarehouseRecord): boolean {
-    return (
-      !!result &&
-      isWarehouseUuid(result.id) &&
-      result.tenantId === tenantId &&
-      result.legalEntityId === legalEntityId &&
-      result.branchId === branchId
-    )
-  }
+  const locked = !canManage || mutation.saving || !!(record &&
+    (!matches(record) || record.isSystemProtected || !['DRAFT', 'ACTIVE', 'PAUSED'].includes(record.status)))
+  const canDefault = !record || (record.status === 'ACTIVE' && ['MAIN', 'RETAIL_BACKROOM', 'DISTRIBUTION', 'WHOLESALE'].includes(record.type))
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-
-    if (locked || (!record && !preview)) {
-      return
-    }
-
+    if (locked || submitting.current) return
     setLocalError(null)
-
+    mutation.clearError()
     const normalizedName = name.normalize('NFKC').replace(/\s+/g, ' ').trim()
-
-    const desc = description.trim() || null
-
-    const addr = address.trim() || null
-
+    const desc = description.normalize('NFKC').trim() || null
+    const addr = address.normalize('NFKC').trim() || null
+    if (!normalizedName) { setLocalError('errors.invalidRequest'); return }
+    submitting.current = true
     try {
       let saved: WarehouseRecord
-
       if (record) {
         const changes: WarehouseEditableFields = {
-          ...(name !== record.name
-            ? {
-                name: normalizedName
-              }
-            : {}),
-
-          ...(description !== (record.description ?? '')
-            ? {
-                description: desc
-              }
-            : {}),
-
-          ...(canManageSensitive && address !== (record.addressLine1 ?? '')
-            ? {
-                addressLine1: addr
-              }
-            : {}),
-
-          ...(canDefault && isDefault !== record.isDefault
-            ? {
-                isDefault
-              }
-            : {})
+          ...(name !== record.name && normalizedName !== record.name ? { name: normalizedName } : {}),
+          ...(description !== (record.description ?? '') && desc !== record.description ? { description: desc } : {}),
+          ...(canManageSensitive && address !== (record.addressLine1 ?? '') && addr !== record.addressLine1 ? { addressLine1: addr } : {}),
+          ...(canDefault && isDefault !== record.isDefault ? { isDefault } : {})
         }
-
-        if (!Object.keys(changes).length) {
-          setLocalError('messages.noChanges')
-          return
-        }
-
-        const request = {
-          warehouseId: record.id,
-          version: record.version,
-          changes
-        }
-
-        if (!isUpdateWarehouseRequest(request)) {
-          setLocalError('errors.invalidRequest')
-          return
-        }
-
+        if (!Object.keys(changes).length) { setLocalError('messages.noChanges'); return }
+        const request = { warehouseId: record.id, version: record.version, changes }
+        if (!isUpdateWarehouseRequest(request)) { setLocalError('errors.invalidRequest'); return }
         saved = await mutation.execute(async () => {
           const result = await warehousesApi.update(request)
-
-          if (
-            !matches(result) ||
-            result.id !== record.id ||
-            result.code !== record.code ||
-            result.version !== record.version + 1
-          ) {
+          if (!matches(result) || result.id !== record.id || result.code !== record.code ||
+              result.version !== record.version + 1 || result.status !== record.status)
             throw new Error('INTERNAL_ERROR')
-          }
-
           return result
         })
       } else {
-        const request = {
-          ...scope,
-
-          name: normalizedName,
-
-          ...(desc
-            ? {
-                description: desc
-              }
-            : {}),
-
-          ...(canManageSensitive && addr
-            ? {
-                addressLine1: addr
-              }
-            : {}),
-
-          ...(canDefault && isDefault
-            ? {
-                isDefault: true
-              }
-            : {})
+        const request = { legalEntityId, branchId, name: normalizedName,
+          ...(desc ? { description: desc } : {}),
+          ...(canManageSensitive && addr ? { addressLine1: addr } : {}),
+          ...(isDefault ? { isDefault: true } : {})
         }
-
-        if (!isCreateWarehouseRequest(request)) {
-          setLocalError('errors.invalidRequest')
-          return
-        }
-
+        if (!isCreateWarehouseRequest(request)) { setLocalError('errors.invalidRequest'); return }
         saved = await mutation.execute(async () => {
           const result = await warehousesApi.create(request)
-
-          if (
-            !matches(result) ||
-            !isWarehouseRegistrationCode(result.code) ||
-            result.version !== 1 ||
-            !['ACTIVE', 'DRAFT'].includes(result.status) ||
-            result.isDefault !== (request.isDefault === true)
-          ) {
+          if (!matches(result) || !isWarehouseRegistrationCode(result.code) || result.version !== 1 ||
+              result.status !== 'ACTIVE' || result.isDefault !== (request.isDefault === true))
             throw new Error('INTERNAL_ERROR')
-          }
-
           return result
         })
       }
-
-      if (mounted.current) {
-        onSaved(saved)
-      }
-    } catch {}
+      if (mounted.current) onSaved(saved)
+    } catch {
+      if (mounted.current) setLocalError(null)
+    } finally {
+      submitting.current = false
+    }
   }
 
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      className="space-y-4"
-      aria-label={t(record ? 'forms.edit' : 'forms.create', {
-        resource: t('resources.warehouse')
-      })}
-    >
+    <form onSubmit={event => void submit(event)} className="space-y-4">
       <fieldset disabled={locked} className="space-y-4">
-        <label className="block space-y-1">
-          <span className="text-sm font-semibold">{t('fields.code')}</span>
-
-          <input
-            className={control}
-            dir="ltr"
-            readOnly
-            value={record?.code ?? preview?.code ?? ''}
-            placeholder={labels.pending}
-          />
-
-          {!record && <span className="block text-xs text-content-secondary">{labels.auto}</span>}
+        <div className="flex items-center justify-between gap-2 rounded-lg bg-surface-secondary px-3 py-2 text-xs text-content-secondary">
+          <span className="flex items-center gap-1.5"><Hash size={16} aria-hidden="true" />{t('fields.code')}</span>
+          <bdi className="font-medium">{record?.code ?? t('ui.autoCode')}</bdi>
+        </div>
+        <label className="block space-y-1.5">
+          <span className="flex items-center gap-1.5 text-sm font-medium"><Warehouse size={15} aria-hidden="true" />{t('fields.name')} *</span>
+          <input autoFocus required maxLength={160} className={control} value={name} placeholder={t('ui.namePlaceholder')} onChange={event => setName(event.target.value)} />
         </label>
-
-        {previewError && (
-          <div className="flex items-center gap-2">
-            <p role="alert" className="text-sm text-danger">
-              {t(previewError)}
-            </p>
-
-            <button type="button" className={button} onClick={() => setAttempt((n) => n + 1)}>
-              {t('actions.refresh')}
-            </button>
-          </div>
-        )}
-
-        <label className="block space-y-1">
-          <span className="text-sm font-semibold">{t('fields.name')} *</span>
-
-          <input
-            autoFocus
-            required
-            maxLength={160}
-            className={control}
-            value={name}
-            placeholder={labels.name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-
         {canManageSensitive && (
-          <label className="block space-y-1">
-            <span className="text-sm font-semibold">{labels.address}</span>
-
-            <input
-              maxLength={200}
-              className={control}
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-            />
+          <label className="block space-y-1.5">
+            <span className="flex items-center gap-1.5 text-sm font-medium"><MapPin size={15} aria-hidden="true" />{t('ui.address')} <span className="text-xs font-normal text-content-muted">({t('ui.optional')})</span></span>
+            <input maxLength={200} className={control} value={address} onChange={event => setAddress(event.target.value)} />
           </label>
         )}
-
-        <label className="block space-y-1">
-          <span className="text-sm font-semibold">{labels.description}</span>
-
-          <input
-            maxLength={2000}
-            className={control}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-          />
+        <label className="block space-y-1.5">
+          <span className="flex items-center gap-1.5 text-sm font-medium"><FileText size={15} aria-hidden="true" />{t('fields.description')} <span className="text-xs font-normal text-content-muted">({t('ui.optional')})</span></span>
+          <input maxLength={2000} className={control} value={description} onChange={event => setDescription(event.target.value)} />
         </label>
-
         {canDefault && (
-          <div className="rounded-xl border border-line p-3">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={isDefault}
-                onChange={(event) => setDefault(event.target.checked)}
-                className="size-4 accent-brand"
-              />
-
-              {labels.default}
-            </label>
-
-            {isDefault && !record?.isDefault && (
-              <p className="mt-2 text-xs text-content-secondary">{labels.defaultHelp}</p>
-            )}
-          </div>
-        )}
-
-        {!record && preview && (
-          <p className="text-sm text-content-secondary">
-            {preview.canActivate ? labels.active : labels.draft}
-          </p>
+          <label className="flex items-center gap-2 rounded-lg border border-line p-3 text-sm">
+            <Star size={16} className="shrink-0 text-content-secondary" aria-hidden="true" />
+            <span className="flex-1">
+              {t('ui.defaultWarehouse')}
+              {isDefault && !record?.isDefault && <span className="mt-1 block text-xs text-content-muted">{t('ui.defaultHelp')}</span>}
+            </span>
+            <input type="checkbox" checked={isDefault} onChange={event => setDefault(event.target.checked)} className="size-4 shrink-0 accent-brand" />
+          </label>
         )}
       </fieldset>
-
-      {(localError || mutation.error) && (
-        <p role="alert" className="rounded-xl border border-line p-3 text-sm text-danger">
-          {t(localError ?? mutation.error ?? 'errors.INTERNAL_ERROR')}
-        </p>
-      )}
-
-      <div className="flex justify-end gap-2">
-        <button type="button" className={button} disabled={mutation.saving} onClick={onCancel}>
-          {t('actions.cancel')}
-        </button>
-
-        <button
-          type="submit"
-          disabled={locked || !name.trim() || (!record && !preview)}
-          className="min-h-11 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
-        >
-          {t(mutation.saving ? 'actions.saving' : 'actions.save')}
-        </button>
+      {(localError || mutation.error) && <p role="alert" className="rounded-lg bg-danger/10 p-3 text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.INTERNAL_ERROR')}</p>}
+      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+        <button type="button" disabled={mutation.saving} onClick={onCancel} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-sm hover:bg-surface-hover disabled:opacity-50"><X size={16} aria-hidden="true" />{t('actions.cancel')}</button>
+        <button type="submit" disabled={locked || !name.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50"><Check size={17} aria-hidden="true" />{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
       </div>
     </form>
   )
 }
 
 export default function WarehouseForm(props: WarehouseFormProps): React.JSX.Element {
-  return (
-    <Content
-      key={JSON.stringify([
-        props.identityKey,
-        props.legalEntityId,
-        props.branchId,
-        props.record?.id,
-        props.record?.version,
-        props.canManage,
-        props.canManageSensitive
-      ])}
-      {...props}
-    />
-  )
+  return <Content key={JSON.stringify([props.identityKey, props.legalEntityId, props.branchId, props.record?.id, props.record?.version, props.canManage, props.canManageSensitive])} {...props} />
 }

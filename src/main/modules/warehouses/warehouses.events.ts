@@ -1,7 +1,6 @@
 // src/main/modules/warehouses/warehouses.events.ts
-
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
-import { WAREHOUSE_METHODS, isWarehouseCentralRequest } from '../../../shared/contracts/warehouses'
+import { WAREHOUSE_METHODS, isWarehouseCentralRequest, isWarehouseDeleteRequest, isWarehouseDeleteResult } from '../../../shared/contracts/warehouses'
 import { STORAGE_LOCATION_METHODS } from '../../../shared/contracts/storage-locations'
 import { STORAGE_BIN_METHODS } from '../../../shared/contracts/storage-bins'
 
@@ -38,9 +37,10 @@ const manifest: BusinessEventManifest = {
     { method: WAREHOUSE_METHODS.UPDATE,
       topics: ['warehouses', 'inventory'],
       didCommit: (result) => record(result) },
-    { method: WAREHOUSE_METHODS.STATUS,
+    { method: WAREHOUSE_METHODS.DELETE,
       topics: ['warehouses', 'inventory'],
-      didCommit: (result) => record(result) },
+      didCommit: (result, payload) => isWarehouseDeleteRequest(payload) &&
+        isWarehouseDeleteResult(result, payload) && result.status === 'DELETED' },
     { method: STORAGE_LOCATION_METHODS.CREATE,
       topics: ['warehouses', 'inventory'],
       didCommit: (result) => record(result) },

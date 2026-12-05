@@ -51,14 +51,6 @@ export function isWarehouseBinScopeConsistent(
   )
 }
 
-const warehouseTransitions: Readonly<Record<WarehouseStatus, readonly WarehouseStatus[]>> = {
-  DRAFT: ['ACTIVE', 'ARCHIVED'],
-  ACTIVE: ['PAUSED', 'CLOSED', 'ARCHIVED'],
-  PAUSED: ['ACTIVE', 'CLOSED', 'ARCHIVED'],
-  CLOSED: ['ARCHIVED'],
-  ARCHIVED: []
-}
-
 const locationTransitions: Readonly<
   Record<StorageLocationStatus, readonly StorageLocationStatus[]>
 > = {
@@ -76,8 +68,8 @@ const binTransitions: Readonly<Record<StorageBinStatus, readonly StorageBinStatu
   ARCHIVED: []
 }
 
-export function canChangeWarehouseStatus(current: WarehouseStatus, next: WarehouseStatus): boolean {
-  return warehouseTransitions[current]?.includes(next) === true
+export function isWarehouseDeleted(status: WarehouseStatus, archivedAt: Date | string | null): boolean {
+  return status === 'ARCHIVED' || archivedAt !== null
 }
 
 export function canChangeStorageLocationStatus(
@@ -107,10 +99,6 @@ export function mayEditStorageLocation(
 
 export function mayEditStorageBin(status: StorageBinStatus, protectedRecord: boolean): boolean {
   return !protectedRecord && status !== 'ARCHIVED'
-}
-
-export function requiresWarehouseEmptyDependencyCheck(next: WarehouseStatus): boolean {
-  return next === 'CLOSED' || next === 'ARCHIVED'
 }
 
 export function requiresLocationEmptyDependencyCheck(next: StorageLocationStatus): boolean {

@@ -1,5 +1,9 @@
 // src/renderer/src/features/warehouses/hooks/useWarehouseResources.ts
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ALL_BUSINESS_TOPICS } from '../../../../../shared/contracts/business-events/business-events'
+
+const SECURITY_TOPICS = new Set([ALL_BUSINESS_TOPICS, 'auth', 'permissions', 'license'])
+const WAREHOUSE_TOPICS = new Set(['warehouses', 'inventory', 'settings', 'branches', 'organization'])
 
 export interface WarehousePageResult<T> {
   readonly items: readonly T[]
@@ -122,7 +126,36 @@ function useScopedRead<T>(
 
   const [generation, setGeneration] = useState(0)
 
-  const refresh = useCallback(() => setGeneration((n) => n + 1), [])
+  const epoch = useRef(0)
+  const refresh = useCallback(() => {
+    epoch.current++
+    setGeneration((n) => n + 1)
+  }, [])
+
+  useEffect(() => {
+    if (scopeKey === null) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const unsubscribe = window.api?.businessEvents?.subscribe(({ topics }) => {
+      if (topics.some((topic) => SECURITY_TOPICS.has(topic))) {
+        if (timer !== undefined) clearTimeout(timer)
+        timer = undefined
+        setSnapshot(null)
+        refresh()
+      } else if (topics.some((topic) => WAREHOUSE_TOPICS.has(topic))) {
+        epoch.current++
+        if (timer === undefined) {
+          timer = setTimeout(() => {
+            timer = undefined
+            refresh()
+          }, 100)
+        }
+      }
+    })
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
+      unsubscribe?.()
+    }
+  }, [scopeKey, refresh])
 
   const requestKey = JSON.stringify([scopeKey, revision, generation])
 
@@ -140,6 +173,7 @@ function useScopedRead<T>(
     }
 
     let active = true
+    const startedAt = epoch.current
 
     const fallback = emptyRef.current
 
@@ -158,7 +192,7 @@ function useScopedRead<T>(
     void Promise.resolve()
       .then(run)
       .then((value) => {
-        if (active) {
+        if (active && startedAt === epoch.current) {
           setSnapshot({
             scopeKey,
             requestKey,
@@ -169,7 +203,7 @@ function useScopedRead<T>(
         }
       })
       .catch((error: unknown) => {
-        if (active) {
+        if (active && startedAt === epoch.current) {
           setSnapshot({
             scopeKey,
             requestKey,
@@ -291,7 +325,9 @@ export function useWarehouseDetail<
         throw new Error('NOT_FOUND')
       }
 
-      if (row.id !== resourceId || !verifyRecord(row)) {
+      if (row.id !== resourceId ||
+          ('tenantId' in row && row.tenantId !== identityKey.split(':')[0]) ||
+          !verifyRecord(row)) {
         throw new Error('INTERNAL_ERROR')
       }
 

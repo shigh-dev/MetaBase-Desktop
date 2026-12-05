@@ -1,6 +1,7 @@
 // src/renderer/src/features/warehouses/components/WarehouseInspector.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Activity, AlertTriangle, LockKeyhole, MapPin, Star, Warehouse } from 'lucide-react'
 
 import type { WarehouseRecord } from '../../../../../shared/contracts/warehouses'
 
@@ -13,7 +14,6 @@ import type { WarehouseIntegrityResult } from '../../../../../shared/contracts/w
 
 import { warehouseErrorKey, warehouseRpc } from '../hooks/useWarehouseResources'
 
-import { warehousePanelText } from '../navigation'
 
 export interface WarehouseInspectorProps {
   readonly warehouse: WarehouseRecord
@@ -52,9 +52,7 @@ function Content({
   canViewSensitive,
   canCheckIntegrity
 }: WarehouseInspectorProps): React.JSX.Element {
-  const { t, i18n } = useTranslation('warehouses')
-
-  const text = warehousePanelText(i18n.language)
+  const { t } = useTranslation('warehouses')
 
   const [report, setReport] = useState<WarehouseIntegrityResult | null>(null)
 
@@ -110,50 +108,39 @@ function Content({
   }
 
   return (
-    <section
-      className="space-y-3 rounded-xl border border-line p-4"
-      aria-label={t('sections.warehouseDetails')}
-    >
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="font-bold">{warehouse.name}</h3>
-
-          <bdi className="text-xs text-content-secondary">{warehouse.code}</bdi>
+    <section className="space-y-3" aria-label={t('sections.warehouseDetails')}>
+      <header className="flex items-start gap-3">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-secondary text-content-secondary">
+          <Warehouse size={23} aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="break-words text-lg font-bold">{warehouse.name}</h3>
+          <bdi className="text-xs text-content-muted">{warehouse.code}</bdi>
         </div>
-
-        <span className="text-sm">{t(`statuses.${warehouse.status}`)}</span>
+        {warehouse.isSystemProtected && <span title={t('ui.protected')}><LockKeyhole size={18} className="text-content-secondary" aria-label={t('ui.protected')} /></span>}
       </header>
-
-      {warehouse.isDefault && <p className="text-sm text-brand">{t('fields.isDefault')}</p>}
-
-      {warehouse.description && (
-        <p className="whitespace-pre-wrap break-words text-sm">{warehouse.description}</p>
-      )}
-
+      {warehouse.isDefault && <p className="flex items-center gap-2 text-sm text-content-secondary"><Star size={16} aria-hidden="true" />{t('ui.defaultWarehouse')}</p>}
+      {warehouse.description && <p className="whitespace-pre-wrap break-words text-sm text-content">{warehouse.description}</p>}
       {canViewSensitive && warehouse.addressLine1 && (
-        <p className="break-words text-sm text-content-secondary">
-          {t('fields.addressLine1')}
-          {': '}
-          {warehouse.addressLine1}
-        </p>
+        <p className="flex items-start gap-2 break-words text-sm text-content-secondary"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{warehouse.addressLine1}</span></p>
       )}
-
+      {warehouse.status !== 'ACTIVE' && (
+        <p role="note" className="flex items-start gap-2 rounded-lg bg-warning/10 p-3 text-xs text-warning"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" />{t('ui.legacyUnavailable')}</p>
+      )}
       {(warehouse.requireLocationTracking || warehouse.requireBinTracking) && (
-        <p role="status" className="rounded-lg bg-surface-secondary p-3 text-sm">
-          {text.legacy}
-        </p>
+        <p role="note" className="rounded-lg bg-surface-secondary p-3 text-xs text-content-secondary">{t('ui.legacyTracking')}</p>
       )}
 
       {canCheckIntegrity && (
         <details className="border-t border-line pt-3">
-          <summary className="cursor-pointer text-sm font-medium">{text.diagnostics}</summary>
+          <summary className="cursor-pointer text-xs font-medium text-content-secondary"><span className="inline-flex items-center gap-2"><Activity size={15} aria-hidden="true" />{t('sections.integrity')}</span></summary>
 
           <div className="mt-3 space-y-3">
             <button
               type="button"
               disabled={busy}
               onClick={() => void check()}
-              className="min-h-10 rounded-lg border border-line px-3 text-sm disabled:opacity-50"
+              className="min-h-9 rounded-lg border border-line px-3 text-xs hover:bg-surface-hover disabled:opacity-50"
             >
               {t(busy ? 'messages.checkingIntegrity' : 'actions.checkIntegrity')}
             </button>

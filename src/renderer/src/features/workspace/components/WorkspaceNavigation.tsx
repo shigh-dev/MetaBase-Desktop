@@ -6,6 +6,7 @@ import { ChevronDown, LockKeyhole } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { showBrandsUnavailableToast } from '../../catalog/routes'
+import { TAX_UI_ENABLED, showTaxUnavailableToast } from '../../tax/routes'
 
 import type {
   WorkspaceContextResult
@@ -74,7 +75,8 @@ export default function WorkspaceNavigation({
 
 
   const activeFeature = visibleFeatures.find(
-    ({ items }) =>
+    ({ feature, items }) =>
+      (TAX_UI_ENABLED || feature.id !== 'tax') &&
       items.some(
         (item) =>
           isRouteActive(location.pathname, item.path)
@@ -120,6 +122,28 @@ export default function WorkspaceNavigation({
       </p>
       {visibleFeatures.map(({ feature, items }) => {
         const Icon = feature.icon
+
+        if (!TAX_UI_ENABLED && feature.id === 'tax') {
+          return (
+            <button
+              key={feature.id}
+              type="button"
+              onClick={showTaxUnavailableToast}
+              className={`${baseLink} w-full cursor-pointer text-start border-transparent text-content-muted hover:bg-surface-secondary`}
+            >
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
+                <Icon size={19} strokeWidth={1.8} />
+              </span>
+              <span className="min-w-0 flex-1 break-words">
+                {navigationText(feature.label, language)}
+              </span>
+              <LockKeyhole size={14} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
+              <span className="sr-only">
+                {language === 'fa' ? 'غیرفعال' : language === 'ps' ? 'غیرفعال' : 'Unavailable'}
+              </span>
+            </button>
+          )
+        }
 
         if (items.length === 1) {
           const item = items[0]

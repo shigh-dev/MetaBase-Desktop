@@ -1,5 +1,4 @@
-export const FILE_PATH = 'src/renderer/src/i18n/tax/fa.ts' as const
-
+// src/renderer/src/i18n/tax/fa.ts
 const fa = {
   navigation: 'مالیات',
   title: 'مدیریت مالیات',
@@ -152,6 +151,7 @@ const fa = {
     actions: 'عملیات'
   },
   messages: {
+    marketUnavailable: 'این قابلیت هنوز برای بازارهای افغانستان فعال نشده است.',
     noRulesYet: 'هنوز هیچ قانون مالیاتی موجود نیست. برای ثبت نرخ، ابتدا در مرحله مدیریت قوانین مالیاتی یک قانون ایجاد کنید.',
     activationRequiresRule: 'فعال‌کردن نرخ، به قانون مالیاتی فعال نیاز دارد.',
     created: 'دسته‌بندی مالیاتی ایجاد شد.',

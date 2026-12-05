@@ -26,7 +26,7 @@ export const WAREHOUSE_METHODS = {
   CENTRAL: 'warehouses.core.central',
   CREATE: 'warehouses.core.create',
   UPDATE: 'warehouses.core.update',
-  STATUS: 'warehouses.core.status'
+  DELETE: 'warehouses.core.delete'
 } as const
 
 export const WAREHOUSE_TYPES = [
@@ -186,6 +186,20 @@ export interface UpdateWarehouseRequest {
 export interface WarehouseIdRequest {
   readonly warehouseId: string
 }
+
+export interface WarehouseDeleteRequest extends WarehouseIdRequest {
+  readonly version: number
+}
+
+export const WAREHOUSE_DELETE_BLOCK_REASONS = [
+  'PROTECTED', 'CENTRAL', 'DEPENDENCIES', 'STALE', 'ALREADY_DELETED'
+] as const
+
+export type WarehouseDeleteBlockReason = (typeof WAREHOUSE_DELETE_BLOCK_REASONS)[number]
+
+export type WarehouseDeleteResult =
+  | { readonly status: 'DELETED'; readonly record: WarehouseRecord }
+  | { readonly status: 'BLOCKED'; readonly reason: WarehouseDeleteBlockReason }
 
 export interface WarehouseStatusRequest
   extends WarehouseIdRequest {
@@ -358,6 +372,40 @@ export function isWarehouseIdRequest(
   return isWarehouseRecord(value) &&
     hasExactWarehouseKeys(value, ['warehouseId']) &&
     isWarehouseUuid(value.warehouseId)
+}
+
+export function isWarehouseDeleteRequest(value: unknown): value is WarehouseDeleteRequest {
+  return isWarehouseRecord(value) &&
+    hasExactWarehouseKeys(value, ['warehouseId', 'version']) &&
+    isWarehouseUuid(value.warehouseId) &&
+    isWarehouseVersion(value.version)
+}
+
+export function isWarehouseDeleteResult(
+  value: unknown, request: WarehouseDeleteRequest
+): value is WarehouseDeleteResult {
+  if (!isWarehouseRecord(value)) return false
+  if (value.status === 'BLOCKED') {
+    return hasExactWarehouseKeys(value, ['status', 'reason']) &&
+      isWarehouseOneOf(value.reason, WAREHOUSE_DELETE_BLOCK_REASONS)
+  }
+  if (value.status !== 'DELETED' ||
+      !hasExactWarehouseKeys(value, ['status', 'record']) ||
+      !isWarehouseRecord(value.record)) return false
+  const row = value.record
+  return row.id === request.warehouseId &&
+    isWarehouseUuid(row.tenantId) &&
+    isWarehouseUuid(row.legalEntityId) &&
+    isWarehouseUuid(row.branchId) &&
+    isWarehouseVersion(row.version) &&
+    row.version === request.version + 1 &&
+    row.status === 'ARCHIVED' &&
+    row.isDefault === false &&
+    row.isSystemProtected === false &&
+    typeof row.archivedAt === 'string' &&
+    Number.isFinite(Date.parse(row.archivedAt)) &&
+    typeof row.code === 'string' &&
+    typeof row.name === 'string'
 }
 
 export function isWarehouseStatusRequest(

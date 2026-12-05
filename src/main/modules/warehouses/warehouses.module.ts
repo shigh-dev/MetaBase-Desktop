@@ -45,7 +45,7 @@ const EXPECTED_METHODS = [
   'warehouses.core.get',
   'warehouses.core.create',
   'warehouses.core.update',
-  'warehouses.core.status',
+  'warehouses.core.delete',
   'warehouses.core.preview',
   'warehouses.core.central',
 

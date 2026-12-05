@@ -1,5 +1,4 @@
-export const FILE_PATH = 'src/renderer/src/i18n/tax/en.ts' as const
-
+// src/renderer/src/i18n/tax/en.ts
 const en = {
   navigation: 'Tax',
   title: 'Tax Management',
@@ -152,6 +151,7 @@ const en = {
     actions: 'Actions'
   },
   messages: {
+    marketUnavailable: 'This feature is not yet enabled for the Afghan market.',
     noRulesYet: 'No tax rules are registered. Create a tax rule before adding rates.',
     activationRequiresRule: 'The tax rule must be active before its rate can be activated.',
     created: 'Tax category created.',

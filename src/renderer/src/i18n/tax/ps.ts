@@ -1,5 +1,4 @@
-export const FILE_PATH = 'src/renderer/src/i18n/tax/ps.ts' as const
-
+// src/renderer/src/i18n/tax/ps.ts
 const ps = {
   navigation: 'مالیات',
   title: 'د مالیاتو مدیریت',
@@ -152,6 +151,7 @@ const ps = {
     actions: 'کړنې'
   },
   messages: {
+    marketUnavailable: 'دا ځانګړنه لا د افغانستان بازارونو لپاره فعاله شوې نه ده.',
     noRulesYet: 'تر اوسه هېڅ مالي اصل نشته. د نرخ جوړولو لپاره لومړی مالي اصل جوړ کړئ.',
     activationRequiresRule: 'د نرخ فعالولو لپاره فعال مالي اصل اړین دی.',
     created: 'مالیاتي کټګوري جوړه شوه.',
