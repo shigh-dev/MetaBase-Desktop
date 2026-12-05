@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.integrity.transfers.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { InventoryIntegrityRequest, InventoryIntegrityIssue } from '../../../shared/contracts/inventory-integrity'
 
@@ -7,7 +8,6 @@ export interface TransferIntegrityReport {
   readonly issues: readonly InventoryIntegrityIssue[]
 }
 
-/** Only authorized warehouse-side transfer events are inspected; never expose other branches. */
 export async function verifyInventoryWarehouseTransferEvents(
   tx: Prisma.TransactionClient, tenantId: string, request: InventoryIntegrityRequest
 ): Promise<TransferIntegrityReport> {
@@ -18,11 +18,12 @@ export async function verifyInventoryWarehouseTransferEvents(
       status: { in: ['POSTED', 'IN_TRANSIT', 'DELIVERED'] } },
       select: { id: true, eventId: true, stockTransferId: true,
         shipmentLineKey: true, quantityScaled: true, sourceStockMovementId: true },
-      take: request.maxTransferEvents + 1 }),
+      orderBy: { id: 'asc' }, take: request.maxTransferEvents + 1 }),
     tx.stockTransferReceipt.findMany({ where: { ...scope, status: 'POSTED' },
       select: { id: true, eventId: true, stockTransferId: true, receiptLineKey: true,
         sourceShipmentId: true, acceptedQuantityScaled: true,
-        destinationStockMovementId: true }, take: request.maxTransferEvents + 1 })
+        destinationStockMovementId: true }, orderBy: { id: 'asc' },
+      take: request.maxTransferEvents + 1 })
   ])
   const total = shipments.length + receipts.length
   if (shipments.length > request.maxTransferEvents ||
@@ -32,32 +33,44 @@ export async function verifyInventoryWarehouseTransferEvents(
         resourceType: 'STOCK_TRANSFER_SHIPMENT', resourceId: null }] }
   }
   const issues: InventoryIntegrityIssue[] = []
+  const ids = [...new Set([
+    ...shipments.map(row => row.sourceStockMovementId),
+    ...receipts.map(row => row.destinationStockMovementId)
+  ].filter((id): id is string => id !== null))]
+  const movements = new Map<string, {
+    id: string; sourceDocumentId: string; sourceEventId: string; sourceLineKey: string;
+    movementType: string; quantityDeltaScaled: bigint
+  }>()
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const rows = await tx.stockMovement.findMany({
+      where: { ...scope, id: { in: ids.slice(offset, offset + 200) } },
+      select: { id: true, sourceDocumentId: true, sourceEventId: true,
+        sourceLineKey: true, movementType: true, quantityDeltaScaled: true }
+    })
+    for (const row of rows) movements.set(row.id, row)
+  }
+
   for (const shipment of shipments) {
-    const movement = await tx.stockMovement.findFirst({ where: {
-      ...scope, id: shipment.sourceStockMovementId ?? undefined,
-      sourceDocumentId: shipment.stockTransferId, sourceEventId: shipment.eventId,
-      sourceLineKey: shipment.shipmentLineKey, movementType: 'TRANSFER_ISSUE',
-      quantityDeltaScaled: -shipment.quantityScaled
-    }, select: { id: true } })
-    if (!shipment.sourceStockMovementId || !movement ||
-      movement.id !== shipment.sourceStockMovementId) {
+    const movement = shipment.sourceStockMovementId
+      ? movements.get(shipment.sourceStockMovementId) : undefined
+    if (!movement || movement.sourceDocumentId !== shipment.stockTransferId ||
+      movement.sourceEventId !== shipment.eventId || movement.sourceLineKey !== shipment.shipmentLineKey ||
+      movement.movementType !== 'TRANSFER_ISSUE' ||
+      movement.quantityDeltaScaled !== -shipment.quantityScaled) {
       issues.push({ code: 'TRANSFER_SHIPMENT_WITHOUT_MOVEMENT',
         resourceType: 'STOCK_TRANSFER_SHIPMENT', resourceId: shipment.id })
     }
   }
   for (const receipt of receipts) {
-    const movement = await tx.stockMovement.findFirst({ where: {
-      ...scope, id: receipt.destinationStockMovementId ?? undefined,
-      sourceDocumentId: receipt.stockTransferId, sourceEventId: receipt.eventId,
-      sourceLineKey: receipt.receiptLineKey, movementType: 'TRANSFER_RECEIPT',
-      quantityDeltaScaled: receipt.acceptedQuantityScaled
-    }, select: { id: true } })
-    if (!receipt.destinationStockMovementId || !movement ||
-      movement.id !== receipt.destinationStockMovementId) {
+    const movement = receipt.destinationStockMovementId
+      ? movements.get(receipt.destinationStockMovementId) : undefined
+    if (!movement || movement.sourceDocumentId !== receipt.stockTransferId ||
+      movement.sourceEventId !== receipt.eventId || movement.sourceLineKey !== receipt.receiptLineKey ||
+      movement.movementType !== 'TRANSFER_RECEIPT' ||
+      movement.quantityDeltaScaled !== receipt.acceptedQuantityScaled) {
       issues.push({ code: 'TRANSFER_RECEIPT_WITHOUT_MOVEMENT',
         resourceType: 'STOCK_TRANSFER_RECEIPT', resourceId: receipt.id })
     }
-    // Shipment may belong to a different branch. Do not read or reveal its details here.
   }
-  return { complete: true, scanned: total, issues: issues.slice(0, 100) }
+  return { complete: issues.length <= 100, scanned: total, issues: issues.slice(0, 100) }
 }

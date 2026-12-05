@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.reservations.service.ts
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
@@ -6,7 +7,7 @@ import { isStockReservationListRequest, isStockReservationIdRequest,
 import type { StockReservationListRequest, StockReservationIdRequest,
   StockReservationListResult, StockReservationRecord,
   StockAllocationListRequest, StockAllocationListResult } from '../../../shared/contracts/stock-reservations'
-import { inventoryReadTenant } from './inventory.movements.service'
+import { inventoryReadTenant, readInventoryPage } from './inventory.movements.service'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from './inventory.permission-definitions'
 import { reservationSelect, reservationToRecord,
   allocationSelect, allocationToRecord } from './inventory.reservations.data'
@@ -31,22 +32,26 @@ export const inventoryReservationsService = {
     const tenantId = await authorizeScopedRead(context, input.legalEntityId,
       input.branchId, input.warehouseId)
     const db = await connectDatabase()
-    const where = {
-      tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
-      warehouseId: input.warehouseId,
-      ...(input.productId ? { productId: input.productId } : {}),
-      ...(input.productVariantId ? { productVariantId: input.productVariantId } : {}),
-      ...(input.status ? { status: input.status } : {}),
-      ...(input.sourceType ? { sourceType: input.sourceType } : {})
-    }
-    const [total, rows] = await Promise.all([
-      db.stockReservation.count({ where }), db.stockReservation.findMany({
-        where, select: reservationSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (input.page - 1) * input.pageSize, take: input.pageSize
-      })
-    ])
-    return { items: rows.map(reservationToRecord), page: input.page, pageSize: input.pageSize,
-      total, totalPages: Math.ceil(total / input.pageSize) }
+    return db.$transaction(async (tx) => {
+      const where = {
+        tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
+        warehouseId: input.warehouseId,
+        ...(input.productId ? { productId: input.productId } : {}),
+        ...(input.productVariantId ? { productVariantId: input.productVariantId } : {}),
+        ...(input.status ? { status: input.status } : {}),
+        ...(input.sourceType ? { sourceType: input.sourceType } : {})
+      }
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockReservation.findMany({
+          where, select: reservationSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip, take
+        }),
+        () => tx.stockReservation.count({ where })
+      )
+      return { items: rows.map(reservationToRecord), page: input.page, pageSize: input.pageSize,
+        total, totalPages: Math.ceil(total / input.pageSize) }
+    })
   },
   async get(context: RpcContext, input: StockReservationIdRequest): Promise<StockReservationRecord | null> {
     if (!isStockReservationIdRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
@@ -71,20 +76,24 @@ export const inventoryReservationsService = {
     const tenantId = await authorizeScopedRead(context, input.legalEntityId,
       input.branchId, input.warehouseId)
     const db = await connectDatabase()
-    const where = {
-      tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
-      warehouseId: input.warehouseId,
-      ...(input.productId ? { productId: input.productId } : {}),
-      ...(input.productVariantId ? { productVariantId: input.productVariantId } : {}),
-      ...(input.status ? { status: input.status } : {})
-    }
-    const [total, rows] = await Promise.all([
-      db.stockAllocation.count({ where }), db.stockAllocation.findMany({
-        where, select: allocationSelect, orderBy: [{ allocatedAt: 'desc' }, { id: 'desc' }],
-        skip: (input.page - 1) * input.pageSize, take: input.pageSize
-      })
-    ])
-    return { items: rows.map(allocationToRecord), page: input.page, pageSize: input.pageSize,
-      total, totalPages: Math.ceil(total / input.pageSize) }
+    return db.$transaction(async (tx) => {
+      const where = {
+        tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
+        warehouseId: input.warehouseId,
+        ...(input.productId ? { productId: input.productId } : {}),
+        ...(input.productVariantId ? { productVariantId: input.productVariantId } : {}),
+        ...(input.status ? { status: input.status } : {})
+      }
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockAllocation.findMany({
+          where, select: allocationSelect, orderBy: [{ allocatedAt: 'desc' }, { id: 'desc' }],
+          skip, take
+        }),
+        () => tx.stockAllocation.count({ where })
+      )
+      return { items: rows.map(allocationToRecord), page: input.page, pageSize: input.pageSize,
+        total, totalPages: Math.ceil(total / input.pageSize) }
+    })
   }
 }

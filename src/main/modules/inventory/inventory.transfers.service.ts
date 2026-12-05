@@ -25,7 +25,7 @@ import {
 } from '../../../shared/contracts/inventory-transfers'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from './inventory.permission-definitions'
 import type { AuthorizedInventoryActor } from './inventory.permission-definitions'
-import { inventoryReadTenant } from './inventory.movements.service'
+import { inventoryReadTenant, readInventoryPage } from './inventory.movements.service'
 import { transferSelect, transferLineSelect, transferToRecord, transferLineToRecord } from './inventory.transfers.data'
 import { createInventoryTransfer, addInventoryTransferLine,
   submitInventoryTransfer, approveInventoryTransfer, allocateTransferCode, findActiveTransferWarehouses } from './inventory.transfers.workflow'
@@ -42,13 +42,15 @@ async function getVisibleTransfer(context: RpcContext, transferId: string) {
     select: transferSelect })
   if (!transfer) return null
   try {
-    await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.TRANSFERS_VIEW,
+    const actor = await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.TRANSFERS_VIEW,
       transfer.legalEntityId, transfer.fromBranchId)
+    if (actor.tenantId !== tenantId) return null
   } catch (err: unknown) {
     if (!(err instanceof RpcFault && err.code === 'ACCESS_DENIED')) throw err
     try {
-      await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.TRANSFERS_VIEW,
+      const actor = await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.TRANSFERS_VIEW,
         transfer.legalEntityId, transfer.toBranchId)
+      if (actor.tenantId !== tenantId) return null
     } catch (err2: unknown) {
       if (err2 instanceof RpcFault && err2.code === 'ACCESS_DENIED') return null
       throw err2
@@ -196,16 +198,18 @@ export const inventoryTransfersService = {
       const term = input.search?.trim()
       const where: Prisma.StockBalanceWhereInput = { AND: [availableStockWhere(actor, input),
         ...(term ? [{ product: { OR: [{ name: { contains: term } }, { code: { contains: term } }] } }] : [])] }
-      const [total, rows] = await Promise.all([
-        tx.stockBalance.count({ where }), tx.stockBalance.findMany({ where,
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockBalance.findMany({ where,
           select: { id: true, productId: true, productVariantId: true, unitId: true,
             availableQuantityScaled: true, quantityScale: true,
             product: { select: { name: true, code: true } },
             variant: { select: { name: true, displayName: true } },
             unit: { select: { name: true, code: true } } },
           orderBy: [{ productId: 'asc' }, { id: 'asc' }],
-          skip: (input.page - 1) * input.pageSize, take: input.pageSize })
-      ])
+          skip, take }),
+        () => tx.stockBalance.count({ where })
+      )
       return { items: rows.map(row => ({ balanceId: row.id, productId: row.productId,
         productVariantId: row.productVariantId, unitId: row.unitId,
         productName: row.product.name, productCode: row.product.code,
@@ -308,21 +312,26 @@ export const inventoryTransfersService = {
   async list(context: RpcContext, input: InventoryTransferListRequest): Promise<InventoryTransferListResult> {
     if (!isInventoryTransferListRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const tenantId = await inventoryReadTenant(context)
-    await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.TRANSFERS_VIEW,
+    const actor = await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.TRANSFERS_VIEW,
       input.legalEntityId, input.branchId)
+    if (actor.tenantId !== tenantId) throw new RpcFault('ACCESS_DENIED')
     const db = await connectDatabase()
-    const where = { tenantId, legalEntityId: input.legalEntityId,
-      ...(input.direction === 'OUTBOUND' ? { fromBranchId: input.branchId,
-        fromWarehouseId: input.warehouseId } : { toBranchId: input.branchId,
-        toWarehouseId: input.warehouseId }),
-      ...(input.status ? { status: input.status } : {}) }
-    const [total, rows] = await Promise.all([
-      db.stockTransfer.count({ where }), db.stockTransfer.findMany({ where,
-        select: transferSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (input.page - 1) * input.pageSize, take: input.pageSize })
-    ])
-    return { items: rows.map(transferToRecord), total, page: input.page,
-      pageSize: input.pageSize, totalPages: Math.ceil(total / input.pageSize) }
+    return db.$transaction(async (tx) => {
+      const where = { tenantId, legalEntityId: input.legalEntityId,
+        ...(input.direction === 'OUTBOUND' ? { fromBranchId: input.branchId,
+          fromWarehouseId: input.warehouseId } : { toBranchId: input.branchId,
+          toWarehouseId: input.warehouseId }),
+        ...(input.status ? { status: input.status } : {}) }
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockTransfer.findMany({ where,
+          select: transferSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip, take }),
+        () => tx.stockTransfer.count({ where })
+      )
+      return { items: rows.map(transferToRecord), total, page: input.page,
+        pageSize: input.pageSize, totalPages: Math.ceil(total / input.pageSize) }
+    })
   },
   async get(context: RpcContext, input: InventoryTransferIdRequest): Promise<InventoryTransferRecord | null> {
     if (!isInventoryTransferIdRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
@@ -334,15 +343,19 @@ export const inventoryTransfersService = {
     const transfer = await getVisibleTransfer(context, input.transferId)
     if (!transfer) throw new RpcFault('INVALID_REQUEST')
     const db = await connectDatabase()
-    const where = { tenantId: transfer.tenantId, legalEntityId: transfer.legalEntityId,
-      stockTransferId: transfer.id }
-    const [total, rows] = await Promise.all([
-      db.stockTransferLine.count({ where }), db.stockTransferLine.findMany({ where,
-        select: transferLineSelect, orderBy: [{ lineNumber: 'asc' }, { id: 'asc' }],
-        skip: (input.page - 1) * input.pageSize, take: input.pageSize })
-    ])
-    return { items: rows.map(transferLineToRecord), total, page: input.page,
-      pageSize: input.pageSize, totalPages: Math.ceil(total / input.pageSize) }
+    return db.$transaction(async (tx) => {
+      const where = { tenantId: transfer.tenantId, legalEntityId: transfer.legalEntityId,
+        stockTransferId: transfer.id }
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockTransferLine.findMany({ where,
+          select: transferLineSelect, orderBy: [{ lineNumber: 'asc' }, { id: 'asc' }],
+          skip, take }),
+        () => tx.stockTransferLine.count({ where })
+      )
+      return { items: rows.map(transferLineToRecord), total, page: input.page,
+        pageSize: input.pageSize, totalPages: Math.ceil(total / input.pageSize) }
+    })
   },
   async create(context: RpcContext, input: InventoryTransferCreateRequest): Promise<InventoryTransferRecord> {
     if (!isInventoryTransferCreateRequest(input)) throw new RpcFault('INVALID_PAYLOAD')

@@ -1,5 +1,16 @@
-
 // src/renderer/src/features/inventory/components/InventoryCountsAdjustmentsPanel.tsx
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Eye,
+  PackagePlus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Unlock
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -56,7 +67,8 @@ const ownerLabels = {
     enabled: 'ثبت مستقیم مجاز است.',
     enable: 'اجازه ثبت مستقیم',
     restore: 'الزام تأیید مستقل',
-    prompt: 'این تغییر روی سیاست اصلاح موجودی کل واحد تجاری اثر می‌گذارد. ادامه می‌دهید؟',
+    prompt:
+      'این تغییر روی سیاست اصلاح موجودی کل واحد تجاری اثر می‌گذارد. ادامه می‌دهید؟',
     incomplete: 'ابتدا تمام اقلام را شمارش کنید.'
   },
   ps: {
@@ -68,7 +80,8 @@ const ownerLabels = {
     enabled: 'مستقیم ثبت مجاز دی.',
     enable: 'مستقیم ثبت ته اجازه',
     restore: 'خپلواک تایید اړینول',
-    prompt: 'دا بدلون د ټول سوداګریز واحد د زېرمې د سمون پر تګلارې اغېز کوي. ادامه ورکړئ؟',
+    prompt:
+      'دا بدلون د ټول سوداګریز واحد د زېرمې د سمون پر تګلارې اغېز کوي. ادامه ورکړئ؟',
     incomplete: 'لومړی ټول توکي وشمېرئ.'
   },
   en: {
@@ -80,7 +93,8 @@ const ownerLabels = {
     enabled: 'Direct posting is allowed.',
     enable: 'Allow direct posting',
     restore: 'Require independent approval',
-    prompt: 'This changes the stock adjustment policy for the entire legal entity. Continue?',
+    prompt:
+      'This changes the stock adjustment policy for the entire legal entity. Continue?',
     incomplete: 'Count every item first.'
   }
 } as const
@@ -98,11 +112,14 @@ function OwnerContent({
 }: OwnerProps): React.JSX.Element | null {
   const { t, i18n } = useTranslation('inventory')
 
-  const text = ownerLabels[
-    i18n.language.startsWith('ps')
-      ? 'ps'
-      : i18n.language.startsWith('en') ? 'en' : 'fa'
-  ]
+  const text =
+    ownerLabels[
+      i18n.language.startsWith('ps')
+        ? 'ps'
+        : i18n.language.startsWith('en')
+          ? 'en'
+          : 'fa'
+    ]
 
   const [policy, setPolicy] = useState<OwnerCountPolicy | null>(null)
   const [loading, setLoading] = useState(true)
@@ -116,7 +133,9 @@ function OwnerContent({
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
   useEffect(() => {
@@ -139,31 +158,27 @@ function OwnerContent({
       return
     }
 
-    void inventoryRpc<unknown>(
-      INVENTORY_OWNER_COUNT_METHODS.POLICY,
-      input
-    ).then(result => {
-      if (!active) return
+    void inventoryRpc<unknown>(INVENTORY_OWNER_COUNT_METHODS.POLICY, input)
+      .then((result) => {
+        if (!active) return
 
-      if (!isMatchingOwnerCountPolicy(result, count)) {
-        throw new Error('INVALID_RESPONSE')
-      }
+        if (!isMatchingOwnerCountPolicy(result, count)) {
+          throw new Error('INVALID_RESPONSE')
+        }
 
-      setPolicy(result)
-    }).catch(error => {
-      if (active) setReadError(inventoryErrorKey(error))
-    }).finally(() => {
-      if (active) setLoading(false)
-    })
+        setPolicy(result)
+      })
+      .catch((error) => {
+        if (active) setReadError(inventoryErrorKey(error))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
 
-    return () => { active = false }
-  }, [
-    count.id,
-    count.version,
-    count.tenantId,
-    count.legalEntityId,
-    reload
-  ])
+    return () => {
+      active = false
+    }
+  }, [count.id, count.version, count.tenantId, count.legalEntityId, reload])
 
   const busy = disabled || loading || mutation.saving
 
@@ -183,7 +198,8 @@ function OwnerContent({
       busy ||
       (!requireApproval && !policy.soleOwner) ||
       !window.confirm(text.prompt)
-    ) return
+    )
+      return
 
     const input: OwnerCountPolicyRequest = {
       action: 'SET',
@@ -236,7 +252,8 @@ function OwnerContent({
       policy.requireApproval ||
       !policy.soleOwner ||
       !confirmed
-    ) return
+    )
+      return
 
     const input: OwnerCountPostRequest = {
       countId: count.id,
@@ -286,7 +303,9 @@ function OwnerContent({
   return (
     <section className="space-y-3 rounded-xl border border-line p-4">
       {loading && (
-        <p role="status" className="text-sm">{t('messages.loading')}</p>
+        <p role="status" className="text-sm">
+          {t('messages.loading')}
+        </p>
       )}
 
       {readError && (
@@ -297,14 +316,16 @@ function OwnerContent({
 
           <button
             type="button"
-            className={inventoryUiButton}
+            className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
             disabled={busy}
             onClick={() => {
               mutation.clearError()
-              setReload(n => n + 1)
+              setReload((n) => n + 1)
             }}
+            aria-label={t('actions.refresh')}
+            title={t('actions.refresh')}
           >
-            {t('actions.refresh')}
+            <RefreshCw size={16} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -326,7 +347,7 @@ function OwnerContent({
                       className={inventoryUiControl}
                       value={reason}
                       maxLength={500}
-                      onChange={e => {
+                      onChange={(e) => {
                         setReason(e.target.value)
                         setConfirmed(false)
                       }}
@@ -341,10 +362,11 @@ function OwnerContent({
 
                   <button
                     type="button"
-                    className={`${inventoryUiButton} bg-brand text-white`}
+                    className={`${inventoryUiButton} bg-brand text-white inline-flex items-center justify-center gap-2`}
                     disabled={busy || !confirmed || !reason.trim()}
                     onClick={() => void post()}
                   >
+                    <CheckCircle2 size={16} aria-hidden="true" />
                     {text.post}
                   </button>
                 </fieldset>
@@ -367,10 +389,11 @@ function OwnerContent({
               {policy.requireApproval && policy.soleOwner && (
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   disabled={busy}
                   onClick={() => void changePolicy(false)}
                 >
+                  <Unlock size={16} aria-hidden="true" />
                   {text.enable}
                 </button>
               )}
@@ -378,10 +401,11 @@ function OwnerContent({
               {!policy.requireApproval && (
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   disabled={busy}
                   onClick={() => void changePolicy(true)}
                 >
+                  <RotateCcw size={16} aria-hidden="true" />
                   {text.restore}
                 </button>
               )}
@@ -398,9 +422,7 @@ function OwnerContent({
   )
 }
 
-export function OwnerActions(
-  props: OwnerProps
-): React.JSX.Element | null {
+export function OwnerActions(props: OwnerProps): React.JSX.Element | null {
   return (
     <OwnerContent
       key={JSON.stringify([
@@ -434,8 +456,8 @@ function Content({
 
   const tenantId = identityKey.split(':')[0]
 
-  const countStatus = STOCK_COUNT_STATUSES.find(v => v === filter)
-  const adjustmentStatus = STOCK_ADJUSTMENT_STATUSES.find(v => v === filter)
+  const countStatus = STOCK_COUNT_STATUSES.find((v) => v === filter)
+  const adjustmentStatus = STOCK_ADJUSTMENT_STATUSES.find((v) => v === filter)
 
   const cq: StockCountListRequest | null =
     scope && canView && tab === 'counts'
@@ -500,16 +522,21 @@ function Content({
   const visibleSelected =
     selected &&
     counts.items.find(
-      row => row.id === selected.id && row.version === selected.version
+      (row) => row.id === selected.id && row.version === selected.version
     )
 
   return (
     <section
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4"
+      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
       aria-busy={data.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">
+        <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
+          <ClipboardList
+            size={20}
+            aria-hidden="true"
+            className="text-content-secondary"
+          />
           {t('sections.countsAndAdjustments')}
         </h2>
 
@@ -519,9 +546,10 @@ function Content({
               {onCreateOpening && (
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   onClick={onCreateOpening}
                 >
+                  <PackagePlus size={16} aria-hidden="true" />
                   {t('countTypes.OPENING')}
                 </button>
               )}
@@ -529,9 +557,10 @@ function Content({
               {onCreateCount && (
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   onClick={onCreateCount}
                 >
+                  <Plus size={16} aria-hidden="true" />
                   {t('actions.createCount')}
                 </button>
               )}
@@ -540,14 +569,16 @@ function Content({
 
           <button
             type="button"
-            className={inventoryUiButton}
+            className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
             disabled={data.loading || !scope || !canView}
             onClick={() => {
               setSelected(null)
               data.refresh()
             }}
+            aria-label={t('actions.refresh')}
+            title={t('actions.refresh')}
           >
-            {t('actions.refresh')}
+            <RefreshCw size={16} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -560,7 +591,7 @@ function Content({
         <>
           <div className="flex flex-wrap items-center gap-2">
             <div role="tablist" className="flex gap-2">
-              {(['counts', 'adjustments'] as const).map(v => (
+              {(['counts', 'adjustments'] as const).map((v) => (
                 <button
                   key={v}
                   type="button"
@@ -584,7 +615,7 @@ function Content({
               aria-label={t('fields.status')}
               className={`${inventoryUiControl} max-w-52`}
               value={filter}
-              onChange={e => {
+              onChange={(e) => {
                 setFilter(e.target.value)
                 changePage(1)
               }}
@@ -594,11 +625,13 @@ function Content({
               {(tab === 'counts'
                 ? STOCK_COUNT_STATUSES
                 : STOCK_ADJUSTMENT_STATUSES
-              ).map(v => (
+              ).map((v) => (
                 <option key={v} value={v}>
-                  {t(`${
-                    tab === 'counts' ? 'countStatuses' : 'adjustmentStatuses'
-                  }.${v}`)}
+                  {t(
+                    `${
+                      tab === 'counts' ? 'countStatuses' : 'adjustmentStatuses'
+                    }.${v}`
+                  )}
                 </option>
               ))}
             </select>
@@ -612,15 +645,21 @@ function Content({
           </div>
 
           {data.error && (
-            <p role="alert" className="text-danger">{t(data.error)}</p>
+            <p role="alert" className="text-danger">
+              {t(data.error)}
+            </p>
           )}
 
           <div className="overflow-x-auto rounded-xl border border-line">
             <table className="w-full min-w-[560px] text-sm">
               <thead className="bg-surface-secondary">
                 <tr>
-                  {['code', 'type', 'status', 'lines', 'actions'].map(v => (
-                    <th key={v} scope="col" className="p-3 text-start">
+                  {['code', 'type', 'status', 'lines', 'actions'].map((v) => (
+                    <th
+                      key={v}
+                      scope="col"
+                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                    >
                       {t(`fields.${v}`)}
                     </th>
                   ))}
@@ -629,59 +668,79 @@ function Content({
 
               <tbody className="divide-y divide-line">
                 {tab === 'counts'
-                  ? counts.items.map(row => (
-                    <tr key={row.id}>
-                      <td className="p-3"><bdi>{row.countCode}</bdi></td>
-                      <td className="p-3">{t(`countTypes.${row.type}`)}</td>
-                      <td className="p-3">{t(`countStatuses.${row.status}`)}</td>
-                      <td className="p-3">
-                        <bdi>{row.countedLineCount}/{row.expectedLineCount}</bdi>
-                      </td>
-                      <td className="p-3">
-                        <button
-                          type="button"
-                          className={inventoryUiButton}
-                          disabled={counts.loading || !!counts.error}
-                          onClick={() => {
-                            if (onCountSelect) onCountSelect(row)
-                            else setSelected(row)
-                          }}
-                        >
-                          {t('actions.view')}
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                  : adjustments.items.map(row => (
-                    <tr key={row.id}>
-                      <td className="p-3"><bdi>{row.adjustmentCode}</bdi></td>
-                      <td className="p-3">
-                        {t(`adjustmentReasons.${row.reason}`)}
-                      </td>
-                      <td className="p-3">
-                        {t(`adjustmentStatuses.${row.status}`)}
-                      </td>
-                      <td className="p-3">
-                        <bdi>{row.postedMovementCount}/{row.expectedMovementCount}</bdi>
-                      </td>
-                      <td className="p-3">
-                        {onAdjustmentSelect && (
+                  ? counts.items.map((row) => (
+                      <tr key={row.id}>
+                        <td className="p-3">
+                          <bdi>{row.countCode}</bdi>
+                        </td>
+                        <td className="p-3">{t(`countTypes.${row.type}`)}</td>
+                        <td className="p-3">
+                          {t(`countStatuses.${row.status}`)}
+                        </td>
+                        <td className="p-3">
+                          <bdi>
+                            {row.countedLineCount}/{row.expectedLineCount}
+                          </bdi>
+                        </td>
+                        <td className="p-3">
                           <button
                             type="button"
-                            className={inventoryUiButton}
-                            disabled={adjustments.loading || !!adjustments.error}
-                            onClick={() => onAdjustmentSelect(row)}
+                            className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                            disabled={counts.loading || !!counts.error}
+                            onClick={() => {
+                              if (onCountSelect) onCountSelect(row)
+                              else setSelected(row)
+                            }}
+                            aria-label={t('actions.view')}
+                            title={t('actions.view')}
                           >
-                            {t('actions.view')}
+                            <Eye size={16} aria-hidden="true" />
                           </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    ))
+                  : adjustments.items.map((row) => (
+                      <tr key={row.id}>
+                        <td className="p-3">
+                          <bdi>{row.adjustmentCode}</bdi>
+                        </td>
+                        <td className="p-3">
+                          {t(`adjustmentReasons.${row.reason}`)}
+                        </td>
+                        <td className="p-3">
+                          {t(`adjustmentStatuses.${row.status}`)}
+                        </td>
+                        <td className="p-3">
+                          <bdi>
+                            {row.postedMovementCount}/
+                            {row.expectedMovementCount}
+                          </bdi>
+                        </td>
+                        <td className="p-3">
+                          {onAdjustmentSelect && (
+                            <button
+                              type="button"
+                              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                              disabled={
+                                adjustments.loading || !!adjustments.error
+                              }
+                              onClick={() => onAdjustmentSelect(row)}
+                              aria-label={t('actions.view')}
+                              title={t('actions.view')}
+                            >
+                              <Eye size={16} aria-hidden="true" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
 
                 {!data.loading && !data.error && !data.items.length && (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center">
+                    <td
+                      colSpan={5}
+                      className="p-6 text-center text-sm text-content-secondary"
+                    >
                       {t('messages.empty')}
                     </td>
                   </tr>
@@ -696,27 +755,43 @@ function Content({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={data.loading || page <= 1}
                 onClick={() => changePage(page - 1)}
+                aria-label={t('actions.previous')}
+                title={t('actions.previous')}
               >
-                {t('actions.previous')}
+                <ChevronLeft
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
 
-              <bdi>{page}/{pages}</bdi>
+              <bdi>
+                {page}/{pages}
+              </bdi>
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={data.loading || !!data.error || page >= pages}
                 onClick={() => changePage(page + 1)}
+                aria-label={t('actions.next')}
+                title={t('actions.next')}
               >
-                {t('actions.next')}
+                <ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
             </div>
           </footer>
 
-          {visibleSelected && !counts.loading && !counts.error &&
+          {visibleSelected &&
+            !counts.loading &&
+            !counts.error &&
             !onCountSelect && (
               <>
                 <InventoryCountWorkflowForm
@@ -731,7 +806,9 @@ function Content({
                 {canManageCounts &&
                   visibleSelected.type !== 'OPENING' &&
                   !visibleSelected.isBlindCount &&
-                  ['IN_PROGRESS', 'POSTED'].includes(visibleSelected.status) && (
+                  ['IN_PROGRESS', 'POSTED'].includes(
+                    visibleSelected.status
+                  ) && (
                     <OwnerActions
                       count={visibleSelected}
                       disabled={false}

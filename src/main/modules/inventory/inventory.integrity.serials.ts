@@ -31,6 +31,20 @@ export async function verifyInventoryWarehouseSerials(
     }] }
   }
   const issues: InventoryIntegrityIssue[] = []
+  const ids = [...new Set(serials.map(row => row.lastMovementId)
+    .filter((id): id is string => id !== null))]
+  const movements = new Map<string, {
+    id: string; eventId: string; movementType: string; serialNumberId: string | null;
+    productId: string; productVariantId: string
+  }>()
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const rows = await tx.stockMovement.findMany({
+      where: { tenantId, id: { in: ids.slice(offset, offset + 200) } },
+      select: { id: true, eventId: true, movementType: true,
+        serialNumberId: true, productId: true, productVariantId: true }
+    })
+    for (const row of rows) movements.set(row.id, row)
+  }
   for (const serial of serials) {
     const isTransit = serial.status === 'IN_TRANSIT'
     const isAvailable = serial.status === 'AVAILABLE'
@@ -43,13 +57,11 @@ export async function verifyInventoryWarehouseSerials(
         resourceType: 'SERIAL_NUMBER', resourceId: serial.id })
     }
     if (serial.lastMovementId || serial.lastMovementEventId) {
-      const movement = await tx.stockMovement.findFirst({ where: {
-        tenantId, id: serial.lastMovementId ?? undefined,
-        serialNumberId: serial.id, productId: serial.productId,
-        productVariantId: serial.productVariantId
-      }, select: { id: true, eventId: true, movementType: true } })
+      const movement = serial.lastMovementId ? movements.get(serial.lastMovementId) : undefined
       if (!movement || !serial.lastMovementId || !serial.lastMovementEventId ||
         movement.id !== serial.lastMovementId ||
+        movement.serialNumberId !== serial.id || movement.productId !== serial.productId ||
+        movement.productVariantId !== serial.productVariantId ||
         movement.eventId !== serial.lastMovementEventId ||
         isTransit && movement.movementType !== 'TRANSFER_ISSUE' ||
         isAvailable && movement.movementType === 'TRANSFER_ISSUE') {
@@ -58,5 +70,5 @@ export async function verifyInventoryWarehouseSerials(
       }
     }
   }
-  return { complete: true, scanned: serials.length, issues: issues.slice(0, 100) }
+  return { complete: issues.length <= 100, scanned: serials.length, issues: issues.slice(0, 100) }
 }

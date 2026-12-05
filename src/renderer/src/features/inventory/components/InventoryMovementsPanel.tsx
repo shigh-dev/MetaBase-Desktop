@@ -1,5 +1,17 @@
-
 // src/renderer/src/features/inventory/components/InventoryMovementsPanel.tsx
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  X
+} from 'lucide-react'
+
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -93,9 +105,7 @@ const labels = {
 function dayBoundary(value: string, end: boolean): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
 
-  const date = new Date(
-    `${value}T${end ? '23:59:59.999' : '00:00:00.000'}`
-  )
+  const date = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}`)
 
   if (!Number.isFinite(date.getTime())) return null
 
@@ -127,13 +137,15 @@ function matchesMovement(
     !isInventoryRecord(display) ||
     !isInventoryText(display.productName, 300, true) ||
     !isInventoryText(display.productCode, 64, true) ||
-    !(display.variantName === null ||
-      isInventoryText(display.variantName, 300)) ||
-    !(display.unitCode === null ||
-      isInventoryText(display.unitCode, 64, true)) ||
-    !(display.unitName === null ||
-      isInventoryText(display.unitName, 300, true))
-  ) return false
+    !(
+      display.variantName === null || isInventoryText(display.variantName, 300)
+    ) ||
+    !(
+      display.unitCode === null || isInventoryText(display.unitCode, 64, true)
+    ) ||
+    !(display.unitName === null || isInventoryText(display.unitName, 300, true))
+  )
+    return false
 
   const delta = BigInt(row.quantityDeltaScaled)
   const base = BigInt(row.baseQuantityDeltaScaled)
@@ -141,19 +153,15 @@ function matchesMovement(
   return (
     delta !== 0n &&
     base !== 0n &&
-    (delta > 0n) === (base > 0n) &&
+    delta > 0n === base > 0n &&
     (!query.productId || row.productId === query.productId) &&
     (!query.productVariantId ||
       row.productVariantId === query.productVariantId) &&
-    (!query.movementType ||
-      row.movementType === query.movementType) &&
+    (!query.movementType || row.movementType === query.movementType) &&
     (!query.sourceType || row.sourceType === query.sourceType) &&
-    (!query.direction ||
-      (query.direction === 'IN' ? base > 0n : base < 0n)) &&
-    (!query.from ||
-      Date.parse(row.postedAt) >= Date.parse(query.from)) &&
-    (!query.through ||
-      Date.parse(row.postedAt) <= Date.parse(query.through))
+    (!query.direction || (query.direction === 'IN' ? base > 0n : base < 0n)) &&
+    (!query.from || Date.parse(row.postedAt) >= Date.parse(query.from)) &&
+    (!query.through || Date.parse(row.postedAt) <= Date.parse(query.through))
   )
 }
 
@@ -168,7 +176,9 @@ function Content({
 
   const lang = i18n.language.startsWith('ps')
     ? 'ps'
-    : i18n.language.startsWith('en') ? 'en' : 'fa'
+    : i18n.language.startsWith('en')
+      ? 'en'
+      : 'fa'
 
   const text = labels[lang]
 
@@ -177,11 +187,13 @@ function Content({
   const [term, setTerm] = useState('')
   const [direction, setDirection] = useState<Direction>('ALL')
 
-  const [movementType, setMovementType] =
-    useState<StockMovementType | 'ALL'>('ALL')
+  const [movementType, setMovementType] = useState<StockMovementType | 'ALL'>(
+    'ALL'
+  )
 
-  const [sourceType, setSourceType] =
-    useState<StockMovementSourceType | 'ALL'>('ALL')
+  const [sourceType, setSourceType] = useState<StockMovementSourceType | 'ALL'>(
+    'ALL'
+  )
 
   const [from, setFrom] = useState('')
   const [through, setThrough] = useState('')
@@ -193,8 +205,7 @@ function Content({
   const validDate =
     (!from || fromIso !== null) &&
     (!through || throughIso !== null) &&
-    (!fromIso || !throughIso ||
-      Date.parse(fromIso) <= Date.parse(throughIso))
+    (!fromIso || !throughIso || Date.parse(fromIso) <= Date.parse(throughIso))
 
   function reset(): void {
     setPage(1)
@@ -228,8 +239,16 @@ function Content({
 
     return isStockMovementListRequest(input) ? input : null
   }, [
-    scope, canView, validDate, page, term, direction,
-    movementType, sourceType, fromIso, throughIso
+    scope,
+    canView,
+    validDate,
+    page,
+    term,
+    direction,
+    movementType,
+    sourceType,
+    fromIso,
+    throughIso
   ])
 
   const state = useInventoryPage(
@@ -244,10 +263,7 @@ function Content({
   const pages = Math.max(1, Math.ceil(state.total / 25))
 
   const blocked =
-    state.loading ||
-    !!state.error ||
-    !request ||
-    term !== search.trim()
+    state.loading || !!state.error || !request || term !== search.trim()
 
   useEffect(() => {
     if (request && !state.loading && !state.error && page > pages) {
@@ -256,38 +272,58 @@ function Content({
     }
   }, [request, state.loading, state.error, page, pages])
 
-  const selected = state.items.find(row => row.id === selectedId)
+  const selected = state.items.find((row) => row.id === selectedId)
 
   const unit = (row: StockMovementRecord) =>
     findPresetUnit(row.display?.unitCode)?.names[lang] ??
     row.display?.unitName ??
     '—'
 
-  const date = (value: string) =>
-    new Date(value).toLocaleString(
-      lang === 'en' ? 'en-GB' : lang === 'ps' ? 'ps-AF' : 'fa-AF'
-    )
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(
+        lang === 'en' ? 'en-GB' : lang === 'ps' ? 'ps-AF' : 'fa-AF',
+        { dateStyle: 'short', timeStyle: 'medium' }
+      ),
+    [lang]
+  )
+  const date = (value: string) => {
+    const parsed = new Date(value)
+    return Number.isFinite(parsed.getTime())
+      ? dateFormatter.format(parsed)
+      : '—'
+  }
 
   const quantity = (row: StockMovementRecord) =>
-    `${row.baseQuantityDeltaScaled.startsWith('-') ? '' : '+'}${
-      inventoryFormatScaled(row.quantityDeltaScaled, row.quantityScale)
-    } ${unit(row)}`
+    `${row.baseQuantityDeltaScaled.startsWith('-') ? '' : '+'}${inventoryFormatScaled(
+      row.quantityDeltaScaled,
+      row.quantityScale
+    )} ${unit(row)}`
 
   return (
     <section
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4"
+      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
       aria-busy={state.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{text.title}</h2>
+        <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
+          <ArrowLeftRight
+            size={20}
+            aria-hidden="true"
+            className="text-content-secondary"
+          />
+          {text.title}
+        </h2>
 
         <button
           type="button"
-          className={inventoryUiButton}
+          className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
           disabled={!request || state.loading}
           onClick={state.refresh}
+          aria-label={t('actions.refresh')}
+          title={t('actions.refresh')}
         >
-          {t('actions.refresh')}
+          <RefreshCw size={16} aria-hidden="true" />
         </button>
       </header>
 
@@ -298,26 +334,34 @@ function Content({
       ) : (
         <>
           <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
-            <input
-              type="search"
-              className={inventoryUiControl}
-              maxLength={120}
-              value={search}
-              aria-label={text.search}
-              placeholder={text.search}
-              onChange={e => {
-                setSearch(e.target.value)
-                setSelectedId(null)
-              }}
-            />
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                size={17}
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-secondary"
+              />
+              <input
+                type="search"
+                className={`${inventoryUiControl} ps-9`}
+                maxLength={120}
+                value={search}
+                aria-label={text.search}
+                placeholder={text.search}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setSelectedId(null)
+                }}
+              />
+            </div>
 
             <select
               className={inventoryUiControl}
               aria-label={text.direction}
               value={direction}
-              onChange={e => {
-                const next = (['ALL', 'IN', 'OUT'] as const)
-                  .find(v => v === e.target.value)
+              onChange={(e) => {
+                const next = (['ALL', 'IN', 'OUT'] as const).find(
+                  (v) => v === e.target.value
+                )
 
                 if (next) {
                   setDirection(next)
@@ -325,8 +369,10 @@ function Content({
                 }
               }}
             >
-              {(['ALL', 'IN', 'OUT'] as const).map(v => (
-                <option key={v} value={v}>{text[v]}</option>
+              {(['ALL', 'IN', 'OUT'] as const).map((v) => (
+                <option key={v} value={v}>
+                  {text[v]}
+                </option>
               ))}
             </select>
           </div>
@@ -334,9 +380,9 @@ function Content({
           <details className="rounded-lg border border-line p-3">
             <summary className="cursor-pointer text-sm font-medium">
               {text.more}
-              {(from || through ||
-                movementType !== 'ALL' ||
-                sourceType !== 'ALL') ? ' · ✓' : ''}
+              {from || through || movementType !== 'ALL' || sourceType !== 'ALL'
+                ? ' · ✓'
+                : ''}
             </summary>
 
             <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -347,7 +393,7 @@ function Content({
                   className={inventoryUiControl}
                   value={from}
                   max={through || undefined}
-                  onChange={e => {
+                  onChange={(e) => {
                     setFrom(e.target.value)
                     reset()
                   }}
@@ -361,7 +407,7 @@ function Content({
                   className={inventoryUiControl}
                   value={through}
                   min={from || undefined}
-                  onChange={e => {
+                  onChange={(e) => {
                     setThrough(e.target.value)
                     reset()
                   }}
@@ -373,17 +419,16 @@ function Content({
                 <select
                   className={inventoryUiControl}
                   value={movementType}
-                  onChange={e => {
+                  onChange={(e) => {
                     setMovementType(
-                      STOCK_MOVEMENT_TYPES.find(
-                        v => v === e.target.value
-                      ) ?? 'ALL'
+                      STOCK_MOVEMENT_TYPES.find((v) => v === e.target.value) ??
+                        'ALL'
                     )
                     reset()
                   }}
                 >
                   <option value="ALL">{text.ALL}</option>
-                  {STOCK_MOVEMENT_TYPES.map(v => (
+                  {STOCK_MOVEMENT_TYPES.map((v) => (
                     <option key={v} value={v}>
                       {t(`movementTypes.${v}`)}
                     </option>
@@ -396,17 +441,17 @@ function Content({
                 <select
                   className={inventoryUiControl}
                   value={sourceType}
-                  onChange={e => {
+                  onChange={(e) => {
                     setSourceType(
                       STOCK_MOVEMENT_SOURCE_TYPES.find(
-                        v => v === e.target.value
+                        (v) => v === e.target.value
                       ) ?? 'ALL'
                     )
                     reset()
                   }}
                 >
                   <option value="ALL">{text.ALL}</option>
-                  {STOCK_MOVEMENT_SOURCE_TYPES.map(v => (
+                  {STOCK_MOVEMENT_SOURCE_TYPES.map((v) => (
                     <option key={v} value={v}>
                       {t(`sourceTypes.${v}`)}
                     </option>
@@ -417,7 +462,7 @@ function Content({
 
             <button
               type="button"
-              className={`${inventoryUiButton} mt-3`}
+              className={`${inventoryUiButton} mt-3 inline-flex items-center justify-center gap-2`}
               onClick={() => {
                 setFrom('')
                 setThrough('')
@@ -426,27 +471,29 @@ function Content({
                 reset()
               }}
             >
+              <RotateCcw size={16} aria-hidden="true" />
               {text.clear}
             </button>
           </details>
 
           {!validDate && (
-            <p role="alert" className="text-danger">{text.invalidDate}</p>
+            <p role="alert" className="text-danger">
+              {text.invalidDate}
+            </p>
           )}
 
           {validDate && !request && (
             <p role="alert">{t('errors.invalidForm')}</p>
           )}
 
-          <div
-            aria-live="polite"
-            className="min-h-5 text-xs text-content-secondary"
-          >
+          <div aria-live="polite" className="text-xs text-content-secondary">
             {state.loading && t('messages.loading')}
           </div>
 
           {state.error && (
-            <p role="alert" className="text-danger">{t(state.error)}</p>
+            <p role="alert" className="text-danger">
+              {t(state.error)}
+            </p>
           )}
 
           <div className="overflow-x-auto rounded-xl border border-line">
@@ -461,13 +508,19 @@ function Content({
                     text.posted,
                     t('fields.actions')
                   ].map((v, i) => (
-                    <th key={i} scope="col" className="p-3 text-start">{v}</th>
+                    <th
+                      key={i}
+                      scope="col"
+                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                    >
+                      {v}
+                    </th>
                   ))}
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-line">
-                {state.items.map(row => (
+                {state.items.map((row) => (
                   <tr key={row.id}>
                     <td className="p-3">
                       <p className="font-medium">{row.display?.productName}</p>
@@ -480,15 +533,23 @@ function Content({
                     </td>
 
                     <td className="p-3">
-                      {row.baseQuantityDeltaScaled.startsWith('-')
-                        ? text.OUT : text.IN}
+                      <span className="inline-flex items-center gap-1 rounded-full bg-surface-secondary px-2 py-1 text-xs font-medium">
+                        {row.baseQuantityDeltaScaled.startsWith('-') ? (
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        ) : (
+                          <ArrowDownLeft size={14} aria-hidden="true" />
+                        )}
+                        {row.baseQuantityDeltaScaled.startsWith('-')
+                          ? text.OUT
+                          : text.IN}
+                      </span>
                     </td>
 
                     <td className="p-3">
                       {t(`movementTypes.${row.movementType}`)}
                     </td>
 
-                    <td className="p-3 font-medium">
+                    <td className="p-3 font-medium tabular-nums">
                       <bdi>{quantity(row)}</bdi>
                     </td>
 
@@ -497,23 +558,30 @@ function Content({
                     <td className="p-3">
                       <button
                         type="button"
-                        className={inventoryUiButton}
+                        className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                         disabled={blocked}
                         onClick={() => {
                           setSelectedId(row.id)
                           onSelect?.(row)
                         }}
+                        aria-label={t('actions.view')}
+                        title={t('actions.view')}
                       >
-                        {t('actions.view')}
+                        <Eye size={16} aria-hidden="true" />
                       </button>
                     </td>
                   </tr>
                 ))}
 
-                {request && !state.loading && !state.error &&
+                {request &&
+                  !state.loading &&
+                  !state.error &&
                   !state.items.length && (
                     <tr>
-                      <td colSpan={6} className="p-6 text-center">
+                      <td
+                        colSpan={6}
+                        className="p-6 text-center text-sm text-content-secondary"
+                      >
                         {t('messages.empty')}
                       </td>
                     </tr>
@@ -528,28 +596,42 @@ function Content({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={blocked || page <= 1}
                 onClick={() => {
                   setPage(page - 1)
                   setSelectedId(null)
                 }}
+                aria-label={t('actions.previous')}
+                title={t('actions.previous')}
               >
-                {t('actions.previous')}
+                <ChevronLeft
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
 
-              <bdi>{page}/{pages}</bdi>
+              <bdi>
+                {page}/{pages}
+              </bdi>
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={blocked || page >= pages}
                 onClick={() => {
                   setPage(page + 1)
                   setSelectedId(null)
                 }}
+                aria-label={t('actions.next')}
+                title={t('actions.next')}
               >
-                {t('actions.next')}
+                <ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
             </div>
           </footer>
@@ -564,9 +646,10 @@ function Content({
 
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   onClick={() => setSelectedId(null)}
                 >
+                  <X size={16} aria-hidden="true" />
                   {t('actions.close')}
                 </button>
               </header>
@@ -575,7 +658,10 @@ function Content({
                 {[
                   [text.variant, selected.display?.variantName ?? '—'],
                   [text.source, t(`sourceTypes.${selected.sourceType}`)],
-                  [t('fields.type'), t(`movementTypes.${selected.movementType}`)],
+                  [
+                    t('fields.type'),
+                    t(`movementTypes.${selected.movementType}`)
+                  ],
                   [t('fields.quantity'), quantity(selected)],
                   [text.posted, date(selected.postedAt)],
                   [text.occurred, date(selected.occurredAt)]

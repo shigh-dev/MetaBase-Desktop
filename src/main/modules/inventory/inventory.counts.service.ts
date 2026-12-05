@@ -35,7 +35,7 @@ import type {
 
 import { AUTO_COUNT_CODE, nextCountCode } from '../../../shared/contracts/inventory-count-policy'
 
-import { inventoryReadTenant } from './inventory.movements.service'
+import { inventoryReadTenant, readInventoryPage } from './inventory.movements.service'
 
 import {
   authorizeInventoryOperation,
@@ -89,7 +89,8 @@ async function readCountForScope(
     where: {
       tenantId,
       id: countId
-    }
+    },
+    select: countSelect
   })
 
   if (!count) return null
@@ -225,58 +226,55 @@ export const inventoryCountsService = {
     )
 
     const db = await connectDatabase()
+    return db.$transaction(async (tx) => {
+      const warehouse = await tx.warehouse.findFirst({
+        where: {
+          tenantId,
+          legalEntityId: input.legalEntityId,
+          branchId: input.branchId,
+          id: input.warehouseId
+        },
+        select: {
+          id: true
+        }
+      })
 
-    const warehouse = await db.warehouse.findFirst({
-      where: {
+      if (!warehouse) {
+        throw new RpcFault('INVALID_REQUEST')
+      }
+
+      const where = {
         tenantId,
         legalEntityId: input.legalEntityId,
         branchId: input.branchId,
-        id: input.warehouseId
-      },
-      select: {
-        id: true
+        warehouseId: input.warehouseId,
+
+        ...(input.status ? { status: input.status } : {}),
+
+        ...(input.type ? { type: input.type } : {})
+      }
+
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockCount.findMany({
+          where,
+          select: countSelect,
+
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+
+          skip, take
+        }),
+        () => tx.stockCount.count({ where })
+      )
+
+      return {
+        items: rows.map(countToRecord),
+        page: input.page,
+        pageSize: input.pageSize,
+        total,
+        totalPages: Math.ceil(total / input.pageSize)
       }
     })
-
-    if (!warehouse) {
-      throw new RpcFault('INVALID_REQUEST')
-    }
-
-    const where = {
-      tenantId,
-      legalEntityId: input.legalEntityId,
-      branchId: input.branchId,
-      warehouseId: input.warehouseId,
-
-      ...(input.status ? { status: input.status } : {}),
-
-      ...(input.type ? { type: input.type } : {})
-    }
-
-    const [total, rows] = await Promise.all([
-      db.stockCount.count({
-        where
-      }),
-
-      db.stockCount.findMany({
-        where,
-        select: countSelect,
-
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-
-        skip: (input.page - 1) * input.pageSize,
-
-        take: input.pageSize
-      })
-    ])
-
-    return {
-      items: rows.map(countToRecord),
-      page: input.page,
-      pageSize: input.pageSize,
-      total,
-      totalPages: Math.ceil(total / input.pageSize)
-    }
   },
 
   async get(context: RpcContext, input: StockCountIdRequest): Promise<StockCountRecord | null> {
@@ -320,43 +318,46 @@ export const inventoryCountsService = {
     }
 
     const db = await connectDatabase()
+    return db.$transaction(async (tx) => {
+      const where = {
+        tenantId: count.tenantId,
+        stockCountId: count.id,
+        legalEntityId: count.legalEntityId,
+        branchId: count.branchId,
+        warehouseId: count.warehouseId
+      }
 
-    const where = {
-      tenantId: count.tenantId,
-      stockCountId: count.id,
-      legalEntityId: count.legalEntityId,
-      branchId: count.branchId,
-      warehouseId: count.warehouseId
-    }
-
-    const [total, rows] = await Promise.all([
-      db.stockCountLine.count({
-        where
-      }),
-
-      db.stockCountLine.findMany({
-        where,
-        select: countLineSelect,
-
-        orderBy: [{ lineNumber: 'asc' }, { id: 'asc' }],
-
-        skip: (input.page - 1) * input.pageSize,
-
-        take: input.pageSize
+      const current = await tx.stockCount.findFirst({
+        where: { tenantId: count.tenantId, id: count.id,
+          legalEntityId: count.legalEntityId, branchId: count.branchId, warehouseId: count.warehouseId },
+        select: { isBlindCount: true, status: true }
       })
-    ])
+      if (!current) throw new RpcFault('INVALID_REQUEST')
+      const blind = current.isBlindCount && !['SUBMITTED', 'APPROVED', 'POSTED'].includes(current.status)
 
-    const blind = count.isBlindCount && !['SUBMITTED', 'APPROVED', 'POSTED'].includes(count.status)
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockCountLine.findMany({
+          where,
+          select: countLineSelect,
 
-    return {
-      items: rows.map((row) => countLineToRecord(row, blind)),
+          orderBy: [{ lineNumber: 'asc' }, { id: 'asc' }],
 
-      page: input.page,
-      pageSize: input.pageSize,
-      total,
+          skip, take
+        }),
+        () => tx.stockCountLine.count({ where })
+      )
 
-      totalPages: Math.ceil(total / input.pageSize)
-    }
+      return {
+        items: rows.map((row) => countLineToRecord(row, blind)),
+
+        page: input.page,
+        pageSize: input.pageSize,
+        total,
+
+        totalPages: Math.ceil(total / input.pageSize)
+      }
+    })
   },
 
   async create(context: RpcContext, input: InventoryCountCreateRequest): Promise<StockCountRecord> {

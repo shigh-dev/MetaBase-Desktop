@@ -128,39 +128,118 @@ export async function calculateInventoryReserved(
     })
   ])
 
+  return sumReservedRows(reservations, allocations, quantityScale)
+}
+
+type ReservationPart = {
+  reservedQuantityScaled: bigint
+  fulfilledQuantityScaled: bigint
+  releasedQuantityScaled: bigint
+  quantityScale: number
+}
+
+type AllocationPart = {
+  quantityScaled: bigint
+  fulfilledQuantityScaled: bigint
+  releasedQuantityScaled: bigint
+  quantityScale: number
+}
+
+function sumReservedRows(
+  reservations: readonly ReservationPart[],
+  allocations: readonly AllocationPart[],
+  quantityScale: number
+): bigint {
   if (reservations.length > 1000 || allocations.length > 1000) {
     throw new RpcFault('CONFLICT')
   }
 
   let reserved = 0n
-
-  for (const entry of [
-    ...reservations.map((row) => ({
-      quantity: row.reservedQuantityScaled,
-      fulfilled: row.fulfilledQuantityScaled,
-      released: row.releasedQuantityScaled,
-      scale: row.quantityScale
-    })),
-
-    ...allocations.map((row) => ({
-      quantity: row.quantityScaled,
-      fulfilled: row.fulfilledQuantityScaled,
-      released: row.releasedQuantityScaled,
-      scale: row.quantityScale
-    }))
-  ]) {
-    const remaining = entry.quantity - entry.fulfilled - entry.released
-
-    if (remaining < 0n) {
-      throw new RpcFault('CONFLICT')
-    }
-
+  const add = (quantity: bigint, fulfilled: bigint, released: bigint, scale: number): void => {
+    const remaining = quantity - fulfilled - released
+    if (remaining < 0n) throw new RpcFault('CONFLICT')
     reserved = assertInventoryInt64(
-      reserved + rescaleStockQuantity(remaining, entry.scale, quantityScale)
+      reserved + rescaleStockQuantity(remaining, scale, quantityScale)
     )
   }
 
+  for (const row of reservations) {
+    add(row.reservedQuantityScaled, row.fulfilledQuantityScaled, row.releasedQuantityScaled, row.quantityScale)
+  }
+  for (const row of allocations) {
+    add(row.quantityScaled, row.fulfilledQuantityScaled, row.releasedQuantityScaled, row.quantityScale)
+  }
   return reserved
+}
+
+const dimensionSelect = {
+  tenantId: true, legalEntityId: true, branchId: true, warehouseId: true,
+  storageLocationId: true, storageBinId: true, productId: true,
+  productVariantId: true, unitId: true, lotId: true
+} as const
+
+function scopedDimensionKey(dimension: BalanceDimension): string {
+  return JSON.stringify(Object.values(balanceIdentityWhere(dimension)))
+}
+
+export async function calculateInventoryReservedBatch(
+  tx: Tx,
+  balances: readonly (BalanceDimension & { id: string; quantityScale: number })[]
+): Promise<Map<string, bigint>> {
+  const result = new Map<string, bigint>()
+  const chunkSize = 16
+
+  for (let offset = 0; offset < balances.length; offset += chunkSize) {
+    const chunk = balances.slice(offset, offset + chunkSize)
+    const dimensions = new Map(chunk.map(balance => [
+      scopedDimensionKey(balance), balanceIdentityWhere(balance)
+    ] as const))
+    const where = { OR: [...dimensions.values()] }
+    const take = dimensions.size * 1000 + 1
+    const [reservations, allocations] = await Promise.all([
+      tx.stockReservation.findMany({
+        where: { ...where, status: { in: [...ACTIVE_RESERVATIONS] } },
+        select: { ...dimensionSelect, reservedQuantityScaled: true,
+          fulfilledQuantityScaled: true, releasedQuantityScaled: true, quantityScale: true },
+        take
+      }),
+      tx.stockAllocation.findMany({
+        where: { ...where, status: { in: [...ACTIVE_ALLOCATIONS] } },
+        select: { ...dimensionSelect, quantityScaled: true,
+          fulfilledQuantityScaled: true, releasedQuantityScaled: true, quantityScale: true },
+        take
+      })
+    ])
+
+    if (reservations.length >= take || allocations.length >= take) {
+      throw new RpcFault('CONFLICT')
+    }
+
+    function group<T extends BalanceDimension>(rows: readonly T[]): Map<string, T[]> {
+      const grouped = new Map<string, T[]>()
+      for (const row of rows) {
+        const key = scopedDimensionKey(row)
+        if (!dimensions.has(key)) throw new RpcFault('CONFLICT')
+        const list = grouped.get(key) ?? []
+        if (list.length >= 1000) throw new RpcFault('CONFLICT')
+        list.push(row)
+        grouped.set(key, list)
+      }
+      return grouped
+    }
+
+    const reservationRows = group(reservations)
+    const allocationRows = group(allocations)
+    for (const balance of chunk) {
+      const key = scopedDimensionKey(balance)
+      result.set(balance.id, sumReservedRows(
+        reservationRows.get(key) ?? [],
+        allocationRows.get(key) ?? [],
+        balance.quantityScale
+      ))
+    }
+  }
+  return result
 }
 
 export async function classifyInventoryHold(
@@ -293,6 +372,14 @@ export async function applyInventoryMovementProjection(
   const before = await tx.stockBalance.findUnique({
     where: {
       tenantId_legalEntityId_branchId_warehouseId_balanceKey: scopedKey
+    },
+    select: {
+      status: true,
+      sourceMovementCount: true,
+      sourceLedgerHash: true,
+      quantityScale: true,
+      onHandQuantityScaled: true,
+      projectionVersion: true
     }
   })
 
@@ -414,6 +501,13 @@ export async function refreshInventoryProjectedHolds(
   const current = await tx.stockBalance.findUnique({
     where: {
       tenantId_legalEntityId_branchId_warehouseId_balanceKey: scopedKey
+    },
+    select: {
+      status: true,
+      sourceMovementCount: true,
+      quantityScale: true,
+      onHandQuantityScaled: true,
+      projectionVersion: true
     }
   })
 

@@ -1,7 +1,8 @@
+// src/main/modules/inventory/inventory.integrity.ledger.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { InventoryIntegrityRequest, InventoryIntegrityIssue } from '../../../shared/contracts/inventory-integrity'
 import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
-import { calculateInventoryReserved, rescaleStockQuantity } from './inventory.balances.projection'
+import { calculateInventoryReservedBatch, rescaleStockQuantity } from './inventory.balances.projection'
 
 export interface InventoryLedgerIntegrityReport {
   readonly complete: boolean
@@ -10,7 +11,6 @@ export interface InventoryLedgerIntegrityReport {
   readonly issues: readonly InventoryIntegrityIssue[]
 }
 
-/** Snapshot-only. Scope is injected from authorized Session, never from tenant input. */
 export async function verifyInventoryWarehouseLedger(
   tx: Prisma.TransactionClient, tenantId: string,
   request: InventoryIntegrityRequest
@@ -57,6 +57,7 @@ export async function verifyInventoryWarehouseLedger(
     byKey.set(key, { quantity: (entry?.quantity ?? 0n) + delta,
       count: (entry?.count ?? 0n) + 1n, scale })
   }
+  const reservedByBalance = await calculateInventoryReservedBatch(tx, balances)
   for (const balance of balances) {
     const computed = byKey.get(balance.balanceKey)
     if (balance.status !== 'CURRENT') issues.push({ code: 'BALANCE_NON_CURRENT',
@@ -79,7 +80,7 @@ export async function verifyInventoryWarehouseLedger(
     if (balance.availableQuantityScaled !== expectedAvailable)
       issues.push({ code: 'BALANCE_AVAILABLE_MISMATCH',
         resourceType: 'STOCK_BALANCE', resourceId: balance.id })
-    const reserved = await calculateInventoryReserved(tx, balance, balance.quantityScale)
+    const reserved = reservedByBalance.get(balance.id)
     if (balance.reservedQuantityScaled !== reserved)
       issues.push({ code: 'BALANCE_RESERVATION_MISMATCH',
         resourceType: 'STOCK_BALANCE', resourceId: balance.id })
@@ -88,6 +89,6 @@ export async function verifyInventoryWarehouseLedger(
     issues.push({ code: 'BALANCE_MISSING', resourceType: 'STOCK_MOVEMENT',
       resourceId: null })
   }
-  return { complete: true, balancesChecked: balances.length,
+  return { complete: issues.length <= 100, balancesChecked: balances.length,
     ledgerEventsChecked: events.length, issues: issues.slice(0, 100) }
 }

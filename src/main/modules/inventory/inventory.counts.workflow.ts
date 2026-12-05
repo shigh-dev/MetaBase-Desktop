@@ -292,16 +292,20 @@ export async function startInventoryCount(
   const snapshot = await loadFrozenInventoryCountSnapshot(tx, count, selected ?? undefined)
 
   if (
-    (await tx.stockCountLine.count({
-      where: {
-        tenantId: actor.tenantId,
-        stockCountId: count.id
-      }
-    })) !== 0
+    await tx.stockCountLine.findFirst({
+      where: { tenantId: actor.tenantId, stockCountId: count.id },
+      select: { id: true }
+    })
   ) {
     throw new RpcFault('CONFLICT')
   }
 
+  const products = await tx.product.findMany({
+    where: { tenantId: actor.tenantId, id: { in: [...new Set(snapshot.rows.map(row => row.productId))] } },
+    select: { id: true, kind: true, status: true, trackInventory: true, trackSerialNumbers: true, baseUnitId: true }
+  })
+  const productsById = new Map(products.map(product => [product.id, product]))
+  const lines: Prisma.StockCountLineCreateManyInput[] = []
   let lineNumber = 0
 
   for (const balance of snapshot.rows) {
@@ -313,19 +317,7 @@ export async function startInventoryCount(
       throw new RpcFault('INVALID_REQUEST')
     }
 
-    const product = await tx.product.findFirst({
-      where: {
-        tenantId: actor.tenantId,
-        id: balance.productId
-      },
-      select: {
-        kind: true,
-        status: true,
-        trackInventory: true,
-        trackSerialNumbers: true,
-        baseUnitId: true
-      }
-    })
+    const product = productsById.get(balance.productId)
 
     if (
       !product ||
@@ -342,8 +334,7 @@ export async function startInventoryCount(
 
     lineNumber += 1
 
-    await tx.stockCountLine.create({
-      data: {
+    lines.push({
         tenantId: count.tenantId,
         legalEntityId: count.legalEntityId,
         branchId: count.branchId,
@@ -376,8 +367,13 @@ export async function startInventoryCount(
         countAttemptNumber: 0,
         createdById: actor.userId,
         originDeviceId: actor.deviceId
-      }
     })
+  }
+
+  for (let offset = 0; offset < lines.length; offset += 25) {
+    const batch = lines.slice(offset, offset + 25)
+    const created = await tx.stockCountLine.createMany({ data: batch })
+    if (created.count !== batch.length) throw new RpcFault('CONFLICT')
   }
 
   const now = new Date()
@@ -654,12 +650,10 @@ export async function postInventoryCount(
 
     posted = await postApprovedCountVarianceMovements(tx, actor, count, adjustment)
   } else if (
-    (await tx.stockMovement.count({
-      where: {
-        tenantId: actor.tenantId,
-        stockCountId: count.id
-      }
-    })) !== 0
+    await tx.stockMovement.findFirst({
+      where: { tenantId: actor.tenantId, stockCountId: count.id },
+      select: { id: true }
+    })
   ) {
     throw new RpcFault('CONFLICT')
   }

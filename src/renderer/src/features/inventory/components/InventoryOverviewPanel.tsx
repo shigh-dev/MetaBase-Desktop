@@ -1,5 +1,15 @@
-
 // src/renderer/src/features/inventory/components/InventoryOverviewPanel.tsx
+import {
+  Boxes,
+  Eye,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  PackagePlus,
+  RefreshCw,
+  Search,
+  X
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -149,7 +159,7 @@ function Content({
   useEffect(() => {
     const timer = window.setTimeout(
       () =>
-        setQuery(old =>
+        setQuery((old) =>
           old.search === search.trim()
             ? old
             : { ...old, search: search.trim(), page: 1 }
@@ -161,14 +171,12 @@ function Content({
   }, [search])
 
   const request: InventoryOverviewRequest | null =
-    scope && canView
-      ? { ...scope, ...query, pageSize: 25 }
-      : null
+    scope && canView ? { ...scope, ...query, pageSize: 25 } : null
 
   const state = useInventoryPage(
     identityKey,
     request,
-    async input => {
+    async (input) => {
       const value = await inventoryRpc<unknown>(
         INVENTORY_OVERVIEW_METHOD,
         input
@@ -184,11 +192,8 @@ function Content({
       row.tenantId === tenantId &&
       row.legalEntityId === input.legalEntityId &&
       row.branchId === input.branchId &&
-      row.warehouseId === (
-        input.scopeMode === 'BRANCH'
-          ? null
-          : input.warehouseId
-      ),
+      row.warehouseId ===
+        (input.scopeMode === 'BRANCH' ? null : input.warehouseId),
     revision,
     true
   )
@@ -196,21 +201,19 @@ function Content({
   const pages = Math.max(1, Math.ceil(state.total / 25))
 
   const blocked =
-    state.loading ||
-    !!state.error ||
-    query.search !== search.trim()
+    state.loading || !!state.error || query.search !== search.trim()
 
-  const detail = state.items.find(row => row.id === detailId)
+  const detail = state.items.find((row) => row.id === detailId)
 
   useEffect(() => {
     if (!state.loading && !state.error && query.page > pages) {
-      setQuery(old => ({ ...old, page: pages }))
+      setQuery((old) => ({ ...old, page: pages }))
     }
   }, [state.loading, state.error, query.page, pages])
 
   function change(next: Partial<typeof query>): void {
     setDetailId(null)
-    setQuery(old => ({ ...old, ...next }))
+    setQuery((old) => ({ ...old, ...next }))
   }
 
   function amount(
@@ -224,7 +227,7 @@ function Content({
 
   function unit(row: InventoryOverviewRow): string {
     return row.unit
-      ? findPresetUnit(row.unit.code)?.names[lang] ?? row.unit.name
+      ? (findPresetUnit(row.unit.code)?.names[lang] ?? row.unit.name)
       : '—'
   }
 
@@ -242,19 +245,28 @@ function Content({
 
   return (
     <section
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4"
+      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
       aria-busy={state.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{text.title}</h2>
+        <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
+          <Boxes
+            size={20}
+            aria-hidden="true"
+            className="text-content-secondary"
+          />
+          {text.title}
+        </h2>
 
         <button
           type="button"
-          className={inventoryUiButton}
+          className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
           disabled={!request || state.loading}
           onClick={state.refresh}
+          aria-label={t('actions.refresh')}
+          title={t('actions.refresh')}
         >
-          {t('actions.refresh')}
+          <RefreshCw size={16} aria-hidden="true" />
         </button>
       </header>
 
@@ -265,29 +277,34 @@ function Content({
       ) : (
         <>
           <div className="grid gap-2 md:grid-cols-[2fr_1fr_1fr]">
-            <input
-              type="search"
-              className={inventoryUiControl}
-              value={search}
-              maxLength={120}
-              aria-label={text.search}
-              placeholder={text.search}
-              onChange={e => {
-                setSearch(e.target.value)
-                setDetailId(null)
-              }}
-            />
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                size={17}
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-secondary"
+              />
+              <input
+                type="search"
+                className={`${inventoryUiControl} ps-9`}
+                value={search}
+                maxLength={120}
+                aria-label={text.search}
+                placeholder={text.search}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setDetailId(null)
+                }}
+              />
+            </div>
 
             <select
               className={inventoryUiControl}
               aria-label={text.title}
               value={query.scopeMode}
-              onChange={e =>
+              onChange={(e) =>
                 change({
                   scopeMode:
-                    e.target.value === 'BRANCH'
-                      ? 'BRANCH'
-                      : 'WAREHOUSE',
+                    e.target.value === 'BRANCH' ? 'BRANCH' : 'WAREHOUSE',
                   page: 1
                 })
               }
@@ -300,30 +317,27 @@ function Content({
               className={inventoryUiControl}
               aria-label={t('filters.status')}
               value={query.filter}
-              onChange={e => {
+              onChange={(e) => {
                 const filter = (
                   ['ALL', 'REGISTERED', 'UNREGISTERED'] as const
-                ).find(v => v === e.target.value)
+                ).find((v) => v === e.target.value)
 
                 if (filter) change({ filter, page: 1 })
               }}
             >
-              {(['ALL', 'REGISTERED', 'UNREGISTERED'] as const).map(v => (
-                <option key={v} value={v}>{text[v]}</option>
+              {(['ALL', 'REGISTERED', 'UNREGISTERED'] as const).map((v) => (
+                <option key={v} value={v}>
+                  {text[v]}
+                </option>
               ))}
             </select>
           </div>
 
           {query.scopeMode === 'BRANCH' && (
-            <p className="text-xs text-content-secondary">
-              {text.branch}
-            </p>
+            <p className="text-xs text-content-secondary">{text.branch}</p>
           )}
 
-          <div
-            className="min-h-5 text-xs text-content-secondary"
-            aria-live="polite"
-          >
+          <div className="text-xs text-content-secondary" aria-live="polite">
             {state.loading && t('messages.loading')}
           </div>
 
@@ -344,9 +358,16 @@ function Content({
                     t('fields.reserved'),
                     t('fields.available'),
                     t('fields.status'),
-                    t('fields.actions')
+                    ...(query.scopeMode === 'WAREHOUSE' &&
+                    (onOpenStock || onCountProduct)
+                      ? [t('fields.actions')]
+                      : [])
                   ].map((v, i) => (
-                    <th key={i} scope="col" className="p-3 text-start">
+                    <th
+                      key={i}
+                      scope="col"
+                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                    >
                       {v}
                     </th>
                   ))}
@@ -354,88 +375,115 @@ function Content({
               </thead>
 
               <tbody className="divide-y divide-line">
-                {state.items.map(row => (
+                {state.items.map((row) => (
                   <tr key={row.id} className="align-top">
                     <td className="p-3">
-                      <p className="font-medium">{row.name}</p>
+                      <button
+                        type="button"
+                        disabled={blocked}
+                        className="inline-flex items-center gap-2 text-start font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+                        aria-expanded={detailId === row.id}
+                        onClick={() =>
+                          setDetailId((old) => (old === row.id ? null : row.id))
+                        }
+                      >
+                        <Eye size={15} aria-hidden="true" />
+                        {row.name}
+                      </button>
                       <bdi className="text-xs text-content-secondary">
                         {row.code}
                       </bdi>
 
-                      {(row.hasVariants ||
-                        row.productStatus !== 'ACTIVE') && (
+                      {(row.hasVariants || row.productStatus !== 'ACTIVE') && (
                         <p className="text-xs text-content-secondary">
                           {[
                             row.hasVariants ? text.variants : '',
-                            row.productStatus !== 'ACTIVE'
-                              ? text.inactive
-                              : ''
-                          ].filter(Boolean).join(' · ')}
+                            row.productStatus !== 'ACTIVE' ? text.inactive : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
                       )}
                     </td>
 
                     <td className="p-3">{unit(row)}</td>
-                    <td className="p-3"><bdi>{amount(row, 'onHand')}</bdi></td>
-                    <td className="p-3"><bdi>{amount(row, 'reserved')}</bdi></td>
-                    <td className="p-3 font-semibold">
+                    <td className="p-3 tabular-nums">
+                      <bdi>{amount(row, 'onHand')}</bdi>
+                    </td>
+                    <td className="p-3 tabular-nums">
+                      <bdi>{amount(row, 'reserved')}</bdi>
+                    </td>
+                    <td className="p-3 font-semibold tabular-nums">
                       <bdi>{amount(row, 'available')}</bdi>
                     </td>
-                    <td className="p-3">{status(row)}</td>
-
                     <td className="p-3">
-                      <div className="flex flex-wrap gap-1">
-                        <button
-                          type="button"
-                          className={inventoryUiButton}
-                          disabled={blocked}
-                          aria-expanded={detailId === row.id}
-                          onClick={() =>
-                            setDetailId(old => old === row.id ? null : row.id)
-                          }
-                        >
-                          {t('actions.view')}
-                        </button>
-
-                        {query.scopeMode === 'WAREHOUSE' &&
-                          row.warehouseId === scope.warehouseId &&
-                          row.productStatus === 'ACTIVE' &&
-                          row.unit && (
-                            <>
-                              {row.summary.state === 'UNREGISTERED' &&
-                                !row.hasVariants &&
-                                onOpenStock && (
-                                  <button
-                                    type="button"
-                                    className={inventoryUiButton}
-                                    disabled={blocked}
-                                    onClick={() => onOpenStock(row)}
-                                  >
-                                    {text.opening}
-                                  </button>
-                                )}
-
-                              {row.summary.state === 'CURRENT' &&
-                                onCountProduct && (
-                                  <button
-                                    type="button"
-                                    className={inventoryUiButton}
-                                    disabled={blocked}
-                                    onClick={() => onCountProduct(row)}
-                                  >
-                                    {text.count}
-                                  </button>
-                                )}
-                            </>
-                          )}
-                      </div>
+                      <span
+                        className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${row.summary.state === 'CURRENT' ? 'bg-brand-soft text-brand' : 'bg-surface-secondary text-content-secondary'}`}
+                      >
+                        {status(row)}
+                      </span>
                     </td>
+
+                    {query.scopeMode === 'WAREHOUSE' &&
+                      (onOpenStock || onCountProduct) && (
+                        <td className="p-3">
+                          <div className="flex flex-wrap gap-1">
+                            {query.scopeMode === 'WAREHOUSE' &&
+                              row.warehouseId === scope.warehouseId &&
+                              row.productStatus === 'ACTIVE' &&
+                              row.unit && (
+                                <>
+                                  {row.summary.state === 'UNREGISTERED' &&
+                                    !row.hasVariants &&
+                                    onOpenStock && (
+                                      <button
+                                        type="button"
+                                        className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                                        disabled={blocked}
+                                        onClick={() => onOpenStock(row)}
+                                      >
+                                        <PackagePlus
+                                          size={16}
+                                          aria-hidden="true"
+                                        />
+                                        {text.opening}
+                                      </button>
+                                    )}
+
+                                  {row.summary.state === 'CURRENT' &&
+                                    onCountProduct && (
+                                      <button
+                                        type="button"
+                                        className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                                        disabled={blocked}
+                                        onClick={() => onCountProduct(row)}
+                                      >
+                                        <ClipboardCheck
+                                          size={16}
+                                          aria-hidden="true"
+                                        />
+                                        {text.count}
+                                      </button>
+                                    )}
+                                </>
+                              )}
+                          </div>
+                        </td>
+                      )}
                   </tr>
                 ))}
 
                 {!state.loading && !state.error && !state.items.length && (
                   <tr>
-                    <td colSpan={7} className="p-6 text-center">
+                    <td
+                      colSpan={
+                        query.scopeMode === 'WAREHOUSE' &&
+                        (onOpenStock || onCountProduct)
+                          ? 7
+                          : 6
+                      }
+                      className="p-6 text-center text-sm text-content-secondary"
+                    >
                       {t('messages.empty')}
                     </td>
                   </tr>
@@ -450,22 +498,36 @@ function Content({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={blocked || query.page <= 1}
                 onClick={() => change({ page: query.page - 1 })}
+                aria-label={t('actions.previous')}
+                title={t('actions.previous')}
               >
-                {t('actions.previous')}
+                <ChevronLeft
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
 
-              <bdi>{query.page}/{pages}</bdi>
+              <bdi>
+                {query.page}/{pages}
+              </bdi>
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={blocked || query.page >= pages}
                 onClick={() => change({ page: query.page + 1 })}
+                aria-label={t('actions.next')}
+                title={t('actions.next')}
               >
-                {t('actions.next')}
+                <ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
             </div>
           </footer>
@@ -479,24 +541,29 @@ function Content({
 
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   onClick={() => setDetailId(null)}
                 >
+                  <X size={16} aria-hidden="true" />
                   {t('actions.close')}
                 </button>
               </header>
 
-              <p>{unit(detail)} · {status(detail)}</p>
+              <p>
+                {unit(detail)} · {status(detail)}
+              </p>
 
               {detail.summary.state === 'CURRENT' && (
                 <dl className="grid gap-3 sm:grid-cols-3">
-                  {([
-                    [t('fields.onHand'), 'onHand'],
-                    [t('fields.reserved'), 'reserved'],
-                    [t('fields.available'), 'available'],
-                    [text.damaged, 'damaged'],
-                    [text.quarantined, 'quarantined']
-                  ] as const).map(([label, key]) => (
+                  {(
+                    [
+                      [t('fields.onHand'), 'onHand'],
+                      [t('fields.reserved'), 'reserved'],
+                      [t('fields.available'), 'available'],
+                      [text.damaged, 'damaged'],
+                      [text.quarantined, 'quarantined']
+                    ] as const
+                  ).map(([label, key]) => (
                     <div key={key}>
                       <dt className="text-xs text-content-secondary">
                         {label}
@@ -509,10 +576,9 @@ function Content({
                 </dl>
               )}
 
-              {detail.summary.state === 'REVIEW' &&
-                detail.summary.reason && (
-                  <p role="status">{text[detail.summary.reason]}</p>
-                )}
+              {detail.summary.state === 'REVIEW' && detail.summary.reason && (
+                <p role="status">{text[detail.summary.reason]}</p>
+              )}
             </section>
           )}
         </>

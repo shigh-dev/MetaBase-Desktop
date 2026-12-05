@@ -1,4 +1,13 @@
 // src/renderer/src/features/inventory/components/InventoryTransferCreateForm.tsx
+import {
+  ChevronLeft,
+  ChevronRight,
+  FilePlus,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Truck
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -102,7 +111,10 @@ export function eligibleTransferDestination(
   )
 }
 
-export function matchesTransferResult(row: InventoryTransferRecord, attempt: Attempt): boolean {
+export function matchesTransferResult(
+  row: InventoryTransferRecord,
+  attempt: Attempt
+): boolean {
   const q = attempt.request
 
   return (
@@ -237,7 +249,10 @@ function Content({
       : undefined
 
   const quantityScaled = selected
-    ? decimalTransferQuantity(normalizeTransferQuantity(quantity), selected.quantityScale)
+    ? decimalTransferQuantity(
+        normalizeTransferQuantity(quantity),
+        selected.quantityScale
+      )
     : null
 
   const canAdd =
@@ -280,7 +295,8 @@ function Content({
   }, [options.total, options.loading, options.error, page])
 
   function changeMode(value: Mode): void {
-    if (locked || value === mode || (value === 'DRAFT' && items.length > 0)) return
+    if (locked || value === mode || (value === 'DRAFT' && items.length > 0))
+      return
 
     if ((mode === 'DRAFT') !== (value === 'DRAFT')) {
       setWarehouse(null)
@@ -307,7 +323,10 @@ function Content({
       quantity: normalizeTransferQuantity(quantity)
     }
 
-    setItems((old) => [...old.filter((row) => row.option.balanceId !== selected.balanceId), item])
+    setItems((old) => [
+      ...old.filter((row) => row.option.balanceId !== selected.balanceId),
+      item
+    ])
 
     setSelectedId('')
     setQuantity('')
@@ -404,11 +423,21 @@ function Content({
       className="space-y-4"
       aria-label={t('forms.createTransfer')}
     >
-      <h2 className="text-lg font-bold">{t('forms.createTransfer')}</h2>
+      <h2 className="text-lg font-bold flex flex-wrap items-center gap-2">
+        <Truck
+          size={20}
+          aria-hidden="true"
+          className="text-content-secondary"
+        />
+        {t('forms.createTransfer')}
+      </h2>
 
       {!allowed && <p role="alert">{text.unavailable}</p>}
 
-      <fieldset disabled={locked || !allowed} className="space-y-4 disabled:opacity-80">
+      <fieldset
+        disabled={locked || !allowed}
+        className="space-y-4 disabled:opacity-80"
+      >
         <div className="flex flex-wrap gap-2">
           {canLocal &&
             (['DIRECT', 'DISPATCH'] as const).map((value) => (
@@ -430,11 +459,12 @@ function Content({
               type="button"
               className={`${inventoryUiButton} ${
                 mode === 'DRAFT' ? 'bg-brand-soft text-brand' : ''
-              }`}
+              } inline-flex items-center justify-center gap-2`}
               aria-pressed={mode === 'DRAFT'}
               disabled={items.length > 0 || !!selectedId || !!quantity.trim()}
               onClick={() => changeMode('DRAFT')}
             >
+              <FilePlus size={16} aria-hidden="true" />
               {text.draft}
             </button>
           )}
@@ -475,7 +505,9 @@ function Content({
                 setConfirmed(false)
               }}
             >
-              {!destinationBranch && <option value="">{text.selectBranch}</option>}
+              {!destinationBranch && (
+                <option value="">{text.selectBranch}</option>
+              )}
               {branches.map((row) => (
                 <option key={row.id} value={row.id}>
                   {row.name}
@@ -496,7 +528,9 @@ function Content({
               value={dest?.id ?? ''}
               disabled={warehouses.loading || !!warehouses.error}
               onChange={(e) => {
-                setWarehouse(eligible.find((row) => row.id === e.target.value) ?? null)
+                setWarehouse(
+                  eligible.find((row) => row.id === e.target.value) ?? null
+                )
                 setConfirmed(false)
               }}
             >
@@ -526,11 +560,17 @@ function Content({
           <div className="flex gap-2">
             <button
               type="button"
-              className={inventoryUiButton}
+              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
               disabled={warehousePage <= 1 || warehouses.loading}
               onClick={() => setWarehousePage((n) => n - 1)}
+              aria-label={t('actions.previous')}
+              title={t('actions.previous')}
             >
-              {t('actions.previous')}
+              <ChevronLeft
+                size={16}
+                aria-hidden="true"
+                className="rtl:rotate-180"
+              />
             </button>
 
             <span>
@@ -539,11 +579,19 @@ function Content({
 
             <button
               type="button"
-              className={inventoryUiButton}
-              disabled={warehousePage * 50 >= warehouses.total || warehouses.loading}
+              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+              disabled={
+                warehousePage * 50 >= warehouses.total || warehouses.loading
+              }
               onClick={() => setWarehousePage((n) => n + 1)}
+              aria-label={t('actions.next')}
+              title={t('actions.next')}
             >
-              {t('actions.next')}
+              <ChevronRight
+                size={16}
+                aria-hidden="true"
+                className="rtl:rotate-180"
+              />
             </button>
           </div>
         )}
@@ -551,7 +599,8 @@ function Content({
         {simple && (
           <section className="space-y-3 rounded-xl border border-line p-3">
             <h3 className="font-semibold">
-              {t('sections.transferLines')} ({items.length}/{MAX_LOCAL_TRANSFER_LINES})
+              {t('sections.transferLines')} ({items.length}/
+              {MAX_LOCAL_TRANSFER_LINES})
             </h3>
 
             <input
@@ -573,11 +622,16 @@ function Content({
               <select
                 className={inventoryUiControl}
                 value={selectedId}
-                disabled={options.loading || !!options.error || searchDraft.trim() !== search}
+                disabled={
+                  options.loading ||
+                  !!options.error ||
+                  searchDraft.trim() !== search
+                }
                 onChange={(e) => {
                   setSelectedId(e.target.value)
                   setQuantity(
-                    items.find((row) => row.option.balanceId === e.target.value)?.quantity ?? ''
+                    items.find((row) => row.option.balanceId === e.target.value)
+                      ?.quantity ?? ''
                   )
                 }}
               >
@@ -588,7 +642,10 @@ function Content({
                     {row.productName} · {row.productCode}
                     {row.variantName ? ` · ${row.variantName}` : ''}
                     {' · '}
-                    {inventoryFormatScaled(row.availableQuantityScaled, row.quantityScale)}{' '}
+                    {inventoryFormatScaled(
+                      row.availableQuantityScaled,
+                      row.quantityScale
+                    )}{' '}
                     {unitName(row)}
                   </option>
                 ))}
@@ -605,15 +662,21 @@ function Content({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={page <= 1 || options.loading}
                 onClick={() => {
                   setPage((n) => n - 1)
                   setSelectedId('')
                   setQuantity('')
                 }}
+                aria-label={t('actions.previous')}
+                title={t('actions.previous')}
               >
-                {t('actions.previous')}
+                <ChevronLeft
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
 
               <span>
@@ -622,28 +685,36 @@ function Content({
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={page * 25 >= options.total || options.loading}
                 onClick={() => {
                   setPage((n) => n + 1)
                   setSelectedId('')
                   setQuantity('')
                 }}
+                aria-label={t('actions.next')}
+                title={t('actions.next')}
               >
-                {t('actions.next')}
+                <ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={options.loading}
                 onClick={() => {
                   setSelectedId('')
                   setQuantity('')
                   options.refresh()
                 }}
+                aria-label={t('actions.refresh')}
+                title={t('actions.refresh')}
               >
-                {t('actions.refresh')}
+                <RefreshCw size={16} aria-hidden="true" />
               </button>
             </div>
 
@@ -651,7 +722,10 @@ function Content({
               <p className="text-sm">
                 {text.available}:{' '}
                 <bdi>
-                  {inventoryFormatScaled(selected.availableQuantityScaled, selected.quantityScale)}{' '}
+                  {inventoryFormatScaled(
+                    selected.availableQuantityScaled,
+                    selected.quantityScale
+                  )}{' '}
                   {unitName(selected)}
                 </bdi>
               </p>
@@ -672,10 +746,11 @@ function Content({
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={!canAdd || searchDraft.trim() !== search}
                 onClick={add}
               >
+                <Plus size={16} aria-hidden="true" />
                 {text.add}
               </button>
             </div>
@@ -692,10 +767,15 @@ function Content({
 
                 <tbody>
                   {items.map((item) => (
-                    <tr className="border-t border-line" key={item.option.balanceId}>
+                    <tr
+                      className="border-t border-line"
+                      key={item.option.balanceId}
+                    >
                       <td className="p-2">
                         {item.option.productName} · {item.option.productCode}
-                        {item.option.variantName ? ` · ${item.option.variantName}` : ''}
+                        {item.option.variantName
+                          ? ` · ${item.option.variantName}`
+                          : ''}
                       </td>
 
                       <td className="p-2">
@@ -707,15 +787,20 @@ function Content({
                       <td className="p-2">
                         <button
                           type="button"
-                          className={inventoryUiButton}
+                          className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                           onClick={() => {
                             setItems((old) =>
-                              old.filter((row) => row.option.balanceId !== item.option.balanceId)
+                              old.filter(
+                                (row) =>
+                                  row.option.balanceId !== item.option.balanceId
+                              )
                             )
                             setConfirmed(false)
                           }}
+                          aria-label={text.remove}
+                          title={text.remove}
                         >
-                          {text.remove}
+                          <Trash2 size={16} aria-hidden="true" />
                         </button>
                       </td>
                     </tr>
@@ -724,7 +809,9 @@ function Content({
               </table>
             </div>
 
-            {!items.length && <p className="text-sm text-content-secondary">{text.noLines}</p>}
+            {!items.length && (
+              <p className="text-sm text-content-secondary">{text.noLines}</p>
+            )}
           </section>
         )}
 
@@ -758,7 +845,10 @@ function Content({
         </p>
       )}
 
-      <InventoryWorkflowFeedback saving={mutation.saving} error={mutation.error} />
+      <InventoryWorkflowFeedback
+        saving={mutation.saving}
+        error={mutation.error}
+      />
 
       <div className="flex gap-2">
         <button
@@ -772,7 +862,8 @@ function Content({
                 !confirmed ||
                 warehouses.loading ||
                 !!warehouses.error ||
-                (simple && (!items.length || !!selectedId || !!quantity.trim()))))
+                (simple &&
+                  (!items.length || !!selectedId || !!quantity.trim()))))
           }
         >
           {attempt
@@ -802,7 +893,12 @@ export default function InventoryTransferCreateForm(
 ): React.JSX.Element {
   return (
     <Content
-      key={JSON.stringify([props.identityKey, props.source, props.canLocal, props.canManage])}
+      key={JSON.stringify([
+        props.identityKey,
+        props.source,
+        props.canLocal,
+        props.canManage
+      ])}
       {...props}
     />
   )

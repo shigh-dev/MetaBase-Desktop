@@ -170,6 +170,9 @@ async function bumpCount(
   const lines = await tx.stockCountLine.findMany({
     where: {
       tenantId: actor.tenantId,
+      legalEntityId: count.legalEntityId,
+      branchId: count.branchId,
+      warehouseId: count.warehouseId,
       stockCountId: count.id
     },
 
@@ -185,11 +188,12 @@ async function bumpCount(
     throw new RpcFault('CONFLICT')
   }
 
-  const countedLineCount = lines.filter((row) => row.status !== 'PENDING').length
-
-  const varianceLineCount = lines.filter(
-    (row) => row.varianceQuantityScaled !== null && row.varianceQuantityScaled !== 0n
-  ).length
+  let countedLineCount = 0
+  let varianceLineCount = 0
+  for (const row of lines) {
+    if (row.status !== 'PENDING') countedLineCount++
+    if (row.varianceQuantityScaled !== null && row.varianceQuantityScaled !== 0n) varianceLineCount++
+  }
 
   const result = await tx.stockCount.updateMany({
     where: {

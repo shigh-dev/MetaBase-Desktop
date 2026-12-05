@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.balances.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -5,7 +6,7 @@ import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { isStockBalanceIdRequest, isStockBalanceListRequest } from '../../../shared/contracts/stock-balances'
 import type { StockBalanceIdRequest, StockBalanceListRequest,
   StockBalanceListResult, StockBalanceRecord } from '../../../shared/contracts/stock-balances'
-import { inventoryReadTenant } from './inventory.movements.service'
+import { inventoryReadTenant, readInventoryPage } from './inventory.movements.service'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from './inventory.permission-definitions'
 
 const balanceSelect = {
@@ -37,7 +38,6 @@ function toBalanceRecord(row: BalanceRow): StockBalanceRecord {
     availableQuantityScaled: row.availableQuantityScaled.toString(),
     quarantinedQuantityScaled: row.quarantinedQuantityScaled.toString(),
     damagedQuantityScaled: row.damagedQuantityScaled.toString(),
-    // Financial valuation requires a separate scoped finance entitlement.
     inventoryValueMinor: null,
     valuationCurrencyCode: null,
     lastMovementId: row.lastMovementId,
@@ -58,28 +58,31 @@ export const inventoryBalancesService = {
       input.legalEntityId, input.branchId)
     if (actor.tenantId !== tenantId) throw new RpcFault('ACCESS_DENIED')
     const db = await connectDatabase()
-    const parent = await db.warehouse.findFirst({
-      where: { tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
-        id: input.warehouseId }, select: { id: true }
+    return db.$transaction(async (tx) => {
+      const parent = await tx.warehouse.findFirst({
+        where: { tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
+          id: input.warehouseId }, select: { id: true }
+      })
+      if (!parent) throw new RpcFault('INVALID_REQUEST')
+      const where = {
+        tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
+        warehouseId: input.warehouseId,
+        ...(input.productId ? { productId: input.productId } : {}),
+        ...(input.productVariantId ? { productVariantId: input.productVariantId } : {}),
+        ...(input.storageLocationId ? { storageLocationId: input.storageLocationId } : {}),
+        ...(input.storageBinId ? { storageBinId: input.storageBinId } : {}),
+        ...(input.status ? { status: input.status } : {})
+      }
+      const { total, rows } = await readInventoryPage(
+        input,
+        (skip, take) => tx.stockBalance.findMany({ where, select: balanceSelect,
+          orderBy: [{ productId: 'asc' }, { productVariantId: 'asc' }, { id: 'asc' }],
+          skip, take }),
+        () => tx.stockBalance.count({ where })
+      )
+      return { items: rows.map(toBalanceRecord), page: input.page,
+        pageSize: input.pageSize, total, totalPages: Math.ceil(total / input.pageSize) }
     })
-    if (!parent) throw new RpcFault('INVALID_REQUEST')
-    const where = {
-      tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
-      warehouseId: input.warehouseId,
-      ...(input.productId ? { productId: input.productId } : {}),
-      ...(input.productVariantId ? { productVariantId: input.productVariantId } : {}),
-      ...(input.storageLocationId ? { storageLocationId: input.storageLocationId } : {}),
-      ...(input.storageBinId ? { storageBinId: input.storageBinId } : {}),
-      ...(input.status ? { status: input.status } : {})
-    }
-    const [total, rows] = await Promise.all([
-      db.stockBalance.count({ where }),
-      db.stockBalance.findMany({ where, select: balanceSelect,
-        orderBy: [{ productId: 'asc' }, { productVariantId: 'asc' }, { id: 'asc' }],
-        skip: (input.page - 1) * input.pageSize, take: input.pageSize })
-    ])
-    return { items: rows.map(toBalanceRecord), page: input.page,
-      pageSize: input.pageSize, total, totalPages: Math.ceil(total / input.pageSize) }
   },
 
   async get(context: RpcContext, input: StockBalanceIdRequest): Promise<StockBalanceRecord | null> {

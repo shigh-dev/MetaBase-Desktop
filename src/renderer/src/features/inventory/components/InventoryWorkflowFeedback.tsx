@@ -1,3 +1,5 @@
+// src/renderer/src/features/inventory/components/InventoryWorkflowFeedback.tsx
+import { AlertTriangle, CheckCircle2, LoaderCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export interface InventoryWorkflowFeedbackProps {
@@ -5,13 +7,45 @@ export interface InventoryWorkflowFeedbackProps {
   readonly error?: string | null
   readonly message?: string | null
 }
-export default function InventoryWorkflowFeedback({ saving, error, message }: InventoryWorkflowFeedbackProps): React.JSX.Element {
+
+export default function InventoryWorkflowFeedback({
+  saving,
+  error,
+  message
+}: InventoryWorkflowFeedbackProps): React.JSX.Element {
   const { t } = useTranslation('inventory')
-  return <div aria-live="polite" className="space-y-2 text-sm">
-    {saving && <p role="status" className="text-content-secondary">{t('messages.saving')}</p>}
-    {error && <p role="alert" className="text-danger">{t(error)}</p>}
-    {message && !error && <p role="status" className="text-content-secondary">{t(message)}</p>}
-  </div>
+  return (
+    <div
+      className={saving || error || message ? 'space-y-2 text-sm' : undefined}
+    >
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {saving ? (
+          <p className="flex items-center gap-2 rounded-lg border border-line bg-surface-secondary p-3 text-content-secondary">
+            <LoaderCircle
+              size={16}
+              className="shrink-0 motion-safe:animate-spin"
+              aria-hidden="true"
+            />
+            {t('messages.saving')}
+          </p>
+        ) : message && !error ? (
+          <p className="flex items-center gap-2 rounded-lg border border-line p-3 text-content">
+            <CheckCircle2 size={16} className="shrink-0" aria-hidden="true" />
+            {t(message)}
+          </p>
+        ) : null}
+      </div>
+      {error && (
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-line p-3 text-danger"
+        >
+          <AlertTriangle size={18} className="shrink-0" aria-hidden="true" />
+          {t(error)}
+        </p>
+      )}
+    </div>
+  )
 }
 
 export interface InventoryExplicitConfirmationProps {
@@ -19,10 +53,27 @@ export interface InventoryExplicitConfirmationProps {
   readonly onChange: (checked: boolean) => void
   readonly disabled?: boolean
 }
-export function InventoryExplicitConfirmation({ checked, onChange, disabled = false }: InventoryExplicitConfirmationProps): React.JSX.Element {
+
+export function InventoryExplicitConfirmation({
+  checked,
+  onChange,
+  disabled = false
+}: InventoryExplicitConfirmationProps): React.JSX.Element {
   const { t } = useTranslation('inventory')
-  return <label className="flex min-h-11 items-center gap-3 rounded-xl border border-line p-3 text-sm">
-    <input type="checkbox" className="size-4 accent-brand" checked={checked} disabled={disabled}
-      onChange={(event) => onChange(event.target.checked)} />{t('forms.confirmAction')}
-  </label>
+  return (
+    <label
+      className={`flex min-h-11 items-start gap-3 rounded-xl border p-3 text-sm ${checked ? 'border-brand bg-brand-soft' : 'border-line bg-surface'} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+    >
+      <input
+        type="checkbox"
+        className="mt-0.5 size-4 shrink-0 accent-brand focus-visible:outline-2 focus-visible:outline-brand"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => {
+          if (!disabled) onChange(event.target.checked)
+        }}
+      />
+      <span>{t('forms.confirmAction')}</span>
+    </label>
+  )
 }

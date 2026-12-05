@@ -1,5 +1,6 @@
 // src/renderer/src/features/inventory/hooks/useInventoryResources.ts
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ALL_BUSINESS_TOPICS, isBusinessInvalidation } from '../../../../../shared/contracts/business-events/business-events'
 import type { InventoryPagedResult, InventoryWarehouseScope } from '../../../../../shared/contracts/inventory-validation'
 import { STOCK_MOVEMENT_METHODS } from '../../../../../shared/contracts/stock-movements'
 import { STOCK_BALANCE_METHODS } from '../../../../../shared/contracts/stock-balances'
@@ -119,7 +120,11 @@ export function useInventoryPage<T extends { readonly id: string }, Q extends { 
   retainWhileLoading = false
 ): InventoryPageState<T> {
   const [refreshCount, setRefreshCount] = useState(0)
-  const refresh = useCallback(() => setRefreshCount((n) => n + 1), [])
+  const epoch = useRef(0)
+  const refresh = useCallback(() => {
+    epoch.current += 1
+    setRefreshCount(n => n + 1)
+  }, [])
   const queryKey = request === null ? null : JSON.stringify(request)
   const scopeKey = queryKey === null ? null : JSON.stringify([identityKey, queryKey])
   const key = JSON.stringify([scopeKey, revision, refreshCount])
@@ -133,20 +138,53 @@ export function useInventoryPage<T extends { readonly id: string }, Q extends { 
   verifyRef.current = verify
   currentKey.current = key
   useEffect(() => {
+    if (scopeKey === null) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = window.api?.businessEvents?.subscribe(event => {
+      if (!isBusinessInvalidation(event)) return
+      if (event.topics.some(topic => topic === ALL_BUSINESS_TOPICS ||
+        topic === 'auth' || topic === 'permissions' || topic === 'license')) {
+        if (timer !== undefined) clearTimeout(timer)
+        timer = undefined
+        setSnapshot(null)
+        refresh()
+        return
+      }
+      if (!event.topics.some(topic => topic === 'inventory' || topic === 'products' ||
+        topic === 'warehouses' || topic === 'catalog')) return
+      if (timer === undefined) {
+        timer = setTimeout(() => {
+          timer = undefined
+          refresh()
+        }, 120)
+      }
+    })
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
+      stop?.()
+    }
+  }, [scopeKey, revision, refreshCount, refresh])
+
+  useEffect(() => {
     if (queryKey === null || scopeKey === null) {
       setSnapshot(null)
       return
     }
     let active = true
+    const readEpoch = epoch.current
     const currentRequest = JSON.parse(queryKey) as Q
     const fetch = fetchRef.current
     const check = verifyRef.current
-    void Promise.resolve().then(() => fetch(currentRequest)).then((result) => {
-      if (!active || currentKey.current !== key) return
+    const current = () => active && currentKey.current === key && epoch.current === readEpoch
+    void Promise.resolve().then(async () => {
+      if (!current()) return
+      const result = await fetch(currentRequest)
+      if (!current()) return
       if (!result || !Array.isArray(result.items) || !Number.isSafeInteger(result.total) || result.total < 0 ||
         result.page !== currentRequest.page || result.pageSize !== currentRequest.pageSize ||
         result.totalPages !== Math.ceil(result.total / currentRequest.pageSize) ||
-        result.items.length > currentRequest.pageSize || result.items.length > result.total ||
+        result.items.length !== Math.min(currentRequest.pageSize,
+          Math.max(0, result.total - (currentRequest.page - 1) * currentRequest.pageSize)) ||
         !result.items.every((item) => !!item && typeof item.id === 'string' && !!item.id &&
           (!('tenantId' in item) || item.tenantId === identityKey.split(':')[0]) && check(item, currentRequest)) ||
         new Set(result.items.map((item) => item.id)).size !== result.items.length) {
@@ -154,7 +192,7 @@ export function useInventoryPage<T extends { readonly id: string }, Q extends { 
       }
       setSnapshot({ scopeKey, key, items: result.items, total: result.total, error: null })
     }).catch((error: unknown) => {
-      if (active && currentKey.current === key) {
+      if (current()) {
         setSnapshot({ scopeKey, key, items: [], total: 0, error: inventoryErrorKey(error) })
       }
     })

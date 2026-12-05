@@ -92,6 +92,25 @@ export async function inventoryReadTenant(context: RpcContext): Promise<string> 
   return principal.tenantId
 }
 
+export async function readInventoryPage<T>(
+  input: { readonly page: number; readonly pageSize: number },
+  readRows: (offset: number, limit: number) => PromiseLike<T[]>,
+  readTotal: () => PromiseLike<number>
+): Promise<{ rows: T[]; total: number }> {
+  const offset = (input.page - 1) * input.pageSize
+  const rows = await readRows(offset, input.pageSize)
+  const total = rows.length < input.pageSize && (offset === 0 || rows.length > 0)
+    ? offset + rows.length
+    : await readTotal()
+
+  if (!Number.isSafeInteger(total) || total < 0 ||
+    rows.length !== Math.min(input.pageSize, Math.max(0, total - offset))) {
+    throw new RpcFault('CONFLICT')
+  }
+
+  return { rows, total }
+}
+
 export const inventoryMovementsService = {
   async list(
     context: RpcContext,
@@ -195,19 +214,17 @@ export const inventoryMovementsService = {
           throw new RpcFault('INVALID_REQUEST')
         }
 
-        const total = await tx.stockMovement.count({
-          where
-        })
-
-        const rows = await tx.stockMovement.findMany({
-          where,
-          select: readSelect,
-
-          orderBy: [{ postedAt: 'desc' }, { id: 'desc' }],
-
-          skip: (input.page - 1) * input.pageSize,
-          take: input.pageSize
-        })
+        const { rows, total } = await readInventoryPage(
+          input,
+          (skip, take) => tx.stockMovement.findMany({
+            where,
+            select: readSelect,
+            orderBy: [{ postedAt: 'desc' }, { id: 'desc' }],
+            skip,
+            take
+          }),
+          () => tx.stockMovement.count({ where })
+        )
 
         return {
           items: rows.map(toReadRecord),

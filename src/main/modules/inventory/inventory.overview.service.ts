@@ -1,4 +1,3 @@
-
 // src/main/modules/inventory/inventory.overview.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -26,7 +25,7 @@ import type {
   InventoryOverviewRequest,
   InventoryOverviewResult
 } from '../../../shared/contracts/inventory-overview'
-import { inventoryReadTenant } from './inventory.movements.service'
+import { inventoryReadTenant, readInventoryPage } from './inventory.movements.service'
 import {
   authorizeInventoryOperation,
   INVENTORY_PERMISSIONS
@@ -164,58 +163,76 @@ export const inventoryOverviewService = {
           throw new RpcFault('INVALID_REQUEST')
         }
 
-        const total = await tx.product.count({ where })
+        const { rows: products, total } = await readInventoryPage(
+          request,
+          (skip, take) => tx.product.findMany({
+            where,
+            orderBy: [
+              { name: 'asc' },
+              { code: 'asc' },
+              { id: 'asc' }
+            ],
+            skip,
+            take,
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              status: true,
+              hasVariants: true,
 
-        const products = await tx.product.findMany({
-          where,
-          orderBy: [
-            { name: 'asc' },
-            { code: 'asc' },
-            { id: 'asc' }
-          ],
-          skip: (request.page - 1) * request.pageSize,
-          take: request.pageSize,
-          select: {
-            id: true,
-            code: true,
-            name: true,
-            status: true,
-            hasVariants: true,
-
-            baseUnit: {
-              select: {
-                id: true,
-                tenantId: true,
-                code: true,
-                name: true
-              }
-            },
-
-            _count: {
-              select: {
-                stockBalances: { where: scope },
-                stockMovements: { where: scope }
-              }
-            },
-
-            stockBalances: {
-              where: scope,
-              orderBy: { id: 'asc' },
-              take: OVERVIEW_MAX_BALANCES,
-              select: {
-                unitId: true,
-                status: true,
-                quantityScale: true,
-                onHandQuantityScaled: true,
-                reservedQuantityScaled: true,
-                availableQuantityScaled: true,
-                quarantinedQuantityScaled: true,
-                damagedQuantityScaled: true,
-                sourceMovementCount: true
+              baseUnit: {
+                select: {
+                  id: true,
+                  tenantId: true,
+                  code: true,
+                  name: true
+                }
               }
             }
+          }),
+          () => tx.product.count({ where })
+        )
+
+        const productIds = products.map(row => row.id)
+        const pageScope = { ...scope, productId: { in: productIds } }
+        const balanceCounts = productIds.length === 0 ? [] : await tx.stockBalance.groupBy({
+          by: ['productId'],
+          where: pageScope,
+          _count: { _all: true }
+        })
+        const movementCounts = productIds.length === 0 ? [] : await tx.stockMovement.groupBy({
+          by: ['productId'],
+          where: pageScope,
+          _count: { _all: true }
+        })
+
+        const balanceCountByProduct = new Map(balanceCounts.map(row => [row.productId, row._count._all] as const))
+        const movementCountByProduct = new Map(movementCounts.map(row => [row.productId, row._count._all] as const))
+        const detailIds = balanceCounts.filter(row => row._count._all <= OVERVIEW_MAX_BALANCES)
+          .map(row => row.productId)
+
+        const balances = detailIds.length === 0 ? [] : await tx.stockBalance.findMany({
+          where: { ...scope, productId: { in: detailIds } },
+          select: {
+            productId: true,
+            unitId: true,
+            status: true,
+            quantityScale: true,
+            onHandQuantityScaled: true,
+            reservedQuantityScaled: true,
+            availableQuantityScaled: true,
+            quarantinedQuantityScaled: true,
+            damagedQuantityScaled: true,
+            sourceMovementCount: true
           }
         })
+        const balancesByProduct = new Map<string, typeof balances>()
+        for (const row of balances) {
+          const group = balancesByProduct.get(row.productId)
+          if (group) group.push(row)
+          else balancesByProduct.set(row.productId, [row])
+        }
 
         const items = products.map(row => {
           const base = row.baseUnit
@@ -229,8 +246,8 @@ export const inventoryOverviewService = {
                 }
               : null
 
-          const balanceCount = row._count.stockBalances
-          const movementCount = row._count.stockMovements
+          const balanceCount = balanceCountByProduct.get(row.id) ?? 0
+          const movementCount = movementCountByProduct.get(row.id) ?? 0
 
           return {
             ...branchScope,
@@ -251,7 +268,7 @@ export const inventoryOverviewService = {
               unit?.id ?? null,
               balanceCount,
               movementCount,
-              row.stockBalances
+              balancesByProduct.get(row.id) ?? []
             )
           }
         })

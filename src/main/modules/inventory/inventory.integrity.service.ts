@@ -1,3 +1,4 @@
+// src/main/modules/inventory/inventory.integrity.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -15,12 +16,12 @@ export const inventoryIntegrityService = {
   async check(context: RpcContext, input: InventoryIntegrityRequest): Promise<InventoryIntegrityResult> {
     if (!isInventoryIntegrityRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const tenantId = await inventoryReadTenant(context)
-    await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.INTEGRITY_VIEW,
-      input.legalEntityId, input.branchId)
-    await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.BALANCES_VIEW,
-      input.legalEntityId, input.branchId)
-    await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.TRANSFERS_VIEW,
-      input.legalEntityId, input.branchId)
+    for (const permission of [INVENTORY_PERMISSIONS.INTEGRITY_VIEW,
+      INVENTORY_PERMISSIONS.BALANCES_VIEW, INVENTORY_PERMISSIONS.TRANSFERS_VIEW]) {
+      const actor = await authorizeInventoryOperation(context, permission,
+        input.legalEntityId, input.branchId)
+      if (actor.tenantId !== tenantId) throw new RpcFault('ACCESS_DENIED')
+    }
     const db = await connectDatabase()
     try {
       return await db.$transaction(async (tx): Promise<InventoryIntegrityResult> => {

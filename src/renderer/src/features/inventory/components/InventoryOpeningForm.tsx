@@ -1,4 +1,15 @@
 // src/renderer/src/features/inventory/components/InventoryOpeningForm.tsx
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  PackagePlus,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  X
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -100,7 +111,10 @@ const labels = {
 } as const
 
 function validQuantity(entry: Entry): boolean {
-  const scaled = parseOpeningQuantity(entry.quantity, entry.product.quantityScale)
+  const scaled = parseOpeningQuantity(
+    entry.quantity,
+    entry.product.quantityScale
+  )
 
   return (
     scaled !== null &&
@@ -123,7 +137,11 @@ export default function InventoryOpeningForm({
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('inventory')
 
-  const lang = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
+  const lang = i18n.language.startsWith('ps')
+    ? 'ps'
+    : i18n.language.startsWith('en')
+      ? 'en'
+      : 'fa'
 
   const text = labels[lang]
   const tenantId = identityKey.split(':')[0]
@@ -168,7 +186,10 @@ export default function InventoryOpeningForm({
     return () => window.clearTimeout(timer)
   }, [search])
 
-  const picker = useInventoryPage<InventoryOpeningOption, InventoryOpeningOptionsRequest>(
+  const picker = useInventoryPage<
+    InventoryOpeningOption,
+    InventoryOpeningOptionsRequest
+  >(
     identityKey,
 
     canManage && !completion
@@ -180,7 +201,10 @@ export default function InventoryOpeningForm({
       : null,
 
     (request) =>
-      inventoryRpc<InventoryOpeningOptionsResult>(INVENTORY_OPENING_METHODS.OPTIONS, request),
+      inventoryRpc<InventoryOpeningOptionsResult>(
+        INVENTORY_OPENING_METHODS.OPTIONS,
+        request
+      ),
 
     (row) => isInventoryOpeningOption(row, scope, tenantId),
 
@@ -197,7 +221,12 @@ export default function InventoryOpeningForm({
       setQuery((old) => ({ ...old, page: pages }))
     }
 
-    if (prefilled.current || !initialSearch.trim() || query.search !== initialSearch.trim()) return
+    if (
+      prefilled.current ||
+      !initialSearch.trim() ||
+      query.search !== initialSearch.trim()
+    )
+      return
 
     prefilled.current = true
 
@@ -207,12 +236,21 @@ export default function InventoryOpeningForm({
 
     if (exact) {
       setEntries((old) =>
-        old.some((row) => row.product.id === exact.id) || old.length >= MAX_OPENING_PRODUCTS
+        old.some((row) => row.product.id === exact.id) ||
+        old.length >= MAX_OPENING_PRODUCTS
           ? old
           : [...old, { product: exact, quantity: '' }]
       )
     }
-  }, [picker.loading, picker.error, picker.items, search, query, initialSearch, pages])
+  }, [
+    picker.loading,
+    picker.error,
+    picker.items,
+    search,
+    query,
+    initialSearch,
+    pages
+  ])
 
   const unit = (product: InventoryOpeningOption) =>
     findPresetUnit(product.unitCode)?.names[lang] ?? product.unitName
@@ -245,7 +283,10 @@ export default function InventoryOpeningForm({
           throw new Error('INVALID_FORM')
         }
 
-        const response = await inventoryRpc<unknown>(INVENTORY_OPENING_METHODS.CREATE_BATCH, input)
+        const response = await inventoryRpc<unknown>(
+          INVENTORY_OPENING_METHODS.CREATE_BATCH,
+          input
+        )
 
         if (!isMatchingOpeningBatch(response, input, tenantId)) {
           throw new Error('INVALID_RESPONSE')
@@ -268,12 +309,24 @@ export default function InventoryOpeningForm({
 
   if (completion) {
     return (
-      <section className="space-y-4 rounded-2xl border border-line bg-surface p-4">
-        <h2 className="text-lg font-semibold">{text.title}</h2>
+      <section className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4">
+        <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
+          <PackagePlus
+            size={20}
+            aria-hidden="true"
+            className="text-content-secondary"
+          />
+          {text.title}
+        </h2>
 
         <p role="status">{text.pending}</p>
 
-        <button type="button" className={inventoryUiButton} onClick={onCancel}>
+        <button
+          type="button"
+          className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+          onClick={onCancel}
+        >
+          <Check size={16} aria-hidden="true" />
           {text.done}
         </button>
       </section>
@@ -283,9 +336,16 @@ export default function InventoryOpeningForm({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4"
+      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
     >
-      <h2 className="text-lg font-semibold">{text.title}</h2>
+      <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
+        <PackagePlus
+          size={20}
+          aria-hidden="true"
+          className="text-content-secondary"
+        />
+        {text.title}
+      </h2>
 
       <fieldset disabled={disabled} className="space-y-4">
         <input
@@ -298,7 +358,10 @@ export default function InventoryOpeningForm({
           onChange={(event) => setSearch(event.target.value)}
         />
 
-        <div className="rounded-xl border border-line" aria-busy={picker.loading}>
+        <div
+          className="rounded-xl border border-line"
+          aria-busy={picker.loading}
+        >
           {picker.loading && (
             <p className="p-3 text-sm" role="status">
               {t('messages.loading')}
@@ -317,19 +380,26 @@ export default function InventoryOpeningForm({
 
           <div className="max-h-56 overflow-y-auto divide-y divide-line">
             {picker.items.map((product) => {
-              const selected = entries.some((row) => row.product.id === product.id)
+              const selected = entries.some(
+                (row) => row.product.id === product.id
+              )
 
               return (
-                <div key={product.id} className="flex items-center justify-between gap-3 p-3">
+                <div
+                  key={product.id}
+                  className="flex items-center justify-between gap-3 p-3"
+                >
                   <div>
                     <p className="font-medium">{product.name}</p>
 
-                    <bdi className="text-xs text-content-secondary">{product.code}</bdi>
+                    <bdi className="text-xs text-content-secondary">
+                      {product.code}
+                    </bdi>
                   </div>
 
                   <button
                     type="button"
-                    className={inventoryUiButton}
+                    className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                     disabled={
                       selected ||
                       entries.length >= MAX_OPENING_PRODUCTS ||
@@ -348,6 +418,7 @@ export default function InventoryOpeningForm({
                       )
                     }}
                   >
+                    {!selected && <Plus size={16} aria-hidden="true" />}
                     {selected ? '✓' : text.add}
                   </button>
                 </div>
@@ -358,7 +429,7 @@ export default function InventoryOpeningForm({
           <div className="flex flex-wrap items-center justify-end gap-2 p-2">
             <button
               type="button"
-              className={inventoryUiButton}
+              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
               disabled={picker.loading || query.page <= 1}
               onClick={() =>
                 setQuery((old) => ({
@@ -366,8 +437,14 @@ export default function InventoryOpeningForm({
                   page: old.page - 1
                 }))
               }
+              aria-label={t('actions.previous')}
+              title={t('actions.previous')}
             >
-              {t('actions.previous')}
+              <ChevronLeft
+                size={16}
+                aria-hidden="true"
+                className="rtl:rotate-180"
+              />
             </button>
 
             <span className="text-xs">
@@ -376,7 +453,7 @@ export default function InventoryOpeningForm({
 
             <button
               type="button"
-              className={inventoryUiButton}
+              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
               disabled={picker.loading || query.page >= pages}
               onClick={() =>
                 setQuery((old) => ({
@@ -384,13 +461,25 @@ export default function InventoryOpeningForm({
                   page: old.page + 1
                 }))
               }
+              aria-label={t('actions.next')}
+              title={t('actions.next')}
             >
-              {t('actions.next')}
+              <ChevronRight
+                size={16}
+                aria-hidden="true"
+                className="rtl:rotate-180"
+              />
             </button>
 
             {(picker.error || mutation.error === 'errors.CONFLICT') && (
-              <button type="button" className={inventoryUiButton} onClick={picker.refresh}>
-                {t('actions.refresh')}
+              <button
+                type="button"
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                onClick={picker.refresh}
+                aria-label={t('actions.refresh')}
+                title={t('actions.refresh')}
+              >
+                <RefreshCw size={16} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -409,11 +498,17 @@ export default function InventoryOpeningForm({
             <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-surface-secondary">
                 <tr>
-                  <th className="p-3 text-start">{t('fields.product')}</th>
+                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                    {t('fields.product')}
+                  </th>
 
-                  <th className="p-3 text-start">{text.unit}</th>
+                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                    {text.unit}
+                  </th>
 
-                  <th className="p-3 text-start">{text.quantity}</th>
+                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                    {text.quantity}
+                  </th>
 
                   <th className="p-3" />
                 </tr>
@@ -425,7 +520,9 @@ export default function InventoryOpeningForm({
                     <td className="p-3">
                       <p className="font-medium">{entry.product.name}</p>
 
-                      <bdi className="text-xs text-content-secondary">{entry.product.code}</bdi>
+                      <bdi className="text-xs text-content-secondary">
+                        {entry.product.code}
+                      </bdi>
                     </td>
 
                     <td className="p-3">{unit(entry.product)}</td>
@@ -458,23 +555,29 @@ export default function InventoryOpeningForm({
                       />
 
                       {!!entry.quantity && !validQuantity(entry) && (
-                        <p className="mt-1 text-xs text-danger">{text.invalid}</p>
+                        <p className="mt-1 text-xs text-danger">
+                          {text.invalid}
+                        </p>
                       )}
                     </td>
 
                     <td className="p-3">
                       <button
                         type="button"
-                        className={inventoryUiButton}
+                        className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                         onClick={() => {
                           mutation.clearError()
 
                           setEntries((old) =>
-                            old.filter((row) => row.product.id !== entry.product.id)
+                            old.filter(
+                              (row) => row.product.id !== entry.product.id
+                            )
                           )
                         }}
+                        aria-label={text.remove}
+                        title={text.remove}
                       >
-                        {text.remove}
+                        <Trash2 size={16} aria-hidden="true" />
                       </button>
                     </td>
                   </tr>
@@ -513,18 +616,20 @@ export default function InventoryOpeningForm({
       <div className="flex flex-wrap justify-end gap-2">
         <button
           type="button"
-          className={inventoryUiButton}
+          className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
           disabled={mutation.saving}
           onClick={onCancel}
         >
+          <X size={16} aria-hidden="true" />
           {t('actions.cancel')}
         </button>
 
         <button
           type="submit"
-          className={`${inventoryUiButton} bg-brand text-white hover:bg-brand/90`}
+          className={`${inventoryUiButton} bg-brand text-white hover:bg-brand/90 inline-flex items-center justify-center gap-2`}
           disabled={disabled || !ready}
         >
+          <Save size={16} aria-hidden="true" />
           {text.save}
         </button>
       </div>

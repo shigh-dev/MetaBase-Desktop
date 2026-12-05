@@ -1,5 +1,15 @@
-
 // src/renderer/src/features/inventory/components/InventoryCountWorkflowForm.tsx
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Play,
+  RefreshCw,
+  Save,
+  Send,
+  X
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -74,7 +84,9 @@ function CountContent({
 
   const language = i18n.language.startsWith('ps')
     ? 'ps'
-    : i18n.language.startsWith('en') ? 'en' : 'fa'
+    : i18n.language.startsWith('en')
+      ? 'en'
+      : 'fa'
 
   const labels = {
     fa: {
@@ -161,15 +173,16 @@ function CountContent({
   const [accept, setAccept] = useState(true)
   const [confirmed, setConfirmed] = useState(false)
 
-  const [validationError, setValidationError] =
-    useState<string | null>(null)
+  const [validationError, setValidationError] = useState<string | null>(null)
 
   const mutation = useInventoryMutation()
   const mounted = useRef(false)
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
   const query: StockCountLineListRequest = {
@@ -178,18 +191,15 @@ function CountContent({
     pageSize: 25
   }
 
-  const lines = useInventoryPage<
-    CountDisplayLine,
-    StockCountLineListRequest
-  >(
+  const lines = useInventoryPage<CountDisplayLine, StockCountLineListRequest>(
     identityKey,
     count.status === 'DRAFT' ? null : query,
-    request =>
+    (request) =>
       inventoryRpc<InventoryPagedResult<CountDisplayLine>>(
         STOCK_COUNT_METHODS.LINES,
         request
       ),
-    row => isMatchingCountLine(row, count),
+    (row) => isMatchingCountLine(row, count),
     count.version,
     true
   )
@@ -201,7 +211,7 @@ function CountContent({
     setValidationError(null)
   }, [count.version])
 
-  const line = lines.items.find(item => item.id === lineId)
+  const line = lines.items.find((item) => item.id === lineId)
 
   const blind =
     count.isBlindCount &&
@@ -210,11 +220,7 @@ function CountContent({
   const working = count.status === 'IN_PROGRESS'
 
   const editable =
-    canManage &&
-    working &&
-    !mutation.saving &&
-    !lines.loading &&
-    !lines.error
+    canManage && working && !mutation.saving && !lines.loading && !lines.error
 
   const totalPages = Math.max(1, Math.ceil(lines.total / 25))
 
@@ -226,28 +232,28 @@ function CountContent({
     }
   }, [lines.loading, lines.error, page, totalPages])
 
-  const progress = count.expectedLineCount > 0
-    ? Math.max(
-        0,
-        Math.min(
-          100,
-          count.countedLineCount / count.expectedLineCount * 100
+  const progress =
+    count.expectedLineCount > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            (count.countedLineCount / count.expectedLineCount) * 100
+          )
         )
-      )
-    : 0
+      : 0
 
   const incomplete =
     count.expectedLineCount < 1 ||
     count.countedLineCount !== count.expectedLineCount
 
   const visibleReviewRequired = lines.items.some(
-    row => row.requiresReview ||
+    (row) =>
+      row.requiresReview ||
       (row.status !== 'COUNTED' && row.status !== 'ACCEPTED')
   )
 
-  const scaled = line
-    ? parseCountQuantity(quantity, line.quantityScale)
-    : null
+  const scaled = line ? parseCountQuantity(quantity, line.quantityScale) : null
 
   const quantityValid =
     scaled !== null && (count.type !== 'OPENING' || scaled !== '0')
@@ -265,17 +271,11 @@ function CountContent({
     return findPresetUnit(row.unitCode)?.names[language] ?? row.unitName
   }
 
-  function amount(
-    value: string | null,
-    row: CountDisplayLine
-  ): string {
+  function amount(value: string | null, row: CountDisplayLine): string {
     return inventoryFormatScaled(value, row.quantityScale)
   }
 
-  function varianceText(
-    value: string | null,
-    row: CountDisplayLine
-  ): string {
+  function varianceText(value: string | null, row: CountDisplayLine): string {
     if (value === null) return '—'
 
     const number = BigInt(value)
@@ -284,12 +284,10 @@ function CountContent({
 
     return `${
       number < 0n ? labels.shortage : labels.surplus
-    } · ${
-      inventoryFormatScaled(
-        (number < 0n ? -number : number).toString(),
-        row.quantityScale
-      )
-    }`
+    } · ${inventoryFormatScaled(
+      (number < 0n ? -number : number).toString(),
+      row.quantityScale
+    )}`
   }
 
   function selectLine(row: CountDisplayLine): void {
@@ -346,10 +344,7 @@ function CountContent({
   async function execute(operation: Operation): Promise<void> {
     if (!canManage || mutation.saving) return
 
-    if (
-      (operation === 'APPROVE' || operation === 'POST') &&
-      !canApprove
-    ) return
+    if ((operation === 'APPROVE' || operation === 'POST') && !canApprove) return
 
     const requiredStatus = {
       START: 'DRAFT',
@@ -362,11 +357,9 @@ function CountContent({
 
     if (
       operation === 'SUBMIT' &&
-      (incomplete ||
-        visibleReviewRequired ||
-        lines.loading ||
-        lines.error)
-    ) return
+      (incomplete || visibleReviewRequired || lines.loading || lines.error)
+    )
+      return
 
     if (operation !== 'START' && !confirmed) {
       setValidationError('errors.confirmRequired')
@@ -405,9 +398,7 @@ function CountContent({
     }
   }
 
-  async function measure(
-    event: FormEvent<HTMLFormElement>
-  ): Promise<void> {
+  async function measure(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
     if (
@@ -416,7 +407,8 @@ function CountContent({
       !quantityValid ||
       scaled === null ||
       !['PENDING', 'COUNTED', 'REJECTED'].includes(line.status)
-    ) return
+    )
+      return
 
     const request = {
       countId: count.id,
@@ -439,8 +431,8 @@ function CountContent({
     setValidationError(null)
 
     try {
-      const result = await mutation.execute(
-        () => inventoryApi.measureCount(request)
+      const result = await mutation.execute(() =>
+        inventoryApi.measureCount(request)
       )
 
       complete(result, 'IN_PROGRESS')
@@ -474,8 +466,8 @@ function CountContent({
     setValidationError(null)
 
     try {
-      const result = await mutation.execute(
-        () => inventoryApi.reviewCount(request)
+      const result = await mutation.execute(() =>
+        inventoryApi.reviewCount(request)
       )
 
       complete(result, 'IN_PROGRESS')
@@ -485,10 +477,15 @@ function CountContent({
   }
 
   return (
-    <section className="space-y-4 rounded-2xl border border-line bg-surface p-4">
+    <section className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold">
+          <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
+            <ClipboardCheck
+              size={20}
+              aria-hidden="true"
+              className="text-content-secondary"
+            />
             {count.type === 'OPENING' ? labels.opening : labels.title}
           </h2>
           <bdi className="text-sm text-content-secondary">
@@ -504,10 +501,11 @@ function CountContent({
       {count.status === 'DRAFT' ? (
         <button
           type="button"
-          className={`${inventoryUiButton} bg-brand text-white`}
+          className={`${inventoryUiButton} bg-brand text-white inline-flex items-center justify-center gap-2`}
           disabled={!canManage || mutation.saving}
           onClick={() => void execute('START')}
         >
+          <Play size={16} aria-hidden="true" />
           {t('actions.startCount')}
         </button>
       ) : (
@@ -515,7 +513,9 @@ function CountContent({
           <div>
             <div className="flex justify-between gap-2 text-sm">
               <span>{labels.progress}</span>
-              <bdi>{count.countedLineCount}/{count.expectedLineCount}</bdi>
+              <bdi>
+                {count.countedLineCount}/{count.expectedLineCount}
+              </bdi>
             </div>
 
             <progress
@@ -531,23 +531,29 @@ function CountContent({
 
             <button
               type="button"
-              className={inventoryUiButton}
+              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
               disabled={lines.loading || mutation.saving}
               onClick={() => {
                 clearSelection()
                 lines.refresh()
               }}
+              aria-label={t('actions.refresh')}
+              title={t('actions.refresh')}
             >
-              {t('actions.refresh')}
+              <RefreshCw size={16} aria-hidden="true" />
             </button>
           </div>
 
           {lines.loading && (
-            <p role="status" className="text-sm">{t('messages.loading')}</p>
+            <p role="status" className="text-sm">
+              {t('messages.loading')}
+            </p>
           )}
 
           {lines.error && (
-            <p role="alert" className="text-danger">{t(lines.error)}</p>
+            <p role="alert" className="text-danger">
+              {t(lines.error)}
+            </p>
           )}
 
           <div className="overflow-x-auto rounded-xl border border-line">
@@ -563,13 +569,19 @@ function CountContent({
                     t('fields.status'),
                     ...(working && canManage ? [t('fields.actions')] : [])
                   ].map((v, i) => (
-                    <th key={i} scope="col" className="p-3 text-start">{v}</th>
+                    <th
+                      key={i}
+                      scope="col"
+                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                    >
+                      {v}
+                    </th>
                   ))}
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-line">
-                {lines.items.map(row => (
+                {lines.items.map((row) => (
                   <tr
                     key={row.id}
                     className={lineId === row.id ? 'bg-surface-secondary' : ''}
@@ -586,7 +598,9 @@ function CountContent({
                           row.binLabel,
                           row.lotLabel,
                           row.serialLabel
-                        ].filter(Boolean).join(' · ')}
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </p>
                     </td>
 
@@ -641,9 +655,10 @@ function CountContent({
                 {!lines.loading && !lines.error && !lines.items.length && (
                   <tr>
                     <td
-                      colSpan={4 + (!blind ? 2 : 0) +
-                        (working && canManage ? 1 : 0)}
-                      className="p-6 text-center"
+                      colSpan={
+                        4 + (!blind ? 2 : 0) + (working && canManage ? 1 : 0)
+                      }
+                      className="p-6 text-center text-sm text-content-secondary"
                     >
                       {t('messages.empty')}
                     </td>
@@ -657,21 +672,29 @@ function CountContent({
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={page <= 1 || lines.loading || mutation.saving}
                 onClick={() => {
                   clearSelection()
                   setPage(page - 1)
                 }}
+                aria-label={t('actions.previous')}
+                title={t('actions.previous')}
               >
-                {t('actions.previous')}
+                <ChevronLeft
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
 
-              <bdi>{page}/{totalPages}</bdi>
+              <bdi>
+                {page}/{totalPages}
+              </bdi>
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={
                   page >= totalPages ||
                   lines.loading ||
@@ -682,8 +705,14 @@ function CountContent({
                   clearSelection()
                   setPage(page + 1)
                 }}
+                aria-label={t('actions.next')}
+                title={t('actions.next')}
               >
-                {t('actions.next')}
+                <ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
             </div>
           )}
@@ -699,10 +728,11 @@ function CountContent({
 
             <button
               type="button"
-              className={inventoryUiButton}
+              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
               disabled={mutation.saving}
               onClick={clearSelection}
             >
+              <X size={16} aria-hidden="true" />
               {t('actions.cancel')}
             </button>
           </header>
@@ -718,8 +748,8 @@ function CountContent({
                 <select
                   className={inventoryUiControl}
                   value={reason}
-                  onChange={e => {
-                    const value = reasons.find(v => v === e.target.value)
+                  onChange={(e) => {
+                    const value = reasons.find((v) => v === e.target.value)
 
                     if (value) {
                       setReason(value)
@@ -727,8 +757,10 @@ function CountContent({
                     }
                   }}
                 >
-                  {reasons.map(v => (
-                    <option key={v} value={v}>{labels.reasons[v]}</option>
+                  {reasons.map((v) => (
+                    <option key={v} value={v}>
+                      {labels.reasons[v]}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -738,7 +770,7 @@ function CountContent({
                 <select
                   className={inventoryUiControl}
                   value={accept ? 'ACCEPT' : 'REJECT'}
-                  onChange={e => {
+                  onChange={(e) => {
                     setAccept(e.target.value === 'ACCEPT')
                     setConfirmed(false)
                   }}
@@ -756,15 +788,16 @@ function CountContent({
 
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={!confirmed || !editable}
                 onClick={() => void review()}
               >
+                <ClipboardCheck size={16} aria-hidden="true" />
                 {t('actions.review')}
               </button>
             </fieldset>
           ) : (
-            <form className="space-y-3" onSubmit={e => void measure(e)}>
+            <form className="space-y-3" onSubmit={(e) => void measure(e)}>
               <fieldset disabled={!editable} className="space-y-3">
                 <label className="block text-sm">
                   {labels.actual}
@@ -777,7 +810,7 @@ function CountContent({
                     maxLength={48}
                     placeholder="0"
                     value={quantity}
-                    onChange={e => {
+                    onChange={(e) => {
                       setQuantity(e.target.value)
                       setValidationError(null)
                     }}
@@ -799,9 +832,10 @@ function CountContent({
 
                 <button
                   type="submit"
-                  className={`${inventoryUiButton} bg-brand text-white`}
+                  className={`${inventoryUiButton} bg-brand text-white inline-flex items-center justify-center gap-2`}
                   disabled={!editable || !quantityValid}
                 >
+                  <Save size={16} aria-hidden="true" />
                   {labels.measure}
                 </button>
               </fieldset>
@@ -813,18 +847,24 @@ function CountContent({
       {working && canManage && (
         <div className="space-y-3 border-t border-line pt-3">
           {incomplete || visibleReviewRequired ? (
-            <p className="text-xs text-content-secondary">{labels.incomplete}</p>
-          ) : !line && !lines.loading && !lines.error && (
-            <InventoryExplicitConfirmation
-              checked={confirmed}
-              onChange={setConfirmed}
-              disabled={mutation.saving}
-            />
+            <p className="text-xs text-content-secondary">
+              {labels.incomplete}
+            </p>
+          ) : (
+            !line &&
+            !lines.loading &&
+            !lines.error && (
+              <InventoryExplicitConfirmation
+                checked={confirmed}
+                onChange={setConfirmed}
+                disabled={mutation.saving}
+              />
+            )
           )}
 
           <button
             type="button"
-            className={inventoryUiButton}
+            className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
             disabled={
               mutation.saving ||
               incomplete ||
@@ -836,13 +876,15 @@ function CountContent({
             }
             onClick={() => void execute('SUBMIT')}
           >
+            <Send size={16} aria-hidden="true" />
             {t('actions.submitCount')}
           </button>
         </div>
       )}
 
       {(count.status === 'SUBMITTED' || count.status === 'APPROVED') &&
-        canManage && canApprove && (
+        canManage &&
+        canApprove && (
           <div className="space-y-3 border-t border-line pt-3">
             <InventoryExplicitConfirmation
               checked={confirmed}
@@ -852,12 +894,13 @@ function CountContent({
 
             <button
               type="button"
-              className={inventoryUiButton}
+              className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
               disabled={mutation.saving || !confirmed}
-              onClick={() => void execute(
-                count.status === 'SUBMITTED' ? 'APPROVE' : 'POST'
-              )}
+              onClick={() =>
+                void execute(count.status === 'SUBMITTED' ? 'APPROVE' : 'POST')
+              }
             >
+              <Check size={16} aria-hidden="true" />
               {t(
                 count.status === 'SUBMITTED'
                   ? 'actions.approveCount'
@@ -874,10 +917,11 @@ function CountContent({
 
       <button
         type="button"
-        className={inventoryUiButton}
+        className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
         disabled={mutation.saving}
         onClick={onCancel}
       >
+        <X size={16} aria-hidden="true" />
         {t('actions.close')}
       </button>
     </section>

@@ -122,6 +122,12 @@ export async function loadFrozenInventoryCountSnapshot(
         : {})
     },
 
+    select: {
+      id: true, tenantId: true, legalEntityId: true, branchId: true, warehouseId: true,
+      storageLocationId: true, storageBinId: true, productId: true, productVariantId: true,
+      unitId: true, lotId: true, balanceKey: true, status: true, quantityScale: true,
+      onHandQuantityScaled: true, sourceMovementCount: true, sourceLedgerHash: true
+    },
     take: MAX_INVENTORY_COUNT_LINES + 1
   })
 
@@ -163,13 +169,7 @@ export async function loadFrozenInventoryCountSnapshot(
     throw new RpcFault('CONFLICT')
   }
 
-  const count = await tx.stockMovement.count({
-    where: movementWhere
-  })
-
-  if (!Number.isSafeInteger(count) || count !== movements.length) {
-    throw new RpcFault('CONFLICT')
-  }
+  const count = movements.length
 
   const byDimension = new Map<string, typeof movements>()
 
@@ -296,6 +296,12 @@ export async function assertInventoryCountSnapshotFresh(
         stockCountId: count.id
       },
 
+      select: {
+        lineKey: true, storageLocationId: true, storageBinId: true, productId: true,
+        productVariantId: true, unitId: true, lotId: true, serialNumberId: true,
+        quantityScale: true, baseQuantityScale: true, expectedQuantityScaled: true,
+        expectedBaseQuantityScaled: true
+      },
       take: MAX_INVENTORY_COUNT_LINES + 1
     })
 
@@ -304,12 +310,12 @@ export async function assertInventoryCountSnapshotFresh(
     }
 
     const keys = new Set<string>()
+    const balancesByLineKey = new Map<string, SnapshotDimension>(current.rows.map(balance => [
+      `BAL-${createHash('sha256').update(balance.balanceKey).digest('hex')}`, balance
+    ] as const))
 
     for (const line of lines) {
-      const row = current.rows.find(
-        (balance) =>
-          line.lineKey === `BAL-${createHash('sha256').update(balance.balanceKey).digest('hex')}`
-      )
+      const row = balancesByLineKey.get(line.lineKey)
 
       if (
         !row ||

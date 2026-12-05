@@ -159,8 +159,8 @@ async function resolveDimension(
   const history = { ...scope, productId }
 
   if (
-    (await tx.stockMovement.count({ where: history })) !== 0 ||
-    (await tx.stockBalance.count({ where: history })) !== 0
+    await tx.stockMovement.findFirst({ where: history, select: { id: true } }) ||
+    await tx.stockBalance.findFirst({ where: history, select: { id: true } })
   )
     conflict()
 
@@ -477,7 +477,7 @@ async function createOpening(
   }
 
   if (
-    (await tx.stockCountLine.count({
+    await tx.stockCountLine.findFirst({
       where: {
         ...scope,
         productId: input.productId,
@@ -485,8 +485,9 @@ async function createOpening(
           type: 'OPENING',
           status: { not: 'CANCELLED' }
         }
-      }
-    })) !== 0
+      },
+      select: { id: true }
+    })
   )
     conflict()
 

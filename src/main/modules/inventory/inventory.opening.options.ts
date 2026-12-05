@@ -1,4 +1,3 @@
-
 // src/main/modules/inventory/inventory.opening.options.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -44,7 +43,7 @@ export async function listOpeningOptions(
   const code = normalizeProductCode(normalizeMoneyDigits(term))
 
   const eligible = Prisma.sql`
-    WITH eligible AS (
+    WITH eligible AS MATERIALIZED (
       SELECT
         p.id,
         p.name,
@@ -228,30 +227,41 @@ export async function listOpeningOptions(
     )
   `
 
-  const totals = await tx.$queryRaw<{ total: string }[]>(
+  type OptionResult = ({ total: string } & RawOption) | {
+    total: string
+    id: null
+  }
+
+  const result = await tx.$queryRaw<OptionResult[]>(
     Prisma.sql`
-      ${eligible}
-      SELECT CAST(COUNT(*) AS TEXT) AS total
-      FROM eligible
+      ${eligible},
+      totals AS (
+        SELECT CAST(COUNT(*) AS TEXT) AS total FROM eligible
+      ),
+      paged AS (
+        SELECT * FROM eligible
+        ORDER BY name ASC, code ASC, id ASC
+        LIMIT ${pageSize}
+        OFFSET ${(page - 1) * pageSize}
+      )
+      SELECT paged.*, totals.total
+      FROM totals
+      LEFT JOIN paged ON 1 = 1
+      ORDER BY paged.name ASC, paged.code ASC, paged.id ASC
     `
   )
 
-  const total = Number(totals[0]?.total)
-
-  if (!Number.isSafeInteger(total) || total < 0) {
+  const total = Number(result[0]?.total)
+  if (!Number.isSafeInteger(total) || total < 0 ||
+    result.some(row => Number(row.total) !== total)) {
     throw new RpcFault('CONFLICT')
   }
 
-  const rows = await tx.$queryRaw<RawOption[]>(
-    Prisma.sql`
-      ${eligible}
-      SELECT *
-      FROM eligible
-      ORDER BY name ASC, code ASC, id ASC
-      LIMIT ${pageSize}
-      OFFSET ${(page - 1) * pageSize}
-    `
-  )
+  const rows: RawOption[] = result.flatMap(row => {
+    if (row.id === null) return []
+    const { total: _total, ...option } = row
+    return [option]
+  })
 
   const scope = {
     legalEntityId,

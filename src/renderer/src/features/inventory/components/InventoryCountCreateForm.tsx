@@ -1,5 +1,14 @@
-
 // src/renderer/src/features/inventory/components/InventoryCountCreateForm.tsx
+import {
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  MapPin,
+  Plus,
+  Save,
+  Trash2,
+  X
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -118,13 +127,14 @@ function CountForm({
 }: InventoryCountCreateFormProps): React.JSX.Element {
   const { t, i18n } = useTranslation('inventory')
 
-  const text = labels[
-    i18n.language.startsWith('ps')
-      ? 'ps'
-      : i18n.language.startsWith('en')
-        ? 'en'
-        : 'fa'
-  ]
+  const text =
+    labels[
+      i18n.language.startsWith('ps')
+        ? 'ps'
+        : i18n.language.startsWith('en')
+          ? 'en'
+          : 'fa'
+    ]
 
   const tenantId = identityKey.split(':')[0]
 
@@ -143,8 +153,7 @@ function CountForm({
     page: 1
   })
 
-  const [location, setLocation] =
-    useState<StorageLocationRecord | null>(null)
+  const [location, setLocation] = useState<StorageLocationRecord | null>(null)
 
   const [locationPage, setLocationPage] = useState(1)
   const [showLocations, setShowLocations] = useState(false)
@@ -164,7 +173,7 @@ function CountForm({
   useEffect(() => {
     const timer = window.setTimeout(
       () =>
-        setQuery(old =>
+        setQuery((old) =>
           old.search === search.trim()
             ? old
             : {
@@ -193,7 +202,7 @@ function CountForm({
         }
       : null,
 
-    async request => {
+    async (request) => {
       const result = await inventoryRpc<unknown>(
         INVENTORY_OVERVIEW_METHOD,
         request
@@ -206,7 +215,7 @@ function CountForm({
       return result
     },
 
-    row =>
+    (row) =>
       row.tenantId === tenantId &&
       row.legalEntityId === scope.legalEntityId &&
       row.branchId === scope.branchId &&
@@ -219,7 +228,7 @@ function CountForm({
   const pages = Math.max(1, Math.ceil(picker.total / 20))
 
   const eligible = picker.items.filter(
-    row =>
+    (row) =>
       row.productStatus === 'ACTIVE' &&
       row.unit !== null &&
       row.summary.state === 'CURRENT'
@@ -233,24 +242,22 @@ function CountForm({
       !initialSearch.trim() ||
       query.search !== initialSearch.trim() ||
       search.trim() !== query.search
-    ) return
+    )
+      return
 
     prefilled.current = true
 
     const row = picker.items.find(
-      item =>
-        item.code.toUpperCase() ===
-          initialSearch.trim().toUpperCase() &&
+      (item) =>
+        item.code.toUpperCase() === initialSearch.trim().toUpperCase() &&
         item.productStatus === 'ACTIVE' &&
         item.unit !== null &&
         item.summary.state === 'CURRENT'
     )
 
     if (row) {
-      setChosen(old =>
-        old.some(item => item.id === row.id)
-          ? old
-          : [...old, row]
+      setChosen((old) =>
+        old.some((item) => item.id === row.id) ? old : [...old, row]
       )
     }
   }, [
@@ -268,9 +275,7 @@ function CountForm({
   >(
     identityKey,
 
-    canManage &&
-      allowLocationSelection &&
-      showLocations
+    canManage && allowLocationSelection && showLocations
       ? {
           warehouseId: scope.warehouseId,
           page: locationPage,
@@ -279,7 +284,7 @@ function CountForm({
         }
       : null,
 
-    async request => {
+    async (request) => {
       const result = await inventoryRpc<StorageLocationListResult>(
         STORAGE_LOCATION_METHODS.LIST,
         request
@@ -294,7 +299,7 @@ function CountForm({
       } satisfies InventoryPagedResult<StorageLocationRecord>
     },
 
-    row =>
+    (row) =>
       row.tenantId === tenantId &&
       row.legalEntityId === scope.legalEntityId &&
       row.branchId === scope.branchId &&
@@ -306,26 +311,18 @@ function CountForm({
     true
   )
 
-  const locationPages = Math.max(
-    1,
-    Math.ceil(locations.total / 20)
-  )
+  const locationPages = Math.max(1, Math.ceil(locations.total / 20))
 
   function resetSelection(): void {
     setChosen([])
     mutation.clearError()
   }
 
-  async function submit(
-    event: FormEvent<HTMLFormElement>
-  ): Promise<void> {
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
-    if (
-      !canManage ||
-      mutation.saving ||
-      (selectionMode && chosen.length === 0)
-    ) return
+    if (!canManage || mutation.saving || (selectionMode && chosen.length === 0))
+      return
 
     const input = {
       ...scope,
@@ -333,13 +330,9 @@ function CountForm({
       type,
       isBlindCount: blind,
 
-      ...(location
-        ? { storageLocationId: location.id }
-        : {}),
+      ...(location ? { storageLocationId: location.id } : {}),
 
-      ...(selectionMode
-        ? { productIds: chosen.map(row => row.id) }
-        : {})
+      ...(selectionMode ? { productIds: chosen.map((row) => row.id) } : {})
     }
 
     try {
@@ -362,11 +355,8 @@ function CountForm({
           !/^CNT-[0-9]{6,60}$/.test(record.countCode) ||
           record.storageLocationId !== (location?.id ?? null) ||
           record.isBlindCount !== blind ||
-          record.sourceMovementWatermark !== (
-            input.productIds
-              ? countSelectionDraft(input.productIds)
-              : null
-          ) ||
+          record.sourceMovementWatermark !==
+            (input.productIds ? countSelectionDraft(input.productIds) : null) ||
           !record.requiresApproval
         ) {
           throw new Error('INVALID_RESPONSE')
@@ -385,26 +375,28 @@ function CountForm({
 
   return (
     <form
-      onSubmit={event => void submit(event)}
-      className="space-y-4 rounded-2xl border border-line bg-surface p-4"
+      onSubmit={(event) => void submit(event)}
+      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
     >
-      <h2 className="text-lg font-semibold">
+      <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
+        <ClipboardList
+          size={20}
+          aria-hidden="true"
+          className="text-content-secondary"
+        />
         {t('forms.createCount')}
       </h2>
 
-      <fieldset
-        disabled={!canManage || mutation.saving}
-        className="space-y-4"
-      >
+      <fieldset disabled={!canManage || mutation.saving} className="space-y-4">
         <label className="block text-sm">
           {t('fields.type')}
 
           <select
             className={inventoryUiControl}
             value={type}
-            onChange={event => {
+            onChange={(event) => {
               const next = countTypes.find(
-                value => value === event.target.value
+                (value) => value === event.target.value
               )
 
               if (!next) return
@@ -418,7 +410,7 @@ function CountForm({
               resetSelection()
             }}
           >
-            {countTypes.map(value => (
+            {countTypes.map((value) => (
               <option key={value} value={value}>
                 {t(`countTypes.${value}`)}
               </option>
@@ -430,32 +422,32 @@ function CountForm({
           <div className="space-y-2">
             <p className="text-sm">
               {text.location}:{' '}
-              <strong>
-                {location?.name ?? text.allLocations}
-              </strong>
+              <strong>{location?.name ?? text.allLocations}</strong>
             </p>
 
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 onClick={() => {
-                  setShowLocations(old => !old)
+                  setShowLocations((old) => !old)
                   setLocationPage(1)
                 }}
               >
+                <MapPin size={16} aria-hidden="true" />
                 {text.location}
               </button>
 
               {location && (
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   onClick={() => {
                     setLocation(null)
                     resetSelection()
                   }}
                 >
+                  <MapPin size={16} aria-hidden="true" />
                   {text.allLocations}
                 </button>
               )}
@@ -464,18 +456,12 @@ function CountForm({
             {showLocations && (
               <div className="rounded-xl border border-line p-2">
                 {locations.loading && (
-                  <p role="status">
-                    {t('messages.loading')}
-                  </p>
+                  <p role="status">{t('messages.loading')}</p>
                 )}
 
-                {locations.error && (
-                  <p role="alert">
-                    {t(locations.error)}
-                  </p>
-                )}
+                {locations.error && <p role="alert">{t(locations.error)}</p>}
 
-                {locations.items.map(row => (
+                {locations.items.map((row) => (
                   <button
                     type="button"
                     key={row.id}
@@ -494,16 +480,17 @@ function CountForm({
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
-                    className={inventoryUiButton}
-                    disabled={
-                      locations.loading ||
-                      locationPage <= 1
-                    }
-                    onClick={() =>
-                      setLocationPage(old => old - 1)
-                    }
+                    className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                    disabled={locations.loading || locationPage <= 1}
+                    onClick={() => setLocationPage((old) => old - 1)}
+                    aria-label={t('actions.previous')}
+                    title={t('actions.previous')}
                   >
-                    {t('actions.previous')}
+                    <ChevronLeft
+                      size={16}
+                      aria-hidden="true"
+                      className="rtl:rotate-180"
+                    />
                   </button>
 
                   <span className="text-xs">
@@ -512,16 +499,19 @@ function CountForm({
 
                   <button
                     type="button"
-                    className={inventoryUiButton}
+                    className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                     disabled={
-                      locations.loading ||
-                      locationPage >= locationPages
+                      locations.loading || locationPage >= locationPages
                     }
-                    onClick={() =>
-                      setLocationPage(old => old + 1)
-                    }
+                    onClick={() => setLocationPage((old) => old + 1)}
+                    aria-label={t('actions.next')}
+                    title={t('actions.next')}
                   >
-                    {t('actions.next')}
+                    <ChevronRight
+                      size={16}
+                      aria-hidden="true"
+                      className="rtl:rotate-180"
+                    />
                   </button>
                 </div>
               </div>
@@ -536,21 +526,15 @@ function CountForm({
             <select
               className={inventoryUiControl}
               value={selectionMode ? 'selected' : 'all'}
-              onChange={event => {
-                setSelectionMode(
-                  event.target.value === 'selected'
-                )
+              onChange={(event) => {
+                setSelectionMode(event.target.value === 'selected')
 
                 resetSelection()
               }}
             >
-              <option value="all">
-                {text.all}
-              </option>
+              <option value="all">{text.all}</option>
 
-              <option value="selected">
-                {text.selected}
-              </option>
+              <option value="selected">{text.selected}</option>
             </select>
           </label>
         )}
@@ -564,9 +548,7 @@ function CountForm({
               maxLength={120}
               placeholder={text.search}
               aria-label={text.search}
-              onChange={event =>
-                setSearch(event.target.value)
-              }
+              onChange={(event) => setSearch(event.target.value)}
             />
 
             <div className="max-h-56 overflow-y-auto rounded-xl border border-line divide-y divide-line">
@@ -582,18 +564,12 @@ function CountForm({
                 </p>
               )}
 
-              {!picker.loading &&
-                !picker.error &&
-                !eligible.length && (
-                  <p className="p-2">
-                    {t('messages.empty')}
-                  </p>
-                )}
+              {!picker.loading && !picker.error && !eligible.length && (
+                <p className="p-2">{t('messages.empty')}</p>
+              )}
 
-              {eligible.map(row => {
-                const selected = chosen.some(
-                  item => item.id === row.id
-                )
+              {eligible.map((row) => {
+                const selected = chosen.some((item) => item.id === row.id)
 
                 return (
                   <div
@@ -610,7 +586,7 @@ function CountForm({
 
                     <button
                       type="button"
-                      className={inventoryUiButton}
+                      className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                       disabled={
                         selected ||
                         chosen.length >= MAX_COUNT_PRODUCTS ||
@@ -619,14 +595,15 @@ function CountForm({
                         search.trim() !== query.search
                       }
                       onClick={() =>
-                        setChosen(old =>
-                          old.some(item => item.id === row.id) ||
+                        setChosen((old) =>
+                          old.some((item) => item.id === row.id) ||
                           old.length >= MAX_COUNT_PRODUCTS
                             ? old
                             : [...old, row]
                         )
                       }
                     >
+                      {!selected && <Plus size={16} aria-hidden="true" />}
                       {selected ? '✓' : text.add}
                     </button>
                   </div>
@@ -637,16 +614,22 @@ function CountForm({
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                className={inventoryUiButton}
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                 disabled={picker.loading || query.page <= 1}
                 onClick={() =>
-                  setQuery(old => ({
+                  setQuery((old) => ({
                     ...old,
                     page: old.page - 1
                   }))
                 }
+                aria-label={t('actions.previous')}
+                title={t('actions.previous')}
               >
-                {t('actions.previous')}
+                <ChevronLeft
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
 
               <span className="text-xs">
@@ -655,19 +638,22 @@ function CountForm({
 
               <button
                 type="button"
-                className={inventoryUiButton}
-                disabled={
-                  picker.loading ||
-                  query.page >= pages
-                }
+                className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                disabled={picker.loading || query.page >= pages}
                 onClick={() =>
-                  setQuery(old => ({
+                  setQuery((old) => ({
                     ...old,
                     page: old.page + 1
                   }))
                 }
+                aria-label={t('actions.next')}
+                title={t('actions.next')}
               >
-                {t('actions.next')}
+                <ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                  className="rtl:rotate-180"
+                />
               </button>
             </div>
 
@@ -675,7 +661,7 @@ function CountForm({
               {text.selected} ({chosen.length})
             </p>
 
-            {chosen.map(row => (
+            {chosen.map((row) => (
               <div
                 key={row.id}
                 className="flex items-center justify-between gap-2 rounded-lg border border-line p-2"
@@ -684,14 +670,14 @@ function CountForm({
 
                 <button
                   type="button"
-                  className={inventoryUiButton}
+                  className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   onClick={() =>
-                    setChosen(old =>
-                      old.filter(item => item.id !== row.id)
-                    )
+                    setChosen((old) => old.filter((item) => item.id !== row.id))
                   }
+                  aria-label={text.remove}
+                  title={text.remove}
                 >
-                  {text.remove}
+                  <Trash2 size={16} aria-hidden="true" />
                 </button>
               </div>
             ))}
@@ -702,9 +688,7 @@ function CountForm({
           <input
             type="checkbox"
             checked={blind}
-            onChange={event =>
-              setBlind(event.target.checked)
-            }
+            onChange={(event) => setBlind(event.target.checked)}
           />
 
           {t('fields.blindCount')}
@@ -713,11 +697,7 @@ function CountForm({
 
       <InventoryWorkflowFeedback
         saving={mutation.saving}
-        error={
-          mutation.error === 'errors.invalidForm'
-            ? null
-            : mutation.error
-        }
+        error={mutation.error === 'errors.invalidForm' ? null : mutation.error}
       />
 
       {mutation.error === 'errors.invalidForm' && (
@@ -729,22 +709,24 @@ function CountForm({
       <div className="flex justify-end gap-2">
         <button
           type="button"
-          className={inventoryUiButton}
+          className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
           disabled={mutation.saving}
           onClick={onCancel}
         >
+          <X size={16} aria-hidden="true" />
           {t('actions.cancel')}
         </button>
 
         <button
           type="submit"
-          className={`${inventoryUiButton} bg-brand text-white hover:bg-brand/90`}
+          className={`${inventoryUiButton} bg-brand text-white hover:bg-brand/90 inline-flex items-center justify-center gap-2`}
           disabled={
             !canManage ||
             mutation.saving ||
             (selectionMode && chosen.length === 0)
           }
         >
+          <Save size={16} aria-hidden="true" />
           {text.save}
         </button>
       </div>
@@ -773,10 +755,7 @@ export default function InventoryCountCreateForm(
         key={key}
         identityKey={props.identityKey}
         scope={props.scope}
-        canManage={
-          props.canManage &&
-          props.canCreateOpening !== false
-        }
+        canManage={props.canManage && props.canCreateOpening !== false}
         initialSearch={props.initialSearch}
         onSaved={props.onSaved}
         onCancel={props.onCancel}

@@ -259,7 +259,9 @@ async function loadContext(
   }
 }
 
-async function validateQuantity(
+type QuantityPolicy = Parameters<typeof validCountMeasurement>[1]
+
+async function loadQuantityPolicy(
   tx: Tx,
 
   line: {
@@ -268,10 +270,8 @@ async function validateQuantity(
     productVariantId: string
     unitId: string
     quantityScale: number
-  },
-
-  quantity: bigint
-): Promise<void> {
+  }
+): Promise<QuantityPolicy> {
   const [product, variant, unit] = await Promise.all([
     tx.product.findFirst({
       where: {
@@ -362,24 +362,16 @@ async function validateQuantity(
 
   const applicable = exact.length ? exact : rows.filter((row) => row.productVariantId === null)
 
-  if (
-    applicable.length !== 1 ||
-    applicable[0].quantityScale !== line.quantityScale ||
-    !validCountMeasurement(quantity, {
-      scale: line.quantityScale,
-      unitScale: unit.quantityScale,
+  if (applicable.length !== 1 || applicable[0].quantityScale !== line.quantityScale) invalid()
 
-      fractional:
-        product.allowFractionalQuantity &&
-        unit.allowsFractionalQuantity &&
-        applicable[0].allowFractionalQuantity,
-
-      assignmentStep: applicable[0].quantityStepScaled,
-
-      unitStep: unit.defaultQuantityStepScaled
-    })
-  )
-    invalid()
+  return {
+    scale: line.quantityScale,
+    unitScale: unit.quantityScale,
+    fractional: product.allowFractionalQuantity && unit.allowsFractionalQuantity &&
+      applicable[0].allowFractionalQuantity,
+    assignmentStep: applicable[0].quantityStepScaled,
+    unitStep: unit.defaultQuantityStepScaled
+  }
 }
 
 export const inventoryOwnerCountService = {
@@ -598,18 +590,14 @@ export const inventoryOwnerCountService = {
           if (lines.length !== snapshot.rows.length || lines.length > 200) conflict()
 
           if (
-            (await tx.stockAdjustment.count({
-              where: {
-                ...scope,
-                stockCountId: count.id
-              }
-            })) ||
-            (await tx.stockMovement.count({
-              where: {
-                ...scope,
-                stockCountId: count.id
-              }
-            }))
+            await tx.stockAdjustment.findFirst({
+              where: { ...scope, stockCountId: count.id },
+              select: { id: true }
+            }) ||
+            await tx.stockMovement.findFirst({
+              where: { ...scope, stockCountId: count.id },
+              select: { id: true }
+            })
           )
             conflict()
 
@@ -621,6 +609,8 @@ export const inventoryOwnerCountService = {
             line: (typeof lines)[number]
             delta: bigint
           }[] = []
+
+          const quantityPolicies = new Map<string, QuantityPolicy>()
 
           for (const line of lines) {
             const key = deriveStockBalanceKey(line)
@@ -657,7 +647,14 @@ export const inventoryOwnerCountService = {
             )
               conflict()
 
-            await validateQuantity(tx, line, line.countedQuantityScaled)
+            const policyKey = JSON.stringify([line.tenantId, line.productId,
+              line.productVariantId, line.unitId, line.quantityScale])
+            let policy = quantityPolicies.get(policyKey)
+            if (!policy) {
+              policy = await loadQuantityPolicy(tx, line)
+              quantityPolicies.set(policyKey, policy)
+            }
+            if (!validCountMeasurement(line.countedQuantityScaled, policy)) invalid()
 
             if (delta !== 0n) {
               await assertCountVariancePostingEligibility(tx, line, delta)
