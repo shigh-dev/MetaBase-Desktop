@@ -59,11 +59,16 @@ async function hasLocalInvoiceEvidence(tx: Tx, actor: PurchasingActor, invoice: 
     createHash('sha256').update(JSON.stringify({ lineFingerprint: fingerprint, status: 'APPROVED', version: 2 })).digest('hex')
 }
 
-export async function inspectPurchaseInvoiceIntegrity(
+export async function inspectPurchaseInvoiceIntegrityEvidence(
   tx: Tx, actor: PurchasingActor,
   invoice: Prisma.PurchaseInvoiceGetPayload<{ include: { lines: true } }>
-): Promise<PurchaseInvoiceIntegrityResult> {
+): Promise<{ report: PurchaseInvoiceIntegrityResult; receiptMovementIds: string[]; journalCode: string | null }> {
   const issues = new Set<PurchaseFinancialIssue>()
+  if (invoice.tenantId !== actor.tenantId) {
+    return { report: { invoiceId: invoice.id, status: invoice.status, valid: false,
+      issues: ['INVOICE_SOURCE_INVALID'], sourceReceiptId: null, payablesPosted: false, currencyTotals: [] },
+      receiptMovementIds: [], journalCode: null }
+  }
   const snapshot = invoice.taxSummarySnapshot
   const taxed = isInventoryRecord(snapshot) && snapshot.format === 'PURCHASE_TAX_V1'
   const basisPoints = snapshot == null ? 0 : isInventoryRecord(snapshot) &&
@@ -135,6 +140,10 @@ export async function inspectPurchaseInvoiceIntegrity(
   const moneyLines: Array<{ currencyCode: string; quantityScaled: bigint;
     quantityScale: number; unitPriceScaled: bigint; unitPriceScale: number;
     grossMinor: bigint; taxMinor: bigint; discountMinor: bigint; lineTotalMinor: bigint }> = []
+  const codes = [...new Set(invoice.lines.map(line => line.currencyCode))]
+  const currencies = await tx.currency.findMany({ where: { code: { in: codes },
+    ...(!posted ? { status: 'ACTIVE' as const } : {}) }, select: { code: true, minorUnits: true } })
+  const currencyMap = new Map(currencies.map(row => [row.code, row]))
   for (const line of invoice.lines) {
     const source = line.goodsReceiptLineId ? sourceLines.get(line.goodsReceiptLineId) : undefined
     const orderLine = line.purchaseOrderLineId ? orderLines.get(line.purchaseOrderLineId) : undefined
@@ -190,9 +199,7 @@ export async function inspectPurchaseInvoiceIntegrity(
     if (base !== line.invoicedBaseQuantityScaled.toString()) {
       issues.add('INVOICE_LINE_INVALID')
     }
-    const currency = await tx.currency.findFirst({ where: {
-      code: line.currencyCode, ...(!posted ? { status: 'ACTIVE' as const } : {})
-    }, select: { minorUnits: true } })
+    const currency = currencyMap.get(line.currencyCode)
     if (!currency) {
       issues.add('INVOICE_AMOUNT_MISMATCH')
       continue
@@ -249,17 +256,26 @@ export async function inspectPurchaseInvoiceIntegrity(
   const ledger = receipt ? await tx.stockMovement.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
     branchId: invoice.branchId, sourceType: 'GOODS_RECEIPT',
-    sourceEventId: receipt.id, sourceDocumentId: receipt.id,
-    movementType: 'PURCHASE_RECEIPT'
-  }, select: { sourceLineKey: true, quantityDeltaScaled: true,
+    movementType: 'PURCHASE_RECEIPT', OR: [
+      { sourceEventId: receipt.id, sourceDocumentId: receipt.id },
+      { goodsReceiptId: receipt.id }
+    ]
+  }, select: { id: true, sourceEventId: true, sourceDocumentId: true, sourceLineKey: true, quantityDeltaScaled: true,
     baseQuantityDeltaScaled: true, warehouseId: true, productId: true, productVariantId: true,
     unitId: true, quantityScale: true, baseQuantityScale: true, goodsReceiptId: true,
     storageLocationId: true, storageBinId: true, movementIndex: true,
     conversionNumerator: true, conversionDenominator: true }, take: 101 }) : []
+  const ledgerByKey = new Map<string, typeof ledger>()
+  for (const movement of ledger) {
+    const rows = ledgerByKey.get(movement.sourceLineKey) ?? []
+    rows.push(movement)
+    ledgerByKey.set(movement.sourceLineKey, rows)
+  }
   if (!receipt || ledger.length !== receipt.lines.length ||
     receipt.lines.some((line) => {
-      const movements = ledger.filter((entry) => entry.sourceLineKey === line.lineKey)
+      const movements = ledgerByKey.get(line.lineKey) ?? []
       return movements.length !== 1 ||
+        movements[0].sourceEventId !== receipt.id || movements[0].sourceDocumentId !== receipt.id ||
         movements[0].warehouseId !== receipt.warehouseId || movements[0].goodsReceiptId !== receipt.id ||
         movements[0].movementIndex !== 0 || movements[0].productId !== line.productId ||
         movements[0].productVariantId !== line.productVariantId || movements[0].unitId !== line.unitId ||
@@ -296,31 +312,39 @@ export async function inspectPurchaseInvoiceIntegrity(
     issues.add('INVOICE_CURRENCY_TOTAL_MISMATCH')
   }
   const [invoiceMovements, journals, allocations, returns] = await Promise.all([
-    tx.stockMovement.count({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id,
+    tx.stockMovement.findFirst({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id,
       OR: [
         { sourceType: { not: 'PURCHASE_RETURN' } }, { movementType: { not: 'PURCHASE_RETURN_ISSUE' } },
         { legalEntityId: { not: invoice.legalEntityId } }, { branchId: { not: invoice.branchId } },
         { purchaseReturnId: null }, { purchaseReturn: { isNot: { originalPurchaseInvoiceId: invoice.id, status: 'POSTED' } } },
         { quantityDeltaScaled: { gte: 0n } }, { baseQuantityDeltaScaled: { gte: 0n } }
-      ] } }),
-    tx.journalEntry.count({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id } }),
-    tx.paymentAllocation.count({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id } }),
-    tx.purchaseReturn.count({ where: { tenantId: actor.tenantId, originalPurchaseInvoiceId: invoice.id } })
+      ] }, select: { id: true } }),
+    tx.journalEntry.findMany({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id },
+      select: { id: true }, take: 2 }),
+    !posted ? tx.paymentAllocation.findFirst({ where: { tenantId: actor.tenantId, purchaseInvoiceId: invoice.id }, select: { id: true } }) : null,
+    !posted ? tx.purchaseReturn.findFirst({ where: { tenantId: actor.tenantId, originalPurchaseInvoiceId: invoice.id }, select: { id: true } }) : null
   ])
-  if (invoiceMovements || (posted ? journals !== 1 : journals !== 0 || allocations !== 0 || returns !== 0)) issues.add('INVOICE_SOURCE_INVALID')
-  const payablesPosted = posted && await verifyPurchaseInvoiceJournal(tx, actor, invoice)
+  if (invoiceMovements || (posted ? journals.length !== 1 : journals.length !== 0 || allocations !== null || returns !== null)) issues.add('INVOICE_SOURCE_INVALID')
+  const verifiedJournal = posted ? await findVerifiedPurchaseInvoiceJournal(tx, actor, invoice) : null
+  const payablesPosted = verifiedJournal !== null
   if (posted && !payablesPosted) issues.add('INVOICE_JOURNAL_INVALID')
-  const missing = await checkPurchasePayableAccountReadiness(tx, actor, {
+  const missing = !posted ? await checkPurchasePayableAccountReadiness(tx, actor, {
     legalEntityId: invoice.legalEntityId, supplierPartyId: invoice.supplierPartyId,
-    currencies: invoice.lines.map((line) => line.currencyCode)
-  })
+    currencies: codes
+  }) : []
   if (!posted && missing.length !== 0) issues.add('INVOICE_ACCOUNT_NOT_READY')
   for (const issue of await auditPurchaseInvoiceDraftIntegrity(tx, actor, invoice)) {
     issues.add(issue)
   }
-  return { invoiceId: invoice.id, status: invoice.status,
+  return { report: { invoiceId: invoice.id, status: invoice.status,
     valid: issues.size === 0, issues: [...issues].sort(),
-    sourceReceiptId, payablesPosted, currencyTotals }
+    sourceReceiptId, payablesPosted, currencyTotals },
+    receiptMovementIds: issues.size === 0 ? ledger.map(row => row.id) : [],
+    journalCode: verifiedJournal?.entryCode ?? null }
+}
+
+export async function inspectPurchaseInvoiceIntegrity(tx: Tx, actor: PurchasingActor, invoice: Invoice): Promise<PurchaseInvoiceIntegrityResult> {
+  return (await inspectPurchaseInvoiceIntegrityEvidence(tx, actor, invoice)).report
 }
 
 export type InvoiceJournal = Prisma.JournalEntryGetPayload<{ include: { lines: true } }>
@@ -344,15 +368,15 @@ export function purchaseInvoiceJournalHash(invoice: Invoice, journal: InvoiceJou
   ])).digest('hex')
 }
 
-export async function verifyPurchaseInvoiceJournal(tx: Tx, actor: PurchasingActor, invoice: Invoice): Promise<boolean> {
-  if (invoice.status !== 'POSTED' || !invoice.postedAt || !invoice.accountingDate || !invoice.postedById) return false
+export async function findVerifiedPurchaseInvoiceJournal(tx: Tx, actor: PurchasingActor, invoice: Invoice): Promise<InvoiceJournal | null> {
+  if (invoice.tenantId !== actor.tenantId || invoice.status !== 'POSTED' || !invoice.postedAt || !invoice.accountingDate || !invoice.postedById) return null
   const scope = { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId, branchId: invoice.branchId }
   const rows = await tx.journalEntry.findMany({ where: { ...scope, purchaseInvoiceId: invoice.id },
     include: { lines: true }, take: 2 })
-  if (rows.length !== 1) return false
+  if (rows.length !== 1) return null
   const j = rows[0]
   let totals: ReturnType<typeof invoiceCurrencyTotals>
-  try { totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot) } catch { return false }
+  try { totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot) } catch { return null }
   const tax = totals.length === 1 ? BigInt(totals[0].taxMinor) : 0n
   const lineCount = tax > 0n ? 3 : 2
   if (totals.length !== 1 || BigInt(totals[0].totalMinor) <= 0n ||
@@ -369,44 +393,56 @@ export async function verifyPurchaseInvoiceJournal(tx: Tx, actor: PurchasingActo
       line.fxRateNumerator !== null || line.fxRateDenominator !== null ||
       line.debitMinor !== line.baseDebitMinor || line.creditMinor !== line.baseCreditMinor ||
       line.sourceDocumentId !== invoice.id || line.sourceDocumentType !== 'PURCHASE_INVOICE' ||
-      !line.postingRuleId || line.postingRuleSetKey !== j.postingRuleSetKey || line.postingRuleVersion !== j.postingRuleVersion)) return false
+      !line.postingRuleId || line.postingRuleSetKey !== j.postingRuleSetKey || line.postingRuleVersion !== j.postingRuleVersion)) return null
   const debit = j.lines.find(line => line.lineNumber === 1)
   const credit = j.lines.find(line => line.lineNumber === 2)
   if (!debit || !credit || debit.ledgerAccountId === credit.ledgerAccountId || debit.partyAccountId !== null ||
     !credit.partyAccountId || debit.debitMinor !== j.baseDebitMinor - tax || debit.creditMinor !== 0n ||
     credit.debitMinor !== 0n || credit.creditMinor !== j.baseCreditMinor ||
     debit.accountTypeSnapshot !== 'ASSET' || debit.normalBalanceSnapshot !== 'DEBIT' ||
-    credit.accountTypeSnapshot !== 'LIABILITY' || credit.normalBalanceSnapshot !== 'CREDIT') return false
+    credit.accountTypeSnapshot !== 'LIABILITY' || credit.normalBalanceSnapshot !== 'CREDIT') return null
   if (tax > 0n) {
     const taxLine = j.lines.find(line => line.lineNumber === 3)
     if (!taxLine || taxLine.lineKey !== 'RECOVERABLE_TAX' || taxLine.partyAccountId !== null ||
       taxLine.ledgerAccountId === debit.ledgerAccountId || taxLine.ledgerAccountId === credit.ledgerAccountId ||
       taxLine.debitMinor !== tax || taxLine.creditMinor !== 0n || taxLine.accountTypeSnapshot !== 'ASSET' ||
-      taxLine.normalBalanceSnapshot !== 'DEBIT') return false
+      taxLine.normalBalanceSnapshot !== 'DEBIT') return null
   }
   const payable = await tx.partyAccount.findFirst({ where: { tenantId: actor.tenantId,
     legalEntityId: invoice.legalEntityId, id: credit.partyAccountId, partyId: invoice.supplierPartyId,
     accountType: 'PAYABLE', currencyCode: j.baseCurrencyCode }, select: { id: true } })
   const digest = purchaseInvoiceJournalHash(invoice, j)
-  if (!payable || j.postingHash !== digest || j.calculationHash !== purchaseInvoiceFingerprint(invoice)) return false
+  if (!payable || j.postingHash !== digest || j.calculationHash !== purchaseInvoiceFingerprint(invoice)) return null
   const expected = [
     { resourceType: 'PURCHASE_INVOICE', resourceId: invoice.id, actionCode: 'PURCHASE_INVOICE_POST', version: 3 },
     { resourceType: 'JOURNAL_ENTRY', resourceId: j.id, actionCode: 'PURCHASE_INVOICE_JOURNAL_POST', version: 1 }
   ]
+  const events = await tx.auditEvent.findMany({ where: { ...scope,
+    OR: expected.map(e => ({ resourceType: e.resourceType, resourceId: e.resourceId,
+      actionCode: e.actionCode, resourceVersionAfter: e.version })),
+    actorUserId: invoice.postedById, outcome: 'SUCCESS', isFinancialEvent: true,
+    occurredAt: { gte: invoice.postedAt } }, select: { resourceType: true, resourceId: true, actionCode: true,
+    resourceVersionAfter: true, afterStateHash: true, eventHash: true, chainKey: true,
+    chainSequence: true, previousEventHash: true }, take: 3 })
+  if (events.length !== expected.length) return null
+  const predecessorQueries = events.filter(event => event.chainSequence > 1n)
+    .map(event => ({ chainKey: event.chainKey, chainSequence: event.chainSequence - 1n }))
+  const predecessors = predecessorQueries.length ? await tx.auditEvent.findMany({ where: {
+    tenantId: actor.tenantId, OR: predecessorQueries
+  }, select: { chainKey: true, chainSequence: true, eventHash: true }, take: 3 }) : []
   for (const e of expected) {
-    const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: e.resourceType,
-      resourceId: e.resourceId, actionCode: e.actionCode, actorUserId: invoice.postedById,
-      resourceVersionAfter: e.version, outcome: 'SUCCESS', isFinancialEvent: true,
-      occurredAt: { gte: invoice.postedAt } }, select: { afterStateHash: true, eventHash: true,
-      chainKey: true, chainSequence: true, previousEventHash: true }, take: 2 })
-    const event = events[0]
-    if (events.length !== 1 || !event.eventHash || event.afterStateHash !== createHash('sha256')
-      .update(JSON.stringify({ lineFingerprint: digest, status: 'POSTED', version: e.version })).digest('hex')) return false
-    const previous = event.chainSequence > 1n ? await tx.auditEvent.findFirst({ where: {
-      tenantId: actor.tenantId, chainKey: event.chainKey, chainSequence: event.chainSequence - 1n
-    }, select: { eventHash: true } }) : null
+    const matching = events.filter(event => event.resourceType === e.resourceType && event.resourceId === e.resourceId &&
+      event.actionCode === e.actionCode && event.resourceVersionAfter === e.version)
+    const event = matching[0]
+    if (matching.length !== 1 || !event.eventHash || event.afterStateHash !== createHash('sha256')
+      .update(JSON.stringify({ lineFingerprint: digest, status: 'POSTED', version: e.version })).digest('hex')) return null
+    const previous = predecessors.filter(row => row.chainKey === event.chainKey && row.chainSequence === event.chainSequence - 1n)
     if (event.chainSequence < 1n || (event.chainSequence === 1n ? event.previousEventHash !== null :
-      !previous || previous.eventHash !== event.previousEventHash)) return false
+      previous.length !== 1 || previous[0].eventHash !== event.previousEventHash)) return null
   }
-  return true
+  return j
+}
+
+export async function verifyPurchaseInvoiceJournal(tx: Tx, actor: PurchasingActor, invoice: Invoice): Promise<boolean> {
+  return (await findVerifiedPurchaseInvoiceJournal(tx, actor, invoice)) !== null
 }

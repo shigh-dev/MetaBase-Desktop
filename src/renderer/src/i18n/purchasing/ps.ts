@@ -1,6 +1,6 @@
-// src\renderer\src\i18n\purchasing\ps.ts
+// src/renderer/src/i18n/purchasing/ps.ts
 const translations = {
-  "title": "د پېرودلو مدیریت",
+  "title": "پېرود",
   "subtitle": "د پېرود امرونه، د توکو ترلاسه کول او د عرضه کوونکي بیلونه",
   "navigation": "د پېرود برخې",
   "selectBranch": "څانګه وټاکئ",
@@ -12,7 +12,7 @@ const translations = {
   "sections": {
     "orders": "د پېرود امرونه",
     "orderDetails": "د امر جزییات",
-    "orderLifecycle": "د امر پړاوونه",
+    "orderLifecycle": "د فرمایش عملیات",
     "orderLines": "د امر توکي",
     "currencyTotals": "د هرې کرنسۍ مجموعه",
     "receipts": "د توکو رسیدونه",
@@ -47,27 +47,29 @@ const translations = {
       "APPLY_APPROVAL": "باوري تایید پلي کول",
       "MARK_SENT": "لېږل شوی نښه کول",
       "CANCEL_DRAFT": "مسوده لغوه کول"
-    }
+    },
+    "search": "لټون",
+    "retry": "هماغه غوښتنه بیا وازمویئ"
   },
   "fields": {
     "status": "حالت",
     "orderCode": "د امر کوډ",
-    "supplierPartyId": "د عرضه کوونکي پېژند",
-    "receivingWarehouseId": "د ترلاسه کولو ګودام پېژند",
+    "supplierPartyId": "پلورونکی",
+    "receivingWarehouseId": "د ترلاسه کولو ګدام",
     "purchaseOrder": "د پېرود امر",
-    "purchaseOrderId": "د امر پېژند",
+    "purchaseOrderId": "د پېرود امر",
     "receiptCode": "د رسید کوډ",
-    "warehouseId": "د ګودام پېژند",
+    "warehouseId": "ګدام",
     "goodsReceipt": "د توکو رسید",
     "product": "توکی",
-    "productId": "د توکي پېژند",
+    "productId": "توکی",
     "quantity": "اندازه",
     "ordered": "غوښتل شوی",
-    "orderedQuantityScaled": "د امر مقیاس شوې اندازه",
+    "orderedQuantityScaled": "د فرمایش مقدار",
     "physicallyReceived": "عملاً ترلاسه شوی",
-    "physicallyReceivedQuantityScaled": "ترلاسه شوې مقیاس اندازه",
+    "physicallyReceivedQuantityScaled": "ترلاسه شوی مقدار",
     "unitPrice": "د واحد بیه",
-    "unitPriceScaled": "د واحد مقیاس بیه",
+    "unitPriceScaled": "د واحد بیه",
     "unitPriceScale": "د بیې مقیاس",
     "quantityScale": "د اندازې مقیاس",
     "baseQuantityScale": "د بنسټیزې اندازې مقیاس",
@@ -81,21 +83,26 @@ const translations = {
     "lines": "توکي",
     "version": "نسخه",
     "inspectionReference": "د کتنې حواله",
-    "acceptedQuantityScaled": "منل شوې مقیاس اندازه",
-    "rejectedQuantityScaled": "رد شوې مقیاس اندازه",
-    "damagedQuantityScaled": "زیانمنه مقیاس اندازه",
-    "quarantinedQuantityScaled": "قرنطین شوې مقیاس اندازه",
+    "acceptedQuantityScaled": "منل شوی مقدار",
+    "rejectedQuantityScaled": "رد شوی مقدار",
+    "damagedQuantityScaled": "زیانمن مقدار",
+    "quarantinedQuantityScaled": "قرنطین شوی مقدار",
     "invoiceCode": "د بیل کوډ",
     "supplierInvoiceNumber": "د عرضه کوونکي د بیل شمېره",
-    "cancelReasonCode": "د لغوه کولو د لامل کوډ"
+    "cancelReasonCode": "د لغوه کولو د لامل کوډ",
+    "supplier": "پلورونکی",
+    "salePrice": "د پلور بیه",
+    "purchasePrice": "د پېرود بیه",
+    "invoiceDate": "د بل نېټه",
+    "orderDate": "د فرمایش نېټه"
   },
   "forms": {
     "createOrder": "نوی د پېرود امر",
     "editOrder": "د پېرود مسوده سمول",
-    "createReceipt": "د رسید مسوده",
+    "createReceipt": "توکي ترلاسه کړئ",
     "inspectReceipt": "د رسید کتنه",
     "postReceipt": "تایید شوی رسید ثبتول",
-    "createInvoice": "د بیل مسوده"
+    "createInvoice": "د پېرود نوی بل"
   },
   "filters": {
     "allStatuses": "ټول حالتونه"
@@ -113,17 +120,19 @@ const translations = {
     "yes": "هو",
     "no": "نه",
     "loading": "پورته کېږي…",
-    "scaledInputHelp": "کره مقیاس شوی صحیح عدد ورکړئ؛ اعشاري نښه مه لیکئ",
-    "amountsInMinorUnits": "مبلغونه په وړو پیسو کې دي؛ افغانۍ او ډالر جلا دي",
+    "scaledInputHelp": "اعشاري مقدار د واحد د مجاز دقت له مخې ولیکئ. مقدار په دقیق ډول کتل کېږي.",
+    "amountsInMinorUnits": "د هرې اسعارو مبلغ په جلا ډول او د هماغې اسعارو په دقت ښودل کېږي.",
     "confirmStockPosting": "تاییدوم چې ثبت به د زېرمو حرکت جوړ کړي",
     "externalApprovalRequired": "باوري د سرچینې تایید اړین دی؛ دا مخ تایید نه جوړوي",
-    "externalReceiptApprovalRequired": "ثبت ریښتیني آنلاین تایید ته اړتیا لري",
+    "externalReceiptApprovalRequired": "د زېرمې ثبت تایید شوې منظوري یا د مجاز محلي مالک بهیر ته اړتیا لري.",
     "inspectorMustDiffer": "کتونکی باید د رسید له جوړوونکي جلا وي",
     "invoiceDraftNoPayables": "د بیل مسوده پور یا حسابداري سند نه جوړوي",
     "integrityPassed": "د بشپړتیا کتنه بریالۍ وه",
     "integrityFailed": "د بشپړتیا ستونزې وموندل شوې",
-    "approvalGate": "د تایید غوښتنې جوړول او سپارل تر اوسه فعال نه دي",
-    "receiptNotEligible": "دا رسید دې کړنې ته وړ نه دی"
+    "approvalGate": "په دې پاڼه کې د آنلاین منظورۍ غوښتنه نه جوړېږي.",
+    "receiptNotEligible": "دا رسید دې کړنې ته وړ نه دی",
+    "saving": "د خوندي کولو په حال کې…",
+    "recheckRequired": "معلومات بدل شوي. له دوام مخکې بیا یې وګورئ."
   },
   "errors": {
     "ACCESS_DENIED": "دې څانګې یا کړنې ته اجازه نشته",
@@ -196,7 +205,8 @@ const translations = {
     "INVOICE_ACCOUNT_NOT_READY": "Invoice Account Not Ready",
     "INVOICE_SOURCE_ALREADY_BILLED": "Invoice Source Already Billed",
     "INVOICE_AUDIT_MISSING": "Invoice Audit Missing",
-    "INVOICE_AUDIT_CHAIN_BROKEN": "Invoice Audit Chain Broken"
+    "INVOICE_AUDIT_CHAIN_BROKEN": "Invoice Audit Chain Broken",
+    "INVOICE_JOURNAL_INVALID": "د بل حسابدارۍ سند ناسم دی"
   }
 } as const
 

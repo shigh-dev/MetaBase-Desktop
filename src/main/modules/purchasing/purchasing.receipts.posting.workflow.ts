@@ -4,10 +4,10 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PostGoodsReceiptRequest, PostedGoodsReceiptResult } from '../../../shared/contracts/goods-receipt-posting'
 import { convertInventoryQuantityExact } from '../../../shared/contracts/purchasing-validation'
 import type { PurchasingActor } from './purchasing.permission-definitions'
-import { verifyGoodsReceiptInspectionScope } from './purchasing.receipts.inspection.eligibility'
+import { loadVerifiedReceiptPostingOrder } from './purchasing.receipts.inspection.eligibility'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from './purchasing.orders.eligibility'
 import { fingerprintInspectedReceipt, applyVerifiedGoodsReceiptApproval } from './purchasing.receipts.posting.approval'
-import { postPurchaseReceiptLedgerLine } from './purchasing.receipts.posting.ledger'
+import { postPurchaseReceiptLedgerLines } from './purchasing.receipts.posting.ledger'
 import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 
 export async function postGoodsReceipt(
@@ -21,8 +21,12 @@ export async function postGoodsReceipt(
   if (!receipt || !receipt.purchaseOrderId ||
     receipt.source !== 'PURCHASE_ORDER') throw new RpcFault('INVALID_REQUEST')
   if (!receipt.supplierPartyId) throw new RpcFault('INVALID_REQUEST')
-  await verifyPurchaseOrderScope(tx, actor, receipt.legalEntityId, receipt.branchId)
-  await verifyPurchaseSupplier(tx, actor, receipt.supplierPartyId, sensitiveRead)
+  if (receipt.status === 'POSTED') {
+    await verifyPurchaseOrderScope(tx, actor, receipt.legalEntityId, receipt.branchId)
+    await verifyPurchaseSupplier(tx, actor, receipt.supplierPartyId, sensitiveRead)
+  }
+  const order = receipt.status === 'POSTED' ? null :
+    await loadVerifiedReceiptPostingOrder(tx, actor, receipt, sensitiveRead)
   const existing = await tx.stockMovement.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
     branchId: receipt.branchId, goodsReceiptId: receipt.id
@@ -30,13 +34,15 @@ export async function postGoodsReceipt(
     sourceEventId: true, sourceDocumentId: true, movementIndex: true,
     sourceLineKey: true, quantityDeltaScaled: true, baseQuantityDeltaScaled: true },
   orderBy: { sourceLineKey: 'asc' }, take: 101 })
+  const movementByKey = new Map(existing.map(row => [row.sourceLineKey, row]))
   if (receipt.status === 'POSTED' && receipt.version === request.version + 1 &&
     receipt.sourceEventId === receipt.id && Boolean(receipt.approvalReference) &&
     Boolean(receipt.approvedAt) && Boolean(receipt.postedById) &&
     Boolean(receipt.postedAt) && receipt.postedLineCount === receipt.lines.length &&
-    receipt.lines.length > 0 && existing.length === receipt.lines.length &&
+    receipt.lines.length > 0 && receipt.lines.length <= 100 && movementByKey.size === existing.length &&
+    new Set(receipt.lines.map(line => line.lineKey)).size === receipt.lines.length && existing.length === receipt.lines.length &&
     receipt.lines.every((line) => {
-      const movement = existing.find((row) => row.sourceLineKey === line.lineKey)
+      const movement = movementByKey.get(line.lineKey)
       return line.status === 'POSTED' && movement?.movementType === 'PURCHASE_RECEIPT' &&
         movement.sourceType === 'GOODS_RECEIPT' && movement.sourceEventId === receipt.id &&
         movement.sourceDocumentId === receipt.id && movement.movementIndex === 0 &&
@@ -47,7 +53,6 @@ export async function postGoodsReceipt(
       status: 'POSTED', version: receipt.version, sourceEventId: receipt.id,
       postedLineCount: existing.length, stockMovementIds: existing.map((row) => row.id) }
   }
-  await verifyGoodsReceiptInspectionScope(tx, actor, receipt, sensitiveRead)
   if (receipt.status !== 'PENDING_APPROVAL' || receipt.version !== request.version ||
     receipt.lines.length < 1 || receipt.lines.length > 100 || existing.length !== 0 ||
     receipt.expectedLineCount !== receipt.lines.length ||
@@ -61,16 +66,10 @@ export async function postGoodsReceipt(
       receipt.createdById !== actor.userId : receipt.inspectedById === receipt.receivedById) || receipt.postedAt !== null) {
     throw new RpcFault('CONFLICT')
   }
-  const order = await tx.purchaseOrder.findFirst({ where: {
-    tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
-    branchId: receipt.branchId, id: receipt.purchaseOrderId,
-    supplierPartyId: receipt.supplierPartyId ?? undefined,
-    receivingWarehouseId: receipt.warehouseId
-  }, include: { lines: true } })
-  if (!order || !['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(order.status) ||
-    order.allowOverReceiving || !order.requireApproval ||
-    order.expectedLineCount !== order.lines.length ||
-    order.approvedLineCount !== order.expectedLineCount) throw new RpcFault('INVALID_REQUEST')
+  if (!order || order.expectedLineCount !== order.lines.length ||
+    order.approvedLineCount !== order.expectedLineCount ||
+    new Set(receipt.lines.map(line => line.purchaseOrderLineId)).size !== receipt.lines.length)
+    throw new RpcFault('INVALID_REQUEST')
   const orderLines = new Map(order.lines.map((line) => [line.id, line]))
   for (const line of receipt.lines) {
     const source = line.purchaseOrderLineId ? orderLines.get(line.purchaseOrderLineId) : null
@@ -118,18 +117,25 @@ export async function postGoodsReceipt(
   const approval = local ? `LOCAL_OWNER_RECEIPT:${fingerprint}` :
     await applyVerifiedGoodsReceiptApproval(tx, actor, receipt, fingerprint)
   const now = new Date()
-  const ids: string[] = []
+  const ids = await postPurchaseReceiptLedgerLines(tx, actor, receipt, receipt.lines, now)
+  const groups = new Map<number, string[]>()
   for (const line of receipt.lines) {
-    ids.push(await postPurchaseReceiptLedgerLine(tx, actor, receipt, line, now))
+    const group = groups.get(line.version) ?? []
+    group.push(line.id)
+    groups.set(line.version, group)
+  }
+  for (const [version, lineIds] of groups) {
     const changed = await tx.goodsReceiptLine.updateMany({ where: {
       tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
       branchId: receipt.branchId, warehouseId: receipt.warehouseId,
-      goodsReceiptId: receipt.id, id: line.id, version: line.version,
+      goodsReceiptId: receipt.id, id: { in: lineIds }, version,
       status: 'ACCEPTED'
     }, data: { status: 'POSTED', approvedById: actor.userId,
       approvedAt: now, postedById: actor.userId, postedAt: now,
       updatedById: actor.userId, version: { increment: 1 } } })
-    if (changed.count !== 1) throw new RpcFault('CONFLICT')
+    if (changed.count !== lineIds.length) throw new RpcFault('CONFLICT')
+  }
+  for (const line of receipt.lines) {
     const source = orderLines.get(line.purchaseOrderLineId ?? '')
     if (!source || !source.approvedQuantityScaled || !source.approvedBaseQuantityScaled) {
       throw new RpcFault('CONFLICT')

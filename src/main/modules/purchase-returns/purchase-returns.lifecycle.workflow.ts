@@ -26,7 +26,7 @@ export async function transitionPurchaseReturn(
   const document = await tx.purchaseReturn.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: input.returnId
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (!document) throw new RpcFault('INVALID_REQUEST')
   await verifyPurchaseSupplier(tx, actor, document.supplierPartyId, sensitiveRead)
   const local = input.action === 'CONFIRM_LOCAL'
@@ -42,7 +42,9 @@ export async function transitionPurchaseReturn(
     document.postedLineCount !== 0 || !document.requiresApproval ||
     !document.requiresStockIssue || document.voidedAt !== null ||
     document.postedAt !== null || document.cancelledAt !== null ||
-    document.lines.some((line) => line.status !== (document.status === 'APPROVED' ?
+    document.lines.some((line) => line.tenantId !== actor.tenantId || line.legalEntityId !== input.legalEntityId ||
+      line.branchId !== input.branchId || line.purchaseReturnId !== document.id ||
+      line.originalPurchaseInvoiceId !== document.originalPurchaseInvoiceId || line.status !== (document.status === 'APPROVED' ?
       'APPROVED' : 'DRAFT') || line.postedAt !== null || line.reversedAt !== null)) {
     throw new RpcFault('CONFLICT')
   }
@@ -58,12 +60,12 @@ export async function transitionPurchaseReturn(
       document.approvedAt !== null || document.approvalReference !== null) {
       throw new RpcFault('CONFLICT')
     }
-    const activeApprovals = await tx.approvalRequest.count({ where: {
+    const activeApprovals = await tx.approvalRequest.findFirst({ where: {
       tenantId: actor.tenantId, resourceType: 'PURCHASE_RETURN',
       resourceId: document.id,
       status: { in: ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', 'APPLIED'] }
-    } })
-    if (activeApprovals !== 0) throw new RpcFault('CONFLICT')
+    }, select: { id: true } })
+    if (activeApprovals) throw new RpcFault('CONFLICT')
   } else {
     await assertPurchaseReturnLinesMatchOriginalInvoice(tx, actor, document, sensitiveRead)
     const fingerprint = fingerprintPurchaseReturnApproval(document)
@@ -104,20 +106,18 @@ export async function transitionPurchaseReturn(
   } })
   if (updated.count !== 1) throw new RpcFault('CONFLICT')
   if (nextStatus === 'APPROVED') {
-    for (const line of document.lines) {
-      const changed = await tx.purchaseReturnLine.updateMany({ where: {
+    const changed = await tx.purchaseReturnLine.updateMany({ where: {
         tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
         branchId: input.branchId, purchaseReturnId: document.id,
-        id: line.id, version: line.version, status: 'DRAFT'
+        OR: document.lines.map(line => ({ id: line.id, version: line.version })), status: 'DRAFT'
       }, data: { status: 'APPROVED', approvedAt: now,
         updatedById: actor.userId, version: { increment: 1 } } })
-      if (changed.count !== 1) throw new RpcFault('CONFLICT')
-    }
+    if (changed.count !== document.lines.length) throw new RpcFault('CONFLICT')
   }
   const after = await tx.purchaseReturn.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: document.id
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (!after || after.version !== document.version + 1 ||
     after.status !== nextStatus || after.lines.length !== document.lines.length ||
     (nextStatus === 'APPROVED' && after.lines.some((line) => line.status !== 'APPROVED'))) {
@@ -135,7 +135,7 @@ export async function transitionPurchaseReturn(
     const result = await postPurchaseReturnStock(tx, actor, { legalEntityId: input.legalEntityId,
       branchId: input.branchId, returnId: document.id, version: after.version }, sensitiveRead, true)
     const posted = await tx.purchaseReturn.findFirst({ where: { tenantId: actor.tenantId,
-      legalEntityId: input.legalEntityId, branchId: input.branchId, id: document.id }, include: { lines: true } })
+      legalEntityId: input.legalEntityId, branchId: input.branchId, id: document.id }, include: { lines: { take: 101 } } })
     if (!posted || posted.status !== 'POSTED' || posted.version !== result.version ||
       posted.postedLineCount !== document.lines.length) throw new RpcFault('CONFLICT')
     return purchaseReturnRecord(posted)

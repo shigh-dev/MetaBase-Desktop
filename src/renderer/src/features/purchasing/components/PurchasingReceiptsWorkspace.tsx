@@ -1,15 +1,13 @@
-// src\renderer\src\features\purchasing\components\PurchasingReceiptsWorkspace.tsx
-import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+// src/renderer/src/features/purchasing/components/PurchasingReceiptsWorkspace.tsx
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { GoodsReceiptDraftRecord } from '../../../../../shared/contracts/goods-receipt-drafts'
 import type { PurchaseInvoiceRecord } from '../../../../../shared/contracts/purchase-invoices'
-import { purchasingUiButton } from '../hooks/usePurchasingResources'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import GoodsReceiptListPanel from './GoodsReceiptListPanel'
 import GoodsReceiptDetailPanel from './GoodsReceiptDetailPanel'
-import GoodsReceiptInspectionForm from './GoodsReceiptInspectionForm'
-import GoodsReceiptPostingForm from './GoodsReceiptPostingForm'
-import PurchaseInvoiceDraftForm from './PurchaseInvoiceDraftForm'
+const GoodsReceiptInspectionForm = lazy(() => import('./GoodsReceiptInspectionForm'))
+const GoodsReceiptPostingForm = lazy(() => import('./GoodsReceiptPostingForm'))
+const PurchaseInvoiceDraftForm = lazy(() => import('./PurchaseInvoiceDraftForm'))
 
 type ReceiptAction = { readonly kind: 'inspect' | 'post' | 'invoice'; readonly receipt: GoodsReceiptDraftRecord } | null
 
@@ -26,30 +24,29 @@ export interface PurchasingReceiptsWorkspaceProps {
 
 export default function PurchasingReceiptsWorkspace({ identityKey, scope, canView,
   canManage, canPost, canManageInvoices, onInvoiceCreated, initialReceiptId = null }: PurchasingReceiptsWorkspaceProps): React.JSX.Element {
-  const { t } = useTranslation('purchasing')
+  const mounted = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [selectedId, setSelectedId] = useState<string | null>(initialReceiptId)
   const [revision, setRevision] = useState(0)
   const [action, setAction] = useState<ReceiptAction>(null)
   const select = (receiptId: string): void => { setSelectedId(receiptId); setAction(null) }
   const updated = (receiptId: string): void => {
+    if (!mounted.current) return
     setSelectedId(receiptId)
     setAction(null)
     setRevision((n) => n + 1)
   }
   return <div className="space-y-4">
-    <GoodsReceiptListPanel identityKey={identityKey} scope={scope} canView={canView}
+    {!selectedId && !action && <GoodsReceiptListPanel identityKey={identityKey} scope={scope} canView={canView}
       canManage={canManage} revision={revision}
-      onSelect={(item) => select(item.id)}/>
-    {selectedId && <GoodsReceiptDetailPanel identityKey={identityKey} scope={scope}
+      onSelect={(item) => select(item.id)}/>}
+    {selectedId && !action && <GoodsReceiptDetailPanel identityKey={identityKey} scope={scope}
       receiptId={selectedId} canView={canView} revision={revision}
       onInspect={canManage ? (receipt) => setAction({ kind: 'inspect', receipt }) : undefined}
       onPost={canPost ? (receipt) => setAction({ kind: 'post', receipt }) : undefined}
       onCreateInvoice={canManageInvoices ? (receipt) => setAction({ kind: 'invoice', receipt }) : undefined}
       onClose={() => { setSelectedId(null); setAction(null) }}/>}
-    {action && <section className="space-y-3" aria-label={t('sections.workflow')}>
-      <button className={purchasingUiButton} type="button" onClick={() => setAction(null)}>
-        {t('actions.close')}
-      </button>
+    {action && <Suspense fallback={<div role="status" aria-busy="true" className="h-20 animate-pulse rounded-xl bg-surface-secondary"/>}><section className="space-y-3">
       {action.kind === 'inspect' && canManage &&
         <GoodsReceiptInspectionForm key={`${action.receipt.id}:${action.receipt.version}`}
           scope={scope} receipt={action.receipt} canManage={canManage}
@@ -61,8 +58,8 @@ export default function PurchasingReceiptsWorkspace({ identityKey, scope, canVie
       {action.kind === 'invoice' && canManageInvoices &&
         <PurchaseInvoiceDraftForm key={`${action.receipt.id}:${action.receipt.version}`}
           scope={scope} receipt={action.receipt} canManage={canManageInvoices}
-          onSaved={(invoice) => { setAction(null); onInvoiceCreated(invoice) }}
+          onSaved={(invoice) => { if (!mounted.current) return; updated(action.receipt.id); onInvoiceCreated(invoice) }}
           onCancel={() => setAction(null)}/>}
-    </section>}
+    </section></Suspense>}
   </div>
 }

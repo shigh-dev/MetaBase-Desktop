@@ -5,7 +5,7 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 import { requireAccountingDevice } from '../accounting/accounting.access'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from './purchasing.orders.eligibility'
 import { canConfirmLocalInvoice } from './purchasing.invoices.workflow'
-import { inspectPurchaseInvoiceIntegrity, purchaseInvoiceFingerprint, purchaseInvoiceJournalHash,
+import { inspectPurchaseInvoiceIntegrity, inspectPurchaseInvoiceIntegrityEvidence, purchaseInvoiceFingerprint, purchaseInvoiceJournalHash,
   verifyPurchaseInvoiceJournal } from './purchasing.invoices.integrity'
 import type { Invoice } from './purchasing.invoices.integrity'
 import { purchaseInvoiceRecord, invoiceCurrencyTotals } from './purchasing.invoices.data'
@@ -25,7 +25,7 @@ export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor,
     invoice.lines.some(line => line.version !== 2) || invoice.accountingDate !== null ||
     invoice.cancelledAt || invoice.voidedAt || invoice.rejectedAt || invoice.invoiceDate > now) return blocked('INVOICE_INVALID')
   if (!await canConfirmLocalInvoice(tx, actor, invoice)) return blocked('ACCESS_DENIED')
-  const report = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
+  const { report, receiptMovementIds } = await inspectPurchaseInvoiceIntegrityEvidence(tx, actor, invoice)
   if (!report.valid) return blocked(report.issues.includes('INVOICE_ACCOUNT_NOT_READY') ? 'ACCOUNTS_NOT_READY' : 'INVOICE_INVALID')
   const scope = { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId }
   const settings = await tx.legalEntitySettings.findFirst({ where: scope, select: { functionalCurrencyCode: true } })
@@ -72,13 +72,16 @@ export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor,
       r.transactionTypeKey || r.documentSubtypeKey || r.taxCategoryCode || r.paymentMethodCode || r.productCategoryCode ||
       r.matchingConditions !== null || r.calculationSettings !== null || r.accountResolutionSettings !== null))
     return blocked('RULES_NOT_READY')
-  const [debit, credit, payable, taxAccount] = await Promise.all([
-    tx.ledgerAccount.findFirst({ where: { ...scope, id: dr.ledgerAccountId } }),
-    tx.ledgerAccount.findFirst({ where: { ...scope, id: cr.ledgerAccountId } }),
+  const accountIds = [dr.ledgerAccountId, cr.ledgerAccountId, ...(tr?.ledgerAccountId ? [tr.ledgerAccountId] : [])]
+  const [accounts, payable] = await Promise.all([
+    tx.ledgerAccount.findMany({ where: { ...scope, id: { in: accountIds } } }),
     tx.partyAccount.findFirst({ where: { ...scope, partyId: invoice.supplierPartyId,
-      currencyCode: currency.currencyCode, accountType: 'PAYABLE', status: 'ACTIVE', archivedAt: null } }),
-    tr?.ledgerAccountId ? tx.ledgerAccount.findFirst({ where: { ...scope, id: tr.ledgerAccountId } }) : null
+      currencyCode: currency.currencyCode, accountType: 'PAYABLE', status: 'ACTIVE', archivedAt: null } })
   ])
+  const accountsById = new Map(accounts.map(row => [row.id, row]))
+  const debit = accountsById.get(dr.ledgerAccountId)
+  const credit = accountsById.get(cr.ledgerAccountId)
+  const taxAccount = tr?.ledgerAccountId ? accountsById.get(tr.ledgerAccountId) ?? null : null
   if (!debit || !credit || !payable || payable.ledgerAccountId !== credit.id || payable.requireCreditApproval ||
     debit.type !== 'ASSET' || debit.normalBalance !== 'DEBIT' || debit.requiresPartyAccount ||
     credit.type !== 'LIABILITY' || credit.normalBalance !== 'CREDIT' ||
@@ -90,16 +93,13 @@ export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor,
     !taxAccount.allowAutomaticPosting || taxAccount.requiresPartyAccount || taxAccount.isCashAccount || taxAccount.isBankAccount ||
     taxAccount.requiresBankReconciliation || (taxAccount.currencyPolicy === 'SPECIFIC_CURRENCY' && taxAccount.currencyCode !== currency.currencyCode)))
     return blocked('ACCOUNTS_NOT_READY')
-  const receiptMovements = await tx.stockMovement.findMany({ where: { ...scope, branchId: invoice.branchId,
-    goodsReceiptId: invoice.sourceEventId, sourceType: 'GOODS_RECEIPT', movementType: 'PURCHASE_RECEIPT' },
-    select: { id: true }, take: 101 })
-  if (receiptMovements.length !== invoice.lines.length) return blocked('INVOICE_INVALID')
+  if (receiptMovementIds.length !== invoice.lines.length) return blocked('INVOICE_INVALID')
   const journal = await tx.journalEntry.findFirst({ where: { ...scope, OR: [
     { sourceType: 'PURCHASE_INVOICE', sourceDocumentId: invoice.id },
     { purchaseInvoiceId: invoice.id },
     { sourceDocumentId: invoice.sourceEventId },
-    { stockMovementId: { in: receiptMovements.map(m => m.id) } },
-    { sourceType: 'STOCK_MOVEMENT', sourceDocumentId: { in: receiptMovements.map(m => m.id) } }
+    { stockMovementId: { in: receiptMovementIds } },
+    { sourceType: 'STOCK_MOVEMENT', sourceDocumentId: { in: receiptMovementIds } }
   ] }, select: { id: true } })
   if (journal) return blocked('RECEIPT_ALREADY_ACCOUNTED')
   return { blocker: null, scope, period, debit, credit, payable, dr, cr, tr, taxAccount, tax, net, currencyCode: currency.currencyCode, amount } as const
@@ -159,7 +159,7 @@ export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, reques
     postedById: actor.userId, postedAt: now, createdById: actor.userId, updatedById: actor.userId,
     originDeviceId: actor.deviceId
   }, select: { id: true } })
-  await tx.journalLine.createMany({ data: entries.map((entry, index) => ({ ...scope, journalEntryId: journal.id, ledgerAccountId: entry.account.id,
+  const journalLines = await tx.journalLine.createMany({ data: entries.map((entry, index) => ({ ...scope, journalEntryId: journal.id, ledgerAccountId: entry.account.id,
     partyAccountId: entry.party?.id ?? null, currencyCode, lineKey: entry.key,
     lineNumber: index + 1, source: 'POSTING_RULE' as const, debitMinor: entry.d, creditMinor: entry.c,
     baseDebitMinor: entry.d, baseCreditMinor: entry.c, accountCodeSnapshot: entry.account.code,
@@ -168,6 +168,7 @@ export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, reques
     sourceDocumentType: 'PURCHASE_INVOICE', sourceDocumentId: invoice.id, postingRuleId: entry.rule.id,
     postingRuleSetKey: entry.rule.ruleSetKey, postingRuleVersion: entry.rule.ruleVersion,
     isSystemGenerated: true, originDeviceId: actor.deviceId, createdById: actor.userId })) })
+  if (journalLines.count !== lineCount) throw new RpcFault('CONFLICT')
   const rows = await tx.purchaseInvoiceLine.updateMany({ where: { ...scope, branchId: invoice.branchId,
     purchaseInvoiceId: invoice.id, status: 'APPROVED', version: 2, postedAt: null },
     data: { status: 'POSTED', postedAt: now, updatedById: actor.userId, version: { increment: 1 } } })
@@ -184,7 +185,7 @@ export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, reques
   } })
   if (periodChanged.count !== 1) throw new RpcFault('CONFLICT')
   const accountChanged = await tx.ledgerAccount.updateMany({ where: { ...scope,
-    id: { in: entries.map(entry => entry.account.id) }, status: 'ACTIVE', allowAutomaticPosting: true },
+    OR: entries.map(entry => ({ id: entry.account.id, version: entry.account.version })), status: 'ACTIVE', allowAutomaticPosting: true },
     data: { lastPostedAt: now, updatedById: actor.userId, version: { increment: 1 } } })
   const payableChanged = await tx.partyAccount.updateMany({ where: { ...scope, id: payable.id,
     version: payable.version, status: 'ACTIVE', ledgerAccountId: credit.id }, data: {

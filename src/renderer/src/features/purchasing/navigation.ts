@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchasing\navigation.ts
+// src/renderer/src/features/purchasing/navigation.ts
 import { ShoppingCart } from 'lucide-react'
 import { defineNavigationFeature } from '../../app/navigation/types'
 
@@ -18,17 +18,17 @@ export const PURCHASING_UI_PERMISSIONS = {
 export default defineNavigationFeature({
   id: 'purchasing',
   order: 50,
-  label: { fa: 'مدیریت خرید', ps: 'د پېرودلو مدیریت', en: 'Purchasing' },
+  label: { fa: 'خرید', ps: 'پېرود', en: 'Purchasing' },
   icon: ShoppingCart,
   items: [
     { id: 'purchasing-orders', path: '/purchasing/orders',
       label: { fa: 'سفارش‌های خرید', ps: 'د پېرود امرونه', en: 'Purchase orders' },
       permission: { code: PURCHASING_UI_PERMISSIONS.ORDERS_VIEW, scope: 'BRANCH' } },
     { id: 'purchasing-receipts', path: '/purchasing/receipts',
-      label: { fa: 'دریافت کالا', ps: 'د توکو ترلاسه کول', en: 'Goods receipts' },
+      label: { fa: 'دریافت اجناس', ps: 'د توکو ترلاسه کول', en: 'Receipts' },
       permission: { code: PURCHASING_UI_PERMISSIONS.RECEIPTS_VIEW, scope: 'BRANCH' } },
     { id: 'purchasing-invoices', path: '/purchasing/invoices',
-      label: { fa: 'فاکتورهای خرید', ps: 'د پېرود بیلونه', en: 'Purchase invoices' },
+      label: { fa: 'فاکتور خرید', ps: 'د پېرود بلونه', en: 'Invoices' },
       permission: { code: PURCHASING_UI_PERMISSIONS.INVOICES_VIEW, scope: 'BRANCH' } }
   ]
 })

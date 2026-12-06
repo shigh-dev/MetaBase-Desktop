@@ -1,11 +1,13 @@
 // src/renderer/src/features/purchase-returns/components/PurchaseReturnIntegrityPanel.tsx
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PurchaseReturnRecord } from '../../../../../shared/contracts/purchase-returns'
-import type { PurchaseReturnIntegrityResult } from
-  '../../../../../shared/contracts/purchase-return-integrity'
-import { purchaseReturnApi, purchaseReturnErrorKey,
-  purchaseReturnUiButton, purchaseReturnUiCard } from '../hooks/usePurchaseReturnResources'
+import { PURCHASE_RETURN_INTEGRITY_ISSUES, isPurchaseReturnIntegrityRequest } from '../../../../../shared/contracts/purchase-return-integrity'
+import type { PurchaseReturnIntegrityResult } from '../../../../../shared/contracts/purchase-return-integrity'
+import { isInventoryTimestamp } from '../../../../../shared/contracts/purchasing-validation'
+import { usePurchasingInvalidation } from '../../purchasing/hooks/usePurchasingResources'
+import { purchaseReturnApi, purchaseReturnErrorKey, purchaseReturnUiButton, purchaseReturnUiCard } from '../hooks/usePurchaseReturnResources'
 import type { PurchaseReturnScope } from '../hooks/usePurchaseReturnResources'
 import PurchaseReturnWorkflowFeedback from './PurchaseReturnWorkflowFeedback'
 
@@ -16,53 +18,77 @@ export interface PurchaseReturnIntegrityPanelProps {
   readonly canCheck: boolean
 }
 
-export default function PurchaseReturnIntegrityPanel({ identityKey, scope, record,
-  canCheck }: PurchaseReturnIntegrityPanelProps): React.JSX.Element {
-  const { t,i18n } = useTranslation('purchaseReturns')
-  const lang=(i18n.resolvedLanguage??i18n.language).split('-')[0]
-  const finance=lang==='ps'?{title:'مالي اعتبار',NOT_POSTED:'د ګدام وتل لا نه دي ثبت شوي',PENDING:'مالي اعتبار لا نه دی ثبت شوی',VERIFIED:'مالي اعتبار تایید شو',INVALID:'مالي اعتبار ناسمه دی'}:lang==='en'?{title:'Financial credit',NOT_POSTED:'Stock not posted',PENDING:'Credit pending',VERIFIED:'Credit verified',INVALID:'Credit invalid'}:{title:'اعتبار مالی',NOT_POSTED:'خروج موجودی ثبت نشده',PENDING:'اعتبار در انتظار ثبت',VERIFIED:'اعتبار تأیید شد',INVALID:'اعتبار نامعتبر'}
-  const [revision, setRevision] = useState(0)
+function matchingReport(result: PurchaseReturnIntegrityResult, record: PurchaseReturnRecord): boolean {
+  if (!result || result.returnId !== record.id || result.version !== record.version ||
+    result.status !== record.status || result.originalPurchaseInvoiceId !== record.originalPurchaseInvoiceId ||
+    result.financialPostingEnabled !== false || !isInventoryTimestamp(result.checkedAt) ||
+    !Array.isArray(result.issues) || result.issues.length > PURCHASE_RETURN_INTEGRITY_ISSUES.length ||
+    new Set(result.issues).size !== result.issues.length || !result.issues.every(issue => PURCHASE_RETURN_INTEGRITY_ISSUES.includes(issue)) ||
+    result.integrityPassed !== (result.issues.length === 0) ||
+    (result.financialCreditStatus !== undefined && !['NOT_POSTED', 'PENDING', 'VERIFIED', 'INVALID'].includes(result.financialCreditStatus))) return false
+  const checks = [result.documentStateValid, result.sourceInvoiceValid, result.sourceLinesValid,
+    result.withinOriginalQuantities, result.currencyTotalsValid, result.stockEvidenceValid,
+    result.auditEvidencePresent, result.auditChainLinksConsistent]
+  return checks.every(value => typeof value === 'boolean') &&
+    (!result.integrityPassed || (checks.every(Boolean) && result.financialCreditStatus !== 'INVALID'))
+}
+
+function Content({ scope, record, canCheck }: PurchaseReturnIntegrityPanelProps) {
+  const { t } = useTranslation('purchaseReturns')
+  const allowed = canCheck && scope.legalEntityId === record.legalEntityId && scope.branchId === record.branchId
   const [report, setReport] = useState<PurchaseReturnIntegrityResult | null>(null)
   const [loading, setLoading] = useState(false)
+  const [stale, setStale] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    if (!canCheck) return
-    let current = true
+  const busy = useRef(false)
+  const mounted = useRef(true)
+  const generation = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++ } }, [])
+  const invalidate = useCallback(() => {
+    generation.current++
     setReport(null)
-    setLoading(true)
     setError(null)
-    void purchaseReturnApi.integrity({ ...scope, returnId: record.id }).then((value) => {
-      if (!current) return
-      if (value.returnId !== record.id || value.version !== record.version ||
-        value.financialPostingEnabled !== false || !Array.isArray(value.issues)) {
-        throw new Error('INVALID_RESPONSE')
-      }
-      setReport(value)
-    }).catch((failure: unknown) => {
-      if (current) setError(purchaseReturnErrorKey(failure))
-    }).finally(() => { if (current) setLoading(false) })
-    return () => { current = false }
-  }, [identityKey, scope.legalEntityId, scope.branchId, record.id, record.version, canCheck, revision])
-  if (!canCheck) return <></>
+    setStale(true)
+  }, [])
+  usePurchasingInvalidation(allowed, invalidate)
+
+  async function check() {
+    if (!allowed || busy.current) return
+    const request = { ...scope, returnId: record.id }
+    if (!isPurchaseReturnIntegrityRequest(request)) return
+    const epoch = generation.current
+    busy.current = true
+    setLoading(true); setReport(null); setError(null); setStale(false)
+    try {
+      const result = await purchaseReturnApi.integrity(request)
+      if (!mounted.current || epoch !== generation.current) return
+      if (!matchingReport(result, record)) throw new Error('INVALID_RESPONSE')
+      setReport(result)
+    } catch (failure: unknown) {
+      if (mounted.current && epoch === generation.current) setError(purchaseReturnErrorKey(failure))
+    } finally {
+      busy.current = false
+      if (mounted.current) setLoading(false)
+    }
+  }
+
+  if (!allowed) return null
   return <section className={`${purchaseReturnUiCard} space-y-3`}>
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="font-semibold">{t('sections.integrity', { defaultValue: 'Return integrity checks' })}</h3>
-      <button type="button" className={purchaseReturnUiButton} disabled={loading}
-        onClick={() => setRevision((value) => value + 1)}>
-        {t('actions.refresh', { defaultValue: 'Refresh' })}</button>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">{t('sections.integrity')}</h3>
+      <button type="button" className={purchaseReturnUiButton} disabled={loading} onClick={() => void check()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkIntegrity')}</button>
     </div>
+    {stale && <p role="status" className="text-sm text-content-secondary">{t('messages.recheckRequired')}</p>}
     <PurchaseReturnWorkflowFeedback loading={loading} error={error}/>
-    {report && <div className="space-y-2 text-sm">
-      <p role="status">{t('fields.integrityResult', { defaultValue: 'Integrity checks passed' })}:
-        {' '}{report.integrityPassed ? t('messages.yes') : t('messages.no')}</p>
-      <p className="text-content-secondary">{t('messages.auditLinkScope', {
-        defaultValue: 'Audit check verifies chain references, not full cryptographic chain reconstruction.'
-      })}</p>
-      {report.issues.length > 0 && <ul className="list-disc pl-5">
-        {report.issues.map((issue) => <li key={issue}>{t(`issues.${issue}`, { defaultValue: issue })}</li>)}
-      </ul>}
-      {report.financialCreditStatus&&<p>{finance.title}: {finance[report.financialCreditStatus]}</p>}
-      <p className="text-xs text-content-secondary">{report.checkedAt}</p>
+    {report && <div className="space-y-2 text-sm rounded-lg border border-line p-3">
+      <p role="status" className="font-semibold">{t(report.integrityPassed ? 'messages.integrityPassed' : 'messages.integrityFailed')}</p>
+      {report.issues.length > 0 && <ul className="list-disc ps-5">{report.issues.map(issue => <li key={issue}>{t(`issues.${issue}`)}</li>)}</ul>}
+      {report.financialCreditStatus && <p>{t('sections.credit')}: {t(`creditStatuses.${report.financialCreditStatus}`)}</p>}
+      <p className="text-xs text-content-secondary">{t('messages.auditLinkScope')}</p>
+      <p className="text-xs text-content-secondary"><bdi>{report.checkedAt}</bdi></p>
     </div>}
   </section>
+}
+export default function PurchaseReturnIntegrityPanel(props: PurchaseReturnIntegrityPanelProps): React.JSX.Element {
+  return <Content key={JSON.stringify([props.identityKey, props.scope.legalEntityId, props.scope.branchId, props.record.id, props.record.version, props.record.status, props.canCheck])} {...props}/>
 }

@@ -1,5 +1,6 @@
 // src/renderer/src/features/purchasing/components/PurchaseInvoiceDetailPanel.tsx
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { ClipboardCheck, RefreshCw, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_INVOICE_METHODS, isConfirmLocalPurchaseInvoiceRequest, isPostPurchaseInvoiceRequest } from '../../../../../shared/contracts/purchase-invoices'
 import type { PurchaseInvoiceIdRequest, PurchaseInvoiceRecord, PurchaseInvoicePostingBlocker } from '../../../../../shared/contracts/purchase-invoices'
@@ -40,6 +41,8 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
   }[lang]
   const moneyLabels = { fa: ['مبلغ اولیه', 'تخفیف', 'مالیات', 'مبلغ قابل پرداخت'],
     ps: ['لومړنی مبلغ', 'تخفیف', 'مالیه', 'د ورکړې وړ مبلغ'], en: ['Gross', 'Discount', 'Tax', 'Payable'] }[lang]
+  const busy = useRef(false)
+  const [childBusy, setChildBusy] = useState(false)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
   const [report, setReport] = useState<PurchaseInvoiceIntegrityResult | null>(null)
   const [reportId, setReportId] = useState<string | null>(null)
@@ -50,23 +53,25 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
     purchasingApi.invoice, (item, q) => item.id === q.invoiceId &&
       item.legalEntityId === q.legalEntityId && item.branchId === q.branchId, revision)
   const check = async () => {
-    if (!scope || !record || !canInspectIntegrity || mutation.saving) return
+    if (!scope || !record || !canInspectIntegrity || mutation.saving || busy.current || childBusy || loading || error) return
     setValidation(null)
     setReport(null)
     setReportId(null)
+    busy.current = true
     try {
       const result = await mutation.execute(() => purchasingApi.invoiceIntegrity({ ...scope, invoiceId: record.id }))
       if (result.invoiceId !== record.id) { setValidation('errors.invalidResponse'); return }
       setReport(result)
       setReportId(`${identityKey}:${scope.legalEntityId}:${scope.branchId}:${record.id}:${record.version}`)
-    } catch { return }
+    } catch { return } finally { busy.current = false }
   }
   const confirm = async () => {
-    if (!scope || !record || !record.canConfirmLocal || record.status !== 'DRAFT' || mutation.saving ||
-      confirmedKey !== `${record.id}:${record.version}`) return
+    if (!scope || !record || !record.canConfirmLocal || record.status !== 'DRAFT' || loading || error || mutation.saving || busy.current || childBusy ||
+      confirmedKey !== `${identityKey}:${record.id}:${record.version}`) return
     const input = { ...scope, invoiceId: record.id, version: record.version, confirmed: true as const }
     if (!isConfirmLocalPurchaseInvoiceRequest(input)) return
     setValidation(null)
+    busy.current = true
     try {
       await mutation.execute(async () => {
         const result = await window.api.rpc.invoke<PurchaseInvoiceRecord>(PURCHASE_INVOICE_METHODS.CONFIRM_LOCAL, input)
@@ -76,14 +81,15 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
         return result
       })
       setConfirmedKey(null); setReport(null); refresh()
-    } catch { return }
+    } catch { return } finally { busy.current = false }
   }
   const post = async () => {
-    if (!scope || !record || record.status !== 'APPROVED' || record.postingBlocker !== null || loading || error || mutation.saving ||
+    if (!scope || !record || record.status !== 'APPROVED' || record.postingBlocker !== null || loading || error || mutation.saving || busy.current || childBusy ||
       confirmedKey !== `${identityKey}:${record.id}:${record.version}:post`) return
     const input = { ...scope, invoiceId: record.id, version: record.version, confirmed: true as const }
     if (!isPostPurchaseInvoiceRequest(input)) return
     setValidation(null)
+    busy.current = true
     try {
       await mutation.execute(async () => {
         const result = await window.api.rpc.invoke<PurchaseInvoiceRecord>(PURCHASE_INVOICE_METHODS.POST, input)
@@ -93,14 +99,14 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
         return result
       })
       setConfirmedKey(null); setReport(null); refresh()
-    } catch { setConfirmedKey(null); refresh() }
+    } catch { setConfirmedKey(null); refresh() } finally { busy.current = false }
   }
   if (!scope || !canView) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
   const key = record ? `${identityKey}:${scope.legalEntityId}:${scope.branchId}:${record.id}:${record.version}` : null
   return <section className={`${purchasingUiCard} space-y-4`} aria-label={t('sections.invoiceDetails')}>
     <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{t('sections.invoiceDetails')}</h2>
-      <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={loading || mutation.saving} onClick={() => { setReport(null); refresh() }}>
-        {t('actions.refresh')}</button><button type="button" className={purchasingUiButton} disabled={mutation.saving} onClick={onClose}>{t('actions.close')}</button></div></header>
+      <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={loading || mutation.saving || childBusy} onClick={() => { setReport(null); setConfirmedKey(null); refresh() }}>
+        <RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button><button type="button" className={purchasingUiButton} disabled={mutation.saving || childBusy} onClick={onClose}><X size={16} aria-hidden className="inline me-2"/>{t('actions.close')}</button></div></header>
     <PurchasingWorkflowFeedback loading={loading} error={error}/>
     {!loading && !error && !record && <p>{t('messages.notFound')}</p>}
     {record && <><div className="grid gap-2 text-sm sm:grid-cols-2">
@@ -130,7 +136,7 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
       <p role="status" className="text-sm">{copy.pending}</p>
       {record.postingBlocker && <p role="status" className="text-sm">{financial[record.postingBlocker as PurchaseInvoicePostingBlocker]}</p>}
       {!loading && !error && record.postingBlocker && ['PERIOD_NOT_READY','RULES_NOT_READY','ACCOUNTS_NOT_READY'].includes(record.postingBlocker) &&
-        <PurchaseAccountingSetupPanel key={`${identityKey}:${record.id}:${record.version}`} scope={scope} goodsReceiptId={record.goodsReceiptId} disabled={mutation.saving} onApplied={refresh}/>}
+        <PurchaseAccountingSetupPanel key={`${identityKey}:${record.id}:${record.version}`} scope={scope} goodsReceiptId={record.goodsReceiptId} disabled={mutation.saving} onBusyChange={setChildBusy} onApplied={() => { setConfirmedKey(null); setReport(null); refresh() }}/>}
       {record.postingBlocker === null && !loading && !error && <fieldset disabled={mutation.saving} className="space-y-2">
         <label className="flex items-center gap-2 text-sm"><input type="checkbox"
           checked={confirmedKey === `${identityKey}:${record.id}:${record.version}:post`}
@@ -142,18 +148,18 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
     {record.status === 'POSTED' && <section className="space-y-2 border-t border-line pt-3">
       {record.journalCode && <p className="text-sm">{financial.journal}: <bdi>{record.journalCode}</bdi></p>}
       <p role="status" className="text-sm">{record.journalCode ? financial.done : financial.INVOICE_INVALID}</p>
-      {record.journalCode && !loading && !error && <PurchaseSettlementPanel key={`${identityKey}:${record.id}:${record.version}`} scope={{ legalEntityId: scope.legalEntityId, branchId: scope.branchId, invoiceId: record.id }}/>}
+      {record.journalCode && !loading && !error && <PurchaseSettlementPanel key={`${identityKey}:${record.id}:${record.version}`} scope={{ legalEntityId: scope.legalEntityId, branchId: scope.branchId, invoiceId: record.id }} onBusyChange={setChildBusy}/>}
     </section>}
     {record.status === 'DRAFT' && record.canConfirmLocal && !loading && !error && <fieldset disabled={mutation.saving} className="space-y-2 border-t border-line pt-3">
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmedKey === `${record.id}:${record.version}`}
-        onChange={e => setConfirmedKey(e.target.checked ? `${record.id}:${record.version}` : null)}/>{copy.attest}</label>
-      <button type="button" className={purchasingUiButton} disabled={confirmedKey !== `${record.id}:${record.version}`}
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmedKey === `${identityKey}:${record.id}:${record.version}`}
+        onChange={e => setConfirmedKey(e.target.checked ? `${identityKey}:${record.id}:${record.version}` : null)}/>{copy.attest}</label>
+      <button type="button" className={purchasingUiButton} disabled={confirmedKey !== `${identityKey}:${record.id}:${record.version}`}
         onClick={() => void confirm()}>{copy.confirm}</button>
     </fieldset>}
-    {canInspectIntegrity && <button type="button" className={purchasingUiButton} disabled={mutation.saving}
-      onClick={() => void check()}>{t('actions.checkIntegrity')}</button>}
+    {canInspectIntegrity && <button type="button" className={purchasingUiButton} disabled={mutation.saving || childBusy || loading || !!error}
+      onClick={() => void check()}><ClipboardCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkIntegrity')}</button>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
-    {report && reportId === key && <section className="space-y-2 rounded-lg border border-line p-3" aria-live="polite">
+    {canInspectIntegrity && report && reportId === key && <section className="space-y-2 rounded-lg border border-line p-3" aria-live="polite">
       <h3 className="font-semibold">{t('sections.integrity')}</h3>
       <p>{t(report.valid ? 'messages.integrityPassed' : 'messages.integrityFailed')}</p>
       <ul className="list-disc ps-5 text-sm">{report.issues.map((issue) => <li key={issue}>{issue === 'INVOICE_JOURNAL_INVALID' ? financial.INVOICE_INVALID : t(`integrityIssues.${issue}`)}</li>)}</ul>

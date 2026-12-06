@@ -25,12 +25,14 @@ export async function assertPurchaseReturnLinesMatchOriginalInvoice(
       line.originalPurchaseInvoiceId !== document.originalPurchaseInvoiceId ||
       line.status !== (document.status === 'APPROVED' ? 'APPROVED' : 'DRAFT') ||
       line.postedAt !== null || line.reversedAt !== null ||
+      !Number.isSafeInteger(line.lineNumber) || line.lineNumber < 1 || line.lineNumber > document.lines.length ||
       line.disposition !== 'RETURN_TO_SUPPLIER' || !line.requiresStockMovement ||
       !line.isStockItem || line.lotNumberSnapshot !== null ||
       line.serialNumberSnapshot !== null || line.expiryDateSnapshot !== null ||
       line.discountMinor < 0n || line.discountMinor > line.grossAmountMinor || line.taxMinor < 0n ||
       line.taxableAmountMinor !== line.grossAmountMinor - line.discountMinor ||
       line.lineTotalMinor !== line.taxableAmountMinor + line.taxMinor)) throw new RpcFault('CONFLICT')
+  if (new Set(document.lines.map(line => line.lineNumber)).size !== document.lines.length) throw new RpcFault('CONFLICT')
   const { invoice } = await verifyPurchaseReturnSource(
     tx, actor, document.legalEntityId, document.branchId,
     document.originalPurchaseInvoiceId, sensitiveRead
@@ -50,6 +52,7 @@ export async function assertPurchaseReturnLinesMatchOriginalInvoice(
     tx, actor, invoice, drafts, document.id
   )
   const matched = new Map(recalculated.map((item) => [item.lineKey, item]))
+  if (matched.size !== document.lines.length) throw new RpcFault('CONFLICT')
   for (const line of document.lines) {
     const item = matched.get(line.lineKey)
     if (!item || line.originalPurchaseInvoiceLineId !== item.originalPurchaseInvoiceLineId ||

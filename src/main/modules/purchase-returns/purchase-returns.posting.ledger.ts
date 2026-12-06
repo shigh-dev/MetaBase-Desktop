@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.posting.ledger.ts
+// src/main/modules/purchase-returns/purchase-returns.posting.ledger.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isStockMovementDraft } from '../../../shared/contracts/stock-movements'
@@ -14,7 +14,10 @@ export async function postPurchaseReturnIssueLine(
   tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
   document: ReturnDocument, line: ReturnLine, at: Date
 ): Promise<string> {
-  if (!line.warehouseId || line.status !== 'APPROVED' ||
+  if (document.tenantId !== actor.tenantId || document.status !== 'APPROVED' ||
+    line.tenantId !== actor.tenantId || line.legalEntityId !== document.legalEntityId ||
+    line.branchId !== document.branchId || line.purchaseReturnId !== document.id ||
+    line.originalPurchaseInvoiceId !== document.originalPurchaseInvoiceId || !line.warehouseId || line.status !== 'APPROVED' ||
     line.postedAt !== null || line.reversedAt !== null ||
     line.lotNumberSnapshot !== null || line.serialNumberSnapshot !== null ||
     line.expiryDateSnapshot !== null || !line.requiresStockMovement ||
@@ -41,11 +44,6 @@ export async function postPurchaseReturnIssueLine(
     occurredAt: at.toISOString(), effectiveAt: at.toISOString()
   }
   if (!isStockMovementDraft(draft)) throw new RpcFault('INVALID_REQUEST')
-  const duplicate = await tx.stockMovement.count({ where: {
-    tenantId: actor.tenantId, branchId: document.branchId,
-    sourceEventId: document.id, sourceLineKey: line.lineKey, movementIndex: 0
-  } })
-  if (duplicate !== 0) throw new RpcFault('CONFLICT')
   await assertPurchaseReturnStockIssueEligibility(tx, draft)
   const inserted = await tx.stockMovement.create({ data: {
     tenantId: actor.tenantId, legalEntityId: document.legalEntityId,

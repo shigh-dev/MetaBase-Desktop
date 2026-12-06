@@ -1,5 +1,6 @@
 // src/renderer/src/features/purchasing/components/PurchaseSettlementPanel.tsx
 import { useRef, useState } from 'react'
+import { Wallet, RefreshCw, Settings2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_SETTLEMENT_METHODS, isMatchingPurchaseSettlementState, isMatchingPurchaseSettlementResult, isPurchaseSettlementRequest, isMatchingPurchaseSettlementSetup, isPurchaseCashFundingPreviewRequest, isPurchaseCashFundingRequest, isMatchingPurchaseCashFundingPreview, isMatchingPurchaseCashFundingResult } from '../../../../../shared/contracts/purchase-settlement'
 import type { PurchaseSettlementRequest, PurchaseSettlementState, PurchaseSettlementResult, SettlementBlocker, PurchaseSettlementSetupRequest, PurchaseSettlementSetupResult, PurchaseSettlementSetupAction, PurchaseCashFundingPreviewRequest, PurchaseCashFundingRequest, PurchaseCashFundingPreview, PurchaseCashFundingResult } from '../../../../../shared/contracts/purchase-settlement'
@@ -23,7 +24,7 @@ const setupCopy = {
   ps: {title:'د تادیې حسابداري چمتو کول',preview:'امستنې کتل',apply:'امستنې پلي کول',confirm:'د ګډ نغدي حساب او د دې څانګې وړاندیز شوي قواعد تاییدوم.',help:'دا عملیات نغدې پیسې نه جوړوي. د تادیې لپاره ثبت شوې نغدي پیسې باید کافي وي. د تادیې طریقه د سازمان لپاره ګډه ده.',ready:'امستنې چمتو دي.',done:'امستنې پلي شوې؛ پاتې پور بیا وګورئ.',error:'چمتووالی ناکام شو. اجازې، مالي موده او شته امستنې وګورئ؛ ناسازګارې امستنې نه بدلېږي.',cash:'نغدي حساب',method:'د تادیې طریقه',payable:'د پور حساب',actions:{CREATE_CASH_ACCOUNT:'له صفر لومړني پاتې شوني سره نغدي حساب جوړول',CREATE_CASH_METHOD:'د پېرلو نغدي تادیې طریقه جوړول',CREATE_PAYMENT_RULES:'د دې څانګې د تادیې قواعد جوړول'}},
   en: {title:'Payment accounting setup',preview:'Check settings',apply:'Apply setup',confirm:'I approve the proposed shared legal-entity cash account and payment rules for this branch.',help:'Setup creates no cash funds. Payments require a sufficient recorded cash balance. The payment method is shared across the organization.',ready:'Settings are ready.',done:'Settings applied; check the payment balance again.',error:'Setup could not be completed. Check permissions, the period and existing settings; incompatible settings are not changed.',cash:'Cash account',method:'Payment method',payable:'Payable account',actions:{CREATE_CASH_ACCOUNT:'Create a cash account with zero opening balance',CREATE_CASH_METHOD:'Create a purchase cash payment method',CREATE_PAYMENT_RULES:'Create debit and credit payment rules for this branch'}}
 } satisfies Record<string,{title:string;preview:string;apply:string;confirm:string;help:string;ready:string;done:string;error:string;cash:string;method:string;payable:string;actions:Record<PurchaseSettlementSetupAction,string>}>
-function SettlementSetup({scope,disabled,onApplied,lang}:{scope:PurchaseInvoiceIdRequest;disabled:boolean;onApplied:()=>void;lang:keyof typeof setupCopy}) {
+function SettlementSetup({scope,disabled,onApplied,onLock,lang}:{scope:PurchaseInvoiceIdRequest;disabled:boolean;onApplied:()=>void;onLock:(value:boolean)=>void;lang:keyof typeof setupCopy}) {
   const text=setupCopy[lang]
   const [plan,setPlan]=useState<PurchaseSettlementSetupResult|null>(null)
   const [confirmed,setConfirmed]=useState(false)
@@ -33,17 +34,17 @@ function SettlementSetup({scope,disabled,onApplied,lang}:{scope:PurchaseInvoiceI
   async function run(apply:boolean):Promise<void> {
     if (busy.current || disabled || (apply && (!plan || plan.applied || !confirmed || !plan.actions.length))) return
     const q:PurchaseSettlementSetupRequest=apply && plan ? {...scope,action:'APPLY',fingerprint:plan.fingerprint,confirmed:true} : {...scope,action:'PREVIEW'}
-    busy.current=true;setSaving(true);setConfirmed(false);setError(false)
+    busy.current=true;onLock(true);setSaving(true);setConfirmed(false);setError(false);if(!apply)setPlan(null)
     try {
       const result=await window.api.rpc.invoke<unknown>(PURCHASE_SETTLEMENT_METHODS.SETUP,q)
       if (!isMatchingPurchaseSettlementSetup(result,q)) throw new Error('INVALID_RESPONSE')
       setPlan(result)
       if(result.applied) onApplied()
     } catch {setPlan(null);setError(true)}
-    finally {busy.current=false;setSaving(false)}
+    finally {busy.current=false;setSaving(false);onLock(false)}
   }
   return <details className="space-y-2 rounded-lg border border-line p-3">
-    <summary className="cursor-pointer text-sm font-medium">{text.title}</summary>
+    <summary className="cursor-pointer text-sm font-medium"><Settings2 size={16} aria-hidden className="inline me-2"/>{text.title}</summary>
     <p className="text-xs text-content-secondary">{text.help}</p>
     <button type="button" className={purchasingUiButton} disabled={disabled||saving} onClick={()=>void run(false)}>{text.preview}</button>
     {error && <p role="alert" className="text-sm text-danger">{text.error}</p>}
@@ -103,7 +104,7 @@ function CashFunding({scope,state,lang,disabled,onLock,onPosted}:{scope:Purchase
   }
   const money=(v:string)=>`${formatPurchaseScaled(v,state.minorUnits)} ${state.currencyCode}`
   return <details className="space-y-2 rounded-lg border border-line p-3">
-    <summary className="cursor-pointer text-sm font-medium">{text.title}</summary>
+    <summary className="cursor-pointer text-sm font-medium"><Settings2 size={16} aria-hidden className="inline me-2"/>{text.title}</summary>
     <p className="text-xs text-content-secondary">{text.help}</p>
     <fieldset className="space-y-2" disabled={disabled||saving||!!pending}>
       <label className="block text-sm">{text.amount} ({state.currencyCode})<input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={amount} onChange={e=>{setAmount(e.target.value);reset()}}/></label>
@@ -123,7 +124,7 @@ function CashFunding({scope,state,lang,disabled,onLock,onPosted}:{scope:Purchase
     {pending&&!saving&&<div role="alert" className="space-y-2 text-sm"><p>{text.uncertain}</p><button type="button" className={purchasingUiButton} disabled={disabled} onClick={()=>void post()}>{text.retry}</button></div>}
   </details>
 }
-export default function PurchaseSettlementPanel({ scope }: { readonly scope: PurchaseInvoiceIdRequest }) {
+export default function PurchaseSettlementPanel({ scope, onBusyChange }: { readonly scope: PurchaseInvoiceIdRequest; readonly onBusyChange?: (busy: boolean) => void }) {
   const { i18n } = useTranslation('purchasing')
   const lang = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
   const text = labels[lang]
@@ -134,10 +135,13 @@ export default function PurchaseSettlementPanel({ scope }: { readonly scope: Pur
   const [pending,setPending] = useState<PurchaseSettlementRequest|null>(null)
   const [saved,setSaved] = useState<PurchaseSettlementResult|null>(null)
   const [invalid,setInvalid] = useState(false)
+  const busy = useRef(false)
   const [fundingLock,setFundingLock]=useState(false)
+  function lock(value: boolean) { setFundingLock(value); onBusyChange?.(value); if (value) { setConfirmed(false); setInvalid(false) } }
   const [funded,setFunded]=useState<PurchaseCashFundingResult|null>(null)
   async function load() {
-    if (mutation.saving || pending || fundingLock) return
+    if (mutation.saving || pending || fundingLock || busy.current) return
+    busy.current = true; onBusyChange?.(true)
     setConfirmed(false); setInvalid(false); setState(null)
     try {
       const next = await mutation.execute(async () => {
@@ -146,10 +150,10 @@ export default function PurchaseSettlementPanel({ scope }: { readonly scope: Pur
         return response
       })
       setState(next); setAmount('')
-    } catch { return }
+    } catch { return } finally { busy.current = false; onBusyChange?.(false) }
   }
   async function post() {
-    if (mutation.saving || fundingLock) return
+    if (mutation.saving || fundingLock || busy.current) return
     let request = pending
     if (!request) {
       if (!state || state.blocker || !state.configurationFingerprint || !confirmed) return
@@ -159,6 +163,7 @@ export default function PurchaseSettlementPanel({ scope }: { readonly scope: Pur
       if (!isPurchaseSettlementRequest(request)) { setInvalid(true); return }
     }
     const input = request
+    busy.current = true; onBusyChange?.(true)
     setPending(input); setInvalid(false)
     try {
       const result = await mutation.execute(async () => {
@@ -166,15 +171,17 @@ export default function PurchaseSettlementPanel({ scope }: { readonly scope: Pur
         if (!isMatchingPurchaseSettlementResult(response,input)) throw new Error('INVALID_RESPONSE')
         return response
       })
-      setSaved(result); setPending(null); setState(null); setConfirmed(false); setAmount('')
-    } catch { return }
+      setSaved(result); setPending(null); setState(null); setConfirmed(false); setAmount(''); onBusyChange?.(false)
+    } catch { return } finally { busy.current = false }
   }
   const money = (v: string) => state ? `${formatPurchaseScaled(v,state.minorUnits)} ${state.currencyCode}` : '—'
+  const parsedAmount = state ? parsePurchaseDecimal(amount, state.minorUnits) : null
+  const amountValid = !!state && !!parsedAmount && BigInt(parsedAmount.scaled) > 0n && BigInt(parsedAmount.scaled) <= BigInt(state.outstandingMinor) && BigInt(parsedAmount.scaled) <= BigInt(state.cashAvailableMinor) && (state.allowPartial || parsedAmount.scaled === state.outstandingMinor)
   return <section className="space-y-3 rounded-lg border border-line p-3" aria-label={text.title}>
-    <h3 className="font-semibold">{text.title}</h3>
+    <h3 className="font-semibold"><Wallet size={18} className="inline me-2" aria-hidden/>{text.title}</h3>
     {funded && <p role="status" className="text-sm">{fundingCopy[lang].done}: <bdi>{funded.journalCode}</bdi></p>}
     {saved && <p role="status" className="text-sm">{text.done}: <bdi>{saved.paymentCode} · {saved.journalCode}</bdi></p>}
-    <button type="button" className={purchasingUiButton} disabled={mutation.saving || !!pending || fundingLock} onClick={() => void load()}>{text.load}</button>
+    <button type="button" className={purchasingUiButton} disabled={mutation.saving || !!pending || fundingLock} onClick={() => void load()}><RefreshCw size={16} className="inline me-2" aria-hidden/>{text.load}</button>
     {state && <>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <div><dt>{text.total}</dt><dd><bdi>{money(state.totalMinor)}</bdi></dd></div>
@@ -182,20 +189,20 @@ export default function PurchaseSettlementPanel({ scope }: { readonly scope: Pur
         {BigInt(state.creditedMinor??'0')>0n&&<div><dt>{lang==='en'?'Return credits':lang==='ps'?'د بېرته ستنولو اعتبار':'اعتبار برگشت خرید'}</dt><dd><bdi>{money(state.creditedMinor??'0')}</bdi></dd></div>}
         {BigInt(state.supplierCreditMinor??'0')>0n&&<div><dt>{lang==='en'?'Credit due from supplier (not cash received)':lang==='ps'?'د عرضه کوونکي پاتې اعتبار':'اعتبار نزد فروشنده (وجه دریافت نشده)'}</dt><dd><bdi>{money(state.supplierCreditMinor??'0')}</bdi></dd></div>}
         <div><dt>{text.due}</dt><dd className="font-semibold"><bdi>{money(state.outstandingMinor)}</bdi></dd></div>
-        {!state.blocker && <div><dt>{text.cash} · {state.cashAccountName}</dt><dd><bdi>{money(state.cashAvailableMinor)}</bdi></dd></div>}
+        {(state.blocker === null || state.blocker === 'INSUFFICIENT_CASH') && <div><dt>{text.cash} · {state.cashAccountName}</dt><dd><bdi>{money(state.cashAvailableMinor)}</bdi></dd></div>}
       </dl>
       {state.blocker ? <p role="status" className="text-sm">{blockers[lang][state.blocker]}</p> : <fieldset disabled={mutation.saving || !!pending || fundingLock} className="space-y-2">
         <p className="text-sm">{state.paymentMethodName}</p>
         <label className="block text-sm">{text.amount} ({state.currencyCode})<input className={purchasingUiControl} inputMode="decimal" dir="ltr" value={amount} maxLength={48} onChange={e => {setAmount(e.target.value);setConfirmed(false);setInvalid(false)}}/></label>
         <button type="button" className={purchasingUiButton} disabled={BigInt(state.outstandingMinor)>BigInt(state.cashAvailableMinor)} onClick={() => {setAmount(formatPurchaseScaled(state.outstandingMinor,state.minorUnits));setConfirmed(false);setInvalid(false)}}>{text.full}</button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>{text.confirm}</label>
-        <button type="button" className={purchasingUiButton} disabled={!confirmed || !amount} onClick={() => void post()}>{text.post}</button>
+        <button type="button" className={purchasingUiButton} disabled={!confirmed || !amountValid} onClick={() => void post()}>{text.post}</button>
       </fieldset>}
     </>}
-    {state && state.blocker && ['RULES_NOT_READY','CASH_ACCOUNT_NOT_READY','PAYMENT_METHOD_NOT_READY'].some(code=>code===state.blocker) && !pending && !fundingLock &&
-      <SettlementSetup key={JSON.stringify([scope.legalEntityId,scope.branchId,scope.invoiceId])} scope={scope} lang={lang} disabled={mutation.saving} onApplied={()=>{setConfirmed(false);setAmount('')}}/>}
+    {state && state.blocker && ['RULES_NOT_READY','CASH_ACCOUNT_NOT_READY','PAYMENT_METHOD_NOT_READY'].some(code=>code===state.blocker) && !pending &&
+      <SettlementSetup key={JSON.stringify([scope.legalEntityId,scope.branchId,scope.invoiceId])} scope={scope} lang={lang} disabled={mutation.saving} onLock={lock} onApplied={()=>{setState(null);setConfirmed(false);setAmount('')}}/>}
     {state && (state.blocker===null || state.blocker==='INSUFFICIENT_CASH') && !pending &&
-      <CashFunding key={JSON.stringify([scope.legalEntityId,scope.branchId,scope.invoiceId])} scope={scope} state={state} lang={lang} disabled={mutation.saving} onLock={setFundingLock} onPosted={result=>{setFunded(result);setState(null);setConfirmed(false);setAmount('')}}/>}
+      <CashFunding key={JSON.stringify([scope.legalEntityId,scope.branchId,scope.invoiceId])} scope={scope} state={state} lang={lang} disabled={mutation.saving} onLock={lock} onPosted={result=>{setFunded(result);setState(null);setConfirmed(false);setAmount('')}}/>}
     {pending && !mutation.saving && <div role="alert" className="space-y-2 text-sm"><p>{text.uncertain}</p><button type="button" className={purchasingUiButton} onClick={() => void post()}>{text.retry}</button></div>}
     {invalid && <p role="alert" className="text-sm text-danger">{text.invalid}</p>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={mutation.error}/>

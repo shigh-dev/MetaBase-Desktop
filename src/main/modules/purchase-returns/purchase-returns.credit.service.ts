@@ -11,11 +11,10 @@ import { authorizePartiesOperation, PARTIES_PERMISSIONS } from '../parties/parti
 import { authorizeAccounting, ACCOUNTING_PERMISSIONS, requireAccountingDevice, accountingFailure } from '../accounting/accounting.access'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from '../purchasing/purchasing.orders.eligibility'
 import { canConfirmLocalInvoice } from '../purchasing/purchasing.invoices.workflow'
-import { verifyPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
+import { findVerifiedPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
 import { appendPurchasingDocumentAudit } from '../purchasing/purchasing.documents.audit'
 import { purchaseReturnCurrencyTotals } from './purchase-returns.data'
-import { verifyPostedPurchaseReturnStockEvidence } from './purchase-returns.credit.integrity'
-import { creditHash, returnCreditEntries, returnCreditJournalHash, verifyReturnCreditSource, verifyReturnCreditJournal, findReturnCreditJournals } from './purchase-returns.credit.ledger'
+import { creditHash, returnCreditEntries, returnCreditJournalHash, verifyReturnCreditSource, inspectReturnCreditEvidence, verifyReturnCreditJournal, findReturnCreditJournals } from './purchase-returns.credit.ledger'
 import type { ReturnDocument, CreditJournal } from './purchase-returns.credit.ledger'
 import { MAX_ACCOUNTING_MINOR } from '../../../shared/contracts/accounting/accounting-common'
 
@@ -52,20 +51,21 @@ async function plan(tx:Tx,actor:PurchaseReturnActor,document:ReturnDocument,orig
 async function inspect(tx:Tx,actor:PurchaseReturnActor,q:PurchaseReturnCreditReadinessRequest,mayPost:boolean,readSensitive:boolean){
   await verifyPurchaseOrderScope(tx,actor,q.legalEntityId,q.branchId)
   const scope={tenantId:actor.tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId}
-  const document=await tx.purchaseReturn.findFirst({where:{...scope,id:q.returnId},include:{lines:true}})
+  const document=await tx.purchaseReturn.findFirst({where:{...scope,id:q.returnId},include:{lines:{take:101}}})
   if(!document)throw new RpcFault('INVALID_REQUEST')
   await verifyPurchaseSupplier(tx,actor,document.supplierPartyId,readSensitive)
-  const invoice=await tx.purchaseInvoice.findFirst({where:{...scope,id:document.originalPurchaseInvoiceId,supplierPartyId:document.supplierPartyId},include:{lines:true}})
-  const sourceInvoicePosted=!!invoice&&invoice.status==='POSTED'&&!!invoice.postedAt
-  const journalVerified=!!invoice&&await verifyPurchaseInvoiceJournal(tx,actor,invoice)
-  const original=journalVerified?await tx.journalEntry.findFirst({where:{...scope,purchaseInvoiceId:document.originalPurchaseInvoiceId,status:'POSTED'},include:{lines:true}}):null
-  const stockPostingVerified=await verifyPostedPurchaseReturnStockEvidence(tx,document)
+  const evidence = await inspectReturnCreditEvidence(tx, document)
+  const invoice = evidence.source.invoice
+  const sourceInvoicePosted = !!invoice && invoice.status === 'POSTED' && !!invoice.postedAt
+  const original = invoice && evidence.source.sourceInvoiceValid
+    ? await findVerifiedPurchaseInvoiceJournal(tx, actor, invoice) : null
+  const stockPostingVerified = evidence.stockPostingVerified
   const blockers:PurchaseReturnCreditBlocker[]=[]
   if(document.status!=='POSTED')blockers.push('RETURN_NOT_POSTED')
   if(!sourceInvoicePosted)blockers.push('SOURCE_INVOICE_NOT_POSTED')
   if(!original)blockers.push('SOURCE_INVOICE_JOURNAL_UNVERIFIED')
   if(!stockPostingVerified)blockers.push('RETURN_STOCK_LEDGER_MISMATCH')
-  const sourceValid=!!original&&stockPostingVerified&&await verifyReturnCreditSource(tx,document)
+  const sourceValid=!!original&&evidence.sourceValid
   if(!sourceValid&&document.status==='POSTED')blockers.push('RETURN_EVIDENCE_INVALID')
   const totals=purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot)
   const currency=totals.length===1?await tx.currency.findFirst({where:{code:totals[0].currencyCode},select:{minorUnits:true}}):null
@@ -78,9 +78,9 @@ async function inspect(tx:Tx,actor:PurchaseReturnActor,q:PurchaseReturnCreditRea
     else{
       await requireAccountingDevice(tx,actor,q.legalEntityId,q.branchId)
       const movementIds=await tx.stockMovement.findMany({where:{...scope,purchaseReturnId:document.id},select:{id:true},take:101})
-      if(movementIds.length!==document.lines.length||await tx.journalEntry.count({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,OR:[{stockMovementId:{in:movementIds.map(m=>m.id)}},{sourceType:'STOCK_MOVEMENT',sourceDocumentId:{in:movementIds.map(m=>m.id)}}]}}))blockers.push('EXISTING_CREDIT_INVALID')
+      if(movementIds.length!==document.lines.length||await tx.journalEntry.findFirst({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,OR:[{stockMovementId:{in:movementIds.map(m=>m.id)}},{sourceType:'STOCK_MOVEMENT',sourceDocumentId:{in:movementIds.map(m=>m.id)}}]},select:{id:true}}))blockers.push('EXISTING_CREDIT_INVALID')
       else {
-        const previous=await tx.purchaseReturn.findMany({where:{...scope,originalPurchaseInvoiceId:document.originalPurchaseInvoiceId,id:{not:document.id},status:'POSTED'},include:{lines:true},take:101})
+        const previous=await tx.purchaseReturn.findMany({where:{...scope,originalPurchaseInvoiceId:document.originalPurchaseInvoiceId,id:{not:document.id},status:'POSTED'},include:{lines:{take:101}},take:101})
         let priorAmount=0n,priorValid=previous.length<=100
         for(const row of previous){
           if(!priorValid)break
@@ -88,6 +88,7 @@ async function inspect(tx:Tx,actor:PurchaseReturnActor,q:PurchaseReturnCreditRea
           if(credit.length===0)continue
           if(credit.length!==1||!await verifyReturnCreditSource(tx,row)||!await verifyReturnCreditJournal(tx,row,original,credit[0])){priorValid=false;break}
           priorAmount+=credit[0].baseDebitMinor
+          if(priorAmount>original.baseDebitMinor){priorValid=false;break}
         }
         if(!priorValid||totals.length!==1||priorAmount+BigInt(totals[0].totalMinor)>original.baseDebitMinor)blockers.push('EXISTING_CREDIT_INVALID')
         else {prepared=await plan(tx,actor,document,original,new Date());if(!prepared)blockers.push('ACCOUNTING_NOT_READY')}
@@ -119,7 +120,7 @@ export async function postReturnCreditInTransaction(tx:Tx,actor:PurchaseReturnAc
   for(const a of p.accounts){if((await tx.ledgerAccount.updateMany({where:{...p.scope,id:a.id,version:a.version,status:'ACTIVE',allowAutomaticPosting:true},data:{lastPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()}
   if((await tx.accountingPeriod.updateMany({where:{...p.scope,id:p.period.id,version:p.period.version,status:'OPEN',allowAutomaticPosting:true},data:{expectedEntryCount:{increment:1n},postedEntryCount:{increment:1n},lastJournalEntryId:journal.id,lastJournalPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()
   if((await tx.partyAccount.updateMany({where:{...p.scope,id:p.payable.id,version:p.payable.version,status:'ACTIVE'},data:{lastActivityAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()
-  const proof=await tx.journalEntry.findFirst({where:{...branch,id:journal.id},include:{lines:true}})
+  const proof=await tx.journalEntry.findFirst({where:{...branch,id:journal.id},include:{lines:{take:101}}})
   if(!proof)return fail()
   const postingHash=returnCreditJournalHash(document,original,proof)
   if((await tx.journalEntry.updateMany({where:{...branch,id:journal.id,status:'POSTED',postingHash:null},data:{postingHash}})).count!==1)return fail()

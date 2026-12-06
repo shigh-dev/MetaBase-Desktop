@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.posting.eligibility.ts
+// src/main/modules/purchase-returns/purchase-returns.posting.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { checkInventoryPostingEligibility } from '../inventory/inventory.policies'
@@ -15,7 +15,7 @@ export async function assertPurchaseReturnStockIssueEligibility(
     BigInt(draft.quantityDeltaScaled) >= 0n ||
     BigInt(draft.baseQuantityDeltaScaled) >= 0n) throw new RpcFault('INVALID_REQUEST')
   const scope = { tenantId: draft.tenantId, legalEntityId: draft.legalEntityId,
-    branchId: draft.branchId, warehouseId: draft.warehouseId }
+    branchId: draft.branchId }
   const [warehouse, product, variant, unit] = await Promise.all([
     tx.warehouse.findFirst({ where: { ...scope, id: draft.warehouseId,
       archivedAt: null, isVirtualWarehouse: false,
@@ -40,7 +40,7 @@ export async function assertPurchaseReturnStockIssueEligibility(
     product.trackLots || product.trackSerialNumbers || product.requiresExpiryDate) {
     throw new RpcFault('INVALID_REQUEST')
   }
-  const baseUnit = await tx.unit.findFirst({ where: { id: product.baseUnitId },
+  const baseUnit = product.baseUnitId === unit.id ? unit : await tx.unit.findFirst({ where: { id: product.baseUnitId },
     select: { id: true, tenantId: true, ownerKey: true, status: true } })
   if (!baseUnit) throw new RpcFault('INVALID_REQUEST')
   const units = await tx.productUnit.findMany({ where: {
@@ -51,6 +51,7 @@ export async function assertPurchaseReturnStockIssueEligibility(
     unitId: true, unitOwnerKey: true, status: true, isStockUnit: true,
     allowFractionalQuantity: true, quantityScale: true,
     quantityStepScaled: true }, take: 3 })
+  if (units.length >= 3 && units.filter(item => item.productVariantId === draft.productVariantId).length !== 1) throw new RpcFault('INVALID_REQUEST')
   const exact = units.filter((item) => item.productVariantId === draft.productVariantId)
   const candidates = exact.length ? exact : units.filter((item) => item.productVariantId === null)
   if (candidates.length !== 1) throw new RpcFault('INVALID_REQUEST')

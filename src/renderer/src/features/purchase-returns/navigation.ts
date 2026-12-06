@@ -20,7 +20,7 @@ export default defineNavigationFeature({
   items: [
     {
       id: 'purchase-returns-list', path: '/purchase-returns',
-      label: { fa: 'برگشت به تأمین‌کننده', ps: 'عرضه کوونکي ته ستنول', en: 'Supplier returns' },
+      label: { fa: 'برگشت به فروشنده', ps: 'پلورونکي ته بېرته ستنول', en: 'Return to supplier' },
       permission: { code: PURCHASE_RETURN_UI_PERMISSIONS.VIEW, scope: 'BRANCH' }
     }
   ]

@@ -16,20 +16,22 @@ export interface PurchaseReturnSourceEvidence {
   readonly currencyTotalsValid: boolean
 }
 
-export async function inspectPurchaseReturnSourceEvidence(
+export async function inspectPurchaseReturnSourceEvidenceWithInvoice(
   tx: Prisma.TransactionClient, document: PurchaseReturnIntegrityDocument
-): Promise<PurchaseReturnSourceEvidence> {
+) {
   const invoice = await tx.purchaseInvoice.findFirst({ where: {
     tenantId: document.tenantId, legalEntityId: document.legalEntityId,
     branchId: document.branchId, id: document.originalPurchaseInvoiceId,
     supplierPartyId: document.supplierPartyId
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   const sourceInvoiceValid = invoice !== null && invoice.status === 'POSTED' &&
     invoice.postedAt !== null && invoice.postedById !== null &&
-    invoice.expectedLineCount > 0 && invoice.expectedLineCount === invoice.lines.length &&
+    invoice.expectedLineCount > 0 && invoice.expectedLineCount <= 100 && invoice.expectedLineCount === invoice.lines.length &&
     invoice.postedLineCount === invoice.expectedLineCount &&
-    invoice.lines.every((line) => line.status === 'POSTED' && line.postedAt !== null)
-  if (!invoice) return { sourceInvoiceValid: false, sourceLinesValid: false,
+    invoice.lines.every((line) => line.status === 'POSTED' && line.postedAt !== null &&
+      line.tenantId === document.tenantId && line.legalEntityId === document.legalEntityId &&
+      line.branchId === document.branchId && line.purchaseInvoiceId === invoice.id)
+  if (!invoice) return { invoice: null, sourceInvoiceValid: false, sourceLinesValid: false,
     withinOriginalQuantities: false, currencyTotalsValid: false }
   const sourceLines = new Map(invoice.lines.map((line) => [line.id, line]))
   const sourceLinesValid = document.lines.length > 0 && document.lines.length <= 100 &&
@@ -63,17 +65,39 @@ export async function inspectPurchaseReturnSourceEvidence(
     })
   let withinOriginalQuantities = sourceLinesValid
   if (sourceLinesValid) {
-    for (const line of document.lines) {
+    const where = {
+      tenantId: document.tenantId, legalEntityId: document.legalEntityId,
+      branchId: document.branchId, originalPurchaseInvoiceId: invoice.id,
+      originalPurchaseInvoiceLineId: { in: document.lines.map(line => line.originalPurchaseInvoiceLineId) },
+      purchaseReturn: { is: { status: { not: 'CANCELLED' as const } } }
+    }
+    const counts = await tx.purchaseReturnLine.groupBy({
+      by: ['originalPurchaseInvoiceLineId'], where, _count: { _all: true }
+    })
+    const countMap = new Map(counts.map(row => [row.originalPurchaseInvoiceLineId, row._count._all]))
+    if (counts.some(row => row._count._all > 10000)) withinOriginalQuantities = false
+    for (let offset = 0; withinOriginalQuantities && offset < document.lines.length; offset += 5) {
+      const batch = document.lines.slice(offset, offset + 5)
+      const expected = batch.reduce((sum, line) => sum + (countMap.get(line.originalPurchaseInvoiceLineId) ?? 0), 0)
+      const rows = expected ? await tx.purchaseReturnLine.findMany({ where: {
+        ...where, originalPurchaseInvoiceLineId: { in: batch.map(line => line.originalPurchaseInvoiceLineId) }
+      }, select: { originalPurchaseInvoiceLineId: true, returnedQuantityScaled: true,
+        returnedBaseQuantityScaled: true, grossAmountMinor: true, discountMinor: true,
+        taxMinor: true, lineTotalMinor: true, status: true,
+        purchaseReturn: { select: { status: true } } }, take: expected + 1 }) : []
+      if (rows.length !== expected) { withinOriginalQuantities = false; break }
+      const groups = new Map<string, typeof rows>()
+      for (const row of rows) {
+        const group = groups.get(row.originalPurchaseInvoiceLineId) ?? []
+        group.push(row)
+        groups.set(row.originalPurchaseInvoiceLineId, group)
+      }
+      for (const line of batch) {
       const source = sourceLines.get(line.originalPurchaseInvoiceLineId)
-      if (!source) { withinOriginalQuantities = false; break }
-      const all = await tx.purchaseReturnLine.findMany({ where: {
-        tenantId: document.tenantId, legalEntityId: document.legalEntityId,
-        branchId: document.branchId, originalPurchaseInvoiceId: invoice.id,
-        originalPurchaseInvoiceLineId: line.originalPurchaseInvoiceLineId,
-        purchaseReturn: { is: { status: { notIn: ['CANCELLED'] } } }
-      }, select: { returnedQuantityScaled: true, returnedBaseQuantityScaled: true,
-        grossAmountMinor: true, discountMinor: true, taxMinor: true, lineTotalMinor: true,
-        status: true, purchaseReturn: { select: { status: true } } }, take: 10001 })
+      const all = groups.get(line.originalPurchaseInvoiceLineId) ?? []
+      if (!source || all.length !== (countMap.get(line.originalPurchaseInvoiceLineId) ?? 0)) {
+        withinOriginalQuantities = false; break
+      }
       const prior = all.reduce<PurchaseReturnMoney>((sum, row) => ({
         grossAmountMinor: sum.grossAmountMinor + row.grossAmountMinor,
         discountMinor: sum.discountMinor + row.discountMinor,
@@ -95,6 +119,7 @@ export async function inspectPurchaseReturnSourceEvidence(
           source.invoicedBaseQuantityScaled) {
         withinOriginalQuantities = false
         break
+      }
       }
     }
   }
@@ -124,6 +149,13 @@ export async function inspectPurchaseReturnSourceEvidence(
   } catch {
     currencyTotalsValid = false
   }
-  return { sourceInvoiceValid, sourceLinesValid,
+  return { invoice, sourceInvoiceValid, sourceLinesValid,
     withinOriginalQuantities, currencyTotalsValid }
+}
+
+export async function inspectPurchaseReturnSourceEvidence(
+  tx: Prisma.TransactionClient, document: PurchaseReturnIntegrityDocument
+): Promise<PurchaseReturnSourceEvidence> {
+  const { invoice: _, ...report } = await inspectPurchaseReturnSourceEvidenceWithInvoice(tx, document)
+  return report
 }

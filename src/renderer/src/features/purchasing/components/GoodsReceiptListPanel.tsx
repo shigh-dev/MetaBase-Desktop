@@ -1,8 +1,9 @@
-// src\renderer\src\features\purchasing\components\GoodsReceiptListPanel.tsx
-import { useState } from 'react'
+// src/renderer/src/features/purchasing/components/GoodsReceiptListPanel.tsx
+import { useEffect, useState } from 'react'
+import { ChevronRight, RefreshCw, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { GoodsReceiptDraftListRequest, GoodsReceiptDraftSummary } from '../../../../../shared/contracts/goods-receipt-drafts'
-import { isInventoryUuid } from '../../../../../shared/contracts/purchasing-validation'
+import type { PurchaseOrderListRequest, PurchaseOrderSummary } from '../../../../../shared/contracts/purchase-orders'
 import { purchasingApi, purchasingUiButton, purchasingUiCard, purchasingUiControl, usePurchasingPage } from '../hooks/usePurchasingResources'
 import type { PurchasingPanelProps } from '../hooks/usePurchasingResources'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
@@ -15,43 +16,68 @@ export interface GoodsReceiptListPanelProps extends PurchasingPanelProps {
 
 export default function GoodsReceiptListPanel({ identityKey, scope, canView, canManage,
   onSelect, onCreate, revision = 0 }: GoodsReceiptListPanelProps) {
-  const { t } = useTranslation('purchasing')
+  const { t, i18n } = useTranslation('purchasing')
   const [page, setPage] = useState(1)
   const [orderFilter, setOrderFilter] = useState('')
-  const [appliedFilter, setAppliedFilter] = useState('')
-  const invalidFilter = appliedFilter.length > 0 && !isInventoryUuid(appliedFilter)
-  const request: GoodsReceiptDraftListRequest | null = canView && scope && !invalidFilter ? {
-    ...scope, page, pageSize: 20, ...(appliedFilter ? { purchaseOrderId: appliedFilter } : {})
+  const [term, setTerm] = useState('')
+  const [appliedFilter, setAppliedFilter] = useState<PurchaseOrderSummary | null>(null)
+  const [showFilter, setShowFilter] = useState(false)
+  const [orderPage, setOrderPage] = useState(1)
+  const text = i18n.language.startsWith('ps') ? 'فرمایش ولټوئ' : i18n.language.startsWith('en') ? 'Search purchase orders' : 'جستجوی سفارش خرید'
+  useEffect(() => {
+    if (!showFilter) return
+    const timer = window.setTimeout(() => {setTerm(orderFilter.trim());setOrderPage(1)}, 250)
+    return () => window.clearTimeout(timer)
+  }, [showFilter, orderFilter])
+  const ordersRequest: PurchaseOrderListRequest | null = canView && scope && showFilter && term ? {
+    ...scope, page: orderPage, pageSize: 20, search: term
+  } : null
+  const orders = usePurchasingPage(identityKey, ordersRequest, purchasingApi.orders,
+    (item, q) => item.legalEntityId === q.legalEntityId && item.branchId === q.branchId, revision)
+  const selected = appliedFilter && scope && appliedFilter.legalEntityId === scope.legalEntityId &&
+    appliedFilter.branchId === scope.branchId ? appliedFilter : null
+  const request: GoodsReceiptDraftListRequest | null = canView && scope ? {
+    ...scope, page, pageSize: 20, ...(selected ? { purchaseOrderId: selected.id } : {})
   } : null
   const { items, total, loading, error, refresh } = usePurchasingPage(identityKey, request,
-    purchasingApi.receipts, (item, q) => item.legalEntityId === q.legalEntityId && item.branchId === q.branchId,
-    revision)
+    purchasingApi.receipts, (item, q) => item.legalEntityId === q.legalEntityId && item.branchId === q.branchId &&
+      (!q.purchaseOrderId || item.purchaseOrderId === q.purchaseOrderId), revision)
+  const pages = Math.max(1, Math.ceil(total / 20))
+  useEffect(() => { if (request && !loading && !error && page > pages) setPage(pages) }, [request !== null, loading, error, page, pages])
   return <section className={`${purchasingUiCard} space-y-3`} aria-label={t('sections.receipts')}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-bold">{t('sections.receipts')}</h2>
       <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={!canView || loading}
-        onClick={refresh}>{t('actions.refresh')}</button>
+        onClick={refresh} title={t('actions.refresh')} aria-label={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true"/></button>
       {canManage && onCreate && <button type="button" className={purchasingUiButton} onClick={onCreate}>{t('actions.createReceipt')}</button>}</div>
     </header>
-    <form onSubmit={(e) => { e.preventDefault(); setPage(1); setAppliedFilter(orderFilter.trim()) }} className="flex flex-wrap items-end gap-2">
-      <label className="text-sm">{t('fields.purchaseOrderId')}
-        <input className={purchasingUiControl} dir="ltr" maxLength={36} value={orderFilter}
-          onChange={(e) => setOrderFilter(e.target.value)}/></label>
-      <button className={purchasingUiButton} type="submit">{t('actions.filter')}</button>
-      <button className={purchasingUiButton} type="button" onClick={() => { setOrderFilter(''); setAppliedFilter(''); setPage(1) }}>
-        {t('actions.clear')}</button></form>
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className={purchasingUiButton} disabled={!canView || !scope} onClick={() => setShowFilter(old=>!old)} aria-expanded={showFilter}><span className="inline-flex items-center gap-2"><Search size={16} aria-hidden="true"/>{selected ? selected.orderCode : text}</span></button>
+      {selected && <button type="button" className={purchasingUiButton} title={t('actions.clear')} aria-label={t('actions.clear')} onClick={() => {setAppliedFilter(null);setOrderFilter('');setTerm('');setPage(1)}}><X size={16} aria-hidden="true"/></button>}
+    </div>
+    {showFilter && canView && scope && <div className="space-y-2 rounded-xl border border-line p-3">
+      <input type="search" aria-label={text} placeholder={text} maxLength={120} className={purchasingUiControl} value={orderFilter} onChange={e=>setOrderFilter(e.target.value)}/>
+      <PurchasingWorkflowFeedback loading={orders.loading} error={orders.error}/>
+      {term && !orders.loading && !orders.error && !orders.items.length && <p className="text-sm">{t('messages.noRecords')}</p>}
+      <div className="max-h-52 overflow-y-auto divide-y divide-line">{orders.items.map(order=><button key={order.id} type="button" disabled={orders.loading || !!orders.error || term !== orderFilter.trim()} className="block w-full p-2 text-start text-sm hover:bg-surface-secondary" onClick={()=>{setAppliedFilter(order);setPage(1);setShowFilter(false)}}><bdi className="font-semibold">{order.orderCode}</bdi> · {order.supplierName ?? '—'}</button>)}</div>
+      {term && <nav className="flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
+        <button type="button" className={purchasingUiButton} disabled={orders.loading || !!orders.error || term !== orderFilter.trim() || orderPage <= 1} onClick={()=>setOrderPage(n=>n-1)}>{t('pagination.previous')}</button>
+        <bdi className="text-xs">{orderPage}/{Math.max(1,Math.ceil(orders.total/20))}</bdi>
+        <button type="button" className={purchasingUiButton} disabled={orders.loading || !!orders.error || term !== orderFilter.trim() || orderPage * 20 >= orders.total} onClick={()=>setOrderPage(n=>n+1)}>{t('pagination.next')}</button>
+      </nav>}
+    </div>}
     {(!scope || !canView) ? <p role="alert">{t('errors.ACCESS_DENIED')}</p> :
-      <><PurchasingWorkflowFeedback loading={loading} error={invalidFilter ? 'errors.invalidForm' : error}/>
-      {!invalidFilter && !loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
-      <ul className="divide-y divide-line">{items.map((receipt) => <li key={receipt.id} className="flex items-center justify-between gap-3 py-3">
+      <><PurchasingWorkflowFeedback loading={loading} error={error}/>
+      {!loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
+      <ul className="divide-y divide-line">{items.map((receipt) => <li key={receipt.id} className="py-1"><button type="button" disabled={loading || !!error} className="flex w-full items-center justify-between gap-3 rounded-lg p-3 text-start hover:bg-surface-secondary disabled:opacity-50" onClick={()=>onSelect(receipt)}>
         <div className="text-sm"><p className="font-semibold">{receipt.receiptCode}</p>
-          <p>{t(`receiptStatuses.${receipt.status}`)} · {receipt.expectedLineCount} {t('fields.lines')}</p></div>
-        <button className={purchasingUiButton} type="button" onClick={() => onSelect(receipt)}>{t('actions.view')}</button>
+          <p className="text-content-secondary">{receipt.purchaseOrderCode ?? selected?.orderCode ?? ''}{receipt.supplierName ? ' · '+receipt.supplierName : ''}</p><p>{t(`receiptStatuses.${receipt.status}`)} · {receipt.expectedLineCount} {t('fields.lines')}</p></div>
+        <ChevronRight size={17} className="rtl:rotate-180" aria-hidden="true"/></button>
       </li>)}</ul>
       <nav className="flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
-        <button className={purchasingUiButton} type="button" disabled={loading || page <= 1} onClick={() => setPage((n) => n - 1)}>
-          {t('pagination.previous')}</button><span className="text-sm">{page} · {total}</span>
-        <button className={purchasingUiButton} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage((n) => n + 1)}>
+        <button className={purchasingUiButton} type="button" disabled={loading || !!error || page <= 1} onClick={() => setPage((n) => n - 1)}>
+          {t('pagination.previous')}</button><span className="text-sm">{page}/{pages} · {total}</span>
+        <button className={purchasingUiButton} type="button" disabled={loading || !!error || page >= pages} onClick={() => setPage((n) => n + 1)}>
           {t('pagination.next')}</button></nav></>}
   </section>
 }

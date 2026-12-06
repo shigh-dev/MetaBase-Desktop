@@ -1,5 +1,6 @@
 // src/renderer/src/features/purchasing/components/PurchaseInvoiceDraftForm.tsx
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { Calculator, Save, X } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCreatePurchaseInvoiceFromReceiptRequest, PURCHASE_INVOICE_METHODS, isMatchingPurchaseInvoicePricingPreview } from '../../../../../shared/contracts/purchase-invoices'
@@ -35,14 +36,16 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
     ps: { discount: 'د هر توکي تخفیف (%)', preview: 'مبلغ او مالیه محاسبه کړئ', gross: 'لومړنی مبلغ', tax: 'مالیه', withholding: 'کسر شوې مالیه', total: 'د ورکړې وړ مبلغ', blocked: 'دا مبلغ اوس نه ثبتېږي: کسر شوې مالیه یا صفر مبلغ بشپړ مالي بهیر ته اړتیا لري.', domestic: 'د کورني پېرلو، له مالیې پرته بیې او د سوداګریز واحد د هېواد د فعالو قواعدو محاسبه.', retry: 'هماغه غوښتنه بیا هڅه کړئ' },
     en: { discount: 'Discount per line (%)', preview: 'Calculate amounts and tax', gross: 'Gross', tax: 'Tax', withholding: 'Withholding', total: 'Payable', blocked: 'Creation is unavailable: withholding or zero payable requires additional financial workflow.', domestic: 'Domestic purchases, tax-exclusive prices, using active rules for the legal entity country.', retry: 'Retry the same request' }
   }[lang]
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
+  const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [validation, setValidation] = useState<string | null>(null)
+  const busy = useRef(false)
+  const [setupBusy, setSetupBusy] = useState(false)
   const mutation = usePurchasingMutation()
   const allowed = receipt.status === 'POSTED' && receipt.legalEntityId === scope.legalEntityId &&
     receipt.branchId === scope.branchId
   const parsed = parsePurchaseDecimal(discount.trim() || '0', 2)
   const basisPoints = parsed && BigInt(parsed.scaled) <= 9999n ? Number(parsed.scaled) : null
-  const key = JSON.stringify([scope.legalEntityId, scope.branchId, receipt.id, basisPoints])
+  const key = JSON.stringify([scope.legalEntityId, scope.branchId, receipt.id, receipt.version, basisPoints, supplierInvoiceNumber, supplierInvoiceDate, description])
   const current = previewKey === key ? preview : null
   function buildRequest(): CreatePurchaseInvoiceFromReceiptRequest | null {
     if (basisPoints === null) return null
@@ -55,10 +58,11 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
     return isCreatePurchaseInvoiceFromReceiptRequest(request) ? request : null
   }
   const calculate = async () => {
-    if (!canManage || !allowed || mutation.saving || submitted) return
+    if (!canManage || !allowed || mutation.saving || busy.current || setupBusy || submitted) return
     const request = buildRequest()
     if (!request) { setValidation('errors.invalidForm'); return }
     setPreview(null); setValidation(null)
+    busy.current = true
     try {
       const result = await mutation.execute(async () => {
         const value = await window.api.rpc.invoke<unknown>(PURCHASE_INVOICE_METHODS.PRICING_PREVIEW, request)
@@ -66,24 +70,31 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
         return value
       })
       setPreview(result); setPreviewKey(key)
-    } catch { return }
+    } catch { return } finally { busy.current = false }
   }
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!canManage || !allowed || mutation.saving) return
+    if (!canManage || !allowed || mutation.saving || busy.current || setupBusy) return
     const fields = buildRequest()
     const request = submitted ?? (fields && current?.canCreate ? { ...fields, expectedPricingFingerprint: current.fingerprint } : null)
-    if (!request) { setValidation('errors.invalidForm'); return }
+    if (!request || !isCreatePurchaseInvoiceFromReceiptRequest(request)) { setValidation('errors.invalidForm'); return }
     setSubmitted(request)
     setValidation(null)
+    busy.current = true
     try {
       const result = await mutation.execute(() => purchasingApi.createInvoice(request))
-      if (result.goodsReceiptId !== receipt.id || result.legalEntityId !== scope.legalEntityId ||
+      if (!result || result.goodsReceiptId !== receipt.id || result.legalEntityId !== scope.legalEntityId ||
         result.branchId !== scope.branchId || result.status !== 'DRAFT' ||
         !/^PI-\d{6,12}$/.test(result.invoiceCode)) { setValidation('errors.invalidResponse'); return }
-      setIdempotencyKey(crypto.randomUUID())
+      if (current && (!Array.isArray(result.currencyTotals) ||
+        result.currencyTotals.length !== current.currencies.length || !current.currencies.every(row =>
+          result.currencyTotals.some(total => total.currencyCode === row.currencyCode &&
+            total.grossMinor === row.grossMinor && total.discountMinor === row.discountMinor &&
+            total.taxMinor === row.taxMinor && total.totalMinor === row.totalMinor)))) {
+        setValidation('errors.invalidResponse'); return
+      }
       onSaved(result)
-    } catch { return }
+    } catch { return } finally { busy.current = false }
   }
   if (!allowed) return <p role="alert">{t('errors.receiptNotEligible')}</p>
   return <form onSubmit={(e) => void save(e)} className={`${purchasingUiCard} space-y-4`}>
@@ -91,21 +102,21 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
     <p className="text-sm">{t('fields.goodsReceipt')}: {receipt.receiptCode}</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm">{t('fields.supplierInvoiceNumber')}
-        <input className={purchasingUiControl} maxLength={120} disabled={!canManage || mutation.saving || !!submitted}
+        <input className={purchasingUiControl} maxLength={120} disabled={!canManage || mutation.saving || setupBusy || !!submitted}
           value={supplierInvoiceNumber} onChange={(e) => setSupplierInvoiceNumber(e.target.value)}/></label>
       <label className="text-sm">{dateLabel}
-        <input className={purchasingUiControl} type="date" disabled={!canManage || mutation.saving || !!submitted}
+        <input className={purchasingUiControl} type="date" disabled={!canManage || mutation.saving || setupBusy || !!submitted}
           value={supplierInvoiceDate} onChange={e => setSupplierInvoiceDate(e.target.value)}/></label>
       <label className="text-sm sm:col-span-2">{t('fields.description')}
-        <textarea className={purchasingUiControl} maxLength={1000} rows={2} disabled={!canManage || mutation.saving || !!submitted}
+        <textarea className={purchasingUiControl} maxLength={1000} rows={2} disabled={!canManage || mutation.saving || setupBusy || !!submitted}
           value={description} onChange={(e) => setDescription(e.target.value)}/></label>
     </div>
     <div className="space-y-2 border-t border-line pt-3">
       <label className="block text-sm">{labels.discount}<input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={12}
-        value={discount} disabled={!canManage || mutation.saving || !!submitted} onChange={e => { setDiscount(e.target.value); setPreview(null) }}/></label>
+        value={discount} disabled={!canManage || mutation.saving || setupBusy || !!submitted} onChange={e => { setDiscount(e.target.value); setPreview(null) }}/></label>
       <p className="text-xs text-content-secondary">{labels.domestic}</p>
-      <button type="button" className={purchasingUiButton} disabled={!canManage || mutation.saving || !!submitted || basisPoints === null}
-        onClick={() => void calculate()}>{labels.preview}</button>
+      <button type="button" className={purchasingUiButton} disabled={!canManage || mutation.saving || setupBusy || !!submitted || basisPoints === null}
+        onClick={() => void calculate()}><Calculator size={16} aria-hidden className="inline me-2"/>{labels.preview}</button>
       {current && <div className="space-y-2 text-sm">{current.currencies.map(row => <div key={row.currencyCode} className="rounded-lg border border-line p-3">
         <bdi className="font-semibold">{row.currencyCode}</bdi>
         {[[labels.gross,row.grossMinor],[labels.discount,row.discountMinor],[labels.tax,row.taxMinor],[labels.withholding,row.withholdingMinor],[labels.total,row.totalMinor]].map(([label,amount]) =>
@@ -113,10 +124,10 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
       </div>)}{!current.canCreate && <p role="alert" className="text-danger">{labels.blocked}</p>}</div>}
     </div>
     <p className="text-xs text-content-secondary">{t('messages.invoiceDraftNoPayables')}</p>
-    {canManage && <PurchaseAccountingSetupPanel key={`${scope.legalEntityId}:${scope.branchId}:${receipt.id}`} scope={scope}
-      goodsReceiptId={receipt.id} disabled={mutation.saving}/>}
+    {canManage && !submitted && <PurchaseAccountingSetupPanel key={`${scope.legalEntityId}:${scope.branchId}:${receipt.id}`} scope={scope}
+      goodsReceiptId={receipt.id} disabled={mutation.saving} onBusyChange={setSetupBusy} onApplied={() => { setPreview(null); setPreviewKey('') }}/>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
-    <div className="flex gap-2"><button className={purchasingUiButton} type="submit" disabled={!canManage || mutation.saving || (!submitted && !current?.canCreate)}>
-      {submitted ? labels.retry : t('actions.createInvoice')}</button><button className={purchasingUiButton} type="button" disabled={mutation.saving} onClick={onCancel}>{t('actions.cancel')}</button></div>
+    <div className="flex gap-2"><button className={purchasingUiButton} type="submit" disabled={!canManage || mutation.saving || setupBusy || (!submitted && !current?.canCreate)}>
+      <Save size={16} aria-hidden className="inline me-2"/>{submitted ? labels.retry : t('actions.createInvoice')}</button><button className={purchasingUiButton} type="button" disabled={mutation.saving || setupBusy || !!submitted} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button></div>
   </form>
 }

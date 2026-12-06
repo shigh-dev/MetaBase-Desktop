@@ -15,7 +15,7 @@ import { transitionPurchaseOrder } from './purchasing.orders.lifecycle.workflow'
 import { createGoodsReceiptDraft } from './purchasing.receipts.workflow'
 import { createPurchaseInvoiceFromPostedReceipt, confirmLocalPurchaseInvoice } from './purchasing.invoices.workflow'
 import { postPurchaseInvoice } from './purchasing.invoices.posting'
-import { inspectPurchaseInvoiceIntegrity } from './purchasing.invoices.integrity'
+import { inspectPurchaseInvoiceIntegrityEvidence } from './purchasing.invoices.integrity'
 import { invoiceCurrencyTotals } from './purchasing.invoices.data'
 import { mayViewSensitiveInvoiceSupplier, mapPurchaseInvoiceFailure } from './purchasing.invoices.service'
 import { authorize as authorizeSettlement, requireScope as requireSettlementScope, loadInvoice as loadSettlementInvoice, configuration as settlementConfiguration, postPurchaseSettlementInTransaction } from './purchasing.settlement.service'
@@ -75,12 +75,10 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
       description: q.description ?? null, ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}) }
     const expectedSignature = createHash('sha256').update(JSON.stringify(expectedInvoiceRequest), 'utf8').digest('hex')
     if (invoice.sourceKey !== expectedSignature || invoice.lines.some(line => line.taxMinor !== 0n)) throw new RpcFault('CONFLICT')
-    const report = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
+    const { report, journalCode } = await inspectPurchaseInvoiceIntegrityEvidence(tx, actor, invoice)
     if (!report.valid || !report.payablesPosted) throw new RpcFault('CONFLICT')
-    const journal = await tx.journalEntry.findFirst({ where: { ...where, purchaseInvoiceId: invoice.id,
-      status: 'POSTED', sourceType: 'PURCHASE_INVOICE', postingPurpose: 'PRIMARY' }, select: { entryCode: true } })
     const totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)
-    if (!journal || totals.length !== 1) throw new RpcFault('CONFLICT')
+    if (!journalCode || totals.length !== 1) throw new RpcFault('CONFLICT')
     let initialPayment: DirectPurchasePaymentResult | undefined
     if (input.payment) {
       if (!matchesDirectPurchasePaymentTotal(input.payment, totals[0].totalMinor)) throw new RpcFault('CONFLICT')
@@ -95,7 +93,7 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
     }
     const value: DirectPurchaseResult = { ...scope, supplierPartyId: q.supplierPartyId, warehouseId,
       orderId: order.id, orderCode: order.orderCode, receiptId: receipt.id, receiptCode: receipt.receiptCode,
-      invoiceId: invoice.id, invoiceCode: invoice.invoiceCode, journalCode: journal.entryCode,
+      invoiceId: invoice.id, invoiceCode: invoice.invoiceCode, journalCode,
       currencyCode: totals[0].currencyCode, totalMinor: totals[0].totalMinor, status: 'POSTED', ...(initialPayment ? { initialPayment } : {}) }
     if (!isMatchingDirectPurchase(value, input)) throw new RpcFault('CONFLICT')
     return value
@@ -119,12 +117,14 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
   const order = await createDraftOrder(tx, actor, draft, sensitive, signature)
   const approved = await transitionPurchaseOrder(tx, actor, { ...scope, orderId: order.id,
     version: order.version, action: 'CONFIRM_LOCAL' }, sensitive)
-  if (approved.status !== 'APPROVED' || approved.lines.length !== q.lines.length) throw new RpcFault('CONFLICT')
+  if (approved.status !== 'APPROVED' || approved.id !== order.id || approved.supplierPartyId !== q.supplierPartyId ||
+    approved.receivingWarehouseId !== warehouseId || approved.lines.length !== q.lines.length) throw new RpcFault('CONFLICT')
   const receipt = await createGoodsReceiptDraft(tx, actor, { ...scope, purchaseOrderId: order.id,
     warehouseId, idempotencyKey: ids.receipt, confirmGoodAndPost: true,
     lines: approved.lines.map(line => ({ lineKey: line.lineKey, purchaseOrderLineId: line.id,
       physicallyReceivedQuantityScaled: line.orderedQuantityScaled })) }, sensitive)
-  if (receipt.status !== 'POSTED') throw new RpcFault('CONFLICT')
+  if (receipt.status !== 'POSTED' || receipt.purchaseOrderId !== order.id || receipt.warehouseId !== warehouseId ||
+    receipt.expectedLineCount !== q.lines.length) throw new RpcFault('CONFLICT')
   const invoice = await createPurchaseInvoiceFromPostedReceipt(tx, actor, { ...scope,
     goodsReceiptId: receipt.id, idempotencyKey: ids.invoice, description: q.description ?? null,
     ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}) }, sensitive)
@@ -134,7 +134,11 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
   if (confirmed.status !== 'APPROVED') throw new RpcFault('CONFLICT')
   const posted = await postPurchaseInvoice(tx, actor, { ...scope, invoiceId: confirmed.id,
     version: confirmed.version, confirmed: true }, sensitive)
-  if (posted.status !== 'POSTED') throw new RpcFault('CONFLICT')
+  if (posted.status !== 'POSTED' || !posted.journalCode || posted.id !== confirmed.id ||
+    posted.purchaseOrderId !== order.id || posted.goodsReceiptId !== receipt.id ||
+    posted.supplierPartyId !== q.supplierPartyId || posted.expectedLineCount !== q.lines.length ||
+    posted.currencyTotals.length !== 1) throw new RpcFault('CONFLICT')
+  let initialPayment: DirectPurchasePaymentResult | undefined
   if (input.payment) {
     const paymentScope = { ...scope, invoiceId: posted.id }
     await requireSettlementScope(tx, actor, paymentScope)
@@ -143,12 +147,23 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
       throw new RpcFault('INVALID_REQUEST')
     const config = await settlementConfiguration(tx, settlement, new Date())
     if (config.blocker !== null) throw new RpcFault('SETUP_REQUIRED')
-    await postPurchaseSettlementInTransaction(tx, actor, { ...paymentScope, version: settlement.invoice.version,
+    const payment = await postPurchaseSettlementInTransaction(tx, actor, { ...paymentScope, version: settlement.invoice.version,
       currencyCode: settlement.currencyCode, amountMinor: input.payment.amountMinor,
       expectedOutstandingMinor: settlement.outstanding.toString(), configurationFingerprint: config.fingerprint,
       idempotencyKey: ids.payment, confirmed: true })
+    if (payment.invoiceId !== posted.id || payment.idempotencyKey !== ids.payment ||
+      payment.amountMinor !== input.payment.amountMinor || payment.currencyCode !== posted.currencyTotals[0].currencyCode)
+      throw new RpcFault('CONFLICT')
+    initialPayment = { paymentId: payment.paymentId, paymentCode: payment.paymentCode,
+      journalCode: payment.journalCode, amountMinor: payment.amountMinor }
   }
-  return result(order.id)
+  const value: DirectPurchaseResult = { ...scope, supplierPartyId: q.supplierPartyId, warehouseId,
+    orderId: order.id, orderCode: order.orderCode, receiptId: receipt.id, receiptCode: receipt.receiptCode,
+    invoiceId: posted.id, invoiceCode: posted.invoiceCode, journalCode: posted.journalCode,
+    currencyCode: posted.currencyTotals[0].currencyCode, totalMinor: posted.currencyTotals[0].totalMinor,
+    status: 'POSTED', ...(initialPayment ? { initialPayment } : {}) }
+  if (!isMatchingDirectPurchase(value, input)) throw new RpcFault('CONFLICT')
+  return value
 }
 
 export async function executeDirectPurchase(context: RpcContext, input: DirectPurchaseRequest): Promise<DirectPurchaseResult> {

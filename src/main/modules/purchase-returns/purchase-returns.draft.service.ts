@@ -68,7 +68,7 @@ export const purchaseReturnsDraftService = {
           { supplierNameSnapshot: { contains: term } }] } : {})
       }
       const total = await tx.purchaseInvoice.count({ where })
-      const rows = await tx.purchaseInvoice.findMany({ where,
+      const rows = total <= (input.page - 1) * input.pageSize ? [] : await tx.purchaseInvoice.findMany({ where,
         orderBy: [{ invoiceDate: 'desc' }, { id: 'desc' }],
         skip: (input.page - 1) * input.pageSize, take: input.pageSize,
         select: { id: true, invoiceCode: true, invoiceDate: true, supplierNameSnapshot: true } })
@@ -97,6 +97,7 @@ export const purchaseReturnsDraftService = {
         by: ['originalPurchaseInvoiceLineId', 'status'], where: { tenantId: actor.tenantId,
           legalEntityId: input.legalEntityId, branchId: input.branchId,
           originalPurchaseInvoiceId: invoice.id,
+          originalPurchaseInvoiceLineId: { in: invoice.lines.map(line => line.id) },
           ...(input.returnId ? { purchaseReturnId: { not: input.returnId } } : {}),
           purchaseReturn: { is: { status: { not: 'CANCELLED' } } } },
         _sum: { returnedQuantityScaled: true }
@@ -148,7 +149,7 @@ export const purchaseReturnsDraftService = {
       tx.purchaseReturn.findMany({ where:filteredWhere, select:{...purchaseReturnSummarySelect,originalInvoice:{select:{invoiceCode:true}}},
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (input.page - 1) * input.pageSize, take: input.pageSize }),
-      tx.purchaseReturnLine.groupBy({by:['currencyCode'],where:{tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,status:'POSTED',purchaseReturn:{is:{AND:[filteredWhere,{status:'POSTED'}]}}},_sum:{grossAmountMinor:true,discountMinor:true,taxMinor:true,lineTotalMinor:true},orderBy:{currencyCode:'asc'},take:129})
+      input.status && input.status !== 'POSTED' ? Promise.resolve([]) : tx.purchaseReturnLine.groupBy({by:['currencyCode'],where:{tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,status:'POSTED',purchaseReturn:{is:{AND:[filteredWhere,{status:'POSTED'}]}}},_sum:{grossAmountMinor:true,discountMinor:true,taxMinor:true,lineTotalMinor:true},orderBy:{currencyCode:'asc'},take:129})
     ])
     if(posted.length>128)throw new RpcFault('CONFLICT')
     const postedTotals=posted.map(row=>{
@@ -157,7 +158,7 @@ export const purchaseReturnsDraftService = {
       return {currencyCode:row.currencyCode,grossMinor:grossAmountMinor.toString(),discountMinor:discountMinor.toString(),taxMinor:taxMinor.toString(),totalMinor:lineTotalMinor.toString()}
     })
     const codes=[...new Set([...rows.flatMap(row=>purchaseReturnCurrencyTotals(row.currencyTotalsSnapshot).map(t=>t.currencyCode)),...postedTotals.map(t=>t.currencyCode)])]
-    const currencies=await tx.currency.findMany({where:{code:{in:codes}},select:{code:true,minorUnits:true}})
+    const currencies=codes.length ? await tx.currency.findMany({where:{code:{in:codes}},select:{code:true,minorUnits:true}}) : []
     const currencyMinorUnits=Object.fromEntries(currencies.filter(c=>c.minorUnits>=0&&c.minorUnits<=6).map(c=>[c.code,c.minorUnits]))
     return { items: rows.map(row=>({...purchaseReturnSummary(row),originalInvoiceCode:row.originalInvoice.invoiceCode,currencyMinorUnits})), page: input.page,
       pageSize: input.pageSize, total, totalPages: Math.ceil(total / input.pageSize),postedTotals,currencyMinorUnits }
@@ -170,17 +171,21 @@ export const purchaseReturnsDraftService = {
       input.legalEntityId, input.branchId)
     const sensitiveRead = await canReadSensitiveSuppliers(context)
     const db = await connectDatabase()
-    const row = await db.purchaseReturn.findFirst({ where: {
+    return db.$transaction(async tx => {
+    await verifyPurchaseOrderScope(tx, actor, input.legalEntityId, input.branchId)
+    const row = await tx.purchaseReturn.findFirst({ where: {
       tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId, id: input.returnId,
       ...(!sensitiveRead ? { supplier: { is: {
         privacyLevel: 'TENANT' as const, isSensitive: false
       } } } : {})
-    }, include: { lines: true, originalInvoice:{select:{invoiceCode:true}} } })
+    }, include: { lines: { take: 101 }, originalInvoice:{select:{invoiceCode:true}} } })
     if(!row)return null
+    if (row.lines.length > 100 || row.expectedLineCount !== row.lines.length) throw new RpcFault('CONFLICT')
     const record=purchaseReturnRecord(row)
-    const currencies=await db.currency.findMany({where:{code:{in:record.currencyTotals.map(t=>t.currencyCode)}},select:{code:true,minorUnits:true}})
+    const currencies=await tx.currency.findMany({where:{code:{in:record.currencyTotals.map(t=>t.currencyCode)}},select:{code:true,minorUnits:true}})
     return {...record,originalInvoiceCode:row.originalInvoice.invoiceCode,currencyMinorUnits:Object.fromEntries(currencies.filter(c=>c.minorUnits>=0&&c.minorUnits<=6).map(c=>[c.code,c.minorUnits]))}
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   },
 
   async create(context: RpcContext,

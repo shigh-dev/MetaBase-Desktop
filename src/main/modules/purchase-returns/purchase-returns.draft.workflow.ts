@@ -36,16 +36,19 @@ export async function createPurchaseReturnDraft(
   const existing = await tx.purchaseReturn.findFirst({ where: {
     tenantId: actor.tenantId, branchId: input.branchId,
     idempotencyKey: input.idempotencyKey
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (existing) {
     if (existing.legalEntityId !== input.legalEntityId ||
       existing.originalPurchaseInvoiceId !== input.originalPurchaseInvoiceId ||
       existing.createdById !== actor.userId || existing.status !== 'DRAFT' ||
       existing.version !== 1 || existing.reason !== input.reason ||
       existing.description !== (input.description ?? null) ||
+      existing.expectedLineCount !== existing.lines.length || existing.postedLineCount !== 0 ||
       existing.lines.length !== input.lines.length ||
-      existing.lines.some((line) => line.status !== 'DRAFT' ||
-        line.postedAt !== null)) throw new RpcFault('CONFLICT')
+      existing.lines.some((line) => line.status !== 'DRAFT' || line.tenantId !== actor.tenantId ||
+        line.legalEntityId !== input.legalEntityId || line.branchId !== input.branchId ||
+        line.purchaseReturnId !== existing.id || line.originalPurchaseInvoiceId !== existing.originalPurchaseInvoiceId ||
+        line.postedAt !== null || line.reversedAt !== null)) throw new RpcFault('CONFLICT')
     const mapped = new Map(existing.lines.map((line) => [line.lineKey, line]))
     for (const source of input.lines) {
       const line = mapped.get(source.lineKey)
@@ -86,7 +89,7 @@ export async function createPurchaseReturnDraft(
   const after = await tx.purchaseReturn.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: created.id
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (!after || after.lines.length !== lines.length) throw new RpcFault('CONFLICT')
   await appendPurchaseReturnDraftAudit(tx, actor, {
     legalEntityId: input.legalEntityId, branchId: input.branchId,
@@ -106,11 +109,14 @@ export async function replacePurchaseReturnDraft(
   const before = await tx.purchaseReturn.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: input.returnId
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (!before) throw new RpcFault('INVALID_REQUEST')
   assertPurchaseReturnDraft(before.status, before.version, input.version)
   if (before.expectedLineCount !== before.lines.length ||
-    before.postedLineCount !== 0 || before.lines.some((line) => line.status !== 'DRAFT')) {
+    before.lines.length > 100 || before.postedLineCount !== 0 || before.lines.some((line) =>
+      line.status !== 'DRAFT' || line.tenantId !== actor.tenantId || line.legalEntityId !== input.legalEntityId ||
+      line.branchId !== input.branchId || line.purchaseReturnId !== before.id ||
+      line.originalPurchaseInvoiceId !== before.originalPurchaseInvoiceId || line.postedAt !== null || line.reversedAt !== null)) {
     throw new RpcFault('CONFLICT')
   }
   const { invoice } = await verifyPurchaseReturnSource(
@@ -132,10 +138,12 @@ export async function replacePurchaseReturnDraft(
     updatedById: actor.userId, version: { increment: 1 }
   } })
   if (changed.count !== 1) throw new RpcFault('CONFLICT')
-  await tx.purchaseReturnLine.deleteMany({ where: {
+  const deleted = await tx.purchaseReturnLine.deleteMany({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-    branchId: input.branchId, purchaseReturnId: before.id
+    branchId: input.branchId, purchaseReturnId: before.id, status: 'DRAFT',
+    OR: before.lines.map(line => ({ id: line.id, version: line.version }))
   } })
+  if (deleted.count !== before.lines.length) throw new RpcFault('CONFLICT')
   await writeDraftPurchaseReturnLines(tx, actor, {
     legalEntityId: input.legalEntityId, branchId: input.branchId,
     returnId: before.id, originalInvoiceId: invoice.id
@@ -143,7 +151,7 @@ export async function replacePurchaseReturnDraft(
   const after = await tx.purchaseReturn.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: before.id
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (!after || after.lines.length !== lines.length) throw new RpcFault('CONFLICT')
   await appendPurchaseReturnDraftAudit(tx, actor, {
     legalEntityId: input.legalEntityId, branchId: input.branchId,

@@ -1,5 +1,6 @@
 // src/renderer/src/features/purchasing/components/PurchaseOrderDraftForm.tsx
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Save, X } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -102,13 +103,19 @@ function Content({
   const [validation, setValidation] = useState<string | null>(null)
 
   const mutation = usePurchasingMutation()
+  const pending = useRef<CreatePurchaseOrderRequest | ReplaceDraftPurchaseOrderRequest | null>(null)
+  const busy = useRef(false)
+  const mounted = useRef(false)
+  const [attempted, setAttempted] = useState(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const locked = attempted || mutation.saving
 
   const disabled = !canManage || mutation.saving || (!!initial && initial.status !== 'DRAFT')
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
-    if (disabled) return
+    if (disabled || busy.current || (initial && (initial.legalEntityId !== scope.legalEntityId || initial.branchId !== scope.branchId))) return
 
     const fields = {
       supplierPartyId,
@@ -118,7 +125,7 @@ function Content({
       lines
     }
 
-    const request: CreatePurchaseOrderRequest | ReplaceDraftPurchaseOrderRequest = initial
+    const request: CreatePurchaseOrderRequest | ReplaceDraftPurchaseOrderRequest = pending.current ?? (initial
       ? {
           ...scope,
           ...fields,
@@ -129,7 +136,7 @@ function Content({
           ...scope,
           ...fields,
           idempotencyKey
-        }
+        })
 
     if (
       !(initial
@@ -141,6 +148,9 @@ function Content({
     }
 
     setValidation(null)
+    pending.current = request
+    setAttempted(true)
+    busy.current = true
 
     try {
       const saved = await mutation.execute(async () => {
@@ -156,6 +166,7 @@ function Content({
           row.status !== 'DRAFT' ||
           row.supplierPartyId !== supplierPartyId ||
           row.receivingWarehouseId !== (warehouseId || null) ||
+          row.description !== fields.description || row.allowPartialDelivery !== fields.allowPartialDelivery ||
           row.expectedLineCount !== lines.length ||
           !Array.isArray(row.lines) ||
           row.lines.length !== lines.length ||
@@ -191,10 +202,10 @@ function Content({
         return row
       })
 
-      onSaved(saved)
+      if (mounted.current) onSaved(saved)
     } catch {
       return
-    }
+    } finally { busy.current = false }
   }
 
   return (
@@ -205,7 +216,7 @@ function Content({
         {initial && <bdi className="ms-2 text-sm text-content-secondary">{initial.orderCode}</bdi>}
       </h2>
 
-      <fieldset disabled={disabled} className="space-y-4">
+      <fieldset disabled={disabled || locked} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <PurchaseResourcePicker
             identityKey={identityKey}
@@ -213,7 +224,7 @@ function Content({
             kind="SUPPLIER"
             label={text.supplier}
             value={supplierPartyId}
-            disabled={disabled}
+            disabled={disabled || locked}
             onSelect={(row) => setSupplierPartyId(row?.id ?? '')}
           />
 
@@ -223,7 +234,7 @@ function Content({
             kind="WAREHOUSE"
             label={text.warehouse}
             value={warehouseId}
-            disabled={disabled}
+            disabled={disabled || locked}
             optional
             onSelect={(row) => setWarehouseId(row?.id ?? '')}
           />
@@ -233,11 +244,11 @@ function Content({
           identityKey={identityKey}
           scope={scope}
           lines={lines}
-          disabled={disabled}
+          disabled={disabled || locked}
           onChange={setLines}
         />
 
-        <label className="block text-sm">
+        <details className="rounded-xl border border-line p-3"><summary className="cursor-pointer text-sm">{text.notes}</summary><label className="mt-2 block text-sm">
           {text.notes}
 
           <textarea
@@ -257,7 +268,7 @@ function Content({
           />
 
           {t('fields.allowPartialDelivery')}
-        </label>
+        </label></details>
       </fieldset>
 
       {mutation.saving && (
@@ -267,6 +278,7 @@ function Content({
       )}
 
       <PurchasingWorkflowFeedback error={validation ?? mutation.error} />
+      {attempted && !mutation.saving && <p role="status" className="text-xs text-content-secondary">{i18n.language.startsWith('en') ? 'Retry the same request or close and review the order before creating a new one.' : i18n.language.startsWith('ps') ? 'هماغه غوښتنه بیا وازمویئ، یا امر وګورئ.' : 'همان درخواست را تکرار کنید یا پیش از ثبت جدید سفارش را بررسی کنید.'}</p>}
 
       <div className="flex flex-wrap justify-end gap-2">
         <button
@@ -275,7 +287,7 @@ function Content({
           disabled={mutation.saving}
           onClick={onCancel}
         >
-          {t('actions.cancel')}
+          <span className="inline-flex items-center gap-2"><X size={16} aria-hidden="true"/>{t('actions.cancel')}</span>
         </button>
 
         <button
@@ -283,7 +295,7 @@ function Content({
           className={`${purchasingUiButton} bg-brand text-white`}
           disabled={disabled || !supplierPartyId}
         >
-          {t('actions.saveDraft')}
+          <span className="inline-flex items-center gap-2"><Save size={16} aria-hidden="true"/>{attempted ? (i18n.language.startsWith('ps') ? 'بیا هڅه' : i18n.language.startsWith('en') ? 'Retry same request' : 'تلاش مجدد همان درخواست') : t('actions.saveDraft')}</span>
         </button>
       </div>
     </form>

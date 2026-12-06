@@ -35,6 +35,12 @@ export interface CreatePurchaseInvoiceFromReceiptRequest {
   readonly description?: string | null
 }
 
+export const PURCHASE_INVOICE_SEARCH_MAX_LENGTH = 100
+
+export function isPurchaseInvoiceSearch(value: unknown): value is string {
+  return typeof value === 'string' && (value === '' || isInventoryText(value, PURCHASE_INVOICE_SEARCH_MAX_LENGTH))
+}
+
 export interface PurchaseInvoiceListRequest {
   readonly legalEntityId: string
   readonly branchId: string

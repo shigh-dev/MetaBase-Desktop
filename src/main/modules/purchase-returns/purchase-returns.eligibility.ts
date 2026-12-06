@@ -31,7 +31,7 @@ export async function verifyPurchaseReturnSource(
   await verifyPurchaseOrderScope(tx, actor, legalEntityId, branchId)
   const invoice = await tx.purchaseInvoice.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId, branchId, id: invoiceId
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (!invoice || invoice.status !== 'POSTED' || !invoice.postedAt ||
     !invoice.postedById || invoice.voidedAt || invoice.cancelledAt ||
     invoice.source !== 'GOODS_RECEIPT' || !invoice.purchaseOrderId ||
@@ -121,10 +121,35 @@ export async function verifyPurchaseReturnSource(
   return { invoice, supplierName: supplier.displayName }
 }
 
+function memoizeRead<K, V>(read: (key: K) => PromiseLike<V>): (key: K) => Promise<V> {
+  const cache = new Map<K, Promise<V>>()
+  return key => {
+    const existing = cache.get(key)
+    if (existing) return existing
+    const pending = Promise.resolve(read(key))
+    cache.set(key, pending)
+    return pending
+  }
+}
+
+function returnReferenceReads(tx: Tx, actor: PurchaseReturnActor, invoice: Invoice) {
+  return {
+    currency: memoizeRead((code: string) => tx.currency.findFirst({ where: { code, status: 'ACTIVE' },
+      select: { minorUnits: true } })),
+    product: memoizeRead((id: string) => tx.product.findFirst({ where: { tenantId: actor.tenantId, id },
+      select: { trackInventory: true, trackLots: true, trackSerialNumbers: true, requiresExpiryDate: true } })),
+    warehouse: memoizeRead((id: string) => tx.warehouse.findFirst({ where: {
+      tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId, branchId: invoice.branchId,
+      id, status: 'ACTIVE', archivedAt: null, allowShipping: true, isVirtualWarehouse: false,
+      isQuarantineWarehouse: false, requireLocationTracking: false, requireBinTracking: false
+    }, select: { id: true } }))
+  }
+}
+
 async function ensureReturnInvoiceLine(
   tx: Tx, actor: PurchaseReturnActor, invoice: Invoice,
   source: InvoiceLine, input: PurchaseReturnLineDraft,
-  excludeReturnId: string | null
+  excludeReturnId: string | null, reads: ReturnType<typeof returnReferenceReads>
 ): Promise<ResolvedPurchaseReturnLine> {
   if (source.purchaseInvoiceId !== invoice.id || !source.warehouseId ||
     !source.goodsReceiptId || !source.goodsReceiptLineId ||
@@ -137,17 +162,9 @@ async function ensureReturnInvoiceLine(
     source.lotNumberSnapshot !== null || source.serialNumberSnapshot !== null ||
     source.expiryDateSnapshot !== null) throw new RpcFault('INVALID_REQUEST')
   const [currency, product, warehouse, receiptLine, existing] = await Promise.all([
-    tx.currency.findFirst({ where: { code: source.currencyCode, status: 'ACTIVE' },
-      select: { minorUnits: true } }),
-    tx.product.findFirst({ where: { tenantId: actor.tenantId, id: source.productId },
-      select: { trackInventory: true, trackLots: true, trackSerialNumbers: true,
-        requiresExpiryDate: true } }),
-    tx.warehouse.findFirst({ where: { tenantId: actor.tenantId,
-      legalEntityId: invoice.legalEntityId, branchId: invoice.branchId,
-      id: source.warehouseId, status: 'ACTIVE', archivedAt: null,
-      allowShipping: true, isVirtualWarehouse: false,
-      isQuarantineWarehouse: false, requireLocationTracking: false,
-      requireBinTracking: false }, select: { id: true } }),
+    reads.currency(source.currencyCode),
+    reads.product(source.productId),
+    reads.warehouse(source.warehouseId),
     tx.goodsReceiptLine.findFirst({ where: {
       tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
       branchId: invoice.branchId, goodsReceiptId: source.goodsReceiptId,
@@ -264,13 +281,17 @@ export async function resolvePurchaseReturnDraftLines(
   tx: Tx, actor: PurchaseReturnActor, invoice: Invoice,
   inputs: readonly PurchaseReturnLineDraft[], excludeReturnId: string | null
 ): Promise<readonly ResolvedPurchaseReturnLine[]> {
+  if (invoice.tenantId !== actor.tenantId || inputs.length < 1 || inputs.length > 100 ||
+    new Set(inputs.map(input => input.lineKey)).size !== inputs.length ||
+    new Set(inputs.map(input => input.originalPurchaseInvoiceLineId)).size !== inputs.length) throw new RpcFault('INVALID_REQUEST')
+  const reads = returnReferenceReads(tx, actor, invoice)
   const sourceMap = new Map(invoice.lines.map((line) => [line.id, line]))
   const resolved: ResolvedPurchaseReturnLine[] = []
   for (const input of inputs) {
     const source = sourceMap.get(input.originalPurchaseInvoiceLineId)
     if (!source) throw new RpcFault('INVALID_REQUEST')
     resolved.push(await ensureReturnInvoiceLine(tx, actor, invoice, source, input,
-      excludeReturnId))
+      excludeReturnId, reads))
   }
   return resolved
 }

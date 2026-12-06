@@ -25,6 +25,8 @@ export async function inspectGoodsReceipt(
   }
   await verifyGoodsReceiptInspectionScope(tx, actor, receipt, sensitiveRead)
   const inputs = new Map(request.lines.map((line) => [line.lineId, line]))
+  const verifiedDestinations = new Set<string>()
+  const changes = new Map<string, { ids: string[]; version: number; data: Prisma.GoodsReceiptLineUncheckedUpdateManyInput }>()
   let acceptedCount = 0
   let rejectedCount = 0
   const now = new Date()
@@ -59,17 +61,17 @@ export async function inspectGoodsReceipt(
     if (converted.some((value) => value === null) ||
       converted.reduce<bigint>((sum, value) => sum + BigInt(value ?? '0'), 0n) !==
         line.physicallyReceivedBaseQuantityScaled) throw new RpcFault('INVALID_REQUEST')
-    await verifyReceiptStorageDestination(tx, actor, receipt,
-      input.storageLocationId ?? null, input.storageBinId ?? null)
+    const destination = JSON.stringify([input.storageLocationId ?? null, input.storageBinId ?? null])
+    if (!verifiedDestinations.has(destination)) {
+      await verifyReceiptStorageDestination(tx, actor, receipt,
+        input.storageLocationId ?? null, input.storageBinId ?? null)
+      verifiedDestinations.add(destination)
+    }
     const lineStatus = accepted === 0n ? 'REJECTED' :
       accepted === line.physicallyReceivedQuantityScaled ? 'ACCEPTED' : 'PARTIALLY_ACCEPTED'
     const condition = quarantined > 0n ? 'QUARANTINED' : damaged > 0n ?
       'PARTIALLY_DAMAGED' : accepted === 0n && rejected > 0n ? 'REJECTED' : 'GOOD'
-    const changed = await tx.goodsReceiptLine.updateMany({ where: {
-      tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
-      branchId: receipt.branchId, warehouseId: receipt.warehouseId,
-      goodsReceiptId: receipt.id, id: line.id, version: line.version, status: 'DRAFT'
-    }, data: {
+    const data: Prisma.GoodsReceiptLineUncheckedUpdateManyInput = {
       status: lineStatus, condition,
       acceptedQuantityScaled: accepted, rejectedQuantityScaled: rejected,
       damagedQuantityScaled: damaged, quarantinedQuantityScaled: quarantined,
@@ -84,10 +86,22 @@ export async function inspectGoodsReceipt(
       inspectedById: actor.userId, inspectedAt: now,
       countedById: actor.userId, firstCountedAt: now, lastCountedAt: now,
       updatedById: actor.userId, version: { increment: 1 }
-    } })
-    if (changed.count !== 1) throw new RpcFault('CONFLICT')
+    }
+    const groupKey = JSON.stringify([line.version, lineStatus, condition, destination,
+      ...quantities.map(value => value.toString()), ...converted])
+    const group = changes.get(groupKey)
+    if (group) group.ids.push(line.id)
+    else changes.set(groupKey, { ids: [line.id], version: line.version, data })
     if (accepted > 0n) acceptedCount++
     if (rejected > 0n || damaged > 0n || quarantined > 0n) rejectedCount++
+  }
+  for (const group of changes.values()) {
+    const changed = await tx.goodsReceiptLine.updateMany({ where: {
+      tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
+      branchId: receipt.branchId, warehouseId: receipt.warehouseId,
+      goodsReceiptId: receipt.id, id: { in: group.ids }, version: group.version, status: 'DRAFT'
+    }, data: group.data })
+    if (changed.count !== group.ids.length) throw new RpcFault('CONFLICT')
   }
   const change = await tx.goodsReceipt.updateMany({ where: {
     tenantId: actor.tenantId, legalEntityId: request.legalEntityId,

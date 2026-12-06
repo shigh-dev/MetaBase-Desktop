@@ -1,13 +1,15 @@
 // src/renderer/src/features/purchase-returns/components/PurchaseReturnReadinessPanel.tsx
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ClipboardCheck, Wallet, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PurchaseReturnRecord } from '../../../../../shared/contracts/purchase-returns'
-import type { PurchaseReturnLineReadinessResult } from
-  '../../../../../shared/contracts/purchase-return-line-readiness'
-import type { PurchaseReturnCreditReadinessResult } from
-  '../../../../../shared/contracts/purchase-return-credit-readiness'
-import { purchaseReturnApi, purchaseReturnErrorKey,
-  purchaseReturnUiButton, purchaseReturnUiCard, formatPurchaseReturnScaled } from '../hooks/usePurchaseReturnResources'
+import { isPurchaseReturnLineReadinessRequest } from '../../../../../shared/contracts/purchase-return-line-readiness'
+import type { PurchaseReturnLineReadinessResult } from '../../../../../shared/contracts/purchase-return-line-readiness'
+import { isPostPurchaseReturnCreditRequest, isPurchaseReturnCreditReadinessRequest } from '../../../../../shared/contracts/purchase-return-credit-readiness'
+import type { PurchaseReturnCreditReadinessResult } from '../../../../../shared/contracts/purchase-return-credit-readiness'
+import { isInventoryInteger, isPurchaseNonnegativeInt64 } from '../../../../../shared/contracts/purchasing-validation'
+import { usePurchasingInvalidation } from '../../purchasing/hooks/usePurchasingResources'
+import { purchaseReturnApi, purchaseReturnErrorKey, purchaseReturnUiButton, purchaseReturnUiCard, formatPurchaseReturnScaled } from '../hooks/usePurchaseReturnResources'
 import type { PurchaseReturnScope } from '../hooks/usePurchaseReturnResources'
 import PurchaseReturnWorkflowFeedback from './PurchaseReturnWorkflowFeedback'
 
@@ -18,85 +20,177 @@ export interface PurchaseReturnReadinessPanelProps {
   readonly canCheckStock: boolean
   readonly canCheckCredit: boolean
   readonly onUpdated?: () => void
+  readonly onBusyChange?: (busy: boolean) => void
 }
 
-export default function PurchaseReturnReadinessPanel({ identityKey, scope, record,
-  canCheckStock, canCheckCredit, onUpdated }: PurchaseReturnReadinessPanelProps): React.JSX.Element {
-  const { t,i18n } = useTranslation('purchaseReturns')
-  const lang=(i18n.resolvedLanguage??i18n.language).split('-')[0]
-  const copy=lang==='ps'?{title:'د بېرته ستنولو مالي ثبت',confirm:'تاییدوم چې عرضه کوونکي دا اعتبار منلی دی.',post:'مالي ثبت',done:'اعتبار ثبت شو',pending:'مالي ثبت لا نه دی شوی',review:'بیا کتنه',credit:'د بېرته ستنولو اعتبار'}:lang==='en'?{title:'Return financial posting',confirm:'I confirm the supplier has accepted this credit.',post:'Post supplier credit',done:'Credit posted',pending:'Credit not posted',review:'Review again',credit:'Return credit'}:{title:'ثبت مالی برگشت',confirm:'تأیید می‌کنم که فروشنده این اعتبار را پذیرفته است.',post:'ثبت اعتبار فروشنده',done:'اعتبار ثبت شد',pending:'اعتبار هنوز ثبت نشده است',review:'بررسی مجدد',credit:'اعتبار برگشت'}
-  const [confirmed,setConfirmed]=useState(false)
-  const [posting,setPosting]=useState(false)
-  const busy=useRef(false)
-  async function postCredit():Promise<void>{
-    if(busy.current||!confirmed||!credit?.financialPostingEnabled||!credit.fingerprint)return
-    busy.current=true;setPosting(true);setError(null)
-    try{
-      const result=await purchaseReturnApi.postCredit({...scope,returnId:record.id,version:record.version,fingerprint:credit.fingerprint,confirmed:true})
-      if(result.returnId!==record.id||result.version!==record.version||!result.creditApplied||!result.journalCode)throw new Error('INVALID_RESPONSE')
-      setCredit(result);setConfirmed(false);onUpdated?.()
-    }catch(failure:unknown){setError(purchaseReturnErrorKey(failure))}finally{busy.current=false;setPosting(false)}
+const blockers = new Set([
+  'RETURN_NOT_POSTED', 'SOURCE_INVOICE_NOT_POSTED', 'RETURN_STOCK_LEDGER_MISMATCH',
+  'PAYABLE_ACCOUNT_UNAVAILABLE', 'SOURCE_INVOICE_JOURNAL_UNVERIFIED', 'ACCOUNTING_MODULE_PENDING',
+  'RETURN_EVIDENCE_INVALID', 'ACCOUNTING_NOT_READY', 'ACCESS_DENIED', 'EXISTING_CREDIT_INVALID'
+])
+
+function matchingStock(result: PurchaseReturnLineReadinessResult, record: PurchaseReturnRecord): boolean {
+  if (!result || result.returnId !== record.id || result.version !== record.version ||
+    result.status !== record.status || result.sourceVerified !== true || typeof result.stockReady !== 'boolean' ||
+    !Array.isArray(result.items) || result.items.length !== record.lines.length || result.items.length > 100 ||
+    new Set(result.items.map(item => item?.lineKey)).size !== result.items.length) return false
+  const lines = new Map(record.lines.map(line => [line.lineKey, line.originalPurchaseInvoiceLineId]))
+  return result.items.every(item => !!item && lines.get(item.lineKey) === item.sourceLineId &&
+    item.sourceValid === true && typeof item.stockReady === 'boolean' &&
+    ['READY', 'INSUFFICIENT_AVAILABLE', 'INVALID_PROJECTION'].includes(item.stockIssueCode) &&
+    item.stockReady === (item.stockIssueCode === 'READY')) &&
+    result.stockReady === result.items.every(item => item.stockReady)
+}
+
+function matchingCredit(result: PurchaseReturnCreditReadinessResult, record: PurchaseReturnRecord): boolean {
+  if (!result || result.returnId !== record.id || result.version !== record.version ||
+    result.status !== record.status || result.originalPurchaseInvoiceId !== record.originalPurchaseInvoiceId ||
+    ![result.sourceInvoicePosted, result.stockPostingVerified, result.financialPostingEnabled, result.creditApplied].every(value => typeof value === 'boolean') ||
+    !Array.isArray(result.currencies) || result.currencies.length !== record.currencyTotals.length || result.currencies.length > 2 ||
+    new Set(result.currencies.map(item => item?.currencyCode)).size !== result.currencies.length ||
+    !Array.isArray(result.blockers) || result.blockers.length > blockers.size ||
+    new Set(result.blockers).size !== result.blockers.length || !result.blockers.every(value => blockers.has(value)) ||
+    (result.minorUnits !== undefined && !isInventoryInteger(result.minorUnits, 0, 6)) ||
+    (result.fingerprint !== undefined && !/^[a-f0-9]{64}$/.test(result.fingerprint)) ||
+    (result.journalCode !== undefined && (typeof result.journalCode !== 'string' || !result.journalCode.trim() || result.journalCode.length > 64))) return false
+  const totals = new Map(record.currencyTotals.map(total => [total.currencyCode, total.totalMinor]))
+  if (!result.currencies.every(item => !!item && isPurchaseNonnegativeInt64(item.returnTotalMinor) &&
+    totals.get(item.currencyCode) === item.returnTotalMinor && typeof item.supplierPayableAccountReady === 'boolean' &&
+    typeof item.sourceInvoiceJournalVerified === 'boolean')) return false
+  if (result.financialPostingEnabled || result.creditApplied) {
+    if (record.status !== 'POSTED' || !result.sourceInvoicePosted || !result.stockPostingVerified ||
+      result.blockers.length || !result.currencies.every(item => item.supplierPayableAccountReady && item.sourceInvoiceJournalVerified)) return false
   }
-  const [revision, setRevision] = useState(0)
+  return result.creditApplied
+    ? !result.financialPostingEnabled && !!result.journalCode
+    : !result.journalCode && (!result.financialPostingEnabled || (!!result.fingerprint && isInventoryInteger(result.minorUnits, 0, 6)))
+}
+
+function Content({ scope, record, canCheckStock, canCheckCredit, onUpdated, onBusyChange }: PurchaseReturnReadinessPanelProps) {
+  const { t } = useTranslation('purchaseReturns')
   const [stock, setStock] = useState<PurchaseReturnLineReadinessResult | null>(null)
   const [credit, setCredit] = useState<PurchaseReturnCreditReadinessResult | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  const [activity, setActivity] = useState<'stock' | 'credit' | 'post' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [stale, setStale] = useState(false)
+  const mounted = useRef(true)
+  const generation = useRef(0)
+  const busy = useRef<'stock' | 'credit' | 'post' | null>(null)
+  const lockRef = useRef(onBusyChange)
+  lockRef.current = onBusyChange
+  const sameScope = record.legalEntityId === scope.legalEntityId && record.branchId === scope.branchId
+  const checkStock = sameScope && canCheckStock && !['POSTED', 'CANCELLED', 'VOIDED'].includes(record.status)
+  const checkCredit = sameScope && canCheckCredit
   useEffect(() => {
-    if (!canCheckStock && !canCheckCredit) return
-    let current = true
-    const request = { ...scope, returnId: record.id }
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      generation.current++
+      if (busy.current === 'post') lockRef.current?.(false)
+    }
+  }, [])
+  const invalidate = useCallback(() => {
+    generation.current++
     setStock(null)
     setCredit(null)
     setConfirmed(false)
-    setLoading(true)
     setError(null)
-    const tasks: Promise<void>[] = []
-    if (canCheckStock && record.status!=='POSTED' && record.status!=='CANCELLED' && record.status!=='VOIDED') tasks.push(purchaseReturnApi.lineReadiness(request).then((result) => {
-      if (!current) return
-      if (result.returnId !== record.id || result.version !== record.version ||
-        !Array.isArray(result.items)) throw new Error('INVALID_RESPONSE')
-      setStock(result)
-    }))
-    if (canCheckCredit) tasks.push(purchaseReturnApi.creditReadiness(request).then((result) => {
-      if (!current) return
-      if (result.returnId !== record.id || result.version !== record.version ||
-        typeof result.creditApplied !== 'boolean' || typeof result.financialPostingEnabled !== 'boolean' || !Array.isArray(result.currencies) || !Array.isArray(result.blockers)) {
-        throw new Error('INVALID_RESPONSE')
+    setStale(true)
+  }, [])
+  usePurchasingInvalidation(checkStock || checkCredit, invalidate)
+
+  async function check(kind: 'stock' | 'credit'): Promise<void> {
+    if (busy.current || (kind === 'stock' ? !checkStock : !checkCredit)) return
+    const request = { ...scope, returnId: record.id }
+    if (!isPurchaseReturnLineReadinessRequest(request) || !isPurchaseReturnCreditReadinessRequest(request)) return
+    const epoch = generation.current
+    busy.current = kind
+    setActivity(kind)
+    setError(null)
+    setConfirmed(false)
+    setStale(false)
+    if (kind === 'stock') setStock(null)
+    else setCredit(null)
+    try {
+      if (kind === 'stock') {
+        const result = await purchaseReturnApi.lineReadiness(request)
+        if (!mounted.current || epoch !== generation.current) return
+        if (!matchingStock(result, record)) throw new Error('INVALID_RESPONSE')
+        setStock(result)
+      } else {
+        const result = await purchaseReturnApi.creditReadiness(request)
+        if (!mounted.current || epoch !== generation.current) return
+        if (!matchingCredit(result, record)) throw new Error('INVALID_RESPONSE')
+        setCredit(result)
       }
+    } catch (failure: unknown) {
+      if (mounted.current && epoch === generation.current) setError(purchaseReturnErrorKey(failure))
+    } finally {
+      busy.current = null
+      if (mounted.current) setActivity(null)
+    }
+  }
+
+  async function postCredit(): Promise<void> {
+    if (busy.current || !checkCredit || record.status !== 'POSTED' || !confirmed ||
+      !credit?.financialPostingEnabled || credit.creditApplied || !credit.fingerprint || !matchingCredit(credit, record)) return
+    const request = { ...scope, returnId: record.id, version: record.version, fingerprint: credit.fingerprint, confirmed: true as const }
+    if (!isPostPurchaseReturnCreditRequest(request)) { setError('errors.invalidForm'); return }
+    busy.current = 'post'
+    lockRef.current?.(true)
+    setActivity('post')
+    setConfirmed(false)
+    setError(null)
+    try {
+      const result = await purchaseReturnApi.postCredit(request)
+      if (!mounted.current) return
+      if (!matchingCredit(result, record) || !result.creditApplied) throw new Error('INVALID_RESPONSE')
       setCredit(result)
-    }))
-    void Promise.all(tasks).catch((failure: unknown) => {
-      if (current) setError(purchaseReturnErrorKey(failure))
-    }).finally(() => { if (current) setLoading(false) })
-    return () => { current = false }
-  }, [identityKey, scope.legalEntityId, scope.branchId, record.id, record.version,
-    canCheckStock, canCheckCredit, revision])
-  if ((!canCheckStock || record.status==='POSTED' || record.status==='CANCELLED' || record.status==='VOIDED') && !canCheckCredit) return <></>
-  return <section className={`${purchaseReturnUiCard} space-y-3`}>
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="font-semibold">{t('sections.readiness', { defaultValue: 'Stock and credit readiness' })}</h3>
-      <button type="button" className={purchaseReturnUiButton} disabled={loading||posting}
-        onClick={() => setRevision((value) => value + 1)}>
-        {t('actions.refresh', { defaultValue: 'Refresh' })}</button>
+      setStale(false)
+      onUpdated?.()
+    } catch (failure: unknown) {
+      if (mounted.current) {
+        setCredit(null)
+        setStale(true)
+        setError(purchaseReturnErrorKey(failure))
+      }
+    } finally {
+      busy.current = null
+      if (mounted.current) { setActivity(null); lockRef.current?.(false) }
+    }
+  }
+
+  if (!checkStock && !checkCredit) return null
+  const lineNames = new Map(record.lines.map(line => [line.lineKey, line.productNameSnapshot]))
+  return <section className={`${purchaseReturnUiCard} space-y-4`}>
+    <h3 className="font-semibold">{t('sections.readiness')}</h3>
+    <div className="flex flex-wrap gap-2">
+      {checkStock && <button type="button" className={purchaseReturnUiButton} disabled={activity !== null} onClick={() => void check('stock')}><ClipboardCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkStock')}</button>}
+      {checkCredit && <button type="button" className={purchaseReturnUiButton} disabled={activity !== null} onClick={() => void check('credit')}><Wallet size={16} aria-hidden className="inline me-2"/>{t('actions.checkCredit')}</button>}
     </div>
-    <PurchaseReturnWorkflowFeedback loading={loading||posting} error={error}/>
-    {stock && <div className="space-y-1 text-sm">
-      <p>{t('fields.stockReady', { defaultValue: 'Stock ready' })}: {stock.stockReady ? t('messages.yes') : t('messages.no')}</p>
-      <ul>{stock.items.map((item) => <li key={item.lineKey}>
-        {record.lines.find(line=>line.lineKey===item.lineKey)?.productNameSnapshot??'—'}: {item.stockIssueCode}</li>)}</ul>
+    {stale && <p role="status" className="text-sm text-content-secondary">{t('messages.recheckRequired')}</p>}
+    <PurchaseReturnWorkflowFeedback loading={activity === 'stock' || activity === 'credit'} saving={activity === 'post'} error={error}/>
+    {checkStock && stock && <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
+      <p className="font-semibold">{t('fields.stockReady')}: {t(stock.stockReady ? 'messages.yes' : 'messages.no')}</p>
+      <ul className="divide-y divide-line">{stock.items.map(item => <li key={item.lineKey} className="flex justify-between gap-3 py-2"><span>{lineNames.get(item.lineKey) ?? '—'}</span><span>{t(`stockIssues.${item.stockIssueCode}`)}</span></li>)}</ul>
+      <p className="text-xs text-content-secondary">{t('messages.recheckStock')}</p>
     </div>}
-    {credit && <div className="space-y-1 text-sm">
-      <h4 className="font-semibold">{copy.title}</h4>
-      <p role="status">{credit.creditApplied?`${copy.done} · ${credit.journalCode??''}`:copy.pending}</p>
-      <ul>{credit.currencies.map((item) => <li key={item.currencyCode}>
-        {item.currencyCode}: {formatPurchaseReturnScaled(item.returnTotalMinor,credit.minorUnits??-1)} · {item.supplierPayableAccountReady ? t('fields.payableReady') : t('fields.payableUnavailable')}
-      </li>)}</ul>
-      <ul>{credit.blockers.map((item) => <li key={item}>{t(`blockers.${item}`, { defaultValue: item })}</li>)}</ul>
-      {credit.financialPostingEnabled&&!credit.creditApplied&&credit.fingerprint&&<div className="space-y-2">
-        <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={posting} onChange={e=>setConfirmed(e.target.checked)}/>{copy.confirm}</label>
-        <button type="button" className={purchaseReturnUiButton} disabled={posting||!confirmed} onClick={()=>void postCredit()}>{copy.post}</button>
-      </div>}
+    {checkCredit && credit && <div className="space-y-3 rounded-lg border border-line p-3 text-sm">
+      <h4 className="font-semibold">{t('sections.credit')}</h4>
+      <p role="status">{t(credit.creditApplied ? 'messages.creditPosted' : 'messages.creditPending')}{credit.journalCode && <> · <bdi>{credit.journalCode}</bdi></>}</p>
+      <ul className="divide-y divide-line">{credit.currencies.map(item => <li key={item.currencyCode} className="flex flex-wrap justify-between gap-2 py-2">
+        <bdi className="font-semibold">{formatPurchaseReturnScaled(item.returnTotalMinor, record.currencyMinorUnits?.[item.currencyCode] ?? (credit.currencies.length === 1 ? credit.minorUnits ?? -1 : -1))} {item.currencyCode}</bdi>
+        <span>{t(item.supplierPayableAccountReady ? 'fields.payableReady' : 'fields.payableUnavailable')}</span></li>)}</ul>
+      {credit.blockers.length > 0 && <ul className="list-disc ps-5">{credit.blockers.map(item => <li key={item}>{t(`blockers.${item}`)}</li>)}</ul>}
+      {credit.financialPostingEnabled && !credit.creditApplied && credit.fingerprint && <fieldset disabled={activity !== null} className="space-y-2">
+        <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>{t('messages.confirmCredit')}</label>
+        <button type="button" className={purchaseReturnUiButton} disabled={!confirmed || activity !== null} onClick={() => void postCredit()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.postCredit')}</button>
+      </fieldset>}
     </div>}
   </section>
+}
+
+export default function PurchaseReturnReadinessPanel(props: PurchaseReturnReadinessPanelProps): React.JSX.Element {
+  return <Content key={JSON.stringify([props.identityKey, props.scope.legalEntityId, props.scope.branchId, props.record.id, props.record.version, props.record.status, props.canCheckStock, props.canCheckCredit])} {...props}/>
 }

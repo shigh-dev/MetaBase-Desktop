@@ -117,9 +117,9 @@ export async function createGoodsReceiptDraft(
     createdById: actor.userId, updatedById: actor.userId,
     originDeviceId: actor.deviceId
   } })
-  for (const [index, line] of lines.entries()) {
+  const data: Prisma.GoodsReceiptLineCreateManyInput[] = lines.map((line, index) => {
     const source = line.source
-    await tx.goodsReceiptLine.create({ data: {
+    return {
       tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
       branchId: request.branchId, warehouseId: request.warehouseId,
       goodsReceiptId: created.id, purchaseOrderId: order.id,
@@ -149,7 +149,12 @@ export async function createGoodsReceiptDraft(
       requiresQualityInspection: true, qualityInspectionPassed: null,
       createdById: actor.userId, updatedById: actor.userId,
       originDeviceId: actor.deviceId
-    } })
+    }
+  })
+  for (let offset = 0; offset < data.length; offset += 25) {
+    const batch = data.slice(offset, offset + 25)
+    const written = await tx.goodsReceiptLine.createMany({ data: batch })
+    if (written.count !== batch.length) throw new RpcFault('CONFLICT')
   }
   const row = await tx.goodsReceipt.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: request.legalEntityId,

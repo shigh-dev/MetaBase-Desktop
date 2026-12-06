@@ -172,12 +172,16 @@ export async function postPurchaseReturnStock(
   const document = await tx.purchaseReturn.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: input.returnId
-  }, include: { lines: true } })
+  }, include: { lines: { take: 101 } } })
   if (!document) throw new RpcFault('INVALID_REQUEST')
   await verifyPurchaseSupplier(tx, actor, document.supplierPartyId, sensitiveRead)
   if (!document.requiresApproval || !document.requiresStockIssue ||
     document.expectedLineCount < 1 || document.expectedLineCount > 100 ||
     document.lines.length !== document.expectedLineCount ||
+    document.lines.some(line => line.tenantId !== actor.tenantId || line.legalEntityId !== document.legalEntityId ||
+      line.branchId !== document.branchId || line.purchaseReturnId !== document.id ||
+      line.originalPurchaseInvoiceId !== document.originalPurchaseInvoiceId) ||
+    new Set(document.lines.map(line => line.lineKey)).size !== document.lines.length ||
     !document.approvedAt || !document.approvedById ||
     !document.requestedById || (!localOwner && (document.requestedById === actor.userId ||
     document.approvedById === actor.userId)) ||
@@ -225,13 +229,13 @@ export async function postPurchaseReturnStock(
         row.conversionDenominator !== line.conversionDenominator ||
         row.sourceAggregateVersion !== document.version
     })) throw new RpcFault('CONFLICT')
-    const recorded = await tx.auditEvent.count({ where: {
+    const recorded = await tx.auditEvent.findMany({ where: {
       tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
       branchId: document.branchId, actionCode: 'PURCHASE_RETURN_POST_STOCK',
       resourceType: 'PURCHASE_RETURN', resourceId: document.id,
       resourceVersionAfter: document.version
-    } })
-    if (recorded !== 1) throw new RpcFault('CONFLICT')
+    }, select: { id: true }, take: 2 })
+    if (recorded.length !== 1) throw new RpcFault('CONFLICT')
     return { returnId: document.id, status: 'POSTED', version: document.version,
       sourceEventId: document.id, postedLineCount: lines.length,
       stockMovementIds: lines.map((line) => movements.get(line.lineKey)!.id) }
@@ -250,16 +254,21 @@ export async function postPurchaseReturnStock(
   }
   const now = new Date()
   const ids: string[] = []
+  const duplicate = await tx.stockMovement.findFirst({ where: {
+    tenantId: actor.tenantId, branchId: document.branchId, sourceEventId: document.id,
+    sourceLineKey: { in: lines.map(line => line.lineKey) }, movementIndex: 0
+  }, select: { id: true } })
+  if (duplicate) throw new RpcFault('CONFLICT')
   for (const line of lines) {
     ids.push(await postPurchaseReturnIssueLine(tx, actor, document, line, now))
-    const changed = await tx.purchaseReturnLine.updateMany({ where: {
+  }
+  const changedLines = await tx.purchaseReturnLine.updateMany({ where: {
       tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
       branchId: document.branchId, purchaseReturnId: document.id,
-      id: line.id, version: line.version, status: 'APPROVED'
+      OR: lines.map(line => ({ id: line.id, version: line.version })), status: 'APPROVED'
     }, data: { status: 'POSTED', postedAt: now, updatedById: actor.userId,
       version: { increment: 1 } } })
-    if (changed.count !== 1) throw new RpcFault('CONFLICT')
-  }
+  if (changedLines.count !== lines.length) throw new RpcFault('CONFLICT')
   const changed = await tx.purchaseReturn.updateMany({ where: {
     tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
     branchId: document.branchId, id: document.id,

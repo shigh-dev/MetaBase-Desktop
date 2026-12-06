@@ -3,11 +3,10 @@ import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PurchaseOrderTransitionRequest } from '../../../shared/contracts/purchase-order-lifecycle-requests'
 import { calculateDraftPurchaseTotals } from './purchasing.policies'
-import type { ResolvedPurchaseOrderLine } from './purchasing.policies'
 import { isPurchaseCurrency } from '../../../shared/contracts/purchasing-validation'
 import type { PurchasingActor } from './purchasing.permission-definitions'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier,
-  verifyPurchaseReceivingWarehouse, resolvePurchaseOrderLine } from './purchasing.orders.eligibility'
+  verifyPurchaseReceivingWarehouse, resolvePurchaseOrderLines } from './purchasing.orders.eligibility'
 import { fingerprintPurchaseOrderLines } from './purchasing.orders.audit'
 import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 import { verifySubmittedPurchaseApproval, applyVerifiedPurchaseApproval,
@@ -38,10 +37,9 @@ export async function transitionPurchaseOrder(
   if (order.lines.some(line => line.discountMinor !== 0n || line.taxMinor !== 0n || line.taxIncluded)) throw new RpcFault('CONFLICT')
   const now = new Date()
   if (request.action === 'SUBMIT' || request.action === 'APPLY_APPROVAL' || request.action === 'CONFIRM_LOCAL') {
-    const resolved: ResolvedPurchaseOrderLine[] = []
-    for (const line of order.lines) {
+    const inputs = order.lines.map(line => {
       if (!isPurchaseCurrency(line.currencyCode)) throw new RpcFault('CONFLICT')
-      const current = await resolvePurchaseOrderLine(tx, actor, {
+      return {
         lineKey: line.lineKey, productId: line.productId,
         productVariantId: line.productVariantId, unitId: line.unitId,
         currencyCode: line.currencyCode,
@@ -51,7 +49,11 @@ export async function transitionPurchaseOrder(
         conversionDenominator: line.conversionDenominator.toString(),
         unitPriceScaled: line.unitPriceScaled.toString(),
         unitPriceScale: line.unitPriceScale
-      }, now)
+      }
+    })
+    const resolved = await resolvePurchaseOrderLines(tx, actor, inputs, now)
+    for (const [index, line] of order.lines.entries()) {
+      const current = resolved[index]
       if (current.baseQuantityScaled !== line.orderedBaseQuantityScaled ||
         current.subtotalMinor !== line.subtotalMinor ||
         current.subtotalMinor !== line.lineTotalMinor ||
@@ -60,7 +62,6 @@ export async function transitionPurchaseOrder(
         current.requiresExpiryDate !== line.requiresExpiryDate) {
         throw new RpcFault('CONFLICT')
       }
-      resolved.push(current)
     }
     const expectedTotals = calculateDraftPurchaseTotals(resolved)
     const storedTotals = purchaseOrderRecord(order).currencyTotalsSnapshot
@@ -131,15 +132,23 @@ export async function transitionPurchaseOrder(
   } })
   if (updated.count !== 1) throw new RpcFault('CONFLICT')
   if (newStatus === 'APPROVED') {
+    const groups = new Map<string, typeof order.lines>()
     for (const line of order.lines) {
+      const key = JSON.stringify([line.orderedQuantityScaled.toString(), line.orderedBaseQuantityScaled.toString(), line.version])
+      const group = groups.get(key)
+      if (group) group.push(line)
+      else groups.set(key, [line])
+    }
+    for (const group of groups.values()) {
+      const line = group[0]
       const lineUpdated = await tx.purchaseOrderLine.updateMany({ where: {
         tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
         branchId: request.branchId, purchaseOrderId: order.id,
-        id: line.id, version: line.version, status: 'DRAFT'
+        id: { in: group.map(item => item.id) }, version: line.version, status: 'DRAFT'
       }, data: { status: 'APPROVED', approvedQuantityScaled: line.orderedQuantityScaled,
         approvedBaseQuantityScaled: line.orderedBaseQuantityScaled, approvedAt: now,
         version: { increment: 1 }, updatedById: actor.userId } })
-      if (lineUpdated.count !== 1) throw new RpcFault('CONFLICT')
+      if (lineUpdated.count !== group.length) throw new RpcFault('CONFLICT')
     }
     const updatedCount = await tx.purchaseOrder.updateMany({ where: {
       tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId, id: order.id, version: request.version + 1,
@@ -148,15 +157,23 @@ export async function transitionPurchaseOrder(
     if (updatedCount.count !== 1) throw new RpcFault('CONFLICT')
   }
   if (newStatus === 'CANCELLED') {
+    const groups = new Map<string, typeof order.lines>()
     for (const line of order.lines) {
+      const key = JSON.stringify([line.orderedQuantityScaled.toString(), line.orderedBaseQuantityScaled.toString(), line.version])
+      const group = groups.get(key)
+      if (group) group.push(line)
+      else groups.set(key, [line])
+    }
+    for (const group of groups.values()) {
+      const line = group[0]
       const changed = await tx.purchaseOrderLine.updateMany({ where: {
         tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
         branchId: request.branchId, purchaseOrderId: order.id,
-        id: line.id, version: line.version, status: 'DRAFT'
+        id: { in: group.map(item => item.id) }, version: line.version, status: 'DRAFT'
       }, data: { status: 'CANCELLED', cancelledAt: now,
         cancelledQuantityScaled: line.orderedQuantityScaled,
         version: { increment: 1 }, updatedById: actor.userId } })
-      if (changed.count !== 1) throw new RpcFault('CONFLICT')
+      if (changed.count !== group.length) throw new RpcFault('CONFLICT')
     }
     const updatedCount = await tx.purchaseOrder.updateMany({ where: {
       tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId, id: order.id, version: request.version + 1,

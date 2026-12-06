@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.invoices.eligibility.ts
+// src/main/modules/purchasing/purchasing.invoices.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { convertInventoryQuantityExact, isPurchaseCurrency } from
@@ -71,6 +71,16 @@ export async function verifyPostedReceiptForInvoice(
     invoice: { is: { status: { notIn: ['CANCELLED', 'VOIDED'] } } }
   }, select: { id: true } })
   if (existing) throw new RpcFault('CONFLICT')
+  const codes = [...new Set(receipt.lines.map(line => line.currencyCode))]
+  const [currencies, accounts] = await Promise.all([
+    tx.currency.findMany({ where: { code: { in: codes }, status: 'ACTIVE' }, select: { code: true, minorUnits: true } }),
+    tx.partyAccount.findMany({ where: { tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
+      partyId: order.supplierPartyId, currencyCode: { in: codes }, accountType: 'PAYABLE', status: 'ACTIVE' },
+      select: { currencyCode: true }, take: 201 })
+  ])
+  if (accounts.length > 200) throw new RpcFault('CONFLICT')
+  const currencyMap = new Map(currencies.map(row => [row.code, row]))
+  const payableCurrencies = new Set(accounts.map(row => row.currencyCode))
   const orderLines = new Map(order.lines.map((row) => [row.id, row]))
   const seenLines = new Set<string>()
   const lines: InvoiceSourceLine[] = []
@@ -115,15 +125,8 @@ export async function verifyPostedReceiptForInvoice(
     if (base !== source.acceptedBaseQuantityScaled.toString()) {
       throw new RpcFault('INVALID_REQUEST')
     }
-    const currency = await tx.currency.findFirst({ where: {
-      code: source.currencyCode, status: 'ACTIVE'
-    }, select: { minorUnits: true } })
-    const account = await tx.partyAccount.findFirst({ where: {
-      tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
-      partyId: order.supplierPartyId, currencyCode: source.currencyCode,
-      accountType: 'PAYABLE', status: 'ACTIVE'
-    }, select: { id: true } })
-    if (!currency || !account || currency.minorUnits < 0 ||
+    const currency = currencyMap.get(source.currencyCode)
+    if (!currency || !payableCurrencies.has(source.currencyCode) || currency.minorUnits < 0 ||
       currency.minorUnits > 6) throw new RpcFault('INVALID_REQUEST')
     const amountMinor = invoiceAmountForQuantity({
       quantityScaled: source.acceptedQuantityScaled, quantityScale: source.quantityScale,

@@ -17,12 +17,18 @@ import { createPurchaseInvoiceFromPostedReceipt, canConfirmLocalInvoice, confirm
 
 import { authorizeAccounting, ACCOUNTING_PERMISSIONS, requireAccountingDevice } from '../accounting/accounting.access'
 import { planPurchaseInvoicePosting, postPurchaseInvoice } from './purchasing.invoices.posting'
-import { verifyPurchaseInvoiceJournal } from './purchasing.invoices.integrity'
+import { findVerifiedPurchaseInvoiceJournal } from './purchasing.invoices.integrity'
+
+function sameActor(a: Awaited<ReturnType<typeof authorizePurchasingOperation>>, b: Awaited<ReturnType<typeof authorizePurchasingOperation>>): boolean {
+  return a.tenantId === b.tenantId && a.userId === b.userId && a.membershipId === b.membershipId &&
+    a.deviceId === b.deviceId && a.sessionId === b.sessionId
+}
 
 async function authorizePost(context: RpcContext, scope: PurchaseInvoiceIdRequest) {
   const actor = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_POST,
     scope.legalEntityId, scope.branchId)
-  await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_LOCAL, scope.legalEntityId, scope.branchId)
+  const local = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_LOCAL, scope.legalEntityId, scope.branchId)
+  if (!sameActor(actor, local)) throw new RpcFault('ACCESS_DENIED')
   const accounting = await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.POSTING_MANAGE, scope.legalEntityId)
   if (actor.tenantId !== accounting.tenantId || actor.membershipId !== accounting.membershipId ||
     actor.userId !== accounting.userId || actor.deviceId !== accounting.deviceId || actor.sessionId !== accounting.sessionId)
@@ -49,11 +55,13 @@ export function mapPurchaseInvoiceFailure(error: unknown): never {
   throw error
 }
 
-async function mayConfirmInvoice(context: RpcContext, scope: PurchaseInvoiceIdRequest): Promise<boolean> {
+async function mayConfirmInvoice(context: RpcContext, scope: PurchaseInvoiceIdRequest, actor: Awaited<ReturnType<typeof authorizePurchasingOperation>>): Promise<boolean> {
   try {
-    await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_MANAGE, scope.legalEntityId, scope.branchId)
-    await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_LOCAL, scope.legalEntityId, scope.branchId)
-    return true
+    const [manage, local] = await Promise.all([
+      authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_MANAGE, scope.legalEntityId, scope.branchId),
+      authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_LOCAL, scope.legalEntityId, scope.branchId)
+    ])
+    return sameActor(actor, manage) && sameActor(actor, local)
   } catch (error: unknown) {
     if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return false
     throw error
@@ -76,12 +84,12 @@ export const purchaseInvoicesService = {
         isSensitive: false, privacyLevel: 'TENANT' as const
       } } } : {})
     }
-    const [total, rows] = await Promise.all([
+    const [total, rows] = await db.$transaction([
       db.purchaseInvoice.count({ where }),
       db.purchaseInvoice.findMany({ where, select: purchaseInvoiceSummarySelect,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (request.page - 1) * request.pageSize, take: request.pageSize })
-    ])
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     return { items: rows.map(purchaseInvoiceSummary), page: request.page,
       pageSize: request.pageSize, total,
       totalPages: Math.ceil(total / request.pageSize) }
@@ -94,55 +102,59 @@ export const purchaseInvoicesService = {
       PURCHASING_PERMISSIONS.INVOICES_VIEW, request.legalEntityId, request.branchId)
     const sensitiveRead = await mayViewSensitiveInvoiceSupplier(context)
     const db = await connectDatabase()
-    const row = await db.purchaseInvoice.findFirst({ where: {
-      tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
+    const where = { tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
       branchId: request.branchId, id: request.invoiceId,
-      ...(!sensitiveRead ? { supplier: { is: {
-        isSensitive: false, privacyLevel: 'TENANT' as const
-      } } } : {})
-    }, include: { lines: true } })
-    if (!row) return null
-    const record = purchaseInvoiceRecord(row)
-    const [receipt, currencies, canConfirmLocal] = await Promise.all([
-      db.goodsReceipt.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
-        branchId: request.branchId, id: record.goodsReceiptId }, select: { receiptCode: true } }),
-      db.currency.findMany({ where: { code: { in: record.currencyTotals.map(total => total.currencyCode) } },
-        select: { code: true, minorUnits: true } }),
-      row.status === 'DRAFT' && await mayConfirmInvoice(context, request)
-        ? db.$transaction(tx => canConfirmLocalInvoice(tx, actor, row)) : false
-    ])
-    const currencyMinorUnits = Object.fromEntries(currencies.filter(currency =>
-      Number.isInteger(currency.minorUnits) && currency.minorUnits >= 0 && currency.minorUnits <= 6
-    ).map(currency => [currency.code, currency.minorUnits]))
-    let postingBlocker: PurchaseInvoicePostingBlocker | null | undefined
-    if (row.status === 'APPROVED') {
+      ...(!sensitiveRead ? { supplier: { is: { isSensitive: false, privacyLevel: 'TENANT' as const } } } : {}) }
+    const identity = await db.purchaseInvoice.findFirst({ where, select: { status: true } })
+    if (!identity) return null
+    const canManage = identity.status === 'DRAFT' && await mayConfirmInvoice(context, request, actor)
+    let postingActor: Awaited<ReturnType<typeof authorizePost>> | null = null
+    if (identity.status === 'APPROVED') {
       try {
-        const postingActor = await authorizePost(context, request)
-        postingBlocker = await db.$transaction(async tx => {
-          await requireAccountingDevice(tx, postingActor, request.legalEntityId, request.branchId)
-          return (await planPurchaseInvoicePosting(tx, postingActor, row, new Date())).blocker
-        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 })
+        const candidate = await authorizePost(context, request)
+        if (sameActor(actor, candidate)) postingActor = candidate
       } catch (error: unknown) {
-        if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') postingBlocker = 'ACCESS_DENIED'
-        else throw error
+        if (!(error instanceof RpcFault) || error.code !== 'ACCESS_DENIED') throw error
       }
     }
-    const journal = row.status === 'POSTED' ? await db.$transaction(async tx => {
-      if (!await verifyPurchaseInvoiceJournal(tx, actor, row)) return null
-      return tx.journalEntry.findFirst({ where: {
-        tenantId: actor.tenantId, legalEntityId: request.legalEntityId, branchId: request.branchId,
-        purchaseInvoiceId: row.id, status: 'POSTED', sourceType: 'PURCHASE_INVOICE', postingPurpose: 'PRIMARY'
-      }, select: { entryCode: true } })
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }) : null
-    return { ...record, ...(receipt ? { receiptCode: receipt.receiptCode } : {}), currencyMinorUnits, canConfirmLocal,
-      ...(postingBlocker !== undefined ? { postingBlocker } : {}), ...(journal ? { journalCode: journal.entryCode } : {}) }
+    return db.$transaction(async tx => {
+      const row = await tx.purchaseInvoice.findFirst({ where, include: { lines: true } })
+      if (!row) return null
+      const record = purchaseInvoiceRecord(row)
+      const [receipt, currencies] = await Promise.all([
+        tx.goodsReceipt.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
+          branchId: request.branchId, id: record.goodsReceiptId }, select: { receiptCode: true } }),
+        tx.currency.findMany({ where: { code: { in: record.currencyTotals.map(total => total.currencyCode) } },
+          select: { code: true, minorUnits: true } })
+      ])
+      const currencyMinorUnits = Object.fromEntries(currencies.filter(currency =>
+        Number.isInteger(currency.minorUnits) && currency.minorUnits >= 0 && currency.minorUnits <= 6
+      ).map(currency => [currency.code, currency.minorUnits]))
+      const canConfirmLocal = row.status === 'DRAFT' && canManage && await canConfirmLocalInvoice(tx, actor, row)
+      let postingBlocker: PurchaseInvoicePostingBlocker | null | undefined
+      if (row.status === 'APPROVED') {
+        postingBlocker = 'ACCESS_DENIED'
+        if (postingActor) {
+          try {
+            await requireAccountingDevice(tx, postingActor, request.legalEntityId, request.branchId)
+            postingBlocker = (await planPurchaseInvoicePosting(tx, postingActor, row, new Date())).blocker
+          } catch (error: unknown) {
+            if (!(error instanceof RpcFault) || error.code !== 'ACCESS_DENIED') throw error
+          }
+        }
+      }
+      const journal = row.status === 'POSTED' ? await findVerifiedPurchaseInvoiceJournal(tx, actor, row) : null
+      return { ...record, ...(receipt ? { receiptCode: receipt.receiptCode } : {}), currencyMinorUnits, canConfirmLocal,
+        ...(postingBlocker !== undefined ? { postingBlocker } : {}), ...(journal ? { journalCode: journal.entryCode } : {}) }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 })
   },
 
   async confirmLocal(context: RpcContext, request: ConfirmLocalPurchaseInvoiceRequest): Promise<PurchaseInvoiceRecord> {
     if (!isConfirmLocalPurchaseInvoiceRequest(request)) throw new RpcFault('INVALID_PAYLOAD')
-    await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_MANAGE, request.legalEntityId, request.branchId)
+    const manager = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_MANAGE, request.legalEntityId, request.branchId)
     const actor = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_LOCAL,
       request.legalEntityId, request.branchId)
+    if (!sameActor(manager, actor)) throw new RpcFault('ACCESS_DENIED')
     const sensitiveRead = await mayViewSensitiveInvoiceSupplier(context)
     const db = await connectDatabase()
     try {

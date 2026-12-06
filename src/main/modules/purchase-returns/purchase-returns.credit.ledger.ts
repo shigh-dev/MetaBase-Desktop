@@ -34,7 +34,7 @@ export async function verifyOriginalInvoicePayableJournal(
 
 import { createHash } from 'node:crypto'
 import { purchaseReturnCurrencyTotals } from './purchase-returns.data'
-import { inspectPurchaseReturnSourceEvidence } from './purchase-returns.integrity.source'
+import { inspectPurchaseReturnSourceEvidenceWithInvoice } from './purchase-returns.integrity.source'
 import { verifyPostedPurchaseReturnStockEvidence } from './purchase-returns.credit.integrity'
 import { fingerprintPurchaseReturnApproval } from './purchase-returns.lifecycle.approval'
 import { fingerprintPurchaseReturnLines } from './purchase-returns.audit'
@@ -68,22 +68,38 @@ export function returnCreditEntries(document: ReturnDocument, original: CreditJo
   return new Set(entries.map(e=>e.ledgerAccountId)).size === entries.length ? entries : null
 }
 
+export async function inspectReturnCreditEvidence(tx: Prisma.TransactionClient, document: ReturnDocument) {
+  const [source, stockPostingVerified, audit] = await Promise.all([
+    inspectPurchaseReturnSourceEvidenceWithInvoice(tx, document),
+    verifyPostedPurchaseReturnStockEvidence(tx, document),
+    inspectPurchaseReturnAuditEvidence(tx, document)
+  ])
+  let sourceValid = false
+  if (document.status === 'POSTED' && stockPostingVerified && source.sourceInvoiceValid &&
+    source.sourceLinesValid && source.withinOriginalQuantities && source.currencyTotalsValid &&
+    audit.auditEvidencePresent && audit.auditUnique && audit.auditChainLinksConsistent) {
+    sourceValid = await verifyHeaderAndCreditAudit(tx, document)
+  }
+  return { source, stockPostingVerified, audit, sourceValid }
+}
+
 export async function verifyReturnCreditSource(tx: Prisma.TransactionClient, document: ReturnDocument): Promise<boolean> {
+  if (document.status !== 'POSTED' || !document.postedAt || document.voidedAt || document.cancelledAt ||
+    !document.approvedAt || !document.approvedById) return false
+  return (await inspectReturnCreditEvidence(tx, document)).sourceValid
+}
+
+async function verifyHeaderAndCreditAudit(tx: Prisma.TransactionClient, document: ReturnDocument): Promise<boolean> {
   if (!document.postedAt || document.voidedAt || document.cancelledAt || !document.approvedAt || !document.approvedById ||
     document.approvalReference !== 'LOCAL_OWNER_RETURN:' + fingerprintPurchaseReturnApproval(document) ||
-    document.requestedById !== document.approvedById || document.postedById !== document.approvedById ||
-    !await verifyPostedPurchaseReturnStockEvidence(tx,document)) return false
+    document.requestedById !== document.approvedById || document.postedById !== document.approvedById) return false
   const scope = { tenantId:document.tenantId, legalEntityId:document.legalEntityId, branchId:document.branchId }
-  const source = await inspectPurchaseReturnSourceEvidence(tx, document)
-  if (!source.sourceInvoiceValid || !source.sourceLinesValid || !source.withinOriginalQuantities || !source.currencyTotalsValid) return false
-  const audit=await inspectPurchaseReturnAuditEvidence(tx,document)
-  if(!audit.auditEvidencePresent||!audit.auditUnique||!audit.auditChainLinksConsistent)return false
   const approvalHash = creditHash({ fingerprint:fingerprintPurchaseReturnApproval(document), status:'APPROVED', version:document.version-1 })
   const moves = await tx.stockMovement.findMany({ where:{...scope, sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}, select:{id:true},take:101 })
   const stockHash = creditHash({status:'POSTED',version:document.version,lineCount:document.lines.length,lineFingerprint:fingerprintPurchaseReturnLines(document.lines),movementDigest:creditHash(moves.map(m=>m.id).sort())})
-  const approvals = await tx.auditEvent.count({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:'PURCHASE_RETURN_CONFIRM_LOCAL',outcome:'SUCCESS',actorUserId:document.approvedById,resourceVersionAfter:document.version-1,afterStateHash:approvalHash}})
-  const postings = await tx.auditEvent.count({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:'PURCHASE_RETURN_POST_STOCK',outcome:'SUCCESS',actorUserId:document.postedById,resourceVersionAfter:document.version,afterStateHash:stockHash}})
-  return approvals===1 && postings===1 && moves.length===document.lines.length
+  const approvals = await tx.auditEvent.findMany({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:'PURCHASE_RETURN_CONFIRM_LOCAL',outcome:'SUCCESS',actorUserId:document.approvedById,resourceVersionAfter:document.version-1,afterStateHash:approvalHash},select:{id:true},take:2})
+  const postings = await tx.auditEvent.findMany({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:'PURCHASE_RETURN_POST_STOCK',outcome:'SUCCESS',actorUserId:document.postedById,resourceVersionAfter:document.version,afterStateHash:stockHash},select:{id:true},take:2})
+  return approvals.length===1 && postings.length===1 && moves.length===document.lines.length
 }
 
 export function returnCreditJournalHash(document:ReturnDocument,original:CreditJournal,j:CreditJournal):string {
@@ -114,5 +130,5 @@ export async function verifyReturnCreditJournal(tx:Prisma.TransactionClient,docu
 }
 
 export async function findReturnCreditJournals(tx:Prisma.TransactionClient,document:ReturnDocument):Promise<CreditJournal[]> {
-  return tx.journalEntry.findMany({where:{tenantId:document.tenantId,legalEntityId:document.legalEntityId,OR:[{purchaseReturnId:document.id},{sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}]},include:{lines:true},take:2})
+  return tx.journalEntry.findMany({where:{tenantId:document.tenantId,legalEntityId:document.legalEntityId,OR:[{purchaseReturnId:document.id},{sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}]},include:{lines:{take:4}},take:2})
 }

@@ -1,4 +1,5 @@
 // src/main/modules/purchase-returns/purchase-returns.draft.lines.ts
+import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
 import type { ResolvedPurchaseReturnLine } from './purchase-returns.policies'
@@ -9,8 +10,8 @@ export async function writeDraftPurchaseReturnLines(
     readonly returnId: string; readonly originalInvoiceId: string },
   lines: readonly ResolvedPurchaseReturnLine[]
 ): Promise<void> {
-  for (const [index, line] of lines.entries()) {
-    await tx.purchaseReturnLine.create({ data: {
+  if (lines.length < 1 || lines.length > 100) throw new RpcFault('INVALID_REQUEST')
+  const rows: Prisma.PurchaseReturnLineCreateManyInput[] = lines.map((line, index) => ({
       tenantId: actor.tenantId, legalEntityId: scope.legalEntityId,
       branchId: scope.branchId, purchaseReturnId: scope.returnId,
       originalPurchaseInvoiceId: scope.originalInvoiceId,
@@ -43,6 +44,10 @@ export async function writeDraftPurchaseReturnLines(
       originalInvoiceCurrencyCode: line.currencyCode,
       createdById: actor.userId, updatedById: actor.userId,
       originDeviceId: actor.deviceId
-    } })
+  }))
+  for (let offset = 0; offset < rows.length; offset += 25) {
+    const batch = rows.slice(offset, offset + 25)
+    const result = await tx.purchaseReturnLine.createMany({ data: batch })
+    if (result.count !== batch.length) throw new RpcFault('CONFLICT')
   }
 }

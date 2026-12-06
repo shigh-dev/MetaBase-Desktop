@@ -1,4 +1,3 @@
-
 // src/main/modules/purchasing/purchasing.orders.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -236,261 +235,239 @@ export async function verifyPurchaseReceivingWarehouse(
   if (!warehouse) throw new RpcFault('INVALID_REQUEST')
 }
 
-export async function resolvePurchaseOrderLine(
-  tx: Tx,
-  actor: PurchasingActor,
-  input: PurchaseOrderLineDraft,
-  at: Date
-): Promise<ResolvedPurchaseOrderLine> {
-  if (input.productVariantId === null) {
-    throw new RpcFault('INVALID_REQUEST')
+const productSelect = {
+  id: true, code: true, name: true, baseUnitId: true, trackLots: true,
+  trackSerialNumbers: true, requiresExpiryDate: true, allowFractionalQuantity: true
+} as const satisfies Prisma.ProductSelect
+const variantSelect = {
+  id: true, productId: true, variantKey: true, displayName: true, name: true
+} as const satisfies Prisma.ProductVariantSelect
+const unitSelect = {
+  id: true, tenantId: true, ownerKey: true, code: true, name: true,
+  quantityScale: true, allowsFractionalQuantity: true
+} as const satisfies Prisma.UnitSelect
+const assignmentSelect = {
+  id: true, productId: true, unitId: true, unitOwnerKey: true, productVariantId: true,
+  quantityScale: true, quantityStepScaled: true, minimumPurchaseQuantityScaled: true,
+  maximumPurchaseQuantityScaled: true, allowFractionalQuantity: true
+} as const satisfies Prisma.ProductUnitSelect
+const conversionSelect = {
+  productId: true, fromUnitId: true, fromUnitOwnerKey: true, toUnitId: true,
+  toUnitOwnerKey: true, numerator: true, denominator: true
+} as const satisfies Prisma.UnitConversionSelect
+
+function distinct(values: readonly string[]): string[] {
+  return [...new Set(values)]
+}
+
+function key(...values: (string | null)[]): string {
+  return JSON.stringify(values)
+}
+
+function group<K, V>(rows: readonly V[], identity: (row: V) => K): Map<K, V[]> {
+  const result = new Map<K, V[]>()
+  for (const row of rows) {
+    const id = identity(row)
+    const bucket = result.get(id)
+    if (bucket) bucket.push(row)
+    else result.set(id, [row])
   }
+  return result
+}
 
-  const [product, variant, unit, currency] = await Promise.all([
-    tx.product.findFirst({
-      where: {
-        tenantId: actor.tenantId,
-        id: input.productId,
-        status: 'ACTIVE',
-        archivedAt: null,
-        isPurchasable: true,
-        kind: 'STOCK_ITEM',
-        trackInventory: true
-      },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        baseUnitId: true,
-        trackLots: true,
-        trackSerialNumbers: true,
-        requiresExpiryDate: true,
-        allowFractionalQuantity: true
-      }
-    }),
-
-    tx.productVariant.findFirst({
-      where: {
-        tenantId: actor.tenantId,
-        productId: input.productId,
-        id: input.productVariantId,
-        status: 'ACTIVE',
-        archivedAt: null,
-        isPurchasable: true
-      },
-      select: {
-        id: true,
-        variantKey: true,
-        displayName: true,
-        name: true
-      }
-    }),
-
-    tx.unit.findFirst({
-      where: {
-        id: input.unitId,
-        status: 'ACTIVE',
-        archivedAt: null
-      },
-      select: {
-        id: true,
-        tenantId: true,
-        ownerKey: true,
-        code: true,
-        name: true,
-        quantityScale: true,
-        allowsFractionalQuantity: true
-      }
-    }),
-
-    tx.currency.findFirst({
-      where: {
-        code: input.currencyCode,
-        status: 'ACTIVE'
-      },
-      select: {
-        code: true,
-        minorUnits: true
-      }
-    })
+export async function resolvePurchaseOrderLines(
+  tx: Tx, actor: PurchasingActor,
+  inputs: readonly PurchaseOrderLineDraft[], at: Date
+): Promise<ResolvedPurchaseOrderLine[]> {
+  if (inputs.length < 1 || inputs.length > 100) throw new RpcFault('INVALID_REQUEST')
+  const variantIds = inputs.map(input => {
+    if (input.productVariantId === null) throw new RpcFault('INVALID_REQUEST')
+    return input.productVariantId
+  })
+  const tenantId = actor.tenantId
+  const [products, variants, currencies] = await Promise.all([
+    tx.product.findMany({ where: { tenantId, id: { in: distinct(inputs.map(line => line.productId)) },
+      status: 'ACTIVE', archivedAt: null, isPurchasable: true, kind: 'STOCK_ITEM',
+      trackInventory: true }, select: productSelect }),
+    tx.productVariant.findMany({ where: { tenantId, id: { in: distinct(variantIds) },
+      status: 'ACTIVE', archivedAt: null, isPurchasable: true }, select: variantSelect }),
+    tx.currency.findMany({ where: { code: { in: distinct(inputs.map(line => line.currencyCode)) },
+      status: 'ACTIVE' }, select: { code: true, minorUnits: true } })
   ])
-
-  if (
-    !product ||
-    !variant ||
-    !unit ||
-    !currency ||
-    !product.baseUnitId ||
-    (unit.tenantId !== null && unit.tenantId !== actor.tenantId)
-  ) {
-    throw new RpcFault('INVALID_REQUEST')
-  }
-
-  if (currency.minorUnits < 0 || currency.minorUnits > 6) {
-    throw new RpcFault('INVALID_REQUEST')
-  }
-
-  const baseUnit = await tx.unit.findFirst({
-    where: {
-      id: product.baseUnitId,
-      status: 'ACTIVE',
-      archivedAt: null
-    },
-    select: {
-      id: true,
-      tenantId: true,
-      ownerKey: true,
-      quantityScale: true
-    }
+  const productMap = new Map(products.map(row => [row.id, row]))
+  const variantMap = new Map(variants.map(row => [key(row.productId, row.id), row]))
+  const currencyMap = new Map(currencies.map(row => [row.code, row]))
+  const unitIds = distinct([...inputs.map(line => line.unitId),
+    ...products.flatMap(row => row.baseUnitId === null ? [] : [row.baseUnitId])])
+  const unitRows = await tx.unit.findMany({ where: { id: { in: unitIds }, status: 'ACTIVE',
+    archivedAt: null, OR: [{ tenantId: null }, { tenantId }] }, select: unitSelect })
+  const unitMap = new Map(unitRows.map(row => [row.id, row]))
+  const prepared = inputs.map((input, index) => {
+    const product = productMap.get(input.productId)
+    const variant = variantMap.get(key(input.productId, variantIds[index]))
+    const unit = unitMap.get(input.unitId)
+    const currency = currencyMap.get(input.currencyCode)
+    const baseUnit = product?.baseUnitId ? unitMap.get(product.baseUnitId) : undefined
+    if (!product || !variant || !unit || !currency || !baseUnit) throw new RpcFault('INVALID_REQUEST')
+    return { input, product, variant, unit, currency, baseUnit }
   })
-
-  if (
-    !baseUnit ||
-    (baseUnit.tenantId !== null && baseUnit.tenantId !== actor.tenantId)
-  ) {
-    throw new RpcFault('INVALID_REQUEST')
+  const assignmentFilters = [...new Map(prepared.map(({ product, variant, unit }) =>
+    [key(product.id, unit.id, unit.ownerKey, variant.id), {
+      productId: product.id, unitId: unit.id, unitOwnerKey: unit.ownerKey,
+      OR: [{ productVariantId: variant.id }, { productVariantId: null }] as Prisma.ProductUnitWhereInput[]
+    }] as const)).values()]
+  const conversionFilters = [...new Map(prepared.filter(row => row.unit.id !== row.baseUnit.id)
+    .map(({ product, unit, baseUnit }) => [key(product.id, unit.id, unit.ownerKey, baseUnit.id, baseUnit.ownerKey), {
+      productId: product.id, fromUnitId: unit.id, fromUnitOwnerKey: unit.ownerKey,
+      toUnitId: baseUnit.id, toUnitOwnerKey: baseUnit.ownerKey
+    }] as const)).values()]
+  const assignments: Prisma.ProductUnitGetPayload<{ select: typeof assignmentSelect }>[] = []
+  const conversions: Prisma.UnitConversionGetPayload<{ select: typeof conversionSelect }>[] = []
+  for (let offset = 0; offset < assignmentFilters.length; offset += 25) {
+    const filters = assignmentFilters.slice(offset, offset + 25)
+    const rows = await tx.productUnit.findMany({ where: { tenantId, status: 'ACTIVE',
+      archivedAt: null, isPurchaseUnit: true, OR: filters },
+      select: assignmentSelect, take: filters.length * 2 + 1 })
+    if (rows.length > filters.length * 2) throw new RpcFault('INVALID_REQUEST')
+    assignments.push(...rows)
   }
-
-  if (
-    input.quantityScale > unit.quantityScale ||
-    baseUnit.quantityScale !== input.baseQuantityScale
-  ) {
-    throw new RpcFault('INVALID_REQUEST')
+  for (let offset = 0; offset < conversionFilters.length; offset += 25) {
+    const filters = conversionFilters.slice(offset, offset + 25)
+    const rows = await tx.unitConversion.findMany({ where: { tenantId, status: 'ACTIVE',
+      archivedAt: null, isExact: true, effectiveFrom: { lte: at },
+      AND: [{ OR: filters }, { OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: at } }] }] },
+      select: conversionSelect, take: filters.length + 1 })
+    if (rows.length > filters.length) throw new RpcFault('INVALID_REQUEST')
+    conversions.push(...rows)
   }
-
-  const units = await tx.productUnit.findMany({
-    where: {
-      tenantId: actor.tenantId,
-      productId: product.id,
-      unitId: unit.id,
-      unitOwnerKey: unit.ownerKey,
-      status: 'ACTIVE',
-      archivedAt: null,
-      isPurchaseUnit: true,
-      OR: [
-        { productVariantId: variant.id },
-        { productVariantId: null }
-      ]
-    },
-    select: {
-      productVariantId: true,
-      quantityScale: true,
-      quantityStepScaled: true,
-      minimumPurchaseQuantityScaled: true,
-      maximumPurchaseQuantityScaled: true,
-      allowFractionalQuantity: true
-    },
-    take: 3
-  })
-
-  if (units.length > 2) throw new RpcFault('INVALID_REQUEST')
-
-  const exact = units.filter(row => row.productVariantId === variant.id)
-
-  const applicable = exact.length
-    ? exact
-    : units.filter(row => row.productVariantId === null)
-
-  if (applicable.length !== 1) {
-    throw new RpcFault('INVALID_REQUEST')
-  }
-
-  const purchaseUnit = applicable[0]
-  const quantity = BigInt(input.orderedQuantityScaled)
-
-  if (
-    purchaseUnit.quantityScale !== input.quantityScale ||
-
-    purchaseUnit.quantityStepScaled !== null &&
-      (
-        purchaseUnit.quantityStepScaled <= 0n ||
-        quantity % purchaseUnit.quantityStepScaled !== 0n
-      ) ||
-
-    purchaseUnit.minimumPurchaseQuantityScaled !== null &&
-      quantity < purchaseUnit.minimumPurchaseQuantityScaled ||
-
-    purchaseUnit.maximumPurchaseQuantityScaled !== null &&
-      quantity > purchaseUnit.maximumPurchaseQuantityScaled ||
-
-    !purchaseUnit.allowFractionalQuantity &&
-      quantity % (10n ** BigInt(input.quantityScale)) !== 0n ||
-
-    !unit.allowsFractionalQuantity &&
-      quantity % (10n ** BigInt(input.quantityScale)) !== 0n ||
-
-    !product.allowFractionalQuantity &&
-      quantity % (10n ** BigInt(input.quantityScale)) !== 0n
-  ) {
-    throw new RpcFault('INVALID_REQUEST')
-  }
-
-  if (unit.id === baseUnit.id) {
+  const uniqueAssignments = new Map(assignments.map(row => [row.id, row]))
+  const assignmentMap = group([...uniqueAssignments.values()], row => key(row.productId, row.unitId, row.unitOwnerKey))
+  const conversionMap = group(conversions, row => key(row.productId, row.fromUnitId, row.fromUnitOwnerKey,
+    row.toUnitId, row.toUnitOwnerKey))
+  return prepared.map(({ input, product, variant, unit, currency, baseUnit }) => {
+    const units = (assignmentMap.get(key(product.id, unit.id, unit.ownerKey)) ?? [])
+      .filter(row => row.productVariantId === variant.id || row.productVariantId === null)
+    const rows = conversionMap.get(key(product.id, unit.id, unit.ownerKey, baseUnit.id, baseUnit.ownerKey)) ?? []
     if (
-      BigInt(input.conversionNumerator) !==
-      BigInt(input.conversionDenominator)
+      !product ||
+      !variant ||
+      !unit ||
+      !currency ||
+      !product.baseUnitId ||
+      (unit.tenantId !== null && unit.tenantId !== actor.tenantId)
     ) {
       throw new RpcFault('INVALID_REQUEST')
     }
-  } else {
-    const rows = await tx.unitConversion.findMany({
-      where: {
-        tenantId: actor.tenantId,
-        productId: product.id,
-        status: 'ACTIVE',
-        archivedAt: null,
-        isExact: true,
-        fromUnitId: unit.id,
-        fromUnitOwnerKey: unit.ownerKey,
-        toUnitId: baseUnit.id,
-        toUnitOwnerKey: baseUnit.ownerKey,
-        effectiveFrom: { lte: at },
-        OR: [
-          { effectiveUntil: null },
-          { effectiveUntil: { gt: at } }
-        ]
-      },
-      select: {
-        numerator: true,
-        denominator: true
-      },
-      take: 2
+
+    if (currency.minorUnits < 0 || currency.minorUnits > 6) {
+      throw new RpcFault('INVALID_REQUEST')
+    }
+
+    if (
+      !baseUnit ||
+      (baseUnit.tenantId !== null && baseUnit.tenantId !== actor.tenantId)
+    ) {
+      throw new RpcFault('INVALID_REQUEST')
+    }
+
+    if (
+      input.quantityScale > unit.quantityScale ||
+      baseUnit.quantityScale !== input.baseQuantityScale
+    ) {
+      throw new RpcFault('INVALID_REQUEST')
+    }
+
+    if (units.length > 2) throw new RpcFault('INVALID_REQUEST')
+
+    const exact = units.filter(row => row.productVariantId === variant.id)
+
+    const applicable = exact.length
+      ? exact
+      : units.filter(row => row.productVariantId === null)
+
+    if (applicable.length !== 1) {
+      throw new RpcFault('INVALID_REQUEST')
+    }
+
+    const purchaseUnit = applicable[0]
+    const quantity = BigInt(input.orderedQuantityScaled)
+
+    if (
+      purchaseUnit.quantityScale !== input.quantityScale ||
+
+      purchaseUnit.quantityStepScaled !== null &&
+        (
+          purchaseUnit.quantityStepScaled <= 0n ||
+          quantity % purchaseUnit.quantityStepScaled !== 0n
+        ) ||
+
+      purchaseUnit.minimumPurchaseQuantityScaled !== null &&
+        quantity < purchaseUnit.minimumPurchaseQuantityScaled ||
+
+      purchaseUnit.maximumPurchaseQuantityScaled !== null &&
+        quantity > purchaseUnit.maximumPurchaseQuantityScaled ||
+
+      !purchaseUnit.allowFractionalQuantity &&
+        quantity % (10n ** BigInt(input.quantityScale)) !== 0n ||
+
+      !unit.allowsFractionalQuantity &&
+        quantity % (10n ** BigInt(input.quantityScale)) !== 0n ||
+
+      !product.allowFractionalQuantity &&
+        quantity % (10n ** BigInt(input.quantityScale)) !== 0n
+    ) {
+      throw new RpcFault('INVALID_REQUEST')
+    }
+
+    if (unit.id === baseUnit.id) {
+      if (
+        BigInt(input.conversionNumerator) !==
+        BigInt(input.conversionDenominator)
+      ) {
+        throw new RpcFault('INVALID_REQUEST')
+      }
+    } else {
+      if (
+        rows.length !== 1 ||
+        rows[0].numerator !== BigInt(input.conversionNumerator) ||
+        rows[0].denominator !== BigInt(input.conversionDenominator)
+      ) {
+        throw new RpcFault('INVALID_REQUEST')
+      }
+    }
+
+    const base = convertInventoryQuantityExact({
+      quantityScaled: input.orderedQuantityScaled,
+      quantityScale: input.quantityScale,
+      baseQuantityScale: input.baseQuantityScale,
+      numerator: input.conversionNumerator,
+      denominator: input.conversionDenominator
     })
 
-    if (
-      rows.length !== 1 ||
-      rows[0].numerator !== BigInt(input.conversionNumerator) ||
-      rows[0].denominator !== BigInt(input.conversionDenominator)
-    ) {
+    if (!base || BigInt(base) <= 0n) {
       throw new RpcFault('INVALID_REQUEST')
     }
-  }
 
-  const base = convertInventoryQuantityExact({
-    quantityScaled: input.orderedQuantityScaled,
-    quantityScale: input.quantityScale,
-    baseQuantityScale: input.baseQuantityScale,
-    numerator: input.conversionNumerator,
-    denominator: input.conversionDenominator
+    return {
+      input,
+      productCode: product.code,
+      productName: product.name,
+      variantKey: variant.variantKey,
+      variantName: variant.displayName ?? variant.name,
+      unitOwnerKey: unit.ownerKey,
+      unitCode: unit.code,
+      unitName: unit.name,
+      baseQuantityScaled: BigInt(base),
+      subtotalMinor: resolvePurchaseSubtotal(input, currency.minorUnits),
+      requiresLotTracking: product.trackLots,
+      requiresSerialTracking: product.trackSerialNumbers,
+      requiresExpiryDate: product.requiresExpiryDate
+    }
   })
+}
 
-  if (!base || BigInt(base) <= 0n) {
-    throw new RpcFault('INVALID_REQUEST')
-  }
-
-  return {
-    input,
-    productCode: product.code,
-    productName: product.name,
-    variantKey: variant.variantKey,
-    variantName: variant.displayName ?? variant.name,
-    unitOwnerKey: unit.ownerKey,
-    unitCode: unit.code,
-    unitName: unit.name,
-    baseQuantityScaled: BigInt(base),
-    subtotalMinor: resolvePurchaseSubtotal(input, currency.minorUnits),
-    requiresLotTracking: product.trackLots,
-    requiresSerialTracking: product.trackSerialNumbers,
-    requiresExpiryDate: product.requiresExpiryDate
-  }
+export async function resolvePurchaseOrderLine(
+  tx: Tx, actor: PurchasingActor, input: PurchaseOrderLineDraft, at: Date
+): Promise<ResolvedPurchaseOrderLine> {
+  return (await resolvePurchaseOrderLines(tx, actor, [input], at))[0]
 }

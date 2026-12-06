@@ -55,6 +55,17 @@ export async function eligibleReceiptDraftLines(
     if (!warehouse) throw new RpcFault('INVALID_REQUEST')
   }
   const registered = new Map(order.lines.map((line) => [line.id, line]))
+  const requestedIds = request.lines.map(line => line.purchaseOrderLineId)
+  if (new Set(requestedIds).size !== requestedIds.length) throw new RpcFault('INVALID_REQUEST')
+  const existing = await tx.goodsReceiptLine.groupBy({
+    by: ['purchaseOrderLineId'],
+    where: { tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
+      branchId: request.branchId, purchaseOrderId: order.id,
+      purchaseOrderLineId: { in: requestedIds },
+      goodsReceipt: { is: { status: { notIn: ['CANCELLED', 'REJECTED'] } } } },
+    _sum: { physicallyReceivedQuantityScaled: true, physicallyReceivedBaseQuantityScaled: true }
+  })
+  const reservedByLine = new Map(existing.map(row => [row.purchaseOrderLineId, row._sum]))
   const lines: ApprovedReceiptLine[] = []
   for (const input of request.lines) {
     const source = registered.get(input.purchaseOrderLineId)
@@ -82,15 +93,10 @@ export async function eligibleReceiptDraftLines(
     })
     if (!baseText || BigInt(baseText) <= 0n) throw new RpcFault('INVALID_REQUEST')
     const baseQuantityScaled = BigInt(baseText)
-    const existing = await tx.goodsReceiptLine.aggregate({ where: {
-      tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
-      branchId: request.branchId, purchaseOrderId: order.id,
-      purchaseOrderLineId: source.id,
-      goodsReceipt: { is: { status: { notIn: ['CANCELLED', 'REJECTED'] } } }
-    }, _sum: { physicallyReceivedQuantityScaled: true,
-      physicallyReceivedBaseQuantityScaled: true } })
-    const reserved = existing._sum.physicallyReceivedQuantityScaled ?? 0n
-    const baseReserved = existing._sum.physicallyReceivedBaseQuantityScaled ?? 0n
+    const totals = reservedByLine.get(source.id)
+    const reserved = totals?.physicallyReceivedQuantityScaled ?? 0n
+    const baseReserved = totals?.physicallyReceivedBaseQuantityScaled ?? 0n
+    if (reserved < 0n || baseReserved < 0n) throw new RpcFault('CONFLICT')
     if (!source.allowPartialReceipt &&
       (reserved + quantityScaled !== source.approvedQuantityScaled ||
         baseReserved + baseQuantityScaled !== source.approvedBaseQuantityScaled) ||

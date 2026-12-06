@@ -1,5 +1,6 @@
 // src/renderer/src/features/purchasing/components/PurchaseAccountingSetupPanel.tsx
 import { useRef, useState } from 'react'
+import { Settings2, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_INVOICE_METHODS, isMatchingPurchaseAccountingSetup } from '../../../../../shared/contracts/purchase-invoices'
 import type { PurchaseAccountingSetupRequest, PurchaseAccountingSetupResult, PurchaseAccountingSetupAction } from '../../../../../shared/contracts/purchase-invoices'
@@ -10,6 +11,7 @@ interface Props {
   readonly scope: PurchasingBranchScope
   readonly goodsReceiptId: string
   readonly disabled: boolean
+  readonly onBusyChange?: (busy: boolean) => void
   readonly onApplied?: () => void
 }
 const copy = {
@@ -24,7 +26,7 @@ const taxCopy = {
   en: { optIn: 'Enable recoverable purchase tax accounting (exclusive VAT)', help: 'Select only if the legal entity is entitled to recover all purchase taxes supported by this workflow. This applies to every branch of the legal entity; it does not create tax rates or tax rules, and it is not automatically disabled.', enabled: 'Recoverable tax rules are ready or will be ready after applying this plan.' }
 } as const
 
-export default function PurchaseAccountingSetupPanel({ scope, goodsReceiptId, disabled, onApplied }: Props) {
+export default function PurchaseAccountingSetupPanel({ scope, goodsReceiptId, disabled, onApplied, onBusyChange }: Props) {
   const { i18n } = useTranslation('purchasing')
   const language = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
   const text = copy[language]
@@ -40,21 +42,22 @@ export default function PurchaseAccountingSetupPanel({ scope, goodsReceiptId, di
     const request: PurchaseAccountingSetupRequest = apply && plan
       ? { ...scope, goodsReceiptId, enableRecoverableTax, action: 'APPLY', fingerprint: plan.fingerprint, confirmed: true }
       : { ...scope, goodsReceiptId, enableRecoverableTax, action: 'PREVIEW' }
-    busy.current = true; setSaving(true); setError(false); setConfirmed(false)
+    if (!apply) setPlan(null)
+    busy.current = true; onBusyChange?.(true); setSaving(true); setError(false); setConfirmed(false)
     try {
       const value = await window.api.rpc.invoke<unknown>(PURCHASE_INVOICE_METHODS.ACCOUNTING_SETUP, request)
       if (!isMatchingPurchaseAccountingSetup(value, request)) throw new Error('INVALID_RESPONSE')
       setPlan(value)
       if (value.applied) onApplied?.()
     } catch { setError(true); setPlan(null) }
-    finally { busy.current = false; setSaving(false) }
+    finally { busy.current = false; setSaving(false); onBusyChange?.(false) }
   }
   const date = (value: string, zone: string) => {
     try { return new Intl.DateTimeFormat('en-GB', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value)) }
     catch { return value }
   }
   return <details className="rounded-xl border border-line p-3 space-y-2">
-    <summary className="cursor-pointer text-sm font-medium">{text.title}</summary>
+    <summary className="cursor-pointer text-sm font-medium"><Settings2 size={16} aria-hidden className="inline me-2"/>{text.title}</summary>
     <p className="text-sm text-content-secondary">{text.help}</p>
     <label className="flex gap-2 items-start text-sm">
       <input type="checkbox" checked={enableRecoverableTax} disabled={disabled || saving} onChange={e => {
@@ -70,7 +73,7 @@ export default function PurchaseAccountingSetupPanel({ scope, goodsReceiptId, di
       {plan.applied ? <p>{text.done}</p> : !plan.actions.length ? <p>{text.ready}</p> : <>
         <ul className="list-disc ps-5">{plan.actions.map(action => <li key={action}>{text.actions[action]}</li>)}</ul>
         <label className="flex gap-2 items-center"><input type="checkbox" checked={confirmed} disabled={disabled || saving} onChange={e => setConfirmed(e.target.checked)}/>{text.confirm}</label>
-        <button type="button" className={purchasingUiButton} disabled={disabled || saving || !confirmed} onClick={() => void run(true)}>{text.apply}</button>
+        <button type="button" className={purchasingUiButton} disabled={disabled || saving || !confirmed} onClick={() => void run(true)}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{text.apply}</button>
       </>}
     </section>}
   </details>

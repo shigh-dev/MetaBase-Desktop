@@ -11,12 +11,10 @@ import { authorizePurchaseReturnOperation, PURCHASE_RETURN_PERMISSIONS } from
 import { authorizePartiesOperation, PARTIES_PERMISSIONS } from '../parties/parties.permissions'
 import { verifyPurchaseSupplier, verifyPurchaseOrderScope } from
   '../purchasing/purchasing.orders.eligibility'
-import { inspectPurchaseReturnSourceEvidence } from './purchase-returns.integrity.source'
 import { inspectPurchaseReturnStockEvidence, isPurchaseReturnDocumentStateValid } from
   './purchase-returns.integrity.stock'
-import { verifyPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
-import { findReturnCreditJournals, verifyReturnCreditSource, verifyReturnCreditJournal } from './purchase-returns.credit.ledger'
-import { inspectPurchaseReturnAuditEvidence } from './purchase-returns.integrity.audit'
+import { findVerifiedPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
+import { findReturnCreditJournals, inspectReturnCreditEvidence, verifyReturnCreditJournal } from './purchase-returns.credit.ledger'
 
 async function mayReadSensitiveSupplier(context: RpcContext): Promise<boolean> {
   try {
@@ -37,7 +35,7 @@ export const purchaseReturnIntegrityService = {
     const reader = await authorizePurchaseReturnOperation(context,
       PURCHASE_RETURN_PERMISSIONS.VIEW, input.legalEntityId, input.branchId)
     if (actor.tenantId !== reader.tenantId || actor.userId !== reader.userId ||
-      actor.membershipId !== reader.membershipId) throw new RpcFault('ACCESS_DENIED')
+      actor.membershipId !== reader.membershipId || actor.sessionId !== reader.sessionId || actor.deviceId !== reader.deviceId) throw new RpcFault('ACCESS_DENIED')
     const sensitiveRead = await mayReadSensitiveSupplier(context)
     const db = await connectDatabase()
     try {
@@ -46,13 +44,14 @@ export const purchaseReturnIntegrityService = {
         const document = await tx.purchaseReturn.findFirst({ where: {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
           branchId: input.branchId, id: input.returnId
-        }, include: { lines: true } })
+        }, include: { lines: { take: 101 } } })
         if (!document) throw new RpcFault('INVALID_REQUEST')
         await verifyPurchaseSupplier(tx, actor, document.supplierPartyId, sensitiveRead)
         const documentStateValid = isPurchaseReturnDocumentStateValid(document)
-        const source = await inspectPurchaseReturnSourceEvidence(tx, document)
-        const stockEvidenceValid = await inspectPurchaseReturnStockEvidence(tx, document)
-        const audit = await inspectPurchaseReturnAuditEvidence(tx, document)
+        const evidence = await inspectReturnCreditEvidence(tx, document)
+        const { source, audit } = evidence
+        const stockEvidenceValid = document.status === 'POSTED' ? evidence.stockPostingVerified :
+          await inspectPurchaseReturnStockEvidence(tx, document)
         const issues: PurchaseReturnIntegrityIssue[] = []
         if (!documentStateValid) issues.push('DOCUMENT_STATE_INVALID')
         if (!source.sourceInvoiceValid) issues.push('SOURCE_INVOICE_INVALID')
@@ -66,9 +65,10 @@ export const purchaseReturnIntegrityService = {
         let financialCreditStatus: PurchaseReturnIntegrityResult['financialCreditStatus'] = document.status==='POSTED'?'PENDING':'NOT_POSTED'
         const credits=await findReturnCreditJournals(tx,document)
         if(credits.length){
-          const invoice=await tx.purchaseInvoice.findFirst({where:{tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,id:document.originalPurchaseInvoiceId},include:{lines:true}})
-          const original=invoice&&await verifyPurchaseInvoiceJournal(tx,actor,invoice)?await tx.journalEntry.findFirst({where:{tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,purchaseInvoiceId:invoice.id},include:{lines:true}}):null
-          const verified=credits.length===1&&!!original&&await verifyReturnCreditSource(tx,document)&&await verifyReturnCreditJournal(tx,document,original,credits[0])
+          const invoice = source.invoice
+          const original = invoice && source.sourceInvoiceValid && credits.length === 1 && evidence.sourceValid
+            ? await findVerifiedPurchaseInvoiceJournal(tx, actor, invoice) : null
+          const verified = !!original && await verifyReturnCreditJournal(tx, document, original, credits[0])
           financialCreditStatus=verified?'VERIFIED':'INVALID'
           if(!verified)issues.push('FINANCIAL_CREDIT_INVALID')
         }

@@ -41,12 +41,12 @@ export const purchasingReceiptsService = {
         privacyLevel: 'TENANT' as const, isSensitive: false
       } } } } } : {})
     }
-    const [total, rows] = await Promise.all([
+    const [total, rows] = await db.$transaction([
       db.goodsReceipt.count({ where }),
       db.goodsReceipt.findMany({ where, select: goodsReceiptSummarySelect,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (request.page - 1) * request.pageSize, take: request.pageSize })
-    ])
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     return { items: rows.map(goodsReceiptDraftSummary), page: request.page,
       pageSize: request.pageSize, total, totalPages: Math.ceil(total / request.pageSize) }
   },

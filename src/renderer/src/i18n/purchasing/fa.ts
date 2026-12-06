@@ -1,6 +1,6 @@
-// src\renderer\src\i18n\purchasing\fa.ts
+// src/renderer/src/i18n/purchasing/fa.ts
 const translations = {
-  "title": "مدیریت خرید",
+  "title": "خرید",
   "subtitle": "سفارش‌های خرید، دریافت کالا و فاکتورهای تأمین‌کننده",
   "navigation": "بخش‌های خرید",
   "selectBranch": "انتخاب شعبه",
@@ -12,7 +12,7 @@ const translations = {
   "sections": {
     "orders": "سفارش‌های خرید",
     "orderDetails": "جزئیات سفارش",
-    "orderLifecycle": "چرخهٔ سفارش",
+    "orderLifecycle": "عملیات سفارش",
     "orderLines": "اقلام سفارش",
     "currencyTotals": "جمع‌های هر ارز",
     "receipts": "رسیدهای کالا",
@@ -47,27 +47,29 @@ const translations = {
       "APPLY_APPROVAL": "اعمال تأیید معتبر",
       "MARK_SENT": "علامت‌گذاری ارسال‌شده",
       "CANCEL_DRAFT": "لغو پیش‌نویس"
-    }
+    },
+    "search": "جستجو",
+    "retry": "تلاش مجدد همان درخواست"
   },
   "fields": {
     "status": "وضعیت",
     "orderCode": "کد سفارش",
-    "supplierPartyId": "شناسهٔ تأمین‌کننده",
-    "receivingWarehouseId": "شناسهٔ انبار دریافت",
+    "supplierPartyId": "فروشنده",
+    "receivingWarehouseId": "گدام دریافت",
     "purchaseOrder": "سفارش خرید",
-    "purchaseOrderId": "شناسهٔ سفارش خرید",
+    "purchaseOrderId": "سفارش خرید",
     "receiptCode": "کد رسید",
-    "warehouseId": "شناسهٔ انبار",
+    "warehouseId": "گدام",
     "goodsReceipt": "رسید کالا",
     "product": "کالا",
-    "productId": "شناسهٔ کالا",
+    "productId": "جنس",
     "quantity": "مقدار",
     "ordered": "سفارش‌شده",
-    "orderedQuantityScaled": "مقدار سفارش (مقیاس‌دار)",
+    "orderedQuantityScaled": "مقدار سفارش",
     "physicallyReceived": "دریافت فیزیکی",
-    "physicallyReceivedQuantityScaled": "مقدار دریافت‌شده (مقیاس‌دار)",
+    "physicallyReceivedQuantityScaled": "مقدار دریافتی",
     "unitPrice": "قیمت واحد",
-    "unitPriceScaled": "قیمت واحد (مقیاس‌دار)",
+    "unitPriceScaled": "قیمت واحد",
     "unitPriceScale": "مقیاس قیمت",
     "quantityScale": "مقیاس مقدار",
     "baseQuantityScale": "مقیاس مقدار پایه",
@@ -81,21 +83,26 @@ const translations = {
     "lines": "اقلام",
     "version": "نسخه",
     "inspectionReference": "مرجع بازرسی",
-    "acceptedQuantityScaled": "مقدار پذیرفته‌شده (مقیاس‌دار)",
-    "rejectedQuantityScaled": "مقدار ردشده (مقیاس‌دار)",
-    "damagedQuantityScaled": "مقدار آسیب‌دیده (مقیاس‌دار)",
-    "quarantinedQuantityScaled": "مقدار قرنطینه (مقیاس‌دار)",
+    "acceptedQuantityScaled": "مقدار پذیرفته‌شده",
+    "rejectedQuantityScaled": "مقدار ردشده",
+    "damagedQuantityScaled": "مقدار آسیب‌دیده",
+    "quarantinedQuantityScaled": "مقدار قرنطین‌شده",
     "invoiceCode": "کد فاکتور",
     "supplierInvoiceNumber": "شمارهٔ فاکتور تأمین‌کننده",
-    "cancelReasonCode": "کد دلیل لغو"
+    "cancelReasonCode": "کد دلیل لغو",
+    "supplier": "فروشنده",
+    "salePrice": "قیمت فروش",
+    "purchasePrice": "قیمت خرید",
+    "invoiceDate": "تاریخ فاکتور",
+    "orderDate": "تاریخ سفارش"
   },
   "forms": {
     "createOrder": "سفارش خرید جدید",
     "editOrder": "ویرایش پیش‌نویس خرید",
-    "createReceipt": "پیش‌نویس دریافت کالا",
+    "createReceipt": "دریافت اجناس",
     "inspectReceipt": "بازرسی دریافت کالا",
     "postReceipt": "ثبت رسید تأییدشده در موجودی",
-    "createInvoice": "پیش‌نویس فاکتور خرید"
+    "createInvoice": "فاکتور خرید جدید"
   },
   "filters": {
     "allStatuses": "تمام وضعیت‌ها"
@@ -113,17 +120,19 @@ const translations = {
     "yes": "بلی",
     "no": "خیر",
     "loading": "در حال بارگذاری…",
-    "scaledInputHelp": "فقط عدد صحیح مقیاس‌دار وارد کنید؛ علامت اعشار نگذارید",
-    "amountsInMinorUnits": "مبالغ در واحد خرد پول نمایش داده شده‌اند؛ افغانی و دالر جدا هستند",
+    "scaledInputHelp": "مقدار اعشاری را مطابق دقت مجاز واحد وارد کنید. مقدار به‌صورت دقیق اعتبارسنجی می‌شود.",
+    "amountsInMinorUnits": "مبالغ هر ارز جداگانه و با دقت همان ارز نمایش داده می‌شوند.",
     "confirmStockPosting": "تأیید می‌کنم که ثبت، حرکت موجودی ایجاد می‌کند",
     "externalApprovalRequired": "تأیید معتبرِ متعلق به منبع لازم است؛ این صفحه تأیید ایجاد نمی‌کند",
-    "externalReceiptApprovalRequired": "ثبت رسید به تأیید واقعی و آنلاین نیاز دارد",
+    "externalReceiptApprovalRequired": "ثبت موجودی به تأیید معتبر یا مسیر مجاز مالک محلی نیاز دارد.",
     "inspectorMustDiffer": "بازرس باید با سازندهٔ رسید متفاوت باشد",
     "invoiceDraftNoPayables": "فاکتور پیش‌نویس بدهی یا سند حسابداری ثبت نمی‌کند",
     "integrityPassed": "بررسی‌های یکپارچگی موفق بودند",
     "integrityFailed": "مغایرت در یکپارچگی شناسایی شد",
-    "approvalGate": "ایجاد و تخصیص درخواست تأیید در این قابلیت هنوز فعال نیست",
-    "receiptNotEligible": "این رسید برای عملیات فعلی واجد شرایط نیست"
+    "approvalGate": "ایجاد درخواست تأیید آنلاین در این صفحه انجام نمی‌شود.",
+    "receiptNotEligible": "این رسید برای عملیات فعلی واجد شرایط نیست",
+    "saving": "در حال ذخیره…",
+    "recheckRequired": "اطلاعات تغییر کرده است. پیش از ادامه دوباره بررسی کنید."
   },
   "errors": {
     "ACCESS_DENIED": "دسترسی به این شعبه یا عملیات مجاز نیست",
@@ -196,7 +205,8 @@ const translations = {
     "INVOICE_ACCOUNT_NOT_READY": "Invoice Account Not Ready",
     "INVOICE_SOURCE_ALREADY_BILLED": "Invoice Source Already Billed",
     "INVOICE_AUDIT_MISSING": "Invoice Audit Missing",
-    "INVOICE_AUDIT_CHAIN_BROKEN": "Invoice Audit Chain Broken"
+    "INVOICE_AUDIT_CHAIN_BROKEN": "Invoice Audit Chain Broken",
+    "INVOICE_JOURNAL_INVALID": "سند حسابداری فاکتور نامعتبر است"
   }
 } as const
 

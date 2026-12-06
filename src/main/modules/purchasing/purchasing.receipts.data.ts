@@ -1,4 +1,4 @@
-// src\main\modules\purchasing\purchasing.receipts.data.ts
+// src/main/modules/purchasing/purchasing.receipts.data.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isPurchaseCurrency } from '../../../shared/contracts/purchasing-validation'
@@ -42,19 +42,24 @@ export function goodsReceiptDraftRecord(row: ReceiptRow): GoodsReceiptDraftRecor
         line.physicallyReceivedQuantityScaled)))) {
     throw new RpcFault('CONFLICT')
   }
-  const lines: GoodsReceiptDraftLineRecord[] = row.lines
+  const lines = [...row.lines]
     .sort((a, b) => a.lineNumber - b.lineNumber).map((line) => {
       if (!isPurchaseCurrency(line.currencyCode) || !line.purchaseOrderLineId) {
         throw new RpcFault('CONFLICT')
       }
       return { id: line.id, lineKey: line.lineKey,
+        productCode: line.productCodeSnapshot, productName: line.productNameSnapshot,
+        variantName: line.variantNameSnapshot, unitCode: line.unitCodeSnapshot, unitName: line.unitNameSnapshot,
         purchaseOrderLineId: line.purchaseOrderLineId, productId: line.productId,
         productVariantId: line.productVariantId, unitId: line.unitId,
         currencyCode: line.currencyCode,
         physicallyReceivedQuantityScaled: line.physicallyReceivedQuantityScaled.toString(),
         physicallyReceivedBaseQuantityScaled: line.physicallyReceivedBaseQuantityScaled.toString(),
         quantityScale: line.quantityScale, baseQuantityScale: line.baseQuantityScale,
-        status: line.status, version: line.version }
+        status: line.status, version: line.version } satisfies GoodsReceiptDraftLineRecord & {
+        productCode: string | null; productName: string | null; variantName: string | null;
+        unitCode: string | null; unitName: string | null
+      }
     })
   return { ...goodsReceiptDraftSummary(row), lines }
 }

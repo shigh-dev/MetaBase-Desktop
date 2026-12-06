@@ -1,4 +1,4 @@
-// src\main\modules\purchase-returns\purchase-returns.lines.service.ts
+// src/main/modules/purchase-returns/purchase-returns.lines.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -33,8 +33,11 @@ export const purchaseReturnLinesService = {
     if (!isPurchaseReturnLineReadinessRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizePurchaseReturnOperation(context, PURCHASE_RETURN_PERMISSIONS.VIEW,
       input.legalEntityId, input.branchId)
-    await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.BALANCES_VIEW,
+    const inventoryActor = await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.BALANCES_VIEW,
       input.legalEntityId, input.branchId)
+    if (inventoryActor.tenantId !== actor.tenantId || inventoryActor.userId !== actor.userId ||
+      inventoryActor.membershipId !== actor.membershipId || inventoryActor.sessionId !== actor.sessionId ||
+      inventoryActor.deviceId !== actor.deviceId) throw new RpcFault('ACCESS_DENIED')
     const sensitiveRead = await canReadSensitiveSuppliers(context)
     const db = await connectDatabase()
     try {
@@ -45,7 +48,7 @@ export const purchaseReturnLinesService = {
           ...(!sensitiveRead ? { supplier: { is: {
             privacyLevel: 'TENANT' as const, isSensitive: false
           } } } : {})
-        }, include: { lines: true } })
+        }, include: { lines: { take: 101 } } })
         if (!document) throw new RpcFault('INVALID_REQUEST')
         await assertPurchaseReturnLinesMatchOriginalInvoice(tx, actor, document, sensitiveRead)
         const items = await inspectPurchaseReturnStockReadiness(tx, document)

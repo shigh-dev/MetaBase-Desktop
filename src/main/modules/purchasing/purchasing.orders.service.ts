@@ -50,14 +50,16 @@ export const purchaseOrdersService = {
     const sensitiveRead = await canReadPrivateSuppliers(context)
     const db = await connectDatabase()
     const term = input.search?.trim() ?? ''
+    const codeTerm = normalizeProductCode(term)
+    const nameTerm = normalizeProductName(term)
     const where: Prisma.PurchaseOrderWhereInput = {
       tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId,
       ...(input.supplierPartyId ? { supplierPartyId: input.supplierPartyId } : {}),
       ...(input.status ? { status: input.status } : {}),
       ...(term ? { OR: [
-        { orderCode: { contains: normalizeProductCode(term) } },
-        { supplier: { is: { normalizedName: { contains: normalizeProductName(term) } } } }
+        ...(codeTerm ? [{ orderCode: { contains: codeTerm } }] : []),
+        ...(nameTerm ? [{ supplier: { is: { normalizedName: { contains: nameTerm } } } }] : [])
       ] } : {}),
       ...(!sensitiveRead ? { supplier: { is: {
         privacyLevel: 'TENANT' as const, isSensitive: false
@@ -68,7 +70,7 @@ export const purchaseOrdersService = {
       db.purchaseOrder.findMany({ where, select: purchaseOrderSummarySelect,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (input.page - 1) * input.pageSize, take: input.pageSize })
-    ])
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     return {
       items: rows.map(purchaseOrderSummary), page: input.page,
       pageSize: input.pageSize, total, totalPages: Math.ceil(total / input.pageSize)
@@ -84,7 +86,8 @@ export const purchaseOrdersService = {
     let manage = false
     try {
       const writer = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.ORDERS_MANAGE, input.legalEntityId, input.branchId)
-      manage = writer.tenantId === actor.tenantId && writer.membershipId === actor.membershipId && writer.userId === actor.userId
+      manage = writer.tenantId === actor.tenantId && writer.membershipId === actor.membershipId && writer.userId === actor.userId &&
+        writer.deviceId === actor.deviceId && writer.sessionId === actor.sessionId
     } catch (error) {
       if (!(error instanceof RpcFault) || error.code !== 'ACCESS_DENIED') throw error
     }
@@ -97,7 +100,9 @@ export const purchaseOrdersService = {
       } } } : {})
     }, include: { lines: true, supplier: { select: { displayName: true } }, receivingWarehouse: { select: { name: true } } } })
     if (!row) return null
-    const currencies = await tx.currency.findMany({ where: { code: { in: [...new Set(row.lines.map(line => line.currencyCode))] } }, select: { code: true, minorUnits: true } })
+    const codes = [...new Set(row.lines.map(line => line.currencyCode))]
+    const currencies = codes.length ? await tx.currency.findMany({ where: { code: { in: codes } },
+      select: { code: true, minorUnits: true } }) : []
     const currencyMinorUnits: Partial<Record<string, number>> = {}
     for (const currency of currencies) {
       if (isPurchaseCurrency(currency.code) && Number.isInteger(currency.minorUnits) && currency.minorUnits >= 0 && currency.minorUnits <= 6) currencyMinorUnits[currency.code] = currency.minorUnits

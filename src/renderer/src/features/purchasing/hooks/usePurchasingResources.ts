@@ -1,5 +1,7 @@
-// src\renderer\src\features\purchasing\hooks\usePurchasingResources.ts
+// src/renderer/src/features/purchasing/hooks/usePurchasingResources.ts
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ALL_BUSINESS_TOPICS, isBusinessInvalidation } from '../../../../../shared/contracts/business-events/business-events'
+import { isInventoryUuid } from '../../../../../shared/contracts/purchasing-validation'
 import { PURCHASE_ORDER_METHODS } from '../../../../../shared/contracts/purchase-orders'
 import { PURCHASE_ORDER_LIFECYCLE_METHODS } from '../../../../../shared/contracts/purchase-order-lifecycle-requests'
 import { GOODS_RECEIPT_DRAFT_METHODS } from '../../../../../shared/contracts/goods-receipt-drafts'
@@ -85,17 +87,52 @@ export interface PurchasingPagedResult<T> {
   readonly totalPages: number
 }
 
+const EMPTY_ROWS: readonly never[] = []
+
+function isSecurityTopic(topic: string): boolean {
+  return topic === ALL_BUSINESS_TOPICS || ['auth', 'permissions', 'license', 'workspace'].some(
+    prefix => topic === prefix || topic.startsWith(prefix + '.'))
+}
+
+export function usePurchasingInvalidation(enabled: boolean, refresh: () => void, business = true): void {
+  useEffect(() => {
+    if (!enabled) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const cancel = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined }
+    const unsubscribe = window.api?.businessEvents?.subscribe(event => {
+      if (!isBusinessInvalidation(event)) return
+      if (event.topics.some(isSecurityTopic)) { cancel(); refresh(); return }
+      if (!business || !event.topics.some(topic =>
+        ['purchasing', 'purchase-returns', 'accounting', 'payments', 'inventory', 'parties'].some(
+          prefix => topic === prefix || topic.startsWith(prefix + '.')))) return
+      if (timer === undefined) timer = setTimeout(() => { timer = undefined; refresh() }, 100)
+    })
+    return () => { cancel(); unsubscribe?.() }
+  }, [enabled, refresh, business])
+}
+
+function useReadKey<Q>(identityKey: string, request: Q | null, revision: number, business: boolean, subscribe = true) {
+  const [reload, setReload] = useState(0)
+  const refresh = useCallback(() => setReload(value => value + 1), [])
+  const requestText = request === null ? null : JSON.stringify(request)
+  const scopeKey = JSON.stringify([identityKey, requestText])
+  const [identity, setIdentity] = useState({ scopeKey, generation: 0 })
+  const generation = identity.scopeKey === scopeKey ? identity.generation : identity.generation + 1
+  if (identity.scopeKey !== scopeKey) setIdentity({ scopeKey, generation })
+  const key = JSON.stringify([scopeKey, generation, revision, reload])
+  usePurchasingInvalidation(subscribe && request !== null, refresh, business)
+  return { requestText, scopeKey, key, refresh }
+}
+
 export function usePurchasingPage<T extends { readonly id: string }, Q extends { readonly page: number; readonly pageSize: number }>(
   identityKey: string, request: Q | null,
   fetcher: (q: Q) => Promise<PurchasingPagedResult<T>>,
   verify: (item: T, q: Q) => boolean, revision = 0
 ) {
-  const [reload, setReload] = useState(0)
-  const refresh = useCallback(() => setReload((value) => value + 1), [])
-  const requestText = request ? JSON.stringify(request) : null
-  const key = `${identityKey}:${requestText ?? 'disabled'}:${revision}:${reload}`
-  const [state, setState] = useState<{ key: string; items: readonly T[]; total: number; loading: boolean; error: string | null }>({
-    key: '', items: [], total: 0, loading: false, error: null
+  const resourcePicker = request !== null && 'kind' in request
+  const { requestText, scopeKey, key, refresh } = useReadKey(identityKey, request, revision, true, !resourcePicker)
+  const [state, setState] = useState<{ key: string; scopeKey: string; items: readonly T[]; total: number; error: string | null }>({
+    key: '', scopeKey: '', items: EMPTY_ROWS, total: 0, error: null
   })
   const fetchRef = useRef(fetcher)
   const verifyRef = useRef(verify)
@@ -105,36 +142,35 @@ export function usePurchasingPage<T extends { readonly id: string }, Q extends {
     if (requestText === null) return
     let active = true
     const q = JSON.parse(requestText) as Q
-    setState({ key, items: [], total: 0, loading: true, error: null })
-    void fetchRef.current(q).then((result) => {
+    const verifySnapshot = verifyRef.current
+    const fetchSnapshot = fetchRef.current
+    void Promise.resolve().then(() => { if (!active) throw new Error('STALE_RESPONSE'); return fetchSnapshot(q) }).then(result => {
       if (!active) return
-      if (!result || !Array.isArray(result.items) || result.page !== q.page ||
-        result.pageSize !== q.pageSize || !Number.isSafeInteger(result.total) || result.total < 0 ||
-        result.items.length > q.pageSize || !result.items.every((item) =>
-          item !== null && typeof item.id === 'string' && verifyRef.current(item, q))) {
-        throw new Error('INVALID_RESPONSE')
-      }
-      setState({ key, items: result.items, total: result.total, loading: false, error: null })
+      if (!result || !Array.isArray(result.items) || result.page !== q.page || result.pageSize !== q.pageSize ||
+        !Number.isSafeInteger(result.total) || result.total < 0 || result.totalPages !== Math.ceil(result.total / q.pageSize) ||
+        result.items.length > q.pageSize || result.items.length > result.total ||
+        new Set(result.items.map(item => item?.id)).size !== result.items.length ||
+        !result.items.every(item => item != null && (resourcePicker ? typeof item.id === 'string' : isInventoryUuid(item.id)) && verifySnapshot(item, q))) throw new Error('INVALID_RESPONSE')
+      setState({ key, scopeKey, items: result.items, total: result.total, error: null })
     }).catch((error: unknown) => {
-      if (active) setState({ key, items: [], total: 0, loading: false, error: purchasingErrorKey(error) })
+      if (active) setState({ key, scopeKey, items: EMPTY_ROWS, total: 0, error: purchasingErrorKey(error) })
     })
     return () => { active = false }
-  }, [key, requestText])
-  if (request === null) return { items: [] as readonly T[], total: 0, loading: false, error: null, refresh }
-  if (state.key !== key) return { items: [] as readonly T[], total: 0, loading: true, error: null, refresh }
-  return { items: state.items, total: state.total, loading: state.loading, error: state.error, refresh }
+  }, [key, scopeKey, requestText, resourcePicker])
+  if (request === null || state.key !== key) {
+    return { items: EMPTY_ROWS as readonly T[], total: 0, loading: request !== null, error: null, refresh }
+  }
+  return { items: state.items, total: state.total, loading: false, error: state.error, refresh }
 }
 
 export function usePurchasingRecord<T extends { readonly id: string }, Q>(
   identityKey: string, request: Q | null,
-  fetcher: (q: Q) => Promise<T | null>, verify: (item: T, q: Q) => boolean, revision = 0
+  fetcher: (q: Q) => Promise<T | null>, verify: (item: T, q: Q) => boolean, revision = 0,
+  autoRefresh = false
 ) {
-  const [reload, setReload] = useState(0)
-  const refresh = useCallback(() => setReload((value) => value + 1), [])
-  const requestText = request ? JSON.stringify(request) : null
-  const key = `${identityKey}:${requestText ?? 'disabled'}:${revision}:${reload}`
-  const [state, setState] = useState<{ key: string; record: T | null; loading: boolean; error: string | null }>({
-    key: '', record: null, loading: false, error: null
+  const { requestText, key, refresh } = useReadKey(identityKey, request, revision, autoRefresh)
+  const [state, setState] = useState<{ key: string; record: T | null; error: string | null }>({
+    key: '', record: null, error: null
   })
   const fetchRef = useRef(fetcher)
   const verifyRef = useRef(verify)
@@ -144,36 +180,44 @@ export function usePurchasingRecord<T extends { readonly id: string }, Q>(
     if (requestText === null) return
     let active = true
     const q = JSON.parse(requestText) as Q
-    setState({ key, record: null, loading: true, error: null })
-    void fetchRef.current(q).then((record) => {
+    const verifySnapshot = verifyRef.current
+    const fetchSnapshot = fetchRef.current
+    void Promise.resolve().then(() => { if (!active) throw new Error('STALE_RESPONSE'); return fetchSnapshot(q) }).then(record => {
       if (!active) return
-      if (record !== null && (!record || typeof record.id !== 'string' || !verifyRef.current(record, q))) {
-        throw new Error('INVALID_RESPONSE')
-      }
-      setState({ key, record, loading: false, error: null })
+      if (record !== null && (!record || !isInventoryUuid(record.id) || !verifySnapshot(record, q))) throw new Error('INVALID_RESPONSE')
+      setState({ key, record, error: null })
     }).catch((error: unknown) => {
-      if (active) setState({ key, record: null, loading: false, error: purchasingErrorKey(error) })
+      if (active) setState({ key, record: null, error: purchasingErrorKey(error) })
     })
     return () => { active = false }
   }, [key, requestText])
-  if (request === null) return { record: null, loading: false, error: null, refresh }
-  if (state.key !== key) return { record: null, loading: true, error: null, refresh }
-  return { record: state.record, loading: state.loading, error: state.error, refresh }
+  if (request === null || state.key !== key) return { record: null, loading: request !== null, error: null, refresh }
+  return { record: state.record, loading: false, error: state.error, refresh }
 }
 
 export function usePurchasingMutation() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
-  const clearError = useCallback(() => setError(null), [])
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const clearError = useCallback(() => { if (mounted.current && !busy.current) setError(null) }, [])
   const execute = useCallback(async <T,>(work: () => Promise<T>): Promise<T> => {
-    if (busy.current) throw new Error('BUSY')
+    if (!mounted.current || busy.current) throw new Error('BUSY')
     busy.current = true
     setSaving(true)
     setError(null)
-    try { return await work() }
-    catch (failure: unknown) { setError(purchasingErrorKey(failure)); throw failure }
-    finally { busy.current = false; setSaving(false) }
+    try {
+      const value = await work()
+      if (!mounted.current) throw new Error('STALE_RESPONSE')
+      return value
+    } catch (failure: unknown) {
+      if (mounted.current) setError(purchasingErrorKey(failure))
+      throw failure
+    } finally {
+      busy.current = false
+      if (mounted.current) setSaving(false)
+    }
   }, [])
   return { saving, error, clearError, execute }
 }

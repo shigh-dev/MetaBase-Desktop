@@ -10,7 +10,7 @@ import { authorizeSensitivePayment, PAYMENTS_PERMISSIONS, requirePaymentsActiveD
 import { authorizeAccounting, ACCOUNTING_PERMISSIONS, requireAccountingDevice } from '../accounting/accounting.access'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier } from './purchasing.orders.eligibility'
 import { canConfirmLocalInvoice } from './purchasing.invoices.workflow'
-import { verifyPurchaseInvoiceJournal } from './purchasing.invoices.integrity'
+import { findVerifiedPurchaseInvoiceJournal } from './purchasing.invoices.integrity'
 import { invoiceCurrencyTotals } from './purchasing.invoices.data'
 import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 import { mapPurchaseInvoiceFailure } from './purchasing.invoices.service'
@@ -81,16 +81,17 @@ export async function loadInvoice(tx: Tx, actor: PurchasingActor, q: PurchaseInv
   const scope = { tenantId: actor.tenantId, legalEntityId: q.legalEntityId }
   const branch = { ...scope, branchId: q.branchId }
   const invoice = await tx.purchaseInvoice.findFirst({ where: { ...branch, id: q.invoiceId, status: 'POSTED' }, include: { lines: true } })
-  if (!invoice || !await verifyPurchaseInvoiceJournal(tx, actor, invoice)) return fail()
+  if (!invoice) return fail()
+  const journal = await findVerifiedPurchaseInvoiceJournal(tx, actor, invoice)
+  if (!journal) return fail()
   await verifyPurchaseSupplier(tx, actor, invoice.supplierPartyId, true)
   const totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)
   if (totals.length !== 1) return fail()
   const currencyCode = totals[0].currencyCode, total = BigInt(totals[0].totalMinor)
-  const [settings, currency, journal, returns] = await Promise.all([
+  const [settings, currency, documents] = await Promise.all([
     tx.legalEntitySettings.findFirst({ where: scope, select: { functionalCurrencyCode: true } }),
     tx.currency.findFirst({ where: { code: currencyCode, status: 'ACTIVE' }, select: { minorUnits: true } }),
-    tx.journalEntry.findFirst({ where: { ...branch, purchaseInvoiceId: invoice.id, status: 'POSTED' }, include: { lines: true } }),
-    tx.purchaseReturn.count({ where: { ...branch, originalPurchaseInvoiceId: invoice.id, status: { notIn: ['VOIDED','CANCELLED'] } } })
+    tx.purchaseReturn.findMany({ where: { ...branch, originalPurchaseInvoiceId: invoice.id, status: { notIn: ['VOIDED','CANCELLED'] } }, include: { lines: { take: 101 } }, take: 101 })
   ])
   const credit = journal?.lines.find(l => l.lineNumber === 2)
   if (!journal || !credit?.partyAccountId || !currency || currency.minorUnits < 0 || currency.minorUnits > 6 || settings?.functionalCurrencyCode !== currencyCode || total <= 0n || total > MAX) return fail()
@@ -98,10 +99,8 @@ export async function loadInvoice(tx: Tx, actor: PurchasingActor, q: PurchaseInv
     currencyCode, accountType: 'PAYABLE', status: 'ACTIVE', archivedAt: null, ledgerAccountId: credit.ledgerAccountId, requireCreditApproval: false } })
   if (!account) return fail()
   let credited=0n
-  if (returns) {
-    if(returns>100)return fail()
-    const documents=await tx.purchaseReturn.findMany({where:{...branch,originalPurchaseInvoiceId:invoice.id,status:{notIn:['VOIDED','CANCELLED']}},include:{lines:true},take:101})
-    if(documents.length!==returns)return fail()
+  if (documents.length > 100 || documents.some(document => document.lines.length > 100)) return fail()
+  if (documents.length) {
     for(const document of documents){
       if(document.supplierPartyId!==invoice.supplierPartyId||!await verifyReturnCreditSource(tx,document))return fail()
       const entries=await findReturnCreditJournals(tx,document)
@@ -114,8 +113,8 @@ export async function loadInvoice(tx: Tx, actor: PurchasingActor, q: PurchaseInv
     status: { not: 'CANCELLED' } }, include: proofInclude, take: 201 })
   if (payments.length > 200) return fail()
   const ids = payments.map(p => p.id)
-  if (ids.length && (await tx.refund.count({ where: { ...branch, originalPaymentId: { in: ids }, status: { notIn: ['CANCELLED','FAILED','REJECTED'] } } }) ||
-    await tx.payment.count({ where: { ...branch, reversesPaymentId: { in: ids }, status: { notIn: ['CANCELLED','VOIDED','FAILED'] } } }))) return fail()
+  if (ids.length && (await tx.refund.findFirst({ where: { ...branch, originalPaymentId: { in: ids }, status: { notIn: ['CANCELLED','FAILED','REJECTED'] } }, select: { id: true } }) ||
+    await tx.payment.findFirst({ where: { ...branch, reversesPaymentId: { in: ids }, status: { notIn: ['CANCELLED','VOIDED','FAILED'] } }, select: { id: true } }))) return fail()
   const allocated = await tx.paymentAllocation.count({ where: { ...branch, purchaseInvoiceId: invoice.id, status: 'POSTED' } })
   if (allocated !== payments.length) return fail()
   let paid = 0n
@@ -137,7 +136,7 @@ export async function loadInvoice(tx: Tx, actor: PurchasingActor, q: PurchaseInv
     if (paid > total) return fail()
   }
   if (payments.length >= 200 && paid + credited < total) return fail()
-  const other = await tx.paymentAllocation.count({ where: { ...branch, purchaseInvoiceId: invoice.id, status: { notIn: ['POSTED','CANCELLED'] } } })
+  const other = await tx.paymentAllocation.findFirst({ where: { ...branch, purchaseInvoiceId: invoice.id, status: { notIn: ['POSTED','CANCELLED'] } }, select: { id: true } })
   if (other) return fail()
   const difference=total-paid-credited
   return { scope, branch, invoice, account, currencyCode, total, paid, credited, supplierCredit:difference<0n?-difference:0n, outstanding: difference>0n?difference:0n, minorUnits: currency.minorUnits, payments }

@@ -1,41 +1,39 @@
 // src/renderer/src/features/purchasing/components/PurchaseOrderDetailPanel.tsx
 import { useTranslation } from 'react-i18next'
-import type { PurchaseOrderIdRequest, PurchaseOrderRecord } from '../../../../../shared/contracts/purchase-orders'
-import { purchasingApi, purchasingUiButton, purchasingUiCard, formatPurchaseScaled, usePurchasingRecord } from '../hooks/usePurchasingResources'
+import { ArrowLeft, Pencil, RefreshCw } from 'lucide-react'
+import type { PurchaseOrderRecord } from '../../../../../shared/contracts/purchase-orders'
+import { purchasingUiButton, purchasingUiCard, formatPurchaseScaled } from '../hooks/usePurchasingResources'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
+import PurchaseOrderTotalsPanel from './PurchaseOrderTotalsPanel'
 import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
 
 export interface PurchaseOrderDetailPanelProps {
-  readonly identityKey: string
   readonly scope: PurchasingBranchScope | null
-  readonly orderId: string | null
+  readonly record: PurchaseOrderRecord | null
+  readonly loading: boolean
+  readonly error: string | null
+  readonly refresh: () => void
   readonly canView: boolean
   readonly canManage: boolean
   readonly onEdit?: (order: PurchaseOrderRecord) => void
   readonly onClose: () => void
-  readonly onLoaded?: (order: PurchaseOrderRecord) => void
-  readonly revision?: number
 }
 
-export default function PurchaseOrderDetailPanel({ identityKey, scope, orderId,
-  canView, canManage, onEdit, onClose, revision = 0 }: PurchaseOrderDetailPanelProps) {
+export default function PurchaseOrderDetailPanel({ scope, record, loading, error, refresh,
+  canView, canManage, onEdit, onClose }: PurchaseOrderDetailPanelProps) {
   const { t, i18n } = useTranslation('purchasing')
   const lang = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
   const text = {fa:{supplier:'فروشنده',warehouse:'گدام مقصد',date:'تاریخ سفارش',unit:'واحد',received:'دریافت‌شده',total:'مجموع'},ps:{supplier:'پلورونکی',warehouse:'د مقصد ګدام',date:'د فرمایش نېټه',unit:'واحد',received:'ترلاسه شوي',total:'مجموعه'},en:{supplier:'Supplier',warehouse:'Receiving warehouse',date:'Order date',unit:'Unit',received:'Received',total:'Total'}}[lang]
   const date = (value: string) => new Date(value).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ps' ? 'ps-AF' : 'fa-AF')
-  const request: PurchaseOrderIdRequest | null = scope && canView && orderId ? { ...scope, orderId } : null
-  const { record, loading, error, refresh } = usePurchasingRecord(identityKey, request,
-    purchasingApi.order, (item, q) => item.id === q.orderId &&
-      item.legalEntityId === q.legalEntityId && item.branchId === q.branchId, revision)
-  if (!scope || !canView) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
+  if (!scope || !canView || (record && (record.legalEntityId !== scope.legalEntityId || record.branchId !== scope.branchId))) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
   return <section className={`${purchasingUiCard} space-y-4`} aria-label={t('sections.orderDetails')}>
     <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{t('sections.orderDetails')}</h2>
-      <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={loading} onClick={refresh}>{t('actions.refresh')}</button>
-        <button type="button" className={purchasingUiButton} onClick={onClose}>{t('actions.close')}</button></div></header>
+      <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={loading} onClick={refresh} title={t('actions.refresh')} aria-label={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true"/></button>
+        <button type="button" className={purchasingUiButton} onClick={onClose}><span className="inline-flex items-center gap-2"><ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true"/>{t('actions.close')}</span></button></div></header>
     <PurchasingWorkflowFeedback loading={loading} error={error}/>
     {!loading && !error && !record && <p>{t('messages.notFound')}</p>}
-    {record && <><div className="grid gap-2 text-sm sm:grid-cols-2">
+    {record && !loading && !error && <><div className="grid gap-2 text-sm sm:grid-cols-2">
       <p>{t('fields.orderCode')}: <strong>{record.orderCode}</strong></p>
       <p>{t('fields.status')}: {t(`orderStatuses.${record.status}`)}</p>
       <p>{text.supplier}: {record.supplierName ?? '—'}</p>
@@ -57,10 +55,8 @@ export default function PurchaseOrderDetailPanel({ identityKey, scope, orderId,
         <td className="p-2">{line.currencyCode}</td>
         <td className="p-2 font-mono" dir="ltr">{formatPurchaseScaled(line.lineTotalMinor, record.currencyMinorUnits?.[line.currencyCode] ?? -1)}</td>
       </tr>)}</tbody></table></div>
-    <section className={purchasingUiCard}><h3 className="font-semibold">{text.total}</h3>
-      {record.currencyTotalsSnapshot.map(total => <div key={total.currencyCode} className="mt-2 flex items-center justify-between"><span>{total.currencyCode}</span><bdi className="font-semibold">{formatPurchaseScaled(total.totalMinor, record.currencyMinorUnits?.[total.currencyCode] ?? -1)}</bdi></div>)}
-    </section>
+    <PurchaseOrderTotalsPanel order={record}/>
     {canManage && onEdit && record.status === 'DRAFT' && <button type="button" className={purchasingUiButton}
-      onClick={() => onEdit(record)}>{t('actions.editDraft')}</button>}</>}
+      onClick={() => onEdit(record)}><span className="inline-flex items-center gap-2"><Pencil size={16} aria-hidden="true"/>{t('actions.editDraft')}</span></button>}</>}
   </section>
 }

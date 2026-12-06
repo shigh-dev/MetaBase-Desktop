@@ -49,10 +49,12 @@ async function resources(tx: Tx, tenantId: string, q: PurchaseResourceRequest, s
       ...(!sensitive ? { privacyLevel: 'TENANT', isSensitive: false } : {}),
       ...(term ? { OR: [{ normalizedName: { contains: name } }, { code: { contains: code } }] } : {})
     }
-    const total = await tx.party.count({ where })
-    const rows = await tx.party.findMany({ where, ...paging,
+    const exact = Boolean(q.selectedId)
+    const rows = await tx.party.findMany({ where, ...(exact ? { skip: 0, take: 2 } : paging),
       orderBy: [{ displayName: 'asc' }, { code: 'asc' }, { id: 'asc' }],
       select: { id: true, code: true, displayName: true } })
+    const total = exact ? rows.length : await tx.party.count({ where })
+    if (exact && q.page > 1) return { total, rows: [] }
     return { total, rows: rows.map(row => ({ id: row.id, code: row.code,
       name: row.displayName, productId: null, productVariantId: null, minorUnits: null })) }
   }
@@ -65,10 +67,12 @@ async function resources(tx: Tx, tenantId: string, q: PurchaseResourceRequest, s
       ...(term ? { OR: [{ name: { contains: term } }, { normalizedName: { contains: name } },
         { code: { contains: code } }] } : {})
     }
-    const total = await tx.warehouse.count({ where })
-    const rows = await tx.warehouse.findMany({ where, ...paging,
+    const exact = Boolean(q.selectedId)
+    const rows = await tx.warehouse.findMany({ where, ...(exact ? { skip: 0, take: 2 } : paging),
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }, { id: 'asc' }],
       select: { id: true, code: true, name: true } })
+    const total = exact ? rows.length : await tx.warehouse.count({ where })
+    if (exact && q.page > 1) return { total, rows: [] }
     return { total, rows: rows.map(row => ({ ...row, productId: null, productVariantId: null, minorUnits: null })) }
   }
 
@@ -86,9 +90,11 @@ async function resources(tx: Tx, tenantId: string, q: PurchaseResourceRequest, s
       minorUnits: { gte: 0, lte: 6 },
       ...(term ? { OR: [{ name: { contains: term } }, { code: { contains: code } }] } : {})
     }
-    const total = await tx.currency.count({ where })
-    const rows = await tx.currency.findMany({ where, ...paging, orderBy: { code: 'asc' },
+    const exact = Boolean(q.selectedId || q.selectedCode || q.baseOnly)
+    const rows = await tx.currency.findMany({ where, ...(exact ? { skip: 0, take: 2 } : paging), orderBy: { code: 'asc' },
       select: { id: true, code: true, name: true, minorUnits: true } })
+    const total = exact ? rows.length : await tx.currency.count({ where })
+    if (exact && q.page > 1) return { total, rows: [] }
     return { total, rows: rows.map(row => ({ ...row, productId: null, productVariantId: null })) }
   }
 
@@ -137,7 +143,7 @@ async function units(tx: Tx, tenantId: string, input: PurchaseUnitsRequest): Pro
   if (!product?.baseUnitId) throw new RpcFault('INVALID_REQUEST')
   const variantId = input.productVariantId
   if (variantId === null) {
-    if (product.hasVariants || product.isSystemProtected || await tx.productVariant.count({ where: { tenantId, productId: input.productId } }))
+    if (product.hasVariants || product.isSystemProtected || await tx.productVariant.findFirst({ where: { tenantId, productId: input.productId }, select: { id: true } }))
       throw new RpcFault('CONFLICT')
   } else {
     const variant = await tx.productVariant.findFirst({ where: { tenantId, productId: input.productId,
@@ -163,13 +169,21 @@ async function units(tx: Tx, tenantId: string, input: PurchaseUnitsRequest): Pro
   }
   if (groups.size > 100) throw new RpcFault('CONFLICT')
   const now = new Date()
-  const conversions = await tx.unitConversion.findMany({ where: {
+  const conversionIds = [...groups.keys()].filter(id => id !== base.id)
+  const conversions = conversionIds.length ? await tx.unitConversion.findMany({ where: {
     tenantId, productId: input.productId, status: 'ACTIVE', archivedAt: null, isExact: true,
-    fromUnitId: { in: [...groups.keys()].filter(id => id !== base.id) },
+    fromUnitId: { in: conversionIds },
     toUnitId: base.id, toUnitOwnerKey: base.ownerKey,
     effectiveFrom: { lte: now }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }]
-  }, select: { fromUnitId: true, fromUnitOwnerKey: true, numerator: true, denominator: true }, take: 201 })
+  }, select: { fromUnitId: true, fromUnitOwnerKey: true, numerator: true, denominator: true }, take: 201 }) : []
   if (conversions.length > 200) throw new RpcFault('CONFLICT')
+  const conversionsByUnit = new Map<string, typeof conversions>()
+  for (const row of conversions) {
+    const key = JSON.stringify([row.fromUnitId, row.fromUnitOwnerKey])
+    const bucket = conversionsByUnit.get(key)
+    if (bucket) bucket.push(row)
+    else conversionsByUnit.set(key, [row])
+  }
   const result: PurchaseUnitOption[] = []
   for (const group of groups.values()) {
     if (group.length > 2) continue
@@ -180,7 +194,7 @@ async function units(tx: Tx, tenantId: string, input: PurchaseUnitsRequest): Pro
     const unit = assignment.unit
     if (!isInventoryScale(assignment.quantityScale) || assignment.quantityScale > unit.quantityScale ||
       !isInventoryScale(unit.quantityScale)) continue
-    const matching = conversions.filter(row => row.fromUnitId === unit.id && row.fromUnitOwnerKey === unit.ownerKey)
+    const matching = conversionsByUnit.get(JSON.stringify([unit.id, unit.ownerKey])) ?? []
     if (unit.id !== base.id && matching.length !== 1) continue
     const option: PurchaseUnitOption = {
       id: unit.id, code: unit.code, name: assignment.displayName || unit.name,

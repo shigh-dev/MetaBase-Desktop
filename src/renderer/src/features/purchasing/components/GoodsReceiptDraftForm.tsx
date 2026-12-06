@@ -1,5 +1,6 @@
 // src/renderer/src/features/purchasing/components/GoodsReceiptDraftForm.tsx
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { CheckCheck, PackageCheck, Save, X } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCreateGoodsReceiptDraftRequest } from '../../../../../shared/contracts/goods-receipt-drafts'
@@ -53,11 +54,11 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
   const [pending, setPending] = useState<CreateGoodsReceiptDraftRequest | null>(null)
   const busy = useRef(false)
   const mutation = usePurchasingMutation()
-  const eligible = order.lines.flatMap(line => {
+  const eligible = useMemo(() => order.lines.flatMap(line => {
     if (!/^\d+$/.test(line.orderedQuantityScaled) || !/^\d+$/.test(line.receivedQuantityScaled ?? '')) return []
     const remaining = BigInt(line.orderedQuantityScaled) - BigInt(line.receivedQuantityScaled!)
     return remaining > 0n ? [{ line, remaining }] : []
-  })
+  }), [order.lines])
   const allowed = order.legalEntityId === scope.legalEntityId && order.branchId === scope.branchId &&
     ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(order.status) && !!order.receivingWarehouseId
   const selected = eligible.filter(({ line }) => (amounts[line.id] ?? '').trim() !== '')
@@ -65,8 +66,9 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
     const value = parsePurchaseDecimal(amounts[line.id], line.quantityScale)
     return { line, remaining, value, valid: value !== null && BigInt(value.scaled) > 0n && BigInt(value.scaled) <= remaining }
   })
+  const parsedById = new Map(parsed.map(row => [row.line.id, row]))
   const ready = parsed.length > 0 && parsed.every(row => row.valid) &&
-    (order.allowPartialDelivery || (parsed.length === order.lines.length && parsed.every(row => BigInt(row.value!.scaled) === row.remaining)))
+    (order.allowPartialDelivery || (parsed.length === eligible.length && parsed.every(row => BigInt(row.value!.scaled) === row.remaining)))
 
   function update(id: string, value: string): void {
     setAmounts(old => ({ ...old, [id]: value }))
@@ -127,11 +129,11 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
         <button type="button" className={purchasingUiButton} disabled={!eligible.length} onClick={() => {
           setAmounts(Object.fromEntries(eligible.map(({ line, remaining }) => [line.id, formatPurchaseScaled(remaining.toString(), line.quantityScale)])))
           setConfirmed(false)
-        }}>{text.all}</button>
+        }}><CheckCheck size={16} aria-hidden className="inline me-2"/>{text.all}</button>
       </div>
       {!eligible.length && <p>{text.noRemaining}</p>}
       {eligible.map(({ line, remaining }) => {
-        const invalid = parsed.some(row => row.line.id === line.id && !row.valid)
+        const invalid = parsedById.get(line.id)?.valid === false
         const unit = findPresetUnit(line.unitCodeSnapshot ?? undefined)?.names[lang] ?? line.unitNameSnapshot ?? ''
         return <div key={line.id} className="grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-2">
           <div><p className="font-medium">{line.productNameSnapshot}</p>
@@ -152,13 +154,13 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
     {pending && !mutation.saving && <p role="status" className="text-sm">{text.uncertain}</p>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error} />
     <div className="flex flex-wrap justify-end gap-2">
-      <button type="button" className={purchasingUiButton} disabled={mutation.saving} onClick={onCancel}>{t('actions.cancel')}</button>
+      <button type="button" className={purchasingUiButton} disabled={mutation.saving || !!pending} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button>
       {pending ? <button type="button" className={purchasingUiButton} disabled={mutation.saving || !canManage}
         onClick={() => void save(pending.confirmGoodAndPost === true)}>{text.retry}</button> : <>
         <button type="button" className={purchasingUiButton} disabled={!canManage || !ready || mutation.saving}
-          onClick={() => void save(false)}>{text.draft}</button>
-        <button type="button" className={`${purchasingUiButton} bg-brand text-white`} disabled={!canManage || !ready || !confirmed || mutation.saving}
-          onClick={() => void save(true)}>{text.post}</button>
+          onClick={() => void save(false)}><Save size={16} aria-hidden className="inline me-2"/>{text.draft}</button>
+        <button type="button" className={purchasingUiButton} disabled={!canManage || !ready || !confirmed || mutation.saving}
+          onClick={() => void save(true)}><PackageCheck size={16} aria-hidden className="inline me-2"/>{text.post}</button>
       </>}
     </div>
   </form>

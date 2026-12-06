@@ -1,4 +1,5 @@
-// src\renderer\src\features\purchasing\components\PurchasingWorkflowFeedback.tsx
+// src/renderer/src/features/purchasing/components/PurchasingWorkflowFeedback.tsx
+import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export interface PurchasingWorkflowFeedbackProps {
@@ -10,9 +11,16 @@ export interface PurchasingWorkflowFeedbackProps {
 
 export default function PurchasingWorkflowFeedback({ saving, loading, error, success }: PurchasingWorkflowFeedbackProps) {
   const { t } = useTranslation('purchasing')
-  return <div aria-live="polite" className="space-y-2 text-sm">
-    {(saving || loading) && <p role="status" className="text-content-secondary">{t(saving ? 'messages.saving' : 'messages.loading')}</p>}
-    {error && <p role="alert" className="rounded-lg border border-line p-3 text-content">{t(error)}</p>}
-    {!error && success && <p role="status" className="rounded-lg border border-line p-3 text-content">{t(success)}</p>}
+  if (!saving && !loading && !error && !success) return null
+  return <div className="space-y-2 text-sm" aria-live="polite" aria-busy={!!(saving || loading)}>
+    {(saving || loading) && <p role="status" className="flex items-center gap-2 text-content-secondary">
+      <Loader2 size={16} className="shrink-0 motion-safe:animate-spin" aria-hidden/>{t(saving ? 'messages.saving' : 'messages.loading')}
+    </p>}
+    {error && <p role="alert" className="flex items-start gap-2 rounded-xl border border-line p-3 text-content">
+      <AlertCircle size={17} className="shrink-0" aria-hidden/>{t(error, { defaultValue: t('errors.INTERNAL_ERROR') })}
+    </p>}
+    {!error && success && !saving && !loading && <p role="status" className="flex items-center gap-2 rounded-xl border border-line p-3 text-content">
+      <CheckCircle2 size={17} className="shrink-0" aria-hidden/>{t(success)}
+    </p>}
   </div>
 }

@@ -9,7 +9,7 @@ import { calculateDraftPurchaseTotals, requireDraftOrder } from './purchasing.po
 import type { ResolvedPurchaseOrderLine } from './purchasing.policies'
 import type { PurchasingActor } from './purchasing.permission-definitions'
 import { verifyPurchaseOrderScope, verifyPurchaseSupplier,
-  verifyPurchaseReceivingWarehouse, resolvePurchaseOrderLine, ensurePurchaseBaseVariant
+  verifyPurchaseReceivingWarehouse, resolvePurchaseOrderLines, ensurePurchaseBaseVariant
 } from './purchasing.orders.eligibility'
 import { appendPurchaseOrderAudit, fingerprintPurchaseOrderLines } from './purchasing.orders.audit'
 import { purchaseOrderRecord } from './purchasing.orders.data'
@@ -36,13 +36,21 @@ async function resolvedLines(
   tx: Tx, actor: PurchasingActor,
   lines: CreatePurchaseOrderRequest['lines'], at: Date
 ): Promise<readonly ResolvedPurchaseOrderLine[]> {
-  const result: ResolvedPurchaseOrderLine[] = []
+  const provisioned = new Map<string, string>()
+  const prepared: CreatePurchaseOrderRequest['lines'][number][] = []
   for (const line of lines) {
-    const resolved = line.productVariantId === null ? { ...line,
-      productVariantId: await ensurePurchaseBaseVariant(tx, actor, line.productId) } : line
-    result.push(await resolvePurchaseOrderLine(tx, actor, resolved, at))
+    if (line.productVariantId !== null) {
+      prepared.push(line)
+      continue
+    }
+    let variantId = provisioned.get(line.productId)
+    if (!variantId) {
+      variantId = await ensurePurchaseBaseVariant(tx, actor, line.productId)
+      provisioned.set(line.productId, variantId)
+    }
+    prepared.push({ ...line, productVariantId: variantId })
   }
-  return result
+  return resolvePurchaseOrderLines(tx, actor, prepared, at)
 }
 
 async function writePurchaseOrderLines(
@@ -51,10 +59,10 @@ async function writePurchaseOrderLines(
   resolved: readonly ResolvedPurchaseOrderLine[], expectedDeliveryAt: Date | null,
   allowPartialReceipt: boolean
 ): Promise<void> {
-  for (const [index, line] of resolved.entries()) {
+  const data: Prisma.PurchaseOrderLineCreateManyInput[] = resolved.map((line, index) => {
     const v = line.input
     if (v.productVariantId === null) throw new RpcFault('CONFLICT')
-    await tx.purchaseOrderLine.create({ data: {
+    return {
       tenantId: actor.tenantId, legalEntityId: scope.legalEntityId,
       branchId: scope.branchId, purchaseOrderId: scope.orderId,
       lineKey: v.lineKey, lineNumber: index + 1, status: 'DRAFT',
@@ -80,7 +88,12 @@ async function writePurchaseOrderLines(
       allowPartialReceipt, allowOverReceiving: false,
       expectedDeliveryAt, createdById: actor.userId,
       updatedById: actor.userId, originDeviceId: actor.deviceId
-    } })
+    }
+  })
+  for (let offset = 0; offset < data.length; offset += 25) {
+    const batch = data.slice(offset, offset + 25)
+    const created = await tx.purchaseOrderLine.createMany({ data: batch })
+    if (created.count !== batch.length) throw new RpcFault('CONFLICT')
   }
 }
 

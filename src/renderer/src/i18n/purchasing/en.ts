@@ -1,6 +1,6 @@
-// src\renderer\src\i18n\purchasing\en.ts
+// src/renderer/src/i18n/purchasing/en.ts
 const translations = {
-  "title": "Purchasing management",
+  "title": "Purchasing",
   "subtitle": "Purchase orders, goods receipts and supplier invoices",
   "navigation": "Purchasing navigation",
   "selectBranch": "Select branch",
@@ -12,7 +12,7 @@ const translations = {
   "sections": {
     "orders": "Purchase orders",
     "orderDetails": "Order details",
-    "orderLifecycle": "Order lifecycle",
+    "orderLifecycle": "Order actions",
     "orderLines": "Order lines",
     "currencyTotals": "Currency totals",
     "receipts": "Goods receipts",
@@ -47,27 +47,29 @@ const translations = {
       "APPLY_APPROVAL": "Apply verified approval",
       "MARK_SENT": "Mark as sent",
       "CANCEL_DRAFT": "Cancel draft"
-    }
+    },
+    "search": "Search",
+    "retry": "Retry same request"
   },
   "fields": {
     "status": "Status",
     "orderCode": "Order code",
-    "supplierPartyId": "Supplier party ID",
-    "receivingWarehouseId": "Receiving warehouse ID",
+    "supplierPartyId": "Supplier",
+    "receivingWarehouseId": "Receiving warehouse",
     "purchaseOrder": "Purchase order",
-    "purchaseOrderId": "Purchase order ID",
+    "purchaseOrderId": "Purchase order",
     "receiptCode": "Receipt code",
-    "warehouseId": "Warehouse ID",
+    "warehouseId": "Warehouse",
     "goodsReceipt": "Goods receipt",
     "product": "Product",
-    "productId": "Product ID",
+    "productId": "Product",
     "quantity": "Quantity",
     "ordered": "Ordered",
-    "orderedQuantityScaled": "Ordered quantity (scaled)",
+    "orderedQuantityScaled": "Ordered quantity",
     "physicallyReceived": "Physically received",
-    "physicallyReceivedQuantityScaled": "Physically received quantity (scaled)",
+    "physicallyReceivedQuantityScaled": "Received quantity",
     "unitPrice": "Unit price",
-    "unitPriceScaled": "Unit price (scaled)",
+    "unitPriceScaled": "Unit price",
     "unitPriceScale": "Unit price scale",
     "quantityScale": "Quantity scale",
     "baseQuantityScale": "Base quantity scale",
@@ -81,21 +83,26 @@ const translations = {
     "lines": "Lines",
     "version": "Version",
     "inspectionReference": "Inspection reference",
-    "acceptedQuantityScaled": "Accepted quantity (scaled)",
-    "rejectedQuantityScaled": "Rejected quantity (scaled)",
-    "damagedQuantityScaled": "Damaged quantity (scaled)",
-    "quarantinedQuantityScaled": "Quarantined quantity (scaled)",
+    "acceptedQuantityScaled": "Accepted quantity",
+    "rejectedQuantityScaled": "Rejected quantity",
+    "damagedQuantityScaled": "Damaged quantity",
+    "quarantinedQuantityScaled": "Quarantined quantity",
     "invoiceCode": "Invoice code",
     "supplierInvoiceNumber": "Supplier invoice number",
-    "cancelReasonCode": "Cancellation reason code"
+    "cancelReasonCode": "Cancellation reason code",
+    "supplier": "Supplier",
+    "salePrice": "Sale price",
+    "purchasePrice": "Purchase price",
+    "invoiceDate": "Invoice date",
+    "orderDate": "Order date"
   },
   "forms": {
     "createOrder": "New purchase order",
     "editOrder": "Edit purchase order draft",
-    "createReceipt": "New goods receipt draft",
+    "createReceipt": "Receive goods",
     "inspectReceipt": "Goods receipt inspection",
     "postReceipt": "Post approved goods receipt",
-    "createInvoice": "New purchase invoice draft"
+    "createInvoice": "New purchase invoice"
   },
   "filters": {
     "allStatuses": "All statuses"
@@ -113,17 +120,19 @@ const translations = {
     "yes": "Yes",
     "no": "No",
     "loading": "Loading…",
-    "scaledInputHelp": "Enter exact scaled integer values; do not use decimal separators",
-    "amountsInMinorUnits": "Monetary amounts are shown in minor currency units; AFN and USD are separate",
+    "scaledInputHelp": "Enter decimal quantities with the precision permitted for the unit. Values are validated exactly.",
+    "amountsInMinorUnits": "Amounts are shown separately for each currency using its precision.",
     "confirmStockPosting": "I confirm that posting will create inventory ledger movements",
     "externalApprovalRequired": "Requires a verified, source-owned approval request. This UI cannot create approvals",
-    "externalReceiptApprovalRequired": "Posting requires a genuine online-verified approval request",
+    "externalReceiptApprovalRequired": "Stock posting requires verified approval or the authorized local-owner workflow.",
     "inspectorMustDiffer": "Inspector must differ from the receipt creator",
     "invoiceDraftNoPayables": "Draft invoices do not post payables or accounting entries",
     "integrityPassed": "Integrity checks passed",
     "integrityFailed": "Integrity issues found",
-    "approvalGate": "Approval creation and assignment are not available in this feature yet",
-    "receiptNotEligible": "This receipt cannot be processed with current status/policy"
+    "approvalGate": "This screen does not create online approval requests.",
+    "receiptNotEligible": "This receipt cannot be processed with current status/policy",
+    "saving": "Saving…",
+    "recheckRequired": "Data changed. Check again before continuing."
   },
   "errors": {
     "ACCESS_DENIED": "You do not have permission to access this branch or action",
@@ -196,7 +205,8 @@ const translations = {
     "INVOICE_ACCOUNT_NOT_READY": "Invoice Account Not Ready",
     "INVOICE_SOURCE_ALREADY_BILLED": "Invoice Source Already Billed",
     "INVOICE_AUDIT_MISSING": "Invoice Audit Missing",
-    "INVOICE_AUDIT_CHAIN_BROKEN": "Invoice Audit Chain Broken"
+    "INVOICE_AUDIT_CHAIN_BROKEN": "Invoice Audit Chain Broken",
+    "INVOICE_JOURNAL_INVALID": "Invoice journal entry is invalid"
   }
 } as const
 

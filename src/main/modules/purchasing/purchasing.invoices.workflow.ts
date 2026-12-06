@@ -94,8 +94,7 @@ export async function createPurchaseInvoiceFromPostedReceipt(
     createdById: actor.userId, updatedById: actor.userId,
     originDeviceId: actor.deviceId
   } })
-  for (const [index, { receiptLine, orderLine, amountMinor, discount, taxMinor, totalMinor }] of lines.entries()) {
-    await tx.purchaseInvoiceLine.create({ data: {
+  const lineData: Prisma.PurchaseInvoiceLineCreateManyInput[] = lines.map(({ receiptLine, orderLine, amountMinor, discount, taxMinor, totalMinor }, index) => ({
       tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
       branchId: request.branchId, purchaseInvoiceId: created.id,
       purchaseOrderId: order.id, purchaseOrderLineId: orderLine.id,
@@ -129,7 +128,11 @@ export async function createPurchaseInvoiceFromPostedReceipt(
       sourceLineReference: receiptLine.lineKey,
       createdById: actor.userId, updatedById: actor.userId,
       originDeviceId: actor.deviceId
-    } })
+  }))
+  for (let offset = 0; offset < lineData.length; offset += 25) {
+    const batch = lineData.slice(offset, offset + 25)
+    const createdLines = await tx.purchaseInvoiceLine.createMany({ data: batch })
+    if (createdLines.count !== batch.length) throw new RpcFault('CONFLICT')
   }
   const row = await tx.purchaseInvoice.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
@@ -266,16 +269,24 @@ export async function pricePurchaseInvoice(tx: Tx, actor: PurchasingActor, reque
     ] }, select: { id: true } })) throw new RpcFault('INVALID_REQUEST')
   const sums = new Map<string, { minorUnits: number; gross: bigint; discount: bigint; tax: bigint; withholding: bigint; total: bigint }>()
   const priced: PricedInvoiceSourceLine[] = []
+  const taxByInput = new Map<string, Awaited<ReturnType<typeof calculateTaxInTransaction>>>()
+  const taxAt = at.toISOString()
   for (const row of source.lines) {
     const line = row.receiptLine
     const discount = purchaseLineDiscount(row.amountMinor, basisPoints)
     const net = row.amountMinor - discount
-    const tax = await calculateTaxInTransaction(tx, actor.tenantId, {
+    const taxKey = JSON.stringify([line.productId, line.unitId, line.currencyCode,
+      net.toString(), line.acceptedQuantityScaled.toString(), line.quantityScale])
+    let tax = taxByInput.get(taxKey)
+    if (!tax) {
+      tax = await calculateTaxInTransaction(tx, actor.tenantId, {
       productId: line.productId, partyId: source.order.supplierPartyId, legalEntityId: request.legalEntityId,
       currencyCode: line.currencyCode, amountMinor: net.toString(), quantityScaled: line.acceptedQuantityScaled.toString(),
-      quantityScale: line.quantityScale, at: at.toISOString(), transactionType: 'PURCHASE', movement: 'DOMESTIC',
+      quantityScale: line.quantityScale, at: taxAt, transactionType: 'PURCHASE', movement: 'DOMESTIC',
       countryCode: entity.countryCode, regionCode: null, cityCode: null, jurisdictionCode: null, priceTaxIncluded: false
-    }, line.unitId)
+      }, line.unitId)
+      taxByInput.set(taxKey, tax)
+    }
     const added = BigInt(tax.totalTaxMinor), withheld = BigInt(tax.totalWithholdingMinor), total = BigInt(tax.payableAmountMinor)
     if (tax.currencyCode !== line.currencyCode || tax.netAmountMinor !== net.toString() || total !== net + added - withheld ||
       [added, withheld, total].some(v => v < 0n || v > INVENTORY_INT64_MAX)) throw new RpcFault('CONFLICT')

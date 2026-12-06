@@ -1,5 +1,6 @@
 // src/renderer/src/features/purchasing/components/PurchaseOrderLineEditor.tsx
 import { useEffect, useRef, useState } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_ORDER_METHODS } from '../../../../../shared/contracts/purchase-orders'
 import type { PurchaseOrderLineDraft } from '../../../../../shared/contracts/purchase-orders'
@@ -9,7 +10,20 @@ import { isPurchaseCurrency, exactPurchaseSubtotalMinor } from '../../../../../s
 import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
 import { formatPurchaseScaled, purchasingErrorKey, purchasingUiButton, purchasingUiControl } from '../hooks/usePurchasingResources'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
-import PurchaseResourcePicker, { usePurchaseResources } from './PurchaseResourcePicker'
+import PurchaseResourcePicker, { purchaseResourcesInvalidated, usePurchaseResources } from './PurchaseResourcePicker'
+
+const pendingUnits = new Map<string, Promise<unknown>>()
+
+function readUnits(identityKey: string, request: PurchaseUnitsRequest): Promise<unknown> {
+  const key = JSON.stringify([identityKey, request])
+  const existing = pendingUnits.get(key)
+  if (existing) return existing
+  const pending = window.api.rpc.invoke<unknown>(PURCHASE_ORDER_METHODS.UNITS, request)
+  pendingUnits.set(key, pending)
+  void pending.then(() => { if (pendingUnits.get(key) === pending) pendingUnits.delete(key) },
+    () => { if (pendingUnits.get(key) === pending) pendingUnits.delete(key) })
+  return pending
+}
 
 export interface PurchaseOrderLineEditorProps {
   readonly identityKey: string
@@ -66,24 +80,32 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
   const [price, setPrice] = useState(decimal(line.unitPriceScaled, line.unitPriceScale))
   const [reload, setReload] = useState(0)
   const [state, setState] = useState<{ key: string; items: readonly PurchaseUnitOption[]; error: string | null } | null>(null)
-  const latest = useRef({ line, quantity, onChange })
-  latest.current = { line, quantity, onChange }
+  const latest = useRef({ line, quantity, onChange, disabled })
+  latest.current = { line, quantity, onChange, disabled }
   const key = JSON.stringify([identityKey, scope.legalEntityId, scope.branchId, line.productId, line.productVariantId, reload])
-  const requestKey = line.productId ? key : null
+  const requestKey = line.productId && !disabled ? key : null
+  const currentRequest = useRef(requestKey)
+  currentRequest.current = requestKey
+  useEffect(() => {
+    if (disabled) return
+    return window.api?.businessEvents?.subscribe(event => {
+      if (purchaseResourcesInvalidated(event)) { pendingUnits.clear(); setReload(n => n + 1) }
+    })
+  }, [disabled])
 
   useEffect(() => {
     if (!requestKey) return
     let active = true
     const request: PurchaseUnitsRequest = { legalEntityId: scope.legalEntityId, branchId: scope.branchId,
       productId: line.productId, productVariantId: line.productVariantId }
-    void window.api.rpc.invoke<unknown>(PURCHASE_ORDER_METHODS.UNITS, request).then(value => {
-      if (!active) return
+    void readUnits(identityKey, request).then(value => {
+      if (!active || currentRequest.current !== requestKey) return
       if (!isMatchingPurchaseUnits(value, request, identityKey.split(':')[0])) throw new Error('INVALID_RESPONSE')
       setState({ key: requestKey, items: value.items, error: null })
       const current = latest.current
       const preferred = value.items.filter(row => row.preferred)
       const automatic = preferred.length === 1 ? preferred[0] : value.items.length === 1 ? value.items[0] : null
-      if (automatic && !current.line.unitId && current.line.productId === request.productId &&
+      if (automatic && !current.disabled && !current.line.unitId && current.line.productId === request.productId &&
         current.line.productVariantId === request.productVariantId) {
         current.onChange(withUnit(current.line, automatic, current.quantity))
       }
@@ -91,12 +113,12 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
     return () => { active = false }
   }, [requestKey, scope.legalEntityId, scope.branchId, line.productId, line.productVariantId, identityKey])
 
-  const current = state?.key === requestKey ? state : null
+  const current = state?.key === key ? state : null
   const loading = requestKey !== null && current === null
   const units = current?.items ?? []
   const selected = units.find(row => row.id === line.unitId)
   const baseMatch = baseCurrency?.code === line.currencyCode ? baseCurrency : undefined
-  const currencyLookup = usePurchaseResources(identityKey, !baseCurrencyOnly && !baseMatch && isPurchaseCurrency(line.currencyCode)
+  const currencyLookup = usePurchaseResources(identityKey, !disabled && !baseCurrencyOnly && !baseMatch && isPurchaseCurrency(line.currencyCode)
     ? { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', selectedCode: line.currencyCode } : null)
   const currency = baseMatch ?? currencyLookup.items.find(row => row.code === line.currencyCode)
   const subtotal = currency?.minorUnits != null ? exactPurchaseSubtotalMinor(line.orderedQuantityScaled,
@@ -106,9 +128,9 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
     selected.denominator === line.conversionDenominator
   const quantityValid = validUnit && validPurchaseUnitQuantity(line.orderedQuantityScaled, selected)
 
-  return <fieldset disabled={disabled} className="space-y-3 rounded-xl border border-line p-3">
+  return <fieldset disabled={disabled} className="space-y-2 rounded-xl border border-line p-3">
     <legend className="px-2 text-sm font-medium">{t('fields.line')} {index + 1}</legend>
-    <PurchaseResourcePicker key={line.lineKey} identityKey={identityKey} scope={scope} kind="PRODUCT"
+    <PurchaseResourcePicker key={JSON.stringify([identityKey, scope.legalEntityId, scope.branchId, line.lineKey])} identityKey={identityKey} scope={scope} kind="PRODUCT"
       label={text.product} value={line.productVariantId ?? line.productId} disabled={disabled} onSelect={row => {
         if (!row?.productId || (row.productId === line.productId && row.productVariantId === line.productVariantId)) return
         setQuantity('1'); setPrice('')
@@ -116,7 +138,7 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
           orderedQuantityScaled: '', quantityScale: 0, baseQuantityScale: 0,
           conversionNumerator: '1', conversionDenominator: '1', unitPriceScaled: '', unitPriceScale: 0 })
       }}/>
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
       <label className="text-sm">{text.unit} *
         <select className={purchasingUiControl} value={validUnit ? line.unitId : ''} disabled={!line.productId || loading || !!current?.error}
           onChange={e => {
@@ -158,7 +180,7 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-sm">{text.total}: <bdi className="font-semibold">{subtotal !== null && currency?.minorUnits != null
         ? `${formatPurchaseScaled(subtotal.toString(), currency.minorUnits)} ${currency.code}` : '—'}</bdi></span>
-      <button type="button" className={purchasingUiButton} disabled={!removable} onClick={onRemove}>{t('actions.removeLine')}</button>
+      <button type="button" className={purchasingUiButton} disabled={!removable || disabled} aria-label={t('actions.removeLine')} title={t('actions.removeLine')} onClick={onRemove}><Trash2 size={16} aria-hidden="true"/></button>
     </div>
   </fieldset>
 }
@@ -172,7 +194,7 @@ export default function PurchaseOrderLineEditor({ identityKey, scope, lines, dis
     en: 'At most two currencies per order. Financial posting currently requires a single-currency invoice in the base currency.'
   }[language]
   const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', baseOnly: true })
-  const baseCurrency = currencies.items[0]
+  const baseCurrency = !currencies.loading && !currencies.error ? currencies.items[0] : undefined
   const latest = useRef(lines)
   latest.current = lines
   function update(next: readonly PurchaseOrderLineDraft[]): void {
@@ -189,7 +211,7 @@ export default function PurchaseOrderLineEditor({ identityKey, scope, lines, dis
     <div className="flex items-center justify-between gap-3">
       <h3 className="font-semibold">{t('sections.orderLines')}</h3>
       <button type="button" className={purchasingUiButton} disabled={disabled || lines.length >= maxLines}
-        onClick={() => update([...latest.current, newPurchaseOrderLine()])}>{t('actions.addLine')}</button>
+        onClick={() => { if (latest.current.length < maxLines) update([...latest.current, newPurchaseOrderLine()]) }}><span className="inline-flex items-center gap-2"><Plus size={16} aria-hidden="true"/>{t('actions.addLine')}</span></button>
     </div>
     {!baseCurrencyOnly && <p className="text-xs text-content-secondary">{currencyHint}</p>}
     {baseCurrencyOnly && !currencies.loading && !currencies.error && !baseCurrency &&
@@ -197,7 +219,7 @@ export default function PurchaseOrderLineEditor({ identityKey, scope, lines, dis
     {currencies.loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
     {currencies.error && <div className="flex items-center gap-2"><p role="alert" className="text-xs text-danger">{t(currencies.error)}</p>
       <button type="button" className={purchasingUiButton} onClick={currencies.refresh}>{t('actions.refresh')}</button></div>}
-    {lines.map((line, index) => <Line key={line.lineKey} identityKey={identityKey} scope={scope} line={line} index={index}
+    {lines.map((line, index) => <Line key={JSON.stringify([identityKey, scope.legalEntityId, scope.branchId, line.lineKey])} identityKey={identityKey} scope={scope} line={line} index={index}
       baseCurrency={baseCurrency} baseCurrencyOnly={baseCurrencyOnly} disabled={disabled} removable={lines.length > 1}
       onChange={value => update(latest.current.map(row => row.lineKey === value.lineKey ? value : row))}
       onRemove={() => update(latest.current.filter(row => row.lineKey !== line.lineKey))}/>)}

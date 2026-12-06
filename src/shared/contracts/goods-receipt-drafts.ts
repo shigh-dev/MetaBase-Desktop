@@ -2,7 +2,7 @@
 import type { PurchaseCurrency } from './purchasing-validation'
 import { hasOnlyInventoryKeys, isInventoryCode, isInventoryEventKey,
   isInventoryOptional, isInventoryPage, isInventoryPositiveInt64,
-  isInventoryRecord, isInventoryUuid } from './purchasing-validation'
+  isInventoryRecord, isInventoryText, isInventoryUuid } from './purchasing-validation'
 
 export const GOODS_RECEIPT_DRAFT_METHODS = {
   LIST: 'purchasing.receipts.list',
@@ -33,6 +33,24 @@ export interface GoodsReceiptDraftIdRequest {
   readonly receiptId: string
 }
 
+export const GOODS_RECEIPT_DRAFT_STATUSES = [
+  'DRAFT', 'IN_PROGRESS', 'PENDING_INSPECTION', 'PENDING_APPROVAL', 'APPROVED',
+  'PARTIALLY_POSTED', 'POSTED', 'REJECTED', 'CANCELLED'
+] as const
+
+export type GoodsReceiptDraftStatus = (typeof GOODS_RECEIPT_DRAFT_STATUSES)[number]
+
+export interface GoodsReceiptDraftListFilters {
+  readonly search?: string
+  readonly status?: GoodsReceiptDraftStatus
+}
+
+export function isGoodsReceiptDraftListFilters(value: unknown): value is GoodsReceiptDraftListFilters {
+  return isInventoryRecord(value) && hasOnlyInventoryKeys(value, ['search', 'status']) &&
+    isInventoryOptional(value, 'search', item => isInventoryText(item, 100)) &&
+    isInventoryOptional(value, 'status', item => GOODS_RECEIPT_DRAFT_STATUSES.some(status => status === item))
+}
+
 export interface GoodsReceiptDraftListRequest {
   readonly legalEntityId: string
   readonly branchId: string
@@ -48,6 +66,10 @@ export interface GoodsReceiptDraftLineRecord {
   readonly productId: string
   readonly productVariantId: string
   readonly unitId: string
+  readonly productName?: string
+  readonly productCode?: string | null
+  readonly variantName?: string | null
+  readonly unitName?: string | null
   readonly currencyCode: PurchaseCurrency
   readonly physicallyReceivedQuantityScaled: string
   readonly physicallyReceivedBaseQuantityScaled: string
@@ -65,6 +87,9 @@ export interface GoodsReceiptDraftSummary {
   readonly warehouseId: string
   readonly purchaseOrderId: string
   readonly status: string
+  readonly purchaseOrderCode?: string
+  readonly supplierName?: string
+  readonly warehouseName?: string
   readonly expectedLineCount: number
   readonly version: number
   readonly createdAt: string

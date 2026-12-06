@@ -1,4 +1,4 @@
-// src\renderer\src\features\purchasing\components\PurchasingInvoicesWorkspace.tsx
+// src/renderer/src/features/purchasing/components/PurchasingInvoicesWorkspace.tsx
 import { useState } from 'react'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import PurchaseInvoiceListPanel from './PurchaseInvoiceListPanel'
@@ -17,9 +17,9 @@ export default function PurchasingInvoicesWorkspace({ identityKey, scope, canVie
   const [selectedId, setSelectedId] = useState<string | null>(initialInvoiceId)
   const [revision, setRevision] = useState(0)
   return <div className="space-y-4">
-    <PurchaseInvoiceListPanel identityKey={identityKey} scope={scope} canView={canView}
-      revision={revision} onSelect={(item) => setSelectedId(item.id)}/>
-    {selectedId && <PurchaseInvoiceDetailPanel identityKey={identityKey} scope={scope}
+    {!selectedId && <PurchaseInvoiceListPanel identityKey={identityKey} scope={scope} canView={canView}
+      revision={revision} onSelect={(item) => setSelectedId(item.id)}/>}
+    {selectedId && <PurchaseInvoiceDetailPanel key={selectedId} identityKey={identityKey} scope={scope}
       invoiceId={selectedId} canView={canView} canInspectIntegrity={canInspectIntegrity}
       revision={revision} onClose={() => { setSelectedId(null); setRevision((n) => n + 1) }}/>}
   </div>

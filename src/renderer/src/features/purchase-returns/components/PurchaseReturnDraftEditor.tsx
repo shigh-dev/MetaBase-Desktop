@@ -1,6 +1,6 @@
-// src\renderer\src\features\purchase-returns\components\PurchaseReturnDraftEditor.tsx
+// src/renderer/src/features/purchase-returns/components/PurchaseReturnDraftEditor.tsx
 import { useTranslation } from 'react-i18next'
-import { purchaseReturnApi, usePurchaseReturnRecord, purchaseReturnUiButton } from
+import { purchaseReturnUiButton } from
   '../hooks/usePurchaseReturnResources'
 import type { PurchaseReturnScope } from '../hooks/usePurchaseReturnResources'
 import type { PurchaseReturnRecord } from '../../../../../shared/contracts/purchase-returns'
@@ -12,20 +12,20 @@ export interface PurchaseReturnDraftEditorProps {
   readonly scope: PurchaseReturnScope
   readonly canManage: boolean
   readonly returnId: string | null
-  readonly revision: number
+  readonly detail: { readonly record: PurchaseReturnRecord | null; readonly loading: boolean; readonly error: string | null; readonly refresh: () => void }
+  readonly onBusyChange?: (busy: boolean) => void
   readonly onSaved: (record: PurchaseReturnRecord) => void
   readonly onCancel: () => void
 }
 
 export default function PurchaseReturnDraftEditor({ identityKey, scope, canManage,
-  returnId, revision, onSaved, onCancel }: PurchaseReturnDraftEditorProps): React.JSX.Element {
+  returnId, detail, onSaved, onCancel, onBusyChange }: PurchaseReturnDraftEditorProps): React.JSX.Element {
   const { t } = useTranslation('purchaseReturns')
-  const request = canManage && returnId ? { ...scope, returnId } : null
-  const { record, loading, error, refresh } = usePurchaseReturnRecord(identityKey, request,
-    purchaseReturnApi.get, (value, q) => value.id === q.returnId &&
-      value.legalEntityId === q.legalEntityId && value.branchId === q.branchId, revision)
+  const { record, loading, error, refresh } = detail
+  const matching = record && returnId === record.id && record.legalEntityId === scope.legalEntityId &&
+    record.branchId === scope.branchId && record.status === 'DRAFT' ? record : null
   if (!canManage) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
-  if (returnId && (loading || error || !record || record.status !== 'DRAFT')) {
+  if (returnId && (loading || error || !matching)) {
     return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
       <PurchaseReturnWorkflowFeedback loading={loading}
         error={error ?? (!loading ? 'errors.CONFLICT' : null)}/>
@@ -39,5 +39,5 @@ export default function PurchaseReturnDraftEditor({ identityKey, scope, canManag
   }
   return <PurchaseReturnDraftForm key={`${identityKey}:${returnId ?? 'new'}:${record?.version ?? 0}`}
     identityKey={identityKey} scope={scope} canManage={canManage}
-    {...(record ? { initial: record } : {})} onSaved={onSaved} onCancel={onCancel}/>
+    {...(matching ? { initial: matching } : {})} onSaved={onSaved} onCancel={onCancel} onBusyChange={onBusyChange}/>
 }

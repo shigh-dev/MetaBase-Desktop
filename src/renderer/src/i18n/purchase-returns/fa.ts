@@ -1,15 +1,16 @@
-// src\renderer\src\i18n\purchase-returns\fa.ts
+// src/renderer/src/i18n/purchase-returns/fa.ts
 const translations = {
   "title": "برگشت خرید",
-  "subtitle": "برگشت کالا به تأمین‌کننده با کنترل اسناد اصلی و موجودی",
+  "subtitle": "برگشت اجناس خریداری‌شده به فروشنده",
   "selectBranch": "انتخاب شعبه",
   "navigation": "بخش برگشت خرید",
   "sections": {
     "returns": "برگشت‌های خرید",
     "detail": "جزئیات برگشت",
     "lifecycle": "مراحل برگشت",
-    "readiness": "آمادگی موجودی و اعتبار تأمین‌کننده",
-    "integrity": "کنترل یکپارچگی برگشت"
+    "readiness": "موجودی و اعتبار مالی",
+    "integrity": "صحت سند",
+    "credit": "اعتبار مالی"
   },
   "actions": {
     "refresh": "تازه‌سازی",
@@ -26,28 +27,38 @@ const translations = {
     "post": "ثبت خروج از موجودی",
     "SUBMIT": "ارسال برای تأیید",
     "APPLY_APPROVAL": "اعمال تأیید معتبر",
-    "CANCEL_DRAFT": "لغو پیش‌نویس"
+    "CANCEL_DRAFT": "لغو پیش‌نویس",
+    "checkStock": "بررسی موجودی",
+    "checkCredit": "بررسی اعتبار فروشنده",
+    "checkIntegrity": "بررسی صحت سند",
+    "postCredit": "ثبت اعتبار فروشنده",
+    "search": "جستجو",
+    "retry": "تلاش مجدد همان درخواست"
   },
   "fields": {
     "status": "وضعیت",
     "returnCode": "کد برگشت",
-    "invoiceId": "شناسهٔ فاکتور خرید ثبت‌شدهٔ اصلی",
-    "invoiceLineId": "شناسهٔ سطر فاکتور اصلی",
+    "invoiceId": "فاکتور خرید اصلی",
+    "invoiceLineId": "قلم فاکتور اصلی",
     "reason": "دلیل برگشت",
     "description": "توضیحات",
     "lines": "سطرها",
     "line": "سطر",
-    "returnQuantity": "مقدار برگشت (عدد صحیح مقیاس‌دار)",
-    "lineReason": "دلیل سطر",
+    "returnQuantity": "مقدار برگشت",
+    "lineReason": "دلیل برگشت قلم",
     "cancellationReason": "کد دلیل لغو",
     "stockReady": "آمادگی موجودی",
     "integrityResult": "نتیجهٔ یکپارچگی",
     "payableReady": "حساب پرداختنی آماده است",
-    "payableUnavailable": "حساب پرداختنی آماده نیست"
+    "payableUnavailable": "حساب پرداختنی آماده نیست",
+    "postedTotals": "مجموع برگشت‌های فیلترشده با خروج ثبت‌شده؛ نه اعتبار مالی"
   },
-  "pagination": {"label": "صفحه‌های برگشت خرید"},
+  "pagination": {
+    "label": "صفحه‌های برگشت خرید"
+  },
   "filters": {
-    "all": "تمام وضعیت‌ها"
+    "all": "تمام وضعیت‌ها",
+    "search": "جستجوی برگشت، فاکتور یا فروشنده"
   },
   "forms": {
     "create": "ایجاد برگشت خرید",
@@ -58,16 +69,23 @@ const translations = {
     "loading": "در حال بارگذاری…",
     "empty": "برگشتی پیدا نشد",
     "notFound": "برگشت پیدا نشد",
-    "scaledQuantity": "مقادیر را به‌شکل عدد صحیح مقیاس‌دارِ فاکتور اصلی وارد کنید؛ گردکردن یا تبدیل ارز خودکار نداریم.",
+    "scaledQuantity": "مقدار را مطابق دقت مجاز واحد فاکتور اصلی وارد کنید. گردکردن یا تبدیل خودکار انجام نمی‌شود.",
     "approvalRequired": "تأیید و ثبت خروج موجودی به مجوز معتبر و تأیید آنلاین راستی‌آزمایی‌شده نیاز دارد.",
     "confirmStockIssue": "تأیید می‌کنم که کالای برگشتی از موجودی خارج شود.",
-    "creditDisabled": "ثبت اعتبار مالی تا تکمیل جریان حسابداری فعال نیست.",
-    "auditLinkScope": "بررسی Audit پیوند رویدادها را می‌سنجد، نه صحت رمزنگاری کامل زنجیره را.",
-    "sourceInvoiceGate": "برگشت به فاکتور خرید اصلی با وضعیت POSTED نیاز دارد؛ مسیر ثبت نهایی فاکتور فعلاً موجود نیست.",
-    "permissionRequired": "برای دسترسی به این شعبه مجوز لازم ندارید.",
+    "creditDisabled": "تا برطرف‌شدن شرایط نمایش‌داده‌شده، ثبت مالی امکان‌پذیر نیست.",
+    "auditLinkScope": "ارجاعات و پیوند رویدادهای حسابرسی بررسی می‌شوند، نه بازسازی رمزنگاری تمام زنجیره.",
+    "sourceInvoiceGate": "یک فاکتور خرید ثبت‌شده و واجد شرایط انتخاب کنید.",
+    "permissionRequired": "مجوز دسترسی به این شعبه را ندارید.",
     "yes": "بلی",
     "no": "نخیر",
-    "recheckStock": "آمادگی موجودی مقدماتی است و هنگام ثبت خروج دوباره بررسی می‌شود."
+    "recheckStock": "آمادگی موجودی مقدماتی است و هنگام ثبت خروج دوباره بررسی می‌شود.",
+    "recheckRequired": "اطلاعات تغییر کرده یا نتیجه تأیید نشده است. پیش از ادامه دوباره بررسی کنید.",
+    "confirmCredit": "تأیید می‌کنم فروشنده این اعتبار را پذیرفته است.",
+    "creditPosted": "اعتبار فروشنده ثبت شد",
+    "creditPending": "اعتبار مالی هنوز ثبت نشده است",
+    "integrityPassed": "صحت سند تأیید شد",
+    "integrityFailed": "مشکلاتی در صحت سند پیدا شد",
+    "saved": "با موفقیت ذخیره شد"
   },
   "statuses": {
     "DRAFT": "پیش‌نویس",
@@ -97,7 +115,8 @@ const translations = {
     "STOCK_EVIDENCE_MISMATCH": "شواهد جابه‌جایی موجودی مطابقت ندارد",
     "AUDIT_EVIDENCE_MISSING": "شواهد Audit موجود نیست",
     "AUDIT_EVIDENCE_DUPLICATE": "رویداد Audit تکراری است",
-    "AUDIT_CHAIN_LINK_MISMATCH": "پیوند رویداد قبلی Audit نامعتبر است"
+    "AUDIT_CHAIN_LINK_MISMATCH": "پیوند رویداد قبلی Audit نامعتبر است",
+    "FINANCIAL_CREDIT_INVALID": "اعتبار مالی نامعتبر است"
   },
   "blockers": {
     "RETURN_NOT_POSTED": "برگشت در موجودی ثبت نشده",
@@ -105,7 +124,11 @@ const translations = {
     "RETURN_STOCK_LEDGER_MISMATCH": "دفتر موجودی برگشت مطابقت ندارد",
     "PAYABLE_ACCOUNT_UNAVAILABLE": "حساب پرداختنی تأمین‌کننده در دسترس نیست",
     "SOURCE_INVOICE_JOURNAL_UNVERIFIED": "سند حسابداری فاکتور اصلی تأیید نشده",
-    "ACCOUNTING_MODULE_PENDING": "ماژول حسابداری هنوز آماده نیست"
+    "ACCOUNTING_MODULE_PENDING": "ماژول حسابداری هنوز آماده نیست",
+    "RETURN_EVIDENCE_INVALID": "شواهد برگشت نامعتبر است",
+    "ACCOUNTING_NOT_READY": "تنظیمات حسابداری آماده نیست",
+    "ACCESS_DENIED": "مجوز ثبت مالی در دسترس نیست",
+    "EXISTING_CREDIT_INVALID": "شواهد اعتبار مالی موجود نامعتبر است"
   },
   "errors": {
     "ACCESS_DENIED": "دسترسی غیرمجاز",
@@ -122,6 +145,17 @@ const translations = {
     "SETUP_REQUIRED": "ابتدا راه‌اندازی را تکمیل کنید",
     "invalidResponse": "پاسخ سرور نامعتبر است",
     "invalidForm": "مقدارهای فرم را اصلاح کنید"
+  },
+  "stockIssues": {
+    "READY": "آماده",
+    "INSUFFICIENT_AVAILABLE": "موجودی قابل دسترس کافی نیست",
+    "INVALID_PROJECTION": "مانده موجودی نامعتبر است"
+  },
+  "creditStatuses": {
+    "NOT_POSTED": "خروج موجودی ثبت نشده",
+    "PENDING": "اعتبار در انتظار ثبت",
+    "VERIFIED": "اعتبار تأیید شده",
+    "INVALID": "اعتبار نامعتبر"
   }
 } as const
 
