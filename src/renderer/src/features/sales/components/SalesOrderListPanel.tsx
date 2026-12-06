@@ -1,4 +1,4 @@
-// src\renderer\src\features\sales\components\SalesOrderListPanel.tsx
+// src/renderer/src/features/sales/components/SalesOrderListPanel.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SALES_ORDER_STATUSES } from
@@ -56,7 +56,7 @@ export default function SalesOrderListPanel({identityKey, scope, canView,
           'border-brand bg-surface-secondary' : 'border-line bg-surface'}`}>
         <span className="font-semibold">{item.orderCode}</span>
         <span className="ms-2 text-content-secondary">{t(`statuses.${item.status}`, {defaultValue: item.status})}</span>
-        <span className="block text-xs text-content-secondary">{item.id}</span>
+
       </button>)}</div>
       {!result.loading && result.items.length === 0 && !result.error && <p className="text-sm text-content-secondary">
         {t('states.empty', {defaultValue: 'No sales orders found.'})}</p>}

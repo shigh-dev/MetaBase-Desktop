@@ -41,10 +41,14 @@ export default function SalesDeliveryCreateForm({identityKey, scope, onCreated, 
   useEffect(()=>{const timer=window.setTimeout(()=>setQuery(old=>old.search===search.trim()?old:{search:search.trim(),page:1}),250);return ()=>window.clearTimeout(timer)},[search])
   const sources=useSalesDeliverySources(identityKey,attempted?null:{...scope,...query,pageSize:25})
   const pages=Math.max(1,Math.ceil(sources.total/25))
-  const choose=(row:SalesDeliverySourceOption):void=>{if(busy.current||attempted)return;setSelected(row);setRequestKey(crypto.randomUUID());setError(null)}
+  const choose=(row:SalesDeliverySourceOption):void=>{
+    if(busy.current||attempted||row.legalEntityId!==scope.legalEntityId||row.branchId!==scope.branchId||
+      sources.loading||!!sources.error||query.search!==search.trim())return
+    setSelected(row);setRequestKey(crypto.randomUUID());setError(null);setCopyFailed(false)
+  }
   const submit=async(event:FormEvent<HTMLFormElement>):Promise<void>=>{
     event.preventDefault()
-    if(busy.current||!selected)return
+    if(busy.current||!selected||selected.legalEntityId!==scope.legalEntityId||selected.branchId!==scope.branchId)return
     const input:CreateSalesDeliveryDraftRequest={...scope,orderId:selected.id,orderVersion:selected.version,
       warehouseId:selected.warehouseId,deliveryMethod:method,idempotencyKey:requestKey,
       lines:selected.lines.map(line=>({salesOrderLineId:line.id,requestedQuantityScaled:line.quantityScaled}))}
@@ -65,7 +69,7 @@ export default function SalesDeliveryCreateForm({identityKey, scope, onCreated, 
     <h3 className="font-semibold">{t('actions.createDelivery')}</h3>
     <p className="text-xs text-content-secondary">{text.auto} {text.pending}</p>
     {!attempted&&<>
-      <label className="block text-sm">{text.source}<input type="search" maxLength={120} className={salesUiControl} value={search} disabled={saving} placeholder={text.search} onChange={event=>setSearch(event.target.value)}/></label>
+      <label className="block text-sm">{text.source}<input type="search" maxLength={120} className={salesUiControl} value={search} disabled={saving} placeholder={text.search} onChange={event=>{setSearch(event.target.value);setSelected(null);setError(null)}}/></label>
       <SalesOrderWorkflowFeedback loading={sources.loading} error={sources.error}/>
       <div className="max-h-60 overflow-y-auto divide-y divide-line">{sources.items.map(row=><button type="button" key={row.id} aria-pressed={selected?.id===row.id} disabled={saving||sources.loading||!!sources.error||query.search!==search.trim()} className="block w-full rounded-lg p-2 text-start text-sm hover:bg-surface-secondary" onClick={()=>choose(row)}><strong><bdi>{row.orderCode}</bdi></strong> · {row.customerName}<span className="block text-xs text-content-secondary">{row.warehouseName} · {row.lines.length}</span></button>)}</div>
       {!sources.loading&&!sources.error&&!sources.items.length&&<p className="text-sm">{text.empty}</p>}
@@ -74,8 +78,8 @@ export default function SalesDeliveryCreateForm({identityKey, scope, onCreated, 
     {selected&&<section className="rounded-lg border border-line p-3 space-y-2"><p className="font-semibold"><bdi>{selected.orderCode}</bdi> · {selected.customerName}</p><p className="text-sm">{text.warehouse}: {selected.warehouseName}</p><div className="max-h-60 overflow-y-auto divide-y divide-line">{selected.lines.map(line=><div key={line.id} className="flex justify-between gap-3 py-2 text-sm"><span>{line.productName}</span><span><bdi>{formatSalesScaled(line.quantityScaled,line.quantityScale)}</bdi> {line.unitName}</span></div>)}</div></section>}
     <label className="block text-sm">{t('fields.deliveryMethod')}<select className={salesUiControl} value={method} disabled={saving||attempted} onChange={event=>{setMethod(event.target.value as typeof method);setRequestKey(crypto.randomUUID());setError(null)}}>{(['CUSTOMER_PICKUP','OWN_DELIVERY','THIRD_PARTY_CARRIER','COURIER'] as const).map(value=><option key={value} value={value}>{t(`deliveryMethods.${value}`,{defaultValue:value})}</option>)}</select></label>
     <SalesOrderWorkflowFeedback loading={saving} error={error}/>
-    {attempted&&error&&<p role="status" className="text-xs">{text.locked}</p>}
-    {diagnostic&&<div role="alert" className="space-y-1 text-xs text-danger"><p dir="ltr" className="break-all">{diagnostic}</p><button type="button" className={salesUiButton} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
+    {attempted&&error&&<p role="alert" className="text-xs">{text.locked}</p>}
+    {diagnostic&&<div className="space-y-1 text-xs text-danger"><button type="button" className={salesUiButton} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
     <div className="flex gap-2"><button type="submit" className={salesUiButton} disabled={saving||!selected}>{t('actions.save')}</button><button type="button" className={salesUiButton} disabled={saving} onClick={onCancel}>{t('actions.close')}</button></div>
   </form>
 }

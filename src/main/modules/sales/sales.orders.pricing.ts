@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.orders.pricing.ts
+// src/main/modules/sales/sales.orders.pricing.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { resolvePriceQuote } from '../pricing/pricing.resolver'
@@ -125,4 +125,29 @@ export async function resolveSalesOrderLine(
     requiresSerialTracking: product.trackSerialNumbers,
     requiresExpiryCheck: product.requiresExpiryDate
   }
+}
+
+export async function resolveSalesOrderLines(
+  tx: Tx, actor: SalesActor, lines: readonly SalesOrderLineDraft[],
+  legalEntityId: string, at: Date
+): Promise<readonly ResolvedSalesOrderLine[]> {
+  const cache = new Map<string, ResolvedSalesOrderLine>()
+  const result: ResolvedSalesOrderLine[] = []
+  for (const input of lines) {
+    const key = JSON.stringify([
+      input.productId, input.productVariantId, input.unitId,
+      input.currencyCode, input.orderedQuantityScaled, input.quantityScale,
+      input.baseQuantityScale, input.conversionNumerator,
+      input.conversionDenominator, input.priceListId ?? null
+    ])
+    const previous = cache.get(key)
+    if (previous) {
+      result.push({ ...previous, input })
+      continue
+    }
+    const resolved = await resolveSalesOrderLine(tx, actor, input, legalEntityId, at)
+    cache.set(key, resolved)
+    result.push(resolved)
+  }
+  return result
 }

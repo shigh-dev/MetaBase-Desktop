@@ -28,6 +28,8 @@ import type { PostSalesInvoiceRequest } from '../../../shared/contracts/sales/sa
 
 type Tx = Prisma.TransactionClient
 type Invoice = Prisma.SalesInvoiceGetPayload<{ include: { lines: true; currencyTotals: true } }>
+type SourceEvidence = Awaited<ReturnType<typeof inspectSalesInvoiceSource>>
+type TaxEvidence = ReturnType<typeof verifySalesInvoiceDraftTax>
 async function getInvoice(tx: Tx, actor: SalesActor, input: SalesInvoiceReadinessRequest): Promise<Invoice> {
   await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
   const invoice = await tx.salesInvoice.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
@@ -49,7 +51,10 @@ async function postingPermissions(context: RpcContext, input: SalesInvoiceReadin
   await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.JOURNALS_MANAGE, input.legalEntityId)
   return actor
 }
-export async function planLocalInvoiceApproval(tx: Tx, actor: SalesActor, invoice: Invoice): Promise<SalesInvoiceReadinessIssue | null> {
+export async function planLocalInvoiceApproval(
+  tx: Tx, actor: SalesActor, invoice: Invoice,
+  evidence?: { readonly source: SourceEvidence; readonly tax: TaxEvidence }
+): Promise<SalesInvoiceReadinessIssue | null> {
   const ownerBlocker = await localSalesOwnerBlocker(tx, actor, invoice.legalEntityId, invoice.branchId)
   if (ownerBlocker) return ownerBlocker
   if (invoice.status !== 'DRAFT' || invoice.version >= 2147483647 || !invoice.customerPartyId || !invoice.salesOrderId || !invoice.deliveryNoteId ||
@@ -59,12 +64,12 @@ export async function planLocalInvoiceApproval(tx: Tx, actor: SalesActor, invoic
     invoice.lines.some(line => line.version >= 2147483647 || line.discountMinor !== 0n || line.taxMinor !== 0n || !line.isStockItem || line.requiresLotTracking || line.requiresSerialTracking || line.requiresExpiryCheck) ||
     invoice.currencyTotals[0].totalAmountMinor <= 0n || invoice.currencyTotals[0].totalAmountMinor > 9223372036854775807n)
     return 'LOCAL_INVOICE_UNSUPPORTED'
-  const source = await inspectSalesInvoiceSource(tx, actor, invoice)
+  const source = evidence?.source ?? await inspectSalesInvoiceSource(tx, actor, invoice)
   if (!source.orderVerified) return 'SOURCE_ORDER_INVALID'
   if (!source.sourceVerified) return 'SOURCE_DELIVERY_INVALID'
   if (!source.stockVerified) return 'SOURCE_MOVEMENT_MISMATCH'
   if (!source.auditFound) return 'SOURCE_AUDIT_MISSING'
-  const tax = verifySalesInvoiceDraftTax(invoice)
+  const tax = evidence?.tax ?? verifySalesInvoiceDraftTax(invoice)
   if (!tax.totalsMatch || !tax.sourceTaxFinal || tax.issues.some(issue => issue !== 'INVOICE_TAX_RECALCULATION_REQUIRED')) return 'INVOICE_LINE_MISMATCH'
   const scope = { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId, branchId: invoice.branchId }
   const accountScope = { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId, partyId: invoice.customerPartyId, accountType: 'RECEIVABLE' as const }
@@ -169,7 +174,7 @@ export const salesInvoiceReadinessService = {
       const currencies = (await inspectSalesReceivables(tx, actor, invoice)).map(row => ({ ...row, invoiceTaxFinalized: finalized }))
       if (currencies.length !== invoice.currencyTotals.length || currencies.some(row => !row.receivableAccountReady)) issues.push('RECEIVABLE_ACCOUNT_MISSING')
       if (!finalized) issues.push('CUSTOMER_CREDIT_VERIFICATION_REQUIRED')
-      const blocker = invoice.status === 'DRAFT' ? (localAllowed ? await planLocalInvoiceApproval(tx, actor, invoice) : 'LOCAL_PERMISSION_REQUIRED') : 'INVOICE_NOT_DRAFT'
+      const blocker = invoice.status === 'DRAFT' ? (localAllowed ? await planLocalInvoiceApproval(tx, actor, invoice, { source, tax }) : 'LOCAL_PERMISSION_REQUIRED') : 'INVOICE_NOT_DRAFT'
       if (invoice.status === 'DRAFT' && blocker) issues.push(blocker)
       let canPostNow = false
       let journalCode: string | null = null

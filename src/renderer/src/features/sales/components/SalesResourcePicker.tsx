@@ -103,10 +103,10 @@ export default function SalesResourcePicker({identityKey,tenantId,scope,kind,lab
   const blocked=list.loading||!!list.error||query.search!==search.trim()
   return <div className="min-w-0 space-y-1">
     <span className="text-sm font-medium">{label}</span>
-    <button type="button" className={`${salesUiControl} text-start`} disabled={disabled} aria-expanded={open&&!disabled}
+    <button type="button" className={`${salesUiControl} text-start`} disabled={disabled} aria-expanded={open&&!disabled} aria-haspopup="dialog"
       onClick={()=>setOpen(v=>!v)}>{selected?<>{selected.name} · <bdi>{selected.code}</bdi></>:value?(lookup.loading?text.loading:text.unavailable):text.choose}</button>
     {lookup.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={lookup.error} retry={lookup.retry}/>}
-    {open&&!disabled&&<div className="space-y-2 rounded-lg border border-line p-2">
+    {open&&!disabled&&<div role="dialog" aria-label={label} onKeyDown={event => {if(event.key === 'Escape'){event.stopPropagation();setOpen(false)}}} className="space-y-2 rounded-lg border border-line p-2">
       <input type="search" className={salesUiControl} aria-label={text.search} placeholder={text.search} maxLength={120} value={search} onChange={e=>setSearch(e.target.value)}/>
       {list.loading&&<p role="status" className="text-xs">{text.loading}</p>}
       {list.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={list.error} retry={list.retry}/>}
@@ -133,8 +133,12 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
   const selected=units.data?.items.find(row=>row.id===line.unitId)
   const {i18n}=useTranslation('sales')
   const stockText=(fa:string,ps:string,en:string)=>i18n.language.startsWith('ps')?ps:i18n.language.startsWith('en')?en:fa
+  const selectedUnit = units.data?.items.find(row=>row.id===line.unitId)
+  const unitValid = !!selectedUnit && selectedUnit.quantityScale===line.quantityScale &&
+    selectedUnit.baseQuantityScale===line.baseQuantityScale && selectedUnit.numerator===line.conversionNumerator &&
+    selectedUnit.denominator===line.conversionDenominator && validSalesUnitQuantity(line.orderedQuantityScaled,selectedUnit)
   const stockLookup=useLookup<StockBalanceListResult,StockBalanceListRequest>(identityKey,tenantId,STOCK_BALANCE_METHODS.LIST,
-    warehouseId&&line.productId&&line.productVariantId?directStockRequest(scope,warehouseId,line):null,validSalesStockResponse)
+    warehouseId&&line.productId&&line.productVariantId&&unitValid?directStockRequest(scope,warehouseId,line):null,validSalesStockResponse)
   const stock=stockLookup.data&&line.unitId?ordinarySalesStock(stockLookup.data,line.unitId):null
   const insufficient=!!stock&&!!line.orderedQuantityScaled&&line.conversionNumerator==='1'&&line.conversionDenominator==='1'&&!salesStockEnough(stock,line)
 

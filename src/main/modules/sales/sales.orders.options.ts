@@ -26,27 +26,33 @@ async function resources(tx: Tx, tenantId: string, q: SalesResourceRequest): Pro
       ...selected, status: 'ACTIVE', archivedAt: null, allowShipping: true, allowSalesFulfillment: true,
       isVirtualWarehouse: false, isQuarantineWarehouse: false,
       ...(term ? { OR: [{ name: { contains: term } }, { normalizedName: { contains: name } }, { code: { contains: code } }] } : {}) }
-    const total = await tx.warehouse.count({where})
-    const rows = await tx.warehouse.findMany({where, ...paging, orderBy: [{ isDefault: 'desc' }, {name:'asc'}, {id:'asc'}],
-      select: {id:true,code:true,name:true}})
+    const [total, rows] = await Promise.all([
+      tx.warehouse.count({where}),
+      tx.warehouse.findMany({where, ...paging, orderBy: [{ isDefault: 'desc' }, {name:'asc'}, {id:'asc'}],
+        select: {id:true,code:true,name:true}})
+    ])
     return {total, rows: rows.map(row => ({...row, productId:null,minorUnits:null}))}
   }
   if (q.kind === 'CURRENCY') {
     const where: Prisma.CurrencyWhereInput = {status:'ACTIVE',minorUnits:{gte:0,lte:6},
       code: q.selectedCode ?? {in:[...SALES_CURRENCIES]},
       ...(term ? { OR: [{name:{contains:term}},{code:{contains:code}}] } : {})}
-    const total = await tx.currency.count({where})
-    const rows = await tx.currency.findMany({where,...paging,orderBy:{code:'asc'},select:{id:true,code:true,name:true,minorUnits:true}})
+    const [total, rows] = await Promise.all([
+      tx.currency.count({where}),
+      tx.currency.findMany({where,...paging,orderBy:{code:'asc'},select:{id:true,code:true,name:true,minorUnits:true}})
+    ])
     return {total,rows:rows.map(row => ({...row,productId:null}))}
   }
   const where: Prisma.ProductVariantWhereInput = {tenantId,...selected,status:'ACTIVE',archivedAt:null,isSellable:true,
     product:{is:{tenantId,status:'ACTIVE',archivedAt:null,kind:'STOCK_ITEM',isSellable:true,trackInventory:true,baseUnitId:{not:null}}},
     ...(term ? {OR:[{product:{is:{normalizedName:{contains:name}}}}, {product:{is:{code:{contains:code}}}},
       {displayName:{contains:term}}, {name:{contains:term}}, {variantKey:{contains:code}}]} : {})}
-  const total = await tx.productVariant.count({where})
-  const rows = await tx.productVariant.findMany({where,...paging,orderBy:[{product:{name:'asc'}},{variantKey:'asc'},{id:'asc'}],
-    select:{id:true,productId:true,variantKey:true,displayName:true,name:true,isDefault:true,
-      product:{select:{name:true,code:true,hasVariants:true}}}})
+  const [total, rows] = await Promise.all([
+    tx.productVariant.count({where}),
+    tx.productVariant.findMany({where,...paging,orderBy:[{product:{name:'asc'}},{variantKey:'asc'},{id:'asc'}],
+      select:{id:true,productId:true,variantKey:true,displayName:true,name:true,isDefault:true,
+        product:{select:{name:true,code:true,hasVariants:true}}}})
+  ])
   return {total,rows:rows.map(row => ({id:row.id,productId:row.productId,code:row.product.code,
     name:!row.product.hasVariants && row.isDefault ? row.product.name : `${row.product.name} · ${row.displayName || row.name || row.variantKey}`,
     minorUnits:null}))}
@@ -87,6 +93,13 @@ async function units(tx: Tx, tenantId: string, input: SalesUnitsRequest): Promis
     effectiveFrom: { lte: now }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }]
   }, select: { fromUnitId: true, fromUnitOwnerKey: true, numerator: true, denominator: true }, take: 201 })
   if (conversions.length > 200) throw new RpcFault('CONFLICT')
+  const conversionsByUnit = new Map<string, typeof conversions>()
+  for (const conversion of conversions) {
+    const key = `${conversion.fromUnitId}:${conversion.fromUnitOwnerKey}`
+    const rows = conversionsByUnit.get(key) ?? []
+    rows.push(conversion)
+    conversionsByUnit.set(key, rows)
+  }
   const result: SalesUnitOption[] = []
   for (const group of groups.values()) {
     if (group.length > 2) continue
@@ -97,7 +110,7 @@ async function units(tx: Tx, tenantId: string, input: SalesUnitsRequest): Promis
     const unit = assignment.unit
     if (assignment.unitOwnerKey !== unit.ownerKey || !isInventoryScale(assignment.quantityScale) || assignment.quantityScale !== unit.quantityScale ||
       !isInventoryScale(unit.quantityScale)) continue
-    const matching = conversions.filter(row => row.fromUnitId === unit.id && row.fromUnitOwnerKey === unit.ownerKey)
+    const matching = conversionsByUnit.get(`${unit.id}:${unit.ownerKey}`) ?? []
     if (unit.id !== base.id && matching.length !== 1) continue
     const option: SalesUnitOption = {
       id: unit.id, code: unit.code, name: assignment.displayName || unit.name,

@@ -16,8 +16,6 @@ import { verifySalesScope, verifySalesCustomer } from '../sales/sales.orders.eli
 import { verifyPostedSalesJournal } from '../sales/sales.invoices.posting'
 
 const LIMIT = 9223372036854775807n
-const liveStates = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'POSTED'] as const
-const provisionalStates = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'] as const
 
 type FullReturn = Prisma.SalesReturnGetPayload<{ include: { lines: true } }>
 function errorMap(error: unknown): never {
@@ -140,7 +138,12 @@ export const salesReturnsService = {
           if (replay.customerPartyId) await verifySalesCustomer(tx, actor, replay.customerPartyId, true)
           return record(replay)
         }
-        if (await tx.salesReturn.count({ where: { tenantId: actor.tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId, originalSalesInvoiceId: input.originalSalesInvoiceId, status: { notIn: ['VOIDED', 'CANCELLED'] } } })) throw new RpcFault('CONFLICT')
+        const alreadyActive = await tx.salesReturn.findFirst({ where: {
+          tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
+          branchId: input.branchId, originalSalesInvoiceId: input.originalSalesInvoiceId,
+          status: { notIn: ['VOIDED', 'CANCELLED'] }
+        }, select: { id: true } })
+        if (alreadyActive) throw new RpcFault('CONFLICT')
         const invoice = await tx.salesInvoice.findFirst({ where: {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
           branchId: input.branchId, id: input.originalSalesInvoiceId,
@@ -170,29 +173,58 @@ export const salesReturnsService = {
         if (invoice.deliveryNoteId && (!delivery || !delivery.postedAt || !delivery.postedById)) {
           throw new RpcFault('CONFLICT')
         }
-        for (const source of sources) {
-          const noteLine = delivery && source.deliveryNoteLineId ?
-            delivery.lines.find(row => row.id === source.deliveryNoteLineId) : null
-          if (!source.requiresStockMovement && (!noteLine ||
+        const deliveryLines = new Map(delivery?.lines.map(line => [line.id, line]) ?? [])
+        type MovementEvidence = {
+          id: string
+          eventId: string
+          sourceType: string
+          sourceDocumentId: string
+          sourceLineKey: string
+          quantityDeltaScaled: bigint
+          baseQuantityDeltaScaled: bigint
+        }
+        const movementKey = (type: string, documentId: string, lineKey: string): string =>
+          JSON.stringify([type, documentId, lineKey])
+        const movementSources = sources.map(source => {
+          const noteLine = source.deliveryNoteLineId ? deliveryLines.get(source.deliveryNoteLineId) : undefined
+          if (!source.requiresStockMovement && (!noteLine || !delivery ||
             noteLine.postedQuantityScaled !== source.invoicedQuantityScaled ||
             noteLine.postedBaseQuantityScaled !== source.invoicedBaseQuantityScaled ||
             !noteLine.sourceStockMovementId || !noteLine.sourceStockMovementEventId)) {
             throw new RpcFault('CONFLICT')
           }
-          const evidence = await tx.stockMovement.findMany({ where: {
-            tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-            branchId: input.branchId,
-            sourceType: source.requiresStockMovement ? 'SALES_INVOICE' : 'DELIVERY_NOTE',
-            sourceDocumentId: source.requiresStockMovement ? invoice.id : delivery?.id,
-            sourceLineKey: source.requiresStockMovement ? source.lineKey : noteLine?.lineKey,
-            movementType: 'SALES_ISSUE'
-          }, select: { id: true, eventId: true, quantityDeltaScaled: true,
-            baseQuantityDeltaScaled: true }, take: 2 })
+          const sourceType = source.requiresStockMovement ? 'SALES_INVOICE' : 'DELIVERY_NOTE'
+          const sourceDocumentId = source.requiresStockMovement ? invoice.id : delivery?.id
+          const sourceLineKey = source.requiresStockMovement ? source.lineKey : noteLine?.lineKey
+          if (!sourceDocumentId || !sourceLineKey) throw new RpcFault('CONFLICT')
+          return { source, noteLine, sourceType, sourceDocumentId, sourceLineKey }
+        })
+        const movementRows = await tx.stockMovement.findMany({ where: {
+          tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
+          branchId: input.branchId, movementType: 'SALES_ISSUE',
+          OR: movementSources.map(row => ({
+            sourceType: row.sourceType as 'SALES_INVOICE' | 'DELIVERY_NOTE',
+            sourceDocumentId: row.sourceDocumentId, sourceLineKey: row.sourceLineKey
+          }))
+        }, select: {
+          id: true, eventId: true, sourceType: true, sourceDocumentId: true,
+          sourceLineKey: true, quantityDeltaScaled: true, baseQuantityDeltaScaled: true
+        } })
+        const movements = new Map<string, MovementEvidence[]>()
+        for (const movement of movementRows) {
+          const key = movementKey(movement.sourceType, movement.sourceDocumentId, movement.sourceLineKey)
+          const entries = movements.get(key) ?? []
+          entries.push(movement)
+          movements.set(key, entries)
+        }
+        for (const row of movementSources) {
+          const evidence = movements.get(movementKey(row.sourceType, row.sourceDocumentId,
+            row.sourceLineKey)) ?? []
           if (evidence.length !== 1 ||
-            evidence[0].quantityDeltaScaled !== -source.invoicedQuantityScaled ||
-            evidence[0].baseQuantityDeltaScaled !== -source.invoicedBaseQuantityScaled ||
-            (noteLine && (evidence[0].id !== noteLine.sourceStockMovementId ||
-              evidence[0].eventId !== noteLine.sourceStockMovementEventId))) {
+            evidence[0].quantityDeltaScaled !== -row.source.invoicedQuantityScaled ||
+            evidence[0].baseQuantityDeltaScaled !== -row.source.invoicedBaseQuantityScaled ||
+            (row.noteLine && (evidence[0].id !== row.noteLine.sourceStockMovementId ||
+              evidence[0].eventId !== row.noteLine.sourceStockMovementEventId))) {
             throw new RpcFault('CONFLICT')
           }
         }
@@ -201,6 +233,17 @@ export const salesReturnsService = {
           branchId: input.branchId, originalSalesInvoiceId: invoice.id,
           originalSalesInvoiceLineId: { in: sources.map(line => line.id) }
         }, include: { salesReturn: { select: { status: true } } } })
+        const quantitiesByLine = new Map<string, {posted: bigint; pending: bigint}>()
+        for (const history of histories) {
+          const status = history.salesReturn.status
+          if (status !== 'POSTED' && status !== 'DRAFT' &&
+            status !== 'PENDING_APPROVAL' && status !== 'APPROVED') continue
+          const current = quantitiesByLine.get(history.originalSalesInvoiceLineId) ??
+            { posted: 0n, pending: 0n }
+          if (status === 'POSTED') current.posted += history.returnedQuantityScaled
+          else current.pending += history.returnedQuantityScaled
+          quantitiesByLine.set(history.originalSalesInvoiceLineId, current)
+        }
         const lines = [] as {
           source: (typeof sources)[number]; quantity: bigint; base: bigint;
           gross: bigint; discount: bigint; taxable: bigint; tax: bigint; total: bigint
@@ -216,12 +259,8 @@ export const salesReturnsService = {
             throw new RpcFault('CONFLICT')
           }
           const quantity = BigInt(requested.returnedQuantityScaled)
-          const history = histories.filter(row => row.originalSalesInvoiceLineId === source.id &&
-            liveStates.some(status => status === row.salesReturn.status))
-          const posted = history.filter(row => row.salesReturn.status === 'POSTED')
-            .reduce((sum, row) => sum + row.returnedQuantityScaled, 0n)
-          const pending = history.filter(row => provisionalStates.some(s => s === row.salesReturn.status))
-            .reduce((sum, row) => sum + row.returnedQuantityScaled, 0n)
+          const { posted, pending } = quantitiesByLine.get(source.id) ??
+            { posted: 0n, pending: 0n }
           const accounted = source.returnedQuantityScaled > posted ? source.returnedQuantityScaled : posted
           if (accounted < 0n || pending < 0n ||
             accounted + pending + quantity > source.invoicedQuantityScaled) {
@@ -270,9 +309,9 @@ export const salesReturnsService = {
           createdById: actor.userId, updatedById: actor.userId,
           originDeviceId: actor.deviceId
         }, select: { id: true } })
-        for (const [index, row] of lines.entries()) {
+        await tx.salesReturnLine.createMany({ data: lines.map((row, index) => {
           const source = row.source
-          await tx.salesReturnLine.create({ data: {
+          return {
             tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
             branchId: input.branchId, salesReturnId: created.id,
             originalSalesInvoiceId: invoice.id, originalSalesInvoiceLineId: source.id,
@@ -305,8 +344,8 @@ export const salesReturnsService = {
             qualityInspectionRequired: true, qualityInspectionPassed: null,
             createdById: actor.userId, updatedById: actor.userId,
             originDeviceId: actor.deviceId
-          } })
-        }
+          }
+        }) })
         await appendSalesReturnDraftAudit(tx, actor, { legalEntityId: input.legalEntityId,
           branchId: input.branchId, returnId: created.id, invoiceId: invoice.id,
           lineCount: lines.length, sourceDigest: digest, totalMinor: sums.total.toString() })

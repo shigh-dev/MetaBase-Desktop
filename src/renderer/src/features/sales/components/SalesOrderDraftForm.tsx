@@ -76,13 +76,21 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
     initial.branchId === scope.branchId && initial.status === 'DRAFT')
   const editable = canManage && sameScope && !mutation.saving
   const customerReady = customerAccess.canView && customerPartyId !== '' && validatedCustomerId === customerPartyId
+  const warehouseReady = fulfillmentWarehouseId.length > 0
+  const hasLines = lines.length > 0 && lines.every(line => line.productId && line.productVariantId &&
+    line.unitId && line.orderedQuantityScaled && line.currencyCode)
   const setLine = (updated: EditableLine) => {
     setLines((current) => current.map((line) => line.lineKey === updated.lineKey ? updated : line))
     setRequestKey(crypto.randomUUID())
+    mutation.clearError()
+    setFormError(null)
   }
   const submit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
-    if (!editable || !customerReady) return
+    if (!editable || !customerReady || !warehouseReady || !hasLines) {
+      setFormError('errors.invalidForm')
+      return
+    }
     const fields = {customerPartyId: customerPartyId.trim(),
       fulfillmentWarehouseId: fulfillmentWarehouseId.trim(), description: description.trim(),
       allowPartialDelivery, lines}
@@ -117,35 +125,35 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
       <SalesCustomerPicker key={formIdentity} access={customerAccess} value={customerPartyId}
         disabled={!editable} onValidated={setValidatedCustomerId}
         onChange={(id) => {setCustomerPartyId(id); setValidatedCustomerId('');
-          setRequestKey(crypto.randomUUID()); setFormError(null)}}/>
+          setRequestKey(crypto.randomUUID()); mutation.clearError(); setFormError(null)}}/>
       <SalesResourcePicker key={`${formIdentity}:warehouse`} identityKey={formIdentity} tenantId={customerAccess.tenantId}
         scope={scope} kind="WAREHOUSE" label={warehouseLabel} value={fulfillmentWarehouseId} disabled={!editable}
-        onSelect={row=>{setFulfillmentWarehouseId(row.id);setRequestKey(crypto.randomUUID());setFormError(null)}}/>
+        onSelect={row=>{setFulfillmentWarehouseId(row.id);setRequestKey(crypto.randomUUID());mutation.clearError();setFormError(null)}}/>
       <label className="text-sm">{t('fields.description', {defaultValue: 'Description'})}
         <textarea className={salesUiControl} rows={2} maxLength={1000} disabled={!editable}
           value={description} onChange={(event) => {setDescription(event.target.value);
-            setRequestKey(crypto.randomUUID())}}/></label>
+            setRequestKey(crypto.randomUUID()); mutation.clearError()}}/></label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!editable}
         checked={allowPartialDelivery} onChange={(event) => {setAllowPartialDelivery(event.target.checked);
-          setRequestKey(crypto.randomUUID())}}/>
+          setRequestKey(crypto.randomUUID()); mutation.clearError()}}/>
         {t('fields.allowPartialDelivery', {defaultValue: 'Allow partial delivery'})}</label>
     </div>
     <div className="flex items-center justify-between gap-2">
       <h4 className="font-semibold">{t('fields.lines', {defaultValue: 'Order lines'})}</h4>
       <button type="button" className={salesUiButton} disabled={!editable || lines.length >= 100}
         onClick={() => {setLines((current) => [...current, blankLine()]);
-          setRequestKey(crypto.randomUUID())}}>{t('actions.addLine', {defaultValue: 'Add line'})}</button>
+          setRequestKey(crypto.randomUUID()); mutation.clearError()}}>{t('actions.addLine', {defaultValue: 'Add line'})}</button>
     </div>
     <div className="space-y-3">{lines.map((line,index)=><SalesLineEditor key={`${formIdentity}:${line.lineKey}`}
       identityKey={formIdentity} tenantId={customerAccess.tenantId} scope={scope} line={line} index={index}
       disabled={!editable} canRemove={lines.length>1} onChange={setLine}
-      onRemove={()=>{setLines(current=>current.filter(item=>item.lineKey!==line.lineKey));setRequestKey(crypto.randomUUID())}}/>)}</div>
+      onRemove={()=>{setLines(current=>current.filter(item=>item.lineKey!==line.lineKey));setRequestKey(crypto.randomUUID()); mutation.clearError()}}/>)}</div>
     <p className="text-xs text-content-secondary">{t('messages.serverPricing', {
       defaultValue: 'Prices are resolved on the server. Tax and credit approval remain pending until the required workflow is implemented.'})}</p>
     <SalesOrderWorkflowFeedback loading={mutation.saving} error={formError ?? mutation.error}/>
     {mutation.error && <p dir="ltr" className="break-all text-xs text-danger">{initial ? SALES_ORDER_METHODS.REPLACE_DRAFT : SALES_ORDER_METHODS.CREATE} · {mutation.error.replace(/^errors\./, '')}</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="submit" className={salesUiButton} disabled={!editable || !customerReady}>
+      <button type="submit" className={salesUiButton} disabled={!editable || !customerReady || !warehouseReady || !hasLines}>
         {t('actions.save', {defaultValue: 'Save draft'})}</button>
       <button type="button" className={salesUiButton} onClick={onCancel}>
         {t('actions.close', {defaultValue: 'Close'})}</button>

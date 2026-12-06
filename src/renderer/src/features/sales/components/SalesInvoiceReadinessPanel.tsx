@@ -1,7 +1,8 @@
 // src/renderer/src/features/sales/components/SalesInvoiceReadinessPanel.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SALES_INVOICE_READINESS_METHODS } from '../../../../../shared/contracts/sales/sales-invoices/sales-invoice-readiness'
+import { SALES_INVOICE_READINESS_METHODS,
+  isMatchingSalesInvoiceReadinessReport } from '../../../../../shared/contracts/sales/sales-invoices/sales-invoice-readiness'
 import type { SalesInvoiceSummary } from '../../../../../shared/contracts/sales/sales-invoices/sales-invoices'
 import type { SalesInvoiceReadinessReport } from
   '../../../../../shared/contracts/sales/sales-invoices/sales-invoice-readiness'
@@ -38,6 +39,7 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
   const [failure, setFailure] = useState<string | null>(null)
   const busy = useRef(false)
   const mounted = useRef(false)
+  const submittingKey = useRef<string | null>(null)
   const [copyFailed, setCopyFailed] = useState(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [revision, setRevision] = useState(0)
@@ -50,10 +52,8 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
     setState({key, report: null, error: null, loading: true})
     void salesDocumentApi.invoices.readiness({...scope, invoiceId}).then((report) => {
       if (!active) return
-      if (!report || report.invoiceId !== invoiceId ||
-        typeof report.invoiceTaxFinalized !== 'boolean' || typeof report.canApproveLocal !== 'boolean' || typeof report.canPostNow !== 'boolean' ||
-        typeof report.financialPostingPerformed !== 'boolean' || (report.journalCode !== null && typeof report.journalCode !== 'string') ||
-        (report.financialPostingPerformed && (!report.journalCode || report.status !== 'POSTED')) || (report.canPostNow && report.status !== 'APPROVED')) throw new Error('INVALID_RESPONSE')
+      if (!isMatchingSalesInvoiceReadinessReport(report, { ...scope, invoiceId }))
+        throw new Error('INVALID_RESPONSE')
       setState({key, report, error: null, loading: false})
     }).catch((problem: unknown) => {
       if (active) setState({key, report: null, loading: false,
@@ -64,26 +64,50 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
   const report = state.key === key ? state.report : null
   async function submit(post: boolean): Promise<void> {
     if (!report || !(post ? report.canPostNow : report.canApproveLocal) || !confirmed || busy.current) return
+    const submittedKey = key
+    submittingKey.current = submittedKey
     busy.current = true; setSaving(true); setFailure(null); setCopyFailed(false)
     try {
       const result = await window.api.rpc.invoke<SalesInvoiceSummary>(post ? SALES_INVOICE_READINESS_METHODS.POST : SALES_INVOICE_READINESS_METHODS.APPROVE_LOCAL,
         { ...scope, invoiceId, version: report.invoiceVersion, confirmed: true, ...(post ? {} : { acceptsCustomerCredit: true }) })
       if (!result || result.id !== invoiceId || result.legalEntityId !== scope.legalEntityId || result.branchId !== scope.branchId ||
         result.status !== (post ? 'POSTED' : 'APPROVED') || result.version !== report.invoiceVersion + 1) throw new Error('INVALID_RESPONSE')
-      if (mounted.current) { setConfirmed(false); onApproved(result); setRevision(v => v + 1) }
-    } catch (error: unknown) { if (mounted.current) { setFailure(salesErrorKey(error)); setRevision(v => v + 1) } }
-    finally { busy.current = false; if (mounted.current) setSaving(false) }
+      if (mounted.current && submittingKey.current === submittedKey) {
+        setConfirmed(false)
+        onApproved(result)
+      }
+    } catch (error: unknown) {
+      if (mounted.current && submittingKey.current === submittedKey) {
+        setConfirmed(false)
+        setFailure(salesErrorKey(error))
+        setState({key: submittedKey, report: null, error: null, loading: false})
+      }
+    } finally {
+      busy.current = false
+      if (mounted.current && submittingKey.current === submittedKey) setSaving(false)
+      submittingKey.current = null
+    }
   }
   return <section className={`${salesUiCard} space-y-3`}>
     <div className="flex items-center justify-between gap-2">
       <h4 className="font-semibold">{t('sections.readiness', {defaultValue: 'Invoice readiness'})}</h4>
-      <button className={salesUiButton} type="button" disabled={saving} onClick={() => setRevision((v) => v + 1)}>
+      <button className={salesUiButton} type="button" disabled={saving} onClick={() => {setFailure(null); setConfirmed(false); setRevision((v) => v + 1)}}>
         {t('actions.refresh')}</button>
     </div>
     <SalesOrderWorkflowFeedback loading={state.key !== key || state.loading}
       error={state.key === key ? state.error : null}/>
-    {failure && <div role="alert" className="text-sm text-red-600"><p>{t(failure, {defaultValue: failure})} ({failure})</p><button type="button" className={salesUiButton} onClick={() => void navigator.clipboard.writeText(failure).catch(() => setCopyFailed(true))}>{tr('کپی خطا','تېروتنه کاپي کړئ','Copy error')}</button>{copyFailed && <p>{tr('کپی خطا ناموفق بود.','تېروتنه کاپي نه شوه.','Copy failed.')}</p>}</div>}
-    {report && <>
+    {failure && <div role="alert" className="space-y-2 text-sm text-danger">
+      <p>{t(failure, {defaultValue: t('errors.INTERNAL_ERROR')})}</p>
+      <p>{tr('پیش از تلاش دوباره، وضعیت فاکتور را تازه‌سازی کنید. ممکن است عملیات قبلی ثبت شده باشد.',
+        'له بیا هڅې مخکې د بل حالت تازه کړئ. ښايي مخکینی عملیات ثبت شوي وي.',
+        'Refresh the invoice status before trying again; the previous operation may have completed.')}</p>
+      <button type="button" className={salesUiButton} onClick={() => {
+        setCopyFailed(false)
+        void navigator.clipboard.writeText(failure).catch(() => setCopyFailed(true))
+      }}>{tr('کپی کد خطا', 'د تېروتنې کوډ کاپي کړئ', 'Copy error code')}</button>
+      {copyFailed && <p>{tr('کپی خطا ناموفق بود.', 'تېروتنه کاپي نه شوه.', 'Copy failed.')}</p>}
+    </div>}
+    {report && !failure && <>
       <p>{t('fields.taxState')}: {report.invoiceTaxFinalized ? tr('نهایی','وروستی','Final') : t('messages.invoiceTaxPending')}</p>
       {report.currencies.map((currency) => <div key={currency.currencyCode}
         className="rounded-xl border border-line p-3 text-sm">

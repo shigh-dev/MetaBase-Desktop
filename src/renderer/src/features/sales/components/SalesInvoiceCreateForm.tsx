@@ -36,12 +36,16 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
   const active = useRef(key)
   useEffect(() => { active.current=key; return () => { active.current='' } }, [key])
   useEffect(() => { const timer=window.setTimeout(()=>setQuery(old=>old.search===search.trim()?old:{search:search.trim(),page:1}),250);return ()=>window.clearTimeout(timer) },[search])
-  const sources=useSalesInvoiceSources(identityKey,{...scope,...query,pageSize:25})
+  const sources=useSalesInvoiceSources(identityKey,attempted?null:{...scope,...query,pageSize:25})
   const pages=Math.max(1,Math.ceil(sources.total/25))
-  const choose=(row:SalesInvoiceSourceOption):void=>{if(busy.current||attempted)return;setSelected(row);setRequestKey(crypto.randomUUID());setError(null)}
+  const choose=(row:SalesInvoiceSourceOption):void=>{
+    if(busy.current||attempted||row.legalEntityId!==scope.legalEntityId||row.branchId!==scope.branchId||
+      sources.loading||!!sources.error||query.search!==search.trim())return
+    setSelected(row);setRequestKey(crypto.randomUUID());setError(null);setCopyFailed(false)
+  }
   const submit=async(event:FormEvent<HTMLFormElement>):Promise<void>=>{
     event.preventDefault()
-    if(busy.current||!selected)return
+    if(busy.current||!selected||selected.legalEntityId!==scope.legalEntityId||selected.branchId!==scope.branchId)return
     const input={...scope,deliveryId:selected.id,idempotencyKey:requestKey}
     if(!isCreateSalesInvoiceDraftRequest(input)){setError('errors.invalidForm');return}
     busy.current=true;setSaving(true);setAttempted(true);setError(null)
@@ -59,7 +63,7 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
   return <form onSubmit={event=>void submit(event)} className={`${salesUiCard} space-y-3`}>
     <h3 className="font-semibold">{t('actions.createInvoice')}</h3>
     <p className="text-xs text-content-secondary">{text.auto} {text.pending}</p>
-    <label className="block text-sm">{text.source}<input type="search" maxLength={120} className={salesUiControl} value={search} disabled={saving||attempted} placeholder={text.search} onChange={e=>setSearch(e.target.value)}/></label>
+    <label className="block text-sm">{text.source}<input type="search" maxLength={120} className={salesUiControl} value={search} disabled={saving||attempted} placeholder={text.search} onChange={e=>{setSearch(e.target.value);setSelected(null);setError(null)}}/></label>
     {selected&&<p className="rounded-lg border border-line p-2 text-sm"><bdi>{selected.deliveryCode}</bdi> · {selected.customerName}</p>}
     {!attempted&&<>
       <SalesOrderWorkflowFeedback loading={sources.loading} error={sources.error}/>
@@ -72,8 +76,8 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
     </>}
     {!selected&&<p className="text-xs">{text.choose}</p>}
     <SalesOrderWorkflowFeedback loading={saving} error={error}/>
-    {attempted&&error&&<p role="status" className="text-xs">{text.locked}</p>}
-    {diagnostic&&<div role="alert" className="space-y-1 text-xs text-danger"><p dir="ltr" className="break-all">{diagnostic}</p><button type="button" className={salesUiButton} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
+    {attempted&&error&&<p role="alert" className="text-xs">{text.locked}</p>}
+    {diagnostic&&<div className="space-y-1 text-xs text-danger"><button type="button" className={salesUiButton} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
     <div className="flex gap-2"><button type="submit" className={salesUiButton} disabled={saving||!selected}>{t('actions.save')}</button><button type="button" className={salesUiButton} disabled={saving} onClick={onCancel}>{t('actions.close')}</button></div>
   </form>
 }

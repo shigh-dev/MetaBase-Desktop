@@ -64,7 +64,9 @@ export function isSalesResourceRequest(value: unknown): value is SalesResourceRe
     isInventoryPage(value) && value.pageSize <= 25
 }
 export function isMatchingSalesResource(value: unknown, request: SalesResourceRequest, tenantId: string): value is SalesResourceOption {
-  return isInventoryRecord(value) && value.tenantId === tenantId && value.legalEntityId === request.legalEntityId &&
+  return isInventoryRecord(value) &&
+    hasOnlyInventoryKeys(value, ['id', 'tenantId', 'legalEntityId', 'branchId', 'kind', 'code', 'name', 'productId', 'minorUnits']) &&
+    value.tenantId === tenantId && value.legalEntityId === request.legalEntityId &&
     value.branchId === request.branchId && value.kind === request.kind && isInventoryUuid(value.id) &&
     (!request.selectedId || request.selectedId === value.id) && (!request.selectedCode || request.selectedCode === value.code) &&
     isInventoryText(value.name, 600, true) && isInventoryText(value.code, 64, true) &&
@@ -73,7 +75,9 @@ export function isMatchingSalesResource(value: unknown, request: SalesResourceRe
       Number.isInteger(value.minorUnits) && value.minorUnits >= 0 && value.minorUnits <= 6 : value.minorUnits === null)
 }
 export function isSalesResourceResult(value: unknown, request: SalesResourceRequest, tenantId: string): value is SalesResourceResult {
-  return isInventoryRecord(value) && value.page === request.page && value.pageSize === request.pageSize &&
+  return isInventoryRecord(value) &&
+    hasOnlyInventoryKeys(value, ['page', 'pageSize', 'total', 'totalPages', 'items']) &&
+    value.page === request.page && value.pageSize === request.pageSize &&
     typeof value.total === 'number' && Number.isSafeInteger(value.total) && value.total >= 0 &&
     value.totalPages === Math.ceil(value.total / request.pageSize) &&
     (!(request.selectedId || request.selectedCode) || value.total <= 1) &&
@@ -138,7 +142,9 @@ export function isSalesLineQuoteRequest(value: unknown): value is SalesLineQuote
     isInventoryBranchScope(value) && isSalesOrderLineDraft(value.line)
 }
 export function isMatchingSalesLineQuote(value: unknown, request: SalesLineQuoteRequest, tenantId: string): value is SalesLineQuoteResult {
-  if (!isInventoryRecord(value) || value.tenantId !== tenantId || value.legalEntityId !== request.legalEntityId ||
+  if (!isInventoryRecord(value) ||
+    !hasOnlyInventoryKeys(value, ['tenantId', 'legalEntityId', 'branchId', 'line', 'currencyCode', 'minorUnits', 'unitPriceScaled', 'unitPriceScale', 'grossAmountMinor']) ||
+    value.tenantId !== tenantId || value.legalEntityId !== request.legalEntityId ||
     value.branchId !== request.branchId || !isSalesOrderLineDraft(value.line) || value.currencyCode !== request.line.currencyCode ||
     typeof value.minorUnits !== 'number' || !Number.isInteger(value.minorUnits) || value.minorUnits < 0 || value.minorUnits > 6 ||
     !isInventoryPositiveInt64(value.unitPriceScaled) || !isInventoryScale(value.unitPriceScale) ||

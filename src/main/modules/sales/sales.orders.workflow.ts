@@ -3,15 +3,15 @@ import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type {
-  CreateSalesOrderRequest, ReplaceDraftSalesOrderRequest,
-  SalesOrderLineDraft
+  CreateSalesOrderRequest,
+  ReplaceDraftSalesOrderRequest
 } from '../../../shared/contracts/sales/sales-orders'
 import type { SalesActor } from './sales.permission-definitions'
 import type { ResolvedSalesOrderLine } from './sales.policies'
 import { draftSalesTotals, ensureDraftSalesOrder } from './sales.policies'
 import { verifySalesScope, verifySalesCustomer,
   verifySalesWarehouse } from './sales.orders.eligibility'
-import { resolveSalesOrderLine } from './sales.orders.pricing'
+import { resolveSalesOrderLines } from './sales.orders.pricing'
 import { salesOrderRecord } from './sales.orders.data'
 import { appendSalesDraftAudit, fingerprintSalesOrderLines } from './sales.orders.audit'
 
@@ -51,25 +51,14 @@ export async function nextSalesOrderCode(tx: Tx, actor: SalesActor, legalEntityI
   return `SO-${(previous + 1n).toString().padStart(6, '0')}`
 }
 
-async function resolveLines(
-  tx: Tx, actor: SalesActor,
-  legalEntityId: string, lines: readonly SalesOrderLineDraft[], at: Date
-): Promise<readonly ResolvedSalesOrderLine[]> {
-  const result: ResolvedSalesOrderLine[] = []
-  for (const line of lines) {
-    result.push(await resolveSalesOrderLine(tx, actor, line, legalEntityId, at))
-  }
-  return result
-}
-
 async function writeLines(
   tx: Tx, actor: SalesActor, scope: {
     legalEntityId: string; branchId: string; orderId: string
   }, lines: readonly ResolvedSalesOrderLine[], allowPartialDelivery: boolean
 ): Promise<void> {
-  for (const [index, row] of lines.entries()) {
+  const records = lines.map<Prisma.SalesOrderLineCreateManyInput>((row, index) => {
     const v = row.input
-    await tx.salesOrderLine.create({ data: {
+    return {
       tenantId: actor.tenantId, legalEntityId: scope.legalEntityId,
       branchId: scope.branchId, salesOrderId: scope.orderId,
       lineKey: v.lineKey, lineNumber: index + 1, status: 'DRAFT',
@@ -99,8 +88,10 @@ async function writeLines(
       requiresExpiryCheck: row.requiresExpiryCheck,
       createdById: actor.userId, updatedById: actor.userId,
       originDeviceId: actor.deviceId
-    } })
-  }
+    }
+  })
+  const inserted = await tx.salesOrderLine.createMany({ data: records })
+  if (inserted.count !== lines.length) throw new RpcFault('CONFLICT')
 }
 
 async function loadOrder(
@@ -135,7 +126,7 @@ export async function createSalesDraft(
   await verifySalesWarehouse(tx, actor, input.legalEntityId,
     input.branchId, input.fulfillmentWarehouseId)
   const now = new Date()
-  const priced = await resolveLines(tx, actor, input.legalEntityId, input.lines, now)
+  const priced = await resolveSalesOrderLines(tx, actor, input.lines, input.legalEntityId, now)
   const totals = draftSalesTotals(priced)
   const created = await tx.salesOrder.create({ data: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
@@ -198,8 +189,8 @@ export async function replaceSalesDraft(
   const customer = await verifySalesCustomer(tx, actor, input.customerPartyId, sensitiveRead)
   await verifySalesWarehouse(tx, actor, input.legalEntityId,
     input.branchId, input.fulfillmentWarehouseId)
-  const priced = await resolveLines(tx, actor, input.legalEntityId,
-    input.lines, new Date())
+  const priced = await resolveSalesOrderLines(tx, actor, input.lines,
+    input.legalEntityId, new Date())
   const totals = draftSalesTotals(priced)
   const changed = await tx.salesOrder.updateMany({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,

@@ -66,11 +66,14 @@ export async function postSalesDeliveryStock(
       select: { functionalCurrencyCode: true } })
     if (!settings || order.lines.some(line => line.currencyCode !== settings.functionalCurrencyCode)) throw new RpcFault('CONFLICT')
   }
-  const existing = await tx.stockMovement.findMany({ where: {
+  const existing = await tx.stockMovement.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
-    branchId: note.branchId, sourceType: 'DELIVERY_NOTE', sourceDocumentId: note.id
-  }, select: { id: true }, take: 2 })
-  if (existing.length !== 0) throw new RpcFault('CONFLICT')
+    branchId: note.branchId, OR: [
+      { sourceType: 'DELIVERY_NOTE', sourceDocumentId: note.id },
+      { sourceEventId: note.id }
+    ]
+  }, select: { id: true } })
+  if (existing) throw new RpcFault('CONFLICT')
   const orderLines = new Map(order.lines.map((line) => [line.id, line]))
   const consumed = new Map<string, { delivered: bigint; base: bigint }>()
   const sourceKeys = new Set<string>()
@@ -106,26 +109,29 @@ export async function postSalesDeliveryStock(
     if (stockKeys.has(stockKey)) throw new RpcFault('CONFLICT')
     stockKeys.add(stockKey)
     sourceKeys.add(line.lineKey)
-    const holds = await tx.stockReservation.count({ where: {
-      tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
-      branchId: note.branchId, sourceType: 'SALES_ORDER', sourceDocumentId: order.id,
-      sourceLineKey: source.lineKey,
-      status: { in: ['PENDING', 'ACTIVE', 'PARTIALLY_FULFILLED'] }
-    } })
-    const allocations = await tx.stockAllocation.count({ where: {
-      tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
-      branchId: note.branchId, sourceDocumentId: order.id,
-      sourceLineKey: source.lineKey,
-      status: { in: ['PENDING', 'RESERVED', 'COMMITTED', 'PARTIALLY_FULFILLED'] }
-    } })
-    if (holds !== 0 || allocations !== 0) throw new RpcFault('CONFLICT')
     consumed.set(source.id, { delivered: line.requestedQuantityScaled,
       base: line.requestedBaseQuantityScaled })
   }
+  const keys = [...sourceKeys]
+  const [reservation, allocation] = await Promise.all([
+    tx.stockReservation.findFirst({ where: {
+      tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
+      branchId: note.branchId, sourceType: 'SALES_ORDER', sourceDocumentId: order.id,
+      sourceLineKey: { in: keys },
+      status: { in: ['PENDING', 'ACTIVE', 'PARTIALLY_FULFILLED'] }
+    }, select: { id: true } }),
+    tx.stockAllocation.findFirst({ where: {
+      tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
+      branchId: note.branchId, sourceDocumentId: order.id,
+      sourceLineKey: { in: keys },
+      status: { in: ['PENDING', 'RESERVED', 'COMMITTED', 'PARTIALLY_FULFILLED'] }
+    }, select: { id: true } })
+  ])
+  if (reservation || allocation) throw new RpcFault('CONFLICT')
   const now = new Date()
   const movementIds: string[] = []
   for (const line of sorted) {
-    movementIds.push(await postSalesDeliveryIssueLine(tx, actor, note, line, now))
+    movementIds.push(await postSalesDeliveryIssueLine(tx, actor, note, line, now, true))
     const source = orderLines.get(line.salesOrderLineId!)!
     const delta = consumed.get(source.id)!
     const updated = await tx.salesOrderLine.updateMany({ where: {

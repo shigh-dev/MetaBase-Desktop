@@ -72,16 +72,19 @@ function useDocumentPage<T extends DocumentSummary, Q extends DocumentScope & {p
   const [reload, setReload] = useState(0)
   const refresh = useCallback(() => setReload((value) => value + 1), [])
   const requestText = request ? JSON.stringify(request) : ''
-  const key = `${identityKey}:${requestText}:${revision}:${reload}`
-  const [state, setState] = useState<{key: string; items: readonly T[];
+  const scopeKey = `${identityKey}:${requestText}`
+  const key = `${scopeKey}:${revision}:${reload}`
+  const [state, setState] = useState<{key: string; scopeKey: string; items: readonly T[];
     total: number; loading: boolean; error: string | null}>({
-    key: '', items: [], total: 0, loading: false, error: null
+    key: '', scopeKey: '', items: [], total: 0, loading: false, error: null
   })
   useEffect(() => {
     if (!requestText) return
     let active = true
     const current = JSON.parse(requestText) as Q
-    setState({key, items: [], total: 0, loading: true, error: null})
+    setState(previous => previous.scopeKey === scopeKey
+      ? {...previous, key, loading: true, error: null}
+      : {key, scopeKey, items: [], total: 0, loading: true, error: null})
     void loader(current).then((result) => {
       if (!active) return
       if (!result || !Array.isArray(result.items) || result.page !== current.page ||
@@ -92,18 +95,23 @@ function useDocumentPage<T extends DocumentSummary, Q extends DocumentScope & {p
             item.branchId !== current.branchId || !Number.isSafeInteger(item.version))) {
         throw new Error('INVALID_RESPONSE')
       }
-      setState({key, items: result.items, total: result.total, loading: false, error: null})
+      setState({key, scopeKey, items: result.items, total: result.total, loading: false, error: null})
     }).catch((error: unknown) => {
-      if (active) setState({key, items: [], total: 0, loading: false,
-        error: salesErrorKey(error)})
+      if (!active) return
+      setState(previous => previous.scopeKey === scopeKey
+        ? { ...previous, key, loading: false, error: salesErrorKey(error) }
+        : {key, scopeKey, items: [], total: 0, loading: false,
+          error: salesErrorKey(error)})
     })
     return () => { active = false }
-  }, [key, requestText, loader])
+  }, [key, scopeKey, requestText, loader])
   if (!request) return {items: [] as readonly T[], total: 0,
     loading: false, error: null, refresh}
-  if (state.key !== key) return {items: [] as readonly T[], total: 0,
+  if (state.scopeKey !== scopeKey) return {items: [] as readonly T[], total: 0,
     loading: true, error: null, refresh}
-  return {...state, refresh}
+  return {items: state.items, total: state.total,
+    loading: state.key !== key || state.loading,
+    error: state.key === key ? state.error : null, refresh}
 }
 
 export function useSalesDeliverySources(identityKey: string, request: SalesDeliverySourceRequest | null, revision = 0) {

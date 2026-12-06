@@ -1,15 +1,16 @@
 // src/renderer/src/features/sales/components/SalesCustomerPicker.tsx
-import { useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Search, UserPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PARTIES_METHODS, PARTY_PRIVACY_LEVELS, PARTY_STATUSES, isCreatePartyRequest, isPartyIdRequest, isPartyListRequest } from '../../../../../shared/contracts/parties'
 import type { CreatePartyRequest, PartyListResult, PartyRecord, UpdatePartyRequest } from '../../../../../shared/contracts/parties'
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
-import PartyForm from '../../parties/components/PartyForm'
 import { partiesApi, partiesErrorKey } from '../../parties/hooks/useParties'
 import { ensurePartiesTranslations } from '../../parties/routes'
 import { PARTIES_UI_PERMISSIONS as P } from '../../parties/navigation'
+
+const PartyForm = lazy(() => import('../../parties/components/PartyForm'))
 
 export interface SalesCustomerAccess {
   readonly tenantId: string
@@ -295,7 +296,7 @@ export default function SalesCustomerPicker({ access, value, disabled, onChange,
         <div className="flex items-center gap-2"><Search size={16} aria-hidden="true"/>
           <input className={control} maxLength={120} value={search} placeholder={labels.search} aria-label={labels.search}
             disabled={disabled} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
-            onChange={event => {setSearch(event.target.value); setPage(1); setRevision(previous => previous + 1)}}/>
+            onChange={event => {setSearch(event.target.value); setPage(1)}}/>
         </div>
         {!currentList && <p role="status" className="text-xs text-content-secondary">{labels.loading}</p>}
         {currentList?.error && <>{showFailure(currentList.error)}<button type="button" className={action} disabled={disabled}
@@ -327,8 +328,10 @@ export default function SalesCustomerPicker({ access, value, disabled, onChange,
       <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold" id={`${id}-modal-title`}>{labels.new}</h2>
         <button type="button" disabled={saving} className={action} title={labels.close} aria-label={labels.close} onClick={closeCreate}><X size={18} aria-hidden="true"/></button></div>
       {createError && <div className="mb-3">{showFailure(createError)}{uncertain && <p role="alert" className="text-sm text-danger">{labels.uncertain}</p>}</div>}
+      <Suspense fallback={<p role="status" className="text-sm text-content-secondary">{labels.loading}</p>}>
       <PartyForm party={null} customerOnly initialName={initialName} canViewSensitive={false} canManageSensitive={false}
         saving={saving} submitDisabled={uncertain} onSave={saveCustomer} onCancel={closeCreate}/>
+      </Suspense>
     </dialog>, document.body)}
   </div>
 }

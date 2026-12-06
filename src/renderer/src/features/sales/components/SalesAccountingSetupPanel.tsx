@@ -21,6 +21,7 @@ function SetupPanel({ scope,onApplied }: SalesAccountingSetupPanelProps): React.
   const [confirmed,setConfirmed] = useState(false)
   const [busy,setBusy] = useState(false)
   const [failure,setFailure] = useState<string | null>(null)
+  const [needsReview,setNeedsReview] = useState(false)
   const [copyFailed,setCopyFailed] = useState(false)
   const mounted = useRef(false), pending = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } },[])
@@ -44,10 +45,10 @@ function SetupPanel({ scope,onApplied }: SalesAccountingSetupPanelProps): React.
     CUSTOMER_CREDIT_POLICY_EXISTS: tr('شرایط رسمی اعتبار مشتری باید جداگانه بررسی شود.','د پېرودونکي رسمي اعتباري شرایط باید وکتل شي.','Formal customer credit terms require separate review.')
   }
   async function execute(apply: boolean): Promise<void> {
-    if (pending.current || (apply && (!confirmed || report?.status !== 'PREVIEW' || !report.fingerprint))) return
+    if (pending.current || (apply && (!confirmed || report?.status !== 'PREVIEW' || !!report.blocker || !report.fingerprint))) return
     const fingerprint = report?.fingerprint
     const request = { legalEntityId: scope.legalEntityId,branchId: scope.branchId,invoiceId: scope.invoiceId,version: scope.version }
-    pending.current = true; setBusy(true); setFailure(null); setCopyFailed(false); setConfirmed(false); setReport(null)
+    pending.current = true; setBusy(true); setFailure(null); setCopyFailed(false); setConfirmed(false); setReport(null); setNeedsReview(false)
     try {
       const response: unknown = await window.api.rpc.invoke(apply ? SALES_ACCOUNTING_SETUP_METHODS.APPLY : SALES_ACCOUNTING_SETUP_METHODS.PREVIEW,
         apply ? { ...request,fingerprint,confirmed: true } : request)
@@ -55,7 +56,7 @@ function SetupPanel({ scope,onApplied }: SalesAccountingSetupPanelProps): React.
         response.legalEntityId !== scope.legalEntityId || response.branchId !== scope.branchId ||
         (apply ? response.status === 'PREVIEW' : response.status === 'APPLIED')) throw new Error('INVALID_RESPONSE')
       if (mounted.current) { setReport(response); if (apply && (response.status === 'APPLIED' || response.status === 'READY')) onApplied() }
-    } catch (error: unknown) { if (mounted.current) setFailure(salesErrorKey(error)) }
+    } catch (error: unknown) { if (mounted.current) {setFailure(salesErrorKey(error)); setNeedsReview(apply)} }
     finally { pending.current = false; if (mounted.current) setBusy(false) }
   }
   const diagnostic = failure ?? report?.blocker ?? null
@@ -65,15 +66,20 @@ function SetupPanel({ scope,onApplied }: SalesAccountingSetupPanelProps): React.
       <button type="button" className={salesUiButton} disabled={busy} onClick={() => void execute(false)}>{tr('بررسی تنظیمات','امستنې وګورئ','Preview setup')}</button>
     </div>
     {busy && <p role="status" className="text-sm">{tr('در حال بررسی…','کتنه روانه ده…','Checking…')}</p>}
-    {failure && <p role="alert" className="text-sm text-red-600">{t(failure,{defaultValue: failure})} ({failure})</p>}
-    {report?.blocker && <p role="alert" className="text-sm text-red-600">{blockers[report.blocker]} ({report.blocker})</p>}
+    {failure && <div role="alert" className="space-y-2 text-sm text-danger">
+      <p>{t(failure,{defaultValue: t('errors.INTERNAL_ERROR')})}</p>
+      {needsReview && <p>{tr('نتیجه اعمال تنظیمات نامشخص است. قبل از هر تلاش جدید، تنظیمات را دوباره بررسی کنید.',
+        'د امستنو د پلي کېدو پایله روښانه نه ده. د بلې هڅې مخکې یې بیا وګورئ.',
+        'The setup outcome is uncertain. Preview current settings before another apply attempt.')}</p>}
+    </div>}
+    {report?.blocker && <p role="alert" className="text-sm text-danger">{blockers[report.blocker]}</p>}
     {diagnostic && <div><button type="button" className={salesUiButton} onClick={() => void navigator.clipboard.writeText(diagnostic).then(() => setCopyFailed(false)).catch(() => setCopyFailed(true))}>{tr('کپی خطا','تېروتنه کاپي کړئ','Copy error')}</button>
       {copyFailed && <p role="alert">{tr('کپی ناموفق بود.','کاپي ناکامه شوه.','Copy failed.')}</p>}</div>}
-    {report?.status === 'PREVIEW' && <>
+    {report?.status === 'PREVIEW' && !report.blocker && <>
       <p className="text-sm">{tr('حساب موجودی خرید و دوره مالی فعلی حفظ می‌شوند.','د پېرود موجودۍ حساب او مالي دوره ساتل کېږي.','Existing purchase inventory account and fiscal period are preserved.')} ({report.currencyCode})</p>
       <ul className="list-disc ps-5 text-sm">{report.actions.map(action => <li key={action}>{actions[action]}</li>)}</ul>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)}/>{tr('تغییرات حسابداری بالا را تأیید می‌کنم.','پورته حسابداري بدلونونه تاییدوم.','I confirm the accounting changes listed above.')}</label>
-      <button type="button" className={salesUiButton} disabled={busy || !confirmed} onClick={() => void execute(true)}>{tr('اعمال تنظیمات','امستنې پلي کړئ','Apply setup')}</button>
+      <button type="button" className={salesUiButton} disabled={busy || !confirmed || !report.fingerprint} onClick={() => void execute(true)}>{tr('اعمال تنظیمات','امستنې پلي کړئ','Apply setup')}</button>
     </>}
     {(report?.status === 'READY' || report?.status === 'APPLIED') && <p role="status" className="text-sm text-emerald-600">{tr('تنظیمات حسابداری آماده است؛ هیچ فاکتور یا پرداختی ثبت نشده است.','حسابداري چمتو ده؛ هېڅ بل یا تادیه نه ده ثبت شوې.','Accounting setup is ready; no invoice or payment was posted.')}</p>}
   </section>

@@ -12,7 +12,7 @@ type Note = Prisma.DeliveryNoteGetPayload<{ include: { lines: true } }>
 
 export async function postSalesDeliveryIssueLine(
   tx: Prisma.TransactionClient, actor: SalesActor, note: Note,
-  line: Note['lines'][number], now: Date
+  line: Note['lines'][number], now: Date, precheckedMovements = false
 ): Promise<string> {
   if (line.status !== 'APPROVED' || line.requestedQuantityScaled <= 0n ||
     line.requestedBaseQuantityScaled <= 0n ||
@@ -46,11 +46,13 @@ export async function postSalesDeliveryIssueLine(
     conversionDenominator: line.conversionDenominator.toString(),
     occurredAt: now.toISOString(), effectiveAt: now.toISOString()
   }
-  const exists = await tx.stockMovement.count({ where: {
-    tenantId: actor.tenantId, branchId: note.branchId,
-    sourceEventId: note.id, sourceLineKey: line.lineKey, movementIndex: 0
-  } })
-  if (exists !== 0) throw new RpcFault('CONFLICT')
+  if (!precheckedMovements) {
+    const exists = await tx.stockMovement.findFirst({ where: {
+      tenantId: actor.tenantId, branchId: note.branchId,
+      sourceEventId: note.id, sourceLineKey: line.lineKey, movementIndex: 0
+    }, select: { id: true } })
+    if (exists) throw new RpcFault('CONFLICT')
+  }
   await verifySalesDeliveryIssueEligibility(tx, draft)
   const cost = await resolveSalesIssueCost(tx, actor, draft)
   const inserted = await tx.stockMovement.create({ data: {

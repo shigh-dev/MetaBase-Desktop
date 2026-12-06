@@ -40,6 +40,7 @@ export default function SalesOrderLifecyclePanel({identityKey, scope, summary,
   const [confirmed, setConfirmed] = useState(false)
   const [creditAccepted, setCreditAccepted] = useState(false)
   const [responseError, setResponseError] = useState<string | null>(null)
+  const [needsReview, setNeedsReview] = useState(false)
   const mutation = useSalesOrderMutation()
   const key = `${identityKey}:${scope.legalEntityId}:${scope.branchId}:${summary.id}:${summary.version}:${revision}`
   const activeIdentity = useRef(key)
@@ -65,9 +66,10 @@ export default function SalesOrderLifecyclePanel({identityKey, scope, summary,
   }, [key, scope.legalEntityId, scope.branchId, summary.id, summary.version])
   const result = state.key === key ? state.result : null
   const cancel = async (): Promise<void> => {
-    if (!confirmed || !canManage || !result?.canCancelDraft ||
+    if (needsReview || mutation.saving || !confirmed || !canManage || !result?.canCancelDraft ||
       result.version !== summary.version || summary.status !== 'DRAFT') return
     const submittedIdentity = key
+    setResponseError(null)
     try {
       const updated = await mutation.execute(() => salesOrderApi.cancelDraft({
         ...scope, orderId: summary.id, version: summary.version,
@@ -78,10 +80,12 @@ export default function SalesOrderLifecyclePanel({identityKey, scope, summary,
         updated.version !== summary.version + 1) throw new Error('INVALID_RESPONSE')
       setConfirmed(false)
       onUpdated()
-    } catch (error: unknown) { if (activeIdentity.current === submittedIdentity) setResponseError(salesErrorKey(error)) }
+    } catch (error: unknown) { if (activeIdentity.current === submittedIdentity) {
+      setResponseError(salesErrorKey(error)); setNeedsReview(true); setConfirmed(false)
+    } }
   }
   const confirmLocal = async (): Promise<void> => {
-    if (!creditAccepted || !canManage || !result?.canConfirm || summary.status !== 'DRAFT') return
+    if (needsReview || mutation.saving || !creditAccepted || !canManage || !result?.canConfirm || summary.status !== 'DRAFT') return
     const submittedIdentity = key
     setResponseError(null)
     try {
@@ -95,19 +99,26 @@ export default function SalesOrderLifecyclePanel({identityKey, scope, summary,
       setCreditAccepted(false)
       onUpdated()
     } catch (error: unknown) {
-      if (activeIdentity.current === submittedIdentity) setResponseError(salesErrorKey(error))
+      if (activeIdentity.current === submittedIdentity) {
+        setResponseError(salesErrorKey(error)); setNeedsReview(true); setCreditAccepted(false)
+      }
     }
   }
   const shownError = state.key === key ? state.error ?? mutation.error ?? responseError : null
   return <section className={`${salesUiCard} space-y-3`}>
     <div className="flex items-center justify-between gap-2">
       <h3 className="font-semibold">{t('sections.lifecycle', {defaultValue: 'Order lifecycle'})}</h3>
-      <button type="button" className={salesUiButton} disabled={mutation.saving} onClick={() => setRevision((v) => v + 1)}>
+      <button type="button" className={salesUiButton} disabled={mutation.saving} onClick={() => {
+        mutation.clearError(); setResponseError(null); setNeedsReview(false); setRevision(v => v + 1)
+      }}>
         {t('actions.refresh', {defaultValue: 'Refresh'})}</button>
     </div>
     <SalesOrderWorkflowFeedback loading={state.key !== key || state.loading || mutation.saving}
       error={shownError}/>
-    {shownError && <p role="alert" className="text-xs text-content-secondary select-text">{shownError}</p>}
+    {needsReview && <p role="alert" className="text-sm text-content-secondary">
+      {tr('نتیجه عملیات باید دوباره بررسی شود. وضعیت سفارش را تازه کنید و سپس تصمیم بگیرید.',
+        'د عملیاتو پایله باید بیا وکتل شي. د فرمایش حالت تازه کړئ او بیا پرېکړه وکړئ.',
+        'The operation outcome needs verification. Refresh the order state before another action.')}</p>}
     {result && <>
       <p className="text-sm">{t('fields.approval', {defaultValue: 'Approval'})}: {result.approvalEvidence === 'LOCAL' ? tr('تأیید محلی مالک', 'د مالک ځايي تایید', 'Local owner confirmation') : result.approvalEvidence}</p>
       {!result.canConfirm && result.approvalEvidence !== 'LOCAL' && result.blockers.length > 0 && <ul className="list-inside list-disc text-sm text-content-secondary">
@@ -116,14 +127,14 @@ export default function SalesOrderLifecyclePanel({identityKey, scope, summary,
       {result.localConfirmationBlocker && <p className="text-sm text-content-secondary" role="status">
         {localMessages[result.localConfirmationBlocker]}</p>}
       {result.approvalEvidence === 'LOCAL' && <p className="text-sm">{tr('تأیید محلی مالک ثبت شد؛ ثبت خروج و فاکتور هنوز آماده نیست.', 'د مالک ځايي تایید ثبت شو؛ تحویلي او بل لا چمتو نه دي.', 'Owner confirmation recorded; delivery and invoicing are not yet enabled.')}</p>}
-      {canManage && result.canConfirm && summary.status === 'DRAFT' && <>
+      {canManage && !needsReview && result.canConfirm && summary.status === 'DRAFT' && <>
         <p className="text-sm text-content-secondary">{tr('این تأیید فقط سفارش را نهایی می‌کند؛ پول یا موجودی تغییر نمی‌کند.', 'دا تایید یوازې فرمایش تاییدوي؛ پیسې یا موجودي نه بدلېږي.', 'This confirms only the order; no cash or stock changes.')}</p>
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={creditAccepted} disabled={mutation.saving}
           onChange={event => setCreditAccepted(event.target.checked)}/>{tr('مسئولیت اعتبار مشتری و مبلغ این سفارش را می‌پذیرم.', 'د پېرودونکي اعتبار او د فرمایش مبلغ منم.', 'I accept responsibility for this customer credit and order amount.')}</label>
         <button type="button" className={salesUiButton} disabled={!creditAccepted || mutation.saving}
           onClick={() => void confirmLocal()}>{tr('تأیید سفارش فروش', 'د پلور فرمایش تایید', 'Confirm sales order')}</button>
       </>}
-      {canManage && result.canCancelDraft && summary.status === 'DRAFT' && <>
+      {canManage && !needsReview && result.canCancelDraft && summary.status === 'DRAFT' && <>
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={mutation.saving}
           onChange={(event) => setConfirmed(event.target.checked)}/>
           {t('messages.confirmCancellation', {defaultValue: 'Confirm cancellation of this draft.'})}</label>

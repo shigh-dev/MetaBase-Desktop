@@ -1,20 +1,21 @@
 // src/renderer/src/features/sales/pages/SalesPage.tsx
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceBranch, WorkspaceContextResult } from
   '../../../../../shared/contracts/workspace'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { salesUiButton, salesUiControl } from '../hooks/useSalesOrderResources'
-import SalesOrdersWorkspace from '../components/SalesOrdersWorkspace'
-import SalesDeliveryWorkspace from '../components/SalesDeliveryWorkspace'
-import SalesInvoiceWorkspace from '../components/SalesInvoiceWorkspace'
 import { SALES_UI_PERMISSIONS as P } from '../navigation'
 import { ensureSalesTranslations } from '../routes'
-import DirectSalesForm from '../components/DirectSalesForm'
-import SalesRegisterPanel from '../components/SalesRegisterPanel'
 import { isInventoryUuid } from '../../../../../shared/contracts/inventory-validation'
 import { salesCustomerAccess } from '../components/SalesCustomerPicker'
+
+const SalesOrdersWorkspace = lazy(() => import('../components/SalesOrdersWorkspace'))
+const SalesDeliveryWorkspace = lazy(() => import('../components/SalesDeliveryWorkspace'))
+const SalesInvoiceWorkspace = lazy(() => import('../components/SalesInvoiceWorkspace'))
+const DirectSalesForm = lazy(() => import('../components/DirectSalesForm'))
+const SalesRegisterPanel = lazy(() => import('../components/SalesRegisterPanel'))
 
 type Tab = 'orders' | 'deliveries' | 'invoices'
 
@@ -63,10 +64,11 @@ function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: Bra
     'accounting.periods.view', 'accounting.posting.manage', 'parties.manage', 'parties.sensitive.manage'])
   const canReceiptSetup = canReceive && can('accounting.accounts.manage') &&
     context.permissions.some(entry => entry.code === 'payments.methods.manage' && entry.scope === 'TENANT')
-  const canDirectSale = canReceive && canAll([P.ORDERS_VIEW, P.ORDERS_MANAGE, 'sales.orders.local-confirm',
+  const canDirectSale = sensitiveCustomer && canAll([P.ORDERS_VIEW, P.ORDERS_MANAGE, 'sales.orders.local-confirm',
     P.DELIVERIES_VIEW, P.DELIVERIES_MANAGE, 'sales.deliveries.local-post', P.INVOICES_VIEW, P.INVOICES_MANAGE,
     'sales.invoices.post', 'tax.calculate', 'accounting.posting.manage', 'accounting.journals.manage'])
   const [registerOpen, setRegisterOpen] = useState(false)
+  const loading = <p role="status" className="py-3 text-sm text-content-secondary">{t('states.loading', {defaultValue: 'Loading…'})}</p>
   return <main className="mx-auto w-full max-w-[1800px] space-y-5 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4">
       <div><h1 className="text-2xl font-bold">{t('title')}</h1>
@@ -86,9 +88,10 @@ function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: Bra
           onClick={() => navigate(`/sales/${tab}`)}>{t(`tabs.${tab}`)}</button>)}
       </nav>
       <p className="text-xs text-content-secondary">{tr('ثبت فروش تابع آمادگی حسابداری، موجودی، مجوز و مالیات است.', 'د پلور ثبت د حسابدارۍ، موجودۍ، اجازې او مالیې له چمتووالي سره تړلی دی.', 'Sales posting requires eligible accounting, stock, permissions and tax configuration.')}</p>
+      <Suspense fallback={loading}>
       {activeTab === 'orders' && canDirectSale && <DirectSalesForm key={`${branchIdentity}:direct`}
         identityKey={branchIdentity} scope={scope} customerAccess={salesCustomerAccess(context)}
-        canSell={canDirectSale} canSetup={canInvoiceSetup && canReceiptSetup}
+        canSell={canDirectSale} canCollect={canReceive} canSetupAccounting={canInvoiceSetup} canSetupReceipt={canReceiptSetup}
         onPosted={result => navigate(`/sales/invoices?invoice=${encodeURIComponent(result.invoiceId)}`)}/>}
       {activeTab === 'invoices' && sensitiveCustomer && can('accounting.journals.view') && <>
         <button type="button" className={salesUiButton} aria-expanded={registerOpen}
@@ -111,6 +114,7 @@ function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: Bra
         canManage={can(P.INVOICES_MANAGE)} canInspectFinancial={sensitiveCustomer}
         canSetupAccounting={canInvoiceSetup} canReceive={canReceive} canSetupReceipt={canReceiptSetup}
         initialInvoiceId={initialInvoiceId}/>}
+      </Suspense>
     </>}
   </main>
 }

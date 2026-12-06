@@ -1,4 +1,4 @@
-// src\renderer\src\features\sales\hooks\useSalesOrderResources.ts
+// src/renderer/src/features/sales/hooks/useSalesOrderResources.ts
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SALES_ORDER_METHODS } from
   '../../../../../shared/contracts/sales/sales-orders'
@@ -86,16 +86,19 @@ export function useSalesOrderPage(
   const [reload, setReload] = useState(0)
   const refresh = useCallback(() => setReload((value) => value + 1), [])
   const requestText = request ? JSON.stringify(request) : null
-  const key = `${identityKey}:${requestText ?? 'disabled'}:${revision}:${reload}`
-  const [state, setState] = useState<{key: string; items: readonly SalesOrderSummary[];
+  const scopeKey = `${identityKey}:${requestText ?? 'disabled'}`
+  const key = `${scopeKey}:${revision}:${reload}`
+  const [state, setState] = useState<{key: string; scopeKey: string; items: readonly SalesOrderSummary[];
     total: number; loading: boolean; error: string | null}>({
-    key: '', items: [], total: 0, loading: false, error: null
+    key: '', scopeKey: '', items: [], total: 0, loading: false, error: null
   })
   useEffect(() => {
     if (!requestText) return
     let active = true
     const current = JSON.parse(requestText) as SalesOrderListRequest
-    setState({key, items: [], total: 0, loading: true, error: null})
+    setState(previous => previous.scopeKey === scopeKey
+      ? {...previous, key, loading: true, error: null}
+      : {key, scopeKey, items: [], total: 0, loading: true, error: null})
     void salesOrderApi.list(current).then((result: PageData<SalesOrderSummary>) => {
       if (!active) return
       if (!result || !Array.isArray(result.items) || result.page !== current.page ||
@@ -108,19 +111,23 @@ export function useSalesOrderPage(
           current.customerPartyId !== undefined && item.customerPartyId !== current.customerPartyId)) {
         throw new Error('INVALID_RESPONSE')
       }
-      setState({key, items: result.items, total: result.total, loading: false, error: null})
+      setState({key, scopeKey, items: result.items, total: result.total, loading: false, error: null})
     }).catch((error: unknown) => {
-      if (active) setState({key, items: [], total: 0, loading: false,
-        error: salesErrorKey(error)})
+      if (!active) return
+      setState(previous => previous.scopeKey === scopeKey
+        ? { ...previous, key, loading: false, error: salesErrorKey(error) }
+        : {key, scopeKey, items: [], total: 0, loading: false,
+          error: salesErrorKey(error)})
     })
     return () => { active = false }
-  }, [key, requestText])
+  }, [key, scopeKey, requestText])
   if (!request) return {items: [] as readonly SalesOrderSummary[], total: 0,
     loading: false, error: null, refresh}
-  if (state.key !== key) return {items: [] as readonly SalesOrderSummary[], total: 0,
+  if (state.scopeKey !== scopeKey) return {items: [] as readonly SalesOrderSummary[], total: 0,
     loading: true, error: null, refresh}
-  return {items: state.items, total: state.total, loading: state.loading,
-    error: state.error, refresh}
+  return {items: state.items, total: state.total,
+    loading: state.key !== key || state.loading,
+    error: state.key === key ? state.error : null, refresh}
 }
 
 export function useSalesOrderRecord(
@@ -170,5 +177,6 @@ export function useSalesOrderMutation() {
     catch (reason: unknown) { setError(salesErrorKey(reason)); throw reason }
     finally { inFlight.current = false; setSaving(false) }
   }, [])
-  return {saving, error, execute}
+  const clearError = useCallback(() => setError(null), [])
+  return {saving, error, execute, clearError}
 }

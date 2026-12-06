@@ -1,272 +1,538 @@
 // src/renderer/src/features/sales-returns/SalesReturnsWorkspace.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { WorkspaceBranch, WorkspaceContextResult } from '../../../../shared/contracts/workspace'
-import { SALES_RETURN_METHODS } from '../../../../shared/contracts/sales/sales-returns/sales-returns'
-import type { SalesReturnDraftRecord, SalesReturnDraftListResult } from '../../../../shared/contracts/sales/sales-returns/sales-returns'
-import { SALES_RETURN_INSPECTION_METHODS } from '../../../../shared/contracts/sales/sales-returns/sales-return-inspection'
-import type { SalesReturnInspectionResult, SalesReturnStockPreviewResult,
-  SalesReturnInspectionLineInput } from '../../../../shared/contracts/sales/sales-returns/sales-return-inspection'
-import { SALES_RETURN_READINESS_METHODS } from '../../../../shared/contracts/sales/sales-returns/sales-return-readiness'
-import type { SalesReturnReadinessResult } from '../../../../shared/contracts/sales/sales-returns/sales-return-readiness'
-import SalesReturnCreateForm from './SalesReturnCreateForm'
-import { isMatchingReturnCreditPreview } from '../../../../shared/contracts/sales/sales-returns/sales-return-credit'
-import type { SalesReturnCreditPreview } from '../../../../shared/contracts/sales/sales-returns/sales-return-credit'
-import { SALES_RETURN_POSTING_METHODS, isMatchingSalesReturnPostingResult } from '../../../../shared/contracts/sales/sales-returns/sales-return-posting'
-import type { SalesReturnPostingRequest, SalesReturnPostingResult } from '../../../../shared/contracts/sales/sales-returns/sales-return-posting'
+import type {
+  WorkspaceBranch, WorkspaceContextResult
+} from '../../../../shared/contracts/workspace'
+import { SALES_RETURN_METHODS } from
+  '../../../../shared/contracts/sales/sales-returns/sales-returns'
+import type {
+  SalesReturnDraftRecord, SalesReturnDraftListResult
+} from '../../../../shared/contracts/sales/sales-returns/sales-returns'
+import { SALES_RETURN_INSPECTION_METHODS } from
+  '../../../../shared/contracts/sales/sales-returns/sales-return-inspection'
+import type {
+  SalesReturnInspectionResult, SalesReturnStockPreviewResult,
+  SalesReturnInspectionLineInput
+} from '../../../../shared/contracts/sales/sales-returns/sales-return-inspection'
+import { SALES_RETURN_READINESS_METHODS } from
+  '../../../../shared/contracts/sales/sales-returns/sales-return-readiness'
+import type { SalesReturnReadinessResult } from
+  '../../../../shared/contracts/sales/sales-returns/sales-return-readiness'
+import { isMatchingReturnCreditPreview } from
+  '../../../../shared/contracts/sales/sales-returns/sales-return-credit'
+import type { SalesReturnCreditPreview } from
+  '../../../../shared/contracts/sales/sales-returns/sales-return-credit'
+import {
+  SALES_RETURN_POSTING_METHODS, isMatchingSalesReturnPostingResult
+} from '../../../../shared/contracts/sales/sales-returns/sales-return-posting'
+import type {
+  SalesReturnPostingRequest, SalesReturnPostingResult
+} from '../../../../shared/contracts/sales/sales-returns/sales-return-posting'
 import { formatSalesScaled } from '../sales/hooks/useSalesOrderResources'
+import SalesReturnCreateForm, { salesReturnErrorCode } from './SalesReturnCreateForm'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
 import { SALES_RETURN_UI_PERMISSIONS as P } from './navigation'
 import { ensureSalesReturnTranslations } from './routes'
 
-const card = 'rounded-2xl border border-line bg-surface p-4 space-y-3'
-const control = 'mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
-const button = 'rounded-xl border border-line px-3 py-2 text-sm hover:bg-surface-secondary disabled:opacity-50'
-const invoke = <T,>(method: string, request: unknown): Promise<T> => window.api.rpc.invoke<T>(method, request)
-const message = (e: unknown): string => {
-  const code = e && typeof e === 'object' && 'code' in e ? e.code : null
-  const raw = e instanceof Error ? e.message : ''
-  return typeof code === 'string' && /^[A-Z_]{3,80}$/.test(code) ? code : /^[A-Z_]{3,80}$/.test(raw) ? raw : raw.match(/\[([A-Z_]{3,80})\]/)?.[1] ?? 'INTERNAL_ERROR'
-}
+const card = 'space-y-3 rounded-2xl border border-line bg-surface p-4'
+const button = 'min-h-10 rounded-xl border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
+const control = 'mt-1 min-h-10 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const invoke = <T,>(method: string, request: unknown): Promise<T> =>
+  window.api.rpc.invoke<T>(method, request)
+
 type Condition = SalesReturnInspectionLineInput['condition']
-function permitted(context: WorkspaceContextResult, branch: WorkspaceBranch, code: string): boolean {
+
+function permitted(context: WorkspaceContextResult, branch: WorkspaceBranch,
+  code: string): boolean {
   return context.permissions.some(item => item.code === code && (
     item.scope === 'TENANT' ||
     (item.scope === 'LEGAL_ENTITY' && item.legalEntityId === branch.legalEntityId) ||
-    (item.scope === 'BRANCH' && item.legalEntityId === branch.legalEntityId && item.branchId === branch.id)))
+    (item.scope === 'BRANCH' && item.legalEntityId === branch.legalEntityId &&
+      item.branchId === branch.id)))
 }
-function ReturnBranch({branch, context}: {branch: WorkspaceBranch;
-  context: WorkspaceContextResult}): React.JSX.Element {
-  const {t, i18n} = useTranslation('salesReturns')
-  const tr = (fa: string, ps: string, en: string) => i18n.language.startsWith('ps') ? ps : i18n.language.startsWith('fa') ? fa : en
-  const scope = {legalEntityId: branch.legalEntityId, branchId: branch.id}
-  const can = (code: string) => permitted(context, branch, code)
-  const access = can(P.VIEW) && can(P.SALES_INVOICE_VIEW) && can(P.PARTIES_VIEW) && can(P.PARTIES_SENSITIVE)
+
+interface ReturnListState {
+  readonly key: string
+  readonly items: SalesReturnDraftListResult['items']
+  readonly total: number
+  readonly loading: boolean
+  readonly error: string | null
+}
+
+interface ReturnDetailState {
+  readonly key: string
+  readonly record: SalesReturnDraftRecord | null
+  readonly loading: boolean
+  readonly error: string | null
+}
+
+function ReturnBranch({ branch, context }: {
+  readonly branch: WorkspaceBranch
+  readonly context: WorkspaceContextResult
+}): React.JSX.Element {
+  const { t } = useTranslation('salesReturns')
+  const scope = { legalEntityId: branch.legalEntityId, branchId: branch.id }
+  const can = (permission: string): boolean => permitted(context, branch, permission)
+  const access = can(P.VIEW) && can(P.SALES_INVOICE_VIEW) &&
+    can(P.PARTIES_VIEW) && can(P.PARTIES_SENSITIVE)
+  const canPost = access && [
+    P.MANAGE, P.STOCK, 'sales-returns.approval.manage',
+    'inventory.movements.post', 'sales.invoices.post',
+    'payments.receipts.manage', 'payments.allocations.manage',
+    'payments.lifecycle.manage', 'accounting.posting.manage',
+    'accounting.journals.manage'
+  ].every(can)
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
   const [revision, setRevision] = useState(0)
-  const [items, setItems] = useState<SalesReturnDraftListResult['items']>([])
   const [selectedId, setSelectedId] = useState('')
-  const [detail, setDetail] = useState<SalesReturnDraftRecord | null>(null)
+  const [list, setList] = useState<ReturnListState>({
+    key: '', items: [], total: 0, loading: false, error: null
+  })
+  const [detailState, setDetailState] = useState<ReturnDetailState>({
+    key: '', record: null, loading: false, error: null
+  })
+  const [conditions, setConditions] = useState<Record<string, Condition>>({})
   const [stock, setStock] = useState<SalesReturnStockPreviewResult | null>(null)
   const [readiness, setReadiness] = useState<SalesReturnReadinessResult | null>(null)
-  const [conditions, setConditions] = useState<Record<string, Condition>>({})
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [credit, setCredit] = useState<SalesReturnCreditPreview | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   const [retry, setRetry] = useState<SalesReturnPostingRequest | null>(null)
   const [posted, setPosted] = useState<SalesReturnPostingResult | null>(null)
-  const postingLock = useRef(false)
-  const canPost = access && [P.MANAGE, P.STOCK, 'sales-returns.approval.manage', 'inventory.movements.post', 'sales.invoices.post', 'payments.receipts.manage', 'payments.allocations.manage', 'payments.lifecycle.manage', 'accounting.posting.manage', 'accounting.journals.manage'].every(can)
-  const [copyStatus, setCopyStatus] = useState('')
-  const refresh = () => setRevision(value => value + 1)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [mustRefresh, setMustRefresh] = useState(false)
+  const inFlight = useRef(false)
+  const mounted = useRef(true)
+  const listKey = `${page}:${revision}`
+  const detailKey = `${selectedId}:${revision}`
+  const items = list.key === listKey ? list.items : []
+  const total = list.key === listKey ? list.total : 0
+  const listLoading = list.key !== listKey || list.loading
+  const detail = detailState.key === detailKey ? detailState.record : null
+  const detailLoading = selectedId !== '' &&
+    (detailState.key !== detailKey || detailState.loading)
+
   useEffect(() => {
-    setItems([]); setTotal(0)
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
     if (!access) return
     let active = true
-    void invoke<SalesReturnDraftListResult>(SALES_RETURN_METHODS.LIST,
-      {...scope, page, pageSize: 20}).then(result => {
-      if (!active) return
-      if (result.items.some(item => item.legalEntityId !== scope.legalEntityId ||
-        item.branchId !== scope.branchId)) throw new Error('INVALID_SCOPE')
-      setItems(result.items); setTotal(result.total)
-    }).catch((e: unknown) => {if (active) setError(message(e))})
-    return () => {active = false}
-  }, [branch.id, branch.legalEntityId, page, revision, access])
+    const request = { ...scope, page, pageSize: 20 }
+    setList(previous => previous.key === listKey ?
+      { ...previous, loading: true, error: null } :
+      { key: listKey, items: [], total: 0, loading: true, error: null })
+    void invoke<SalesReturnDraftListResult>(SALES_RETURN_METHODS.LIST, request)
+      .then(result => {
+        if (!active) return
+        if (!result || !Array.isArray(result.items) ||
+          result.page !== page || result.pageSize !== 20 ||
+          !Number.isSafeInteger(result.total) || result.total < 0 ||
+          result.items.length > 20 || result.items.some(item =>
+            !item || item.legalEntityId !== scope.legalEntityId ||
+            item.branchId !== scope.branchId)) throw new Error('INVALID_RESPONSE')
+        setList({ key: listKey, items: result.items, total: result.total,
+          loading: false, error: null })
+      }).catch((cause: unknown) => {
+        if (active) setList({ key: listKey, items: [], total: 0,
+          loading: false, error: salesReturnErrorCode(cause) })
+      })
+    return () => { active = false }
+  }, [branch.id, branch.legalEntityId, access, page, revision, listKey])
+
   useEffect(() => {
-    setDetail(null); setStock(null); setReadiness(null); setCredit(null); setConditions({}); setConfirmed(false)
     if (!access || !selectedId) return
     let active = true
-    void invoke<SalesReturnDraftRecord | null>(SALES_RETURN_METHODS.GET,
-      {...scope, salesReturnId: selectedId}).then(result => {
-      if (!active) return
-      if (result && (result.id !== selectedId || result.branchId !== scope.branchId ||
-        result.legalEntityId !== scope.legalEntityId)) throw new Error('INVALID_SCOPE')
-      setDetail(result)
-    }).catch((e: unknown) => {if (active) setError(message(e))})
-    return () => {active = false}
-  }, [branch.id, branch.legalEntityId, selectedId, revision, access])
-  async function execute(task: () => Promise<unknown>): Promise<void> {
-    if (busy || !access) return
-    setBusy(true); setError(null)
-    try {await task(); setStock(null); setReadiness(null); setCredit(null); refresh()}
-    catch (e: unknown) {setError(message(e))}
-    finally {setBusy(false)}
+    setDetailState({ key: detailKey, record: null, loading: true, error: null })
+    setStock(null)
+    setReadiness(null)
+    setCredit(null)
+    setConditions({})
+    setConfirmed(false)
+    const request = { ...scope, salesReturnId: selectedId }
+    void invoke<SalesReturnDraftRecord>(SALES_RETURN_METHODS.GET, request)
+      .then(result => {
+        if (!active) return
+        if (!result || result.id !== selectedId ||
+          result.legalEntityId !== scope.legalEntityId ||
+          result.branchId !== scope.branchId ||
+          !Array.isArray(result.lines) || result.lines.length !== result.expectedLineCount)
+          throw new Error('INVALID_RESPONSE')
+        setDetailState({ key: detailKey, record: result, loading: false, error: null })
+        setMustRefresh(false)
+      }).catch((cause: unknown) => {
+        if (active) setDetailState({ key: detailKey, record: null,
+          loading: false, error: salesReturnErrorCode(cause) })
+      })
+    return () => { active = false }
+  }, [branch.id, branch.legalEntityId, access, selectedId, revision, detailKey])
+
+  const refresh = (): void => {
+    if (inFlight.current) return
+    setRevision(value => value + 1)
+    setError(null)
   }
-  const inspect = () => {
-    if (!detail || detail.status !== 'DRAFT' || retry || !can(P.MANAGE) ||
-      detail.lines.some(line => line.inspected || !conditions[line.id]) || !window.confirm(t('confirm'))) return
+
+  function selectReturn(id: string): void {
+    if (inFlight.current || retry) return
+    setSelectedId(id)
+    setPosted(null)
+    setError(null)
+    setMustRefresh(false)
+  }
+
+  async function read<T>(request: () => Promise<T>, apply: (result: T) => void): Promise<void> {
+    if (inFlight.current || mustRefresh) return
+    inFlight.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await request()
+      if (mounted.current) apply(result)
+    } catch (cause: unknown) {
+      if (mounted.current) setError(salesReturnErrorCode(cause))
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+
+  function inspect(): void {
+    if (!detail || detail.status !== 'DRAFT' || retry || mustRefresh ||
+      !can(P.MANAGE) || detail.lines.some(line => line.inspected || !conditions[line.id]) ||
+      !window.confirm(t('confirm'))) return
     const lines: SalesReturnInspectionLineInput[] = detail.lines.map(line => {
-      const condition = conditions[line.id] as Condition
-      return {salesReturnLineId: line.id, condition,
+      const condition = conditions[line.id]
+      return {
+        salesReturnLineId: line.id, condition,
         disposition: condition === 'GOOD' ? 'RESTOCK' : 'QUARANTINE',
-        inspectionReference: `INSPECT-${line.id}`}
+        inspectionReference: `INSPECT-${line.id}`
+      }
     })
-    void execute(async () => {
-      const result = await invoke<SalesReturnInspectionResult>(SALES_RETURN_INSPECTION_METHODS.INSPECT,
-        {...scope, salesReturnId: detail.id, expectedVersion: detail.version, lines})
-      if (result.salesReturnId !== detail.id || result.version !== detail.version + 1 ||
-        result.stockPosted) throw new Error('INVALID_RESPONSE')
-    })
+    void read(async () => {
+      try {
+        const result = await invoke<SalesReturnInspectionResult>(
+          SALES_RETURN_INSPECTION_METHODS.INSPECT,
+          { ...scope, salesReturnId: detail.id, expectedVersion: detail.version, lines })
+        if (result.salesReturnId !== detail.id || result.version !== detail.version + 1 ||
+          result.stockPosted || result.status !== 'DRAFT') throw new Error('INVALID_RESPONSE')
+        return result
+      } catch (cause: unknown) {
+        if (mounted.current) setMustRefresh(true)
+        throw cause
+      }
+    }, () => { setRevision(value => value + 1) })
   }
-  async function previewStock(): Promise<void> {
-    if (!detail || !can(P.STOCK) || !can(P.INVENTORY_MOVEMENTS_VIEW) || busy) return
-    setBusy(true); setError(null); setStock(null)
-    try {
-      const result = await invoke<SalesReturnStockPreviewResult>(SALES_RETURN_INSPECTION_METHODS.STOCK_PREVIEW,
-        {...scope, salesReturnId: detail.id, expectedVersion: detail.version})
-      if (result.salesReturnId !== detail.id || result.canPostNow || !result.isPreviewOnly)
-        throw new Error('INVALID_RESPONSE')
+
+  function previewStock(): void {
+    if (!detail || detail.status !== 'DRAFT' || retry ||
+      !can(P.STOCK) || !can(P.INVENTORY_MOVEMENTS_VIEW)) return
+    void read(() => invoke<SalesReturnStockPreviewResult>(
+      SALES_RETURN_INSPECTION_METHODS.STOCK_PREVIEW,
+      { ...scope, salesReturnId: detail.id, expectedVersion: detail.version }), result => {
+      if (result.salesReturnId !== detail.id || result.version !== detail.version ||
+        result.canPostNow || !result.isPreviewOnly) {
+        setError('INVALID_RESPONSE')
+        return
+      }
       setStock(result)
-    } catch (e: unknown) {setError(message(e))}
-    finally {setBusy(false)}
+    })
   }
-  async function inspectRefund(): Promise<void> {
-    if (!detail || !can(P.REFUND) || !can(P.INVENTORY_MOVEMENTS_VIEW) || busy) return
-    setBusy(true); setError(null); setReadiness(null)
-    try {
-      const result = await invoke<SalesReturnReadinessResult>(SALES_RETURN_READINESS_METHODS.INSPECT,
-        {...scope, salesReturnId: detail.id})
-      if (result.salesReturnId !== detail.id || result.canRefundNow ||
-        result.actualRefundPostingEnabled || result.financialPostingPerformed)
-        throw new Error('INVALID_RESPONSE')
+
+  function inspectRefund(): void {
+    if (!detail || retry || !can(P.REFUND) || !can(P.INVENTORY_MOVEMENTS_VIEW)) return
+    void read(() => invoke<SalesReturnReadinessResult>(
+      SALES_RETURN_READINESS_METHODS.INSPECT,
+      { ...scope, salesReturnId: detail.id }), result => {
+      if (result.salesReturnId !== detail.id || result.version !== detail.version ||
+        result.canRefundNow || result.actualRefundPostingEnabled ||
+        result.financialPostingPerformed) {
+        setError('INVALID_RESPONSE')
+        return
+      }
       setReadiness(result)
-    } catch (e: unknown) {setError(message(e))}
-    finally {setBusy(false)}
+    })
   }
-  async function previewCredit(): Promise<void> {
-    if (!detail || detail.status !== 'DRAFT' || busy || retry || !canPost) return
-    const q = {...scope, salesReturnId: detail.id}
-    setBusy(true); setError(null); setCredit(null); setConfirmed(false)
-    try {
-      const response: unknown = await invoke(SALES_RETURN_POSTING_METHODS.PREVIEW, q)
-      if (!isMatchingReturnCreditPreview(response,q) || response.version !== detail.version)
-        throw new Error('INVALID_RESPONSE')
+
+  function previewCredit(): void {
+    if (!detail || detail.status !== 'DRAFT' || !canPost || retry) return
+    const request = { ...scope, salesReturnId: detail.id }
+    setConfirmed(false)
+    setCredit(null)
+    void read(() => invoke<unknown>(SALES_RETURN_POSTING_METHODS.PREVIEW, request), response => {
+      if (!isMatchingReturnCreditPreview(response, request) ||
+        response.version !== detail.version) {
+        setError('INVALID_RESPONSE')
+        return
+      }
       setCredit(response)
-    } catch (e: unknown) {setError(message(e))} finally {setBusy(false)}
+    })
   }
+
   async function postReturn(): Promise<void> {
-    if (!canPost || busy || postingLock.current) return
-    const q: SalesReturnPostingRequest | null = retry ?? (detail && credit?.canPost && credit.fingerprint && confirmed && detail.id === credit.salesReturnId && detail.version === credit.version ? {...scope,salesReturnId:detail.id,version:credit.version,fingerprint:credit.fingerprint,confirmed:true} : null)
-    if (!q) return
-    postingLock.current = true; setBusy(true); setError(null); setRetry(q); setConfirmed(false)
+    if (inFlight.current || !canPost) return
+    const request: SalesReturnPostingRequest | null = retry ?? (
+      detail && detail.status === 'DRAFT' && credit?.canPost && credit.fingerprint &&
+      confirmed && detail.id === credit.salesReturnId && detail.version === credit.version ?
+        { ...scope, salesReturnId: detail.id, version: credit.version,
+          fingerprint: credit.fingerprint, confirmed: true } : null)
+    if (!request) return
+    inFlight.current = true
+    setBusy(true)
+    setError(null)
+    setRetry(request)
+    setConfirmed(false)
     try {
-      const response: unknown = await invoke(SALES_RETURN_POSTING_METHODS.POST,q)
-      if (!isMatchingSalesReturnPostingResult(response,q) || response.version !== q.version+1) throw new Error('INVALID_RESPONSE')
-      setPosted(response); setRetry(null); setCredit(null); setStock(null); setReadiness(null); refresh()
-    } catch (e: unknown) {setError(message(e))}
-    finally {postingLock.current=false;setBusy(false)}
+      const response: unknown = await invoke(SALES_RETURN_POSTING_METHODS.POST, request)
+      if (!isMatchingSalesReturnPostingResult(response, request) ||
+        response.version !== request.version + 1) throw new Error('INVALID_RESPONSE')
+      if (!mounted.current) return
+      setPosted(response)
+      setRetry(null)
+      setCredit(null)
+      setStock(null)
+      setReadiness(null)
+      setRevision(value => value + 1)
+    } catch (cause: unknown) {
+      if (mounted.current) setError(salesReturnErrorCode(cause))
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setBusy(false)
+    }
   }
-  return <div className="mx-auto max-w-[1600px] space-y-5 pb-12">
+
+  const blockerText = (value: string): string => t(`blockerMessages.${value}`, {
+    defaultValue: t('unknownBlocker')
+  })
+  const blockers = (values: readonly string[]): React.JSX.Element =>
+    values.length ? <ul className="list-disc space-y-1 ps-5 text-sm">
+      {values.map((value, index) => <li key={`${value}:${index}`}>{blockerText(value)}</li>)}
+    </ul> : <p className="text-sm text-content-secondary">{t('noBlockers')}</p>
+  const errorMessage = (code: string): string => t(`errors.${code}`, {
+    defaultValue: t('error')
+  })
+
+  return <div className="space-y-5 pb-8">
     {!access ? <p role="alert">{t('permission')}</p> : <>
-      {error && <div role="alert" className="text-red-600"><p dir="ltr" className="break-all">{error}</p>
-        <button className={button} type="button" onClick={() => void navigator.clipboard.writeText(error).then(() => setCopyStatus(tr('کپی شد','کاپي شوه','Copied'))).catch(() => setCopyStatus(tr('کپی ناموفق بود','کاپي ناکامه شوه','Copy failed')))}>{tr('کپی خطا','تېروتنه کاپي کړئ','Copy error')}</button>
-        <span role="status">{copyStatus}</span></div>}
-      {busy && <p role="status">{t('busy')}</p>}
-      {posted && <div role="status" className={card}><p>{tr('برگشت موجودی و اعتبار مالی ثبت شد؛ پول نقد مسترد نشده است.','موجودي او اعتبار ثبت شول؛ نغدې پیسې نه دي بېرته ورکړل شوې.','Stock return and credit posted; no cash refunded.')}</p><bdi>{posted.journalCode}</bdi></div>}
-      {retry && <div role="alert" className={card}><p>{tr('نتیجه ثبت نامشخص است. فقط همان درخواست را دوباره بررسی کنید؛ سند جدید نسازید.','د ثبت پایله نامعلومه ده؛ هماغه غوښتنه بیا وازمویئ.','Posting outcome unconfirmed. Retry only the same request; do not create another return.')}</p><button type="button" className={button} disabled={busy||!canPost} onClick={()=>void postReturn()}>{tr('تکرار همان درخواست','هماغه غوښتنه بیا','Retry same request')}</button></div>}
+      {error && <p role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-red-600">
+        {errorMessage(error)}
+      </p>}
+      {mustRefresh && <div role="alert" className={card}>
+        <p className="text-sm">{t('refreshRequired')}</p>
+        <button type="button" className={button} disabled={busy} onClick={refresh}>
+          {t('reloadDetail')}
+        </button>
+      </div>}
+      {busy && <p role="status" aria-live="polite" className="text-sm">{t('busy')}</p>}
+      {posted && <div role="status" className={card}>
+        <p>{t('postedSuccess')}</p>
+        <bdi dir="ltr" className="font-medium">{posted.journalCode}</bdi>
+      </div>}
+      {retry && <div role="alert" className={card}>
+        <p className="text-sm">{t('postingPending')}</p>
+        <button type="button" className={button} disabled={busy || !canPost}
+          onClick={() => void postReturn()}>{t('retryPosting')}</button>
+      </div>}
       <div className="grid gap-5 xl:grid-cols-2">
         <section className={card}>
-          <header className="flex justify-between"><h2 className="font-semibold">{t('list')}</h2>
-            <button className={button} type="button" onClick={refresh}>{t('reload')}</button></header>
-          {!items.length && <p>{t('empty')}</p>}
-          {items.map(item => <button key={item.id} type="button" className={`block w-full text-start ${button}`}
-            aria-pressed={selectedId === item.id} disabled={busy||!!retry} onClick={() => {setSelectedId(item.id);setPosted(null)}}>
-            <strong>{item.returnCode}</strong> · {item.status}
-            <span className="block text-xs" dir="ltr">{item.totalAmountMinor} {item.currencyCode} · {tr('واحد خرد','کوچنی واحد','minor units')}</span>
-          </button>)}
-          <div className="flex items-center justify-between gap-2">
-            <button className={button} type="button" disabled={page <= 1}
-              onClick={() => setPage(n => Math.max(1, n - 1))}>{t('previous')}</button>
-            {t('page')} {page} / {Math.max(1, Math.ceil(total / 20))}
-            <button className={button} type="button" disabled={page * 20 >= total}
-              onClick={() => setPage(n => n + 1)}>{t('next')}</button>
+          <header className="flex items-center justify-between gap-3">
+            <h2 className="font-semibold">{t('list')}</h2>
+            <button type="button" className={button} disabled={busy}
+              onClick={refresh}>{t('reload')}</button>
+          </header>
+          {listLoading ? <p role="status" className="text-sm">{t('busy')}</p> :
+            list.error ? <p role="alert" className="text-sm text-red-600">
+              {errorMessage(list.error)}
+            </p> : !items.length ? <p className="text-sm text-content-secondary">
+              {t('empty')}
+            </p> : <div className="space-y-2">
+              {items.map(item => <button type="button" key={item.id}
+                className={`${button} block w-full text-start`}
+                aria-pressed={selectedId === item.id} disabled={busy || !!retry}
+                onClick={() => selectReturn(item.id)}>
+                <span className="font-semibold">{item.returnCode}</span>
+                <span className="ms-2 text-xs text-content-secondary">
+                  {item.status === 'DRAFT' ? t('statusDraft') : t('statusPosted')}
+                </span>
+                <span className="block text-xs text-content-secondary" dir="ltr">
+                  {item.totalAmountMinor} {item.currencyCode} · {t('minorUnits')}
+                </span>
+              </button>)}
+            </div>}
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <button type="button" className={button} disabled={busy || !!retry || page <= 1}
+              onClick={() => { setSelectedId(''); setPage(value => Math.max(1, value - 1)) }}>
+              {t('previous')}
+            </button>
+            <span>{t('page')} {page} / {Math.max(1, Math.ceil(total / 20))}</span>
+            <button type="button" className={button}
+              disabled={busy || !!retry || listLoading || page * 20 >= total}
+              onClick={() => { setSelectedId(''); setPage(value => value + 1) }}>
+              {t('next')}
+            </button>
           </div>
         </section>
-        {can(P.MANAGE) && <fieldset disabled={busy||!!retry}><p className="text-sm text-content-secondary">{tr('فعلاً فقط یک برگشت فعال (کامل یا جزئی) برای هر فاکتور قابل ثبت است.','اوس مهال د هر بل لپاره یوازې یو فعال بېرته ستنول ثبتېدای شي.','Currently only one active return (full or partial) is supported per invoice.')}</p><SalesReturnCreateForm scope={scope} onCreated={created => {
-          setSelectedId(created.id); setPage(1); setCredit(null); setPosted(null); refresh()
-        }}/></fieldset> }
+        {can(P.MANAGE) && <div className="space-y-2">
+          <p className="text-xs text-content-secondary">{t('singleReturnRule')}</p>
+          <fieldset disabled={busy || !!retry}>
+            <SalesReturnCreateForm scope={scope} onCreated={created => {
+              setPage(1)
+              setSelectedId(created.id)
+              setPosted(null)
+              setCredit(null)
+              setRevision(value => value + 1)
+            }} />
+          </fieldset>
+        </div>}
+        {selectedId && detailLoading && <p role="status" className={card}>
+          {t('loadingDetail')}
+        </p>}
+        {selectedId && detailState.key === detailKey && detailState.error &&
+          <p role="alert" className="text-sm text-red-600">
+            {errorMessage(detailState.error)}
+          </p>}
         {detail && <section className={`${card} xl:col-span-2`}>
-          <h2 className="font-semibold">{detail.returnCode} · {detail.status} · v{detail.version}</h2>
-          <p>{detail.customerName}</p>
-          <p>{t('amount')}: {detail.totalAmountMinor} {detail.currencyCode} · {tr('واحد خرد','کوچنی واحد','minor units')}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">{detail.returnCode}</h2>
+              <p className="text-xs text-content-secondary">{detail.customerName} ·
+                {detail.status === 'DRAFT' ? t('statusDraft') : t('statusPosted')}
+              </p>
+            </div>
+            <button className={button} type="button" disabled={busy || !!retry}
+              onClick={refresh}>{t('reloadDetail')}</button>
+          </div>
+          <p className="text-sm">{t('amount')}: <bdi dir="ltr">
+            {detail.totalAmountMinor} {detail.currencyCode} · {t('minorUnits')}
+          </bdi></p>
           <div className="grid gap-3 md:grid-cols-2">
             {detail.lines.map(line => <div key={line.id} className="space-y-2 rounded-xl border border-line p-3">
               <p className="font-medium">{line.productName}</p>
-              <p>{t('quantity')}: {formatSalesScaled(line.returnedQuantityScaled,line.quantityScale)} {line.unitName}</p>
-              <p>{line.inspected ? tr('بازرسی شده','کتل شوی','Inspected') : tr('در انتظار بازرسی','کتنې ته په تمه','Awaiting inspection')}</p>
-              <p>{t('amount')}: {line.lineTotalMinor} {line.currencyCode}</p>
-              {detail.status === 'DRAFT' && !line.inspected && can(P.MANAGE) && <label className="block text-sm">{t('condition')}
-                <select className={control} disabled={busy||!!retry} value={conditions[line.id] ?? ''}
-                  onChange={event => setConditions(prev => ({...prev,
-                    [line.id]: event.target.value as Condition}))}>
-                  <option value="">{t('condition')}</option>
-                  <option value="GOOD">{t('good')}</option>
-                  <option value="OPENED">{t('opened')}</option>
-                  <option value="DAMAGED">{t('damaged')}</option>
-                  <option value="DEFECTIVE">{t('defective')}</option>
-                  <option value="EXPIRED">{t('expired')}</option>
-                </select></label>}
+              <p className="text-sm">{t('quantity')}: <bdi dir="ltr">
+                {formatSalesScaled(line.returnedQuantityScaled, line.quantityScale)} {line.unitName}
+              </bdi></p>
+              <p className="text-xs text-content-secondary">
+                {line.inspected ? t('inspectedLine') : t('awaitInspection')}
+              </p>
+              <p className="text-sm">{t('amount')}: <bdi dir="ltr">
+                {line.lineTotalMinor} {line.currencyCode}
+              </bdi></p>
+              {detail.status === 'DRAFT' && !line.inspected && can(P.MANAGE) &&
+                <label className="block text-sm">{t('condition')}
+                  <select className={control} value={conditions[line.id] ?? ''}
+                    disabled={busy || !!retry || mustRefresh}
+                    onChange={event => setConditions(previous => ({ ...previous,
+                      [line.id]: event.target.value as Condition }))}>
+                    <option value="">{t('condition')}</option>
+                    <option value="GOOD">{t('good')}</option>
+                    <option value="OPENED">{t('opened')}</option>
+                    <option value="DAMAGED">{t('damaged')}</option>
+                    <option value="DEFECTIVE">{t('defective')}</option>
+                    <option value="EXPIRED">{t('expired')}</option>
+                  </select>
+                </label>}
             </div>)}
           </div>
           <div className="flex flex-wrap gap-2">
-            {detail.status === 'DRAFT' && !detail.lines.some(line=>line.inspected) && can(P.MANAGE) && <button className={button} type="button" disabled={busy || !!retry || detail.lines.some(line => line.inspected || !conditions[line.id])}
-              onClick={inspect}>{t('inspect')}</button>}
-            {detail.status === 'DRAFT' && can(P.STOCK) && can(P.INVENTORY_MOVEMENTS_VIEW) && <button className={button}
-              type="button" disabled={busy} onClick={() => void previewStock()}>{t('stockPreview')}</button>}
-            {detail.status === 'DRAFT' && canPost && <button className={button}
-              type="button" disabled={busy||!!retry} onClick={() => void previewCredit()}>{tr('پیش‌نمایش اعتبار برگشت','د بېرته ستنولو اعتبار مخکتنه','Preview return credit')}</button>}
-            {detail.status === 'DRAFT' && can(P.REFUND) && can(P.INVENTORY_MOVEMENTS_VIEW) && <button className={button}
-              type="button" disabled={busy} onClick={() => void inspectRefund()}>{t('refundReadiness')}</button>}
+            {detail.status === 'DRAFT' && !detail.lines.some(line => line.inspected) && can(P.MANAGE) &&
+              <button type="button" className={button}
+                disabled={busy || !!retry || mustRefresh ||
+                  detail.lines.some(line => line.inspected || !conditions[line.id])}
+                onClick={inspect}>{t('inspect')}</button>}
+            {detail.status === 'DRAFT' && can(P.STOCK) && can(P.INVENTORY_MOVEMENTS_VIEW) &&
+              <button type="button" className={button} disabled={busy || !!retry || mustRefresh}
+                onClick={previewStock}>{t('stockPreview')}</button>}
+            {detail.status === 'DRAFT' && canPost &&
+              <button type="button" className={button} disabled={busy || !!retry || mustRefresh}
+                onClick={previewCredit}>{t('creditPreview')}</button>}
+            {detail.status === 'DRAFT' && can(P.REFUND) && can(P.INVENTORY_MOVEMENTS_VIEW) &&
+              <button type="button" className={button} disabled={busy || !!retry || mustRefresh}
+                onClick={inspectRefund}>{t('refundReadiness')}</button>}
           </div>
-          {credit && credit.salesReturnId === detail.id && credit.version === detail.version && <div role="status" className="rounded-xl border border-line p-3 space-y-2">
-            <h3 className="font-semibold">{tr('پیش‌نمایش — ثبت مالی انجام نشده است','مخکتنه — مالي ثبت نه دی شوی','Preview — no financial posting')}</h3>
-            {([[tr('ارزش برگشت','د بېرته ستنولو ارزښت','Return value'),credit.creditMinor], [tr('بهای تمام‌شده','لګښت','Cost'),credit.costMinor], [tr('بدهی پس از برگشت','پاتې پور','Outstanding after return'),credit.outstandingAfterMinor], [tr('اعتبار مشتری','د پېرودونکي اعتبار','Customer credit'),credit.customerCreditAfterMinor]] as const).map(([label,value]) => <p key={label}>{label}: <bdi>{formatSalesScaled(value,credit.minorUnits)} {credit.currencyCode}</bdi></p>)}
-            <p dir="ltr" className="break-all text-sm">{credit.blockers.join(' · ')}</p>
-            {credit.canPost && !retry && <><label className="flex gap-2"><input type="checkbox" disabled={busy} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{tr('بازگشت واقعی اجناس سالم و ثبت اعتبار مشتری (بدون استرداد نقدی) را تأیید می‌کنم.','د سالمو توکو حقیقي بېرته ستنول او د پېرودونکي اعتبار تاییدوم؛ نغدې پیسې نه ورکول کېږي.','I confirm actual return of good stock and customer credit, without cash refund.')}</label><button type="button" className={button} disabled={busy||!confirmed||!canPost} onClick={()=>void postReturn()}>{tr('ثبت نهایی برگشت','بېرته ستنول ثبت کړئ','Post return and credit')}</button></> }
-          </div>}
-          {stock && <div role="status" className="rounded-xl border border-line p-3">
-            <h3 className="font-semibold">{t('stockPreview')}</h3>
-            <p>{t('count')}: {stock.postedLineCount} / {stock.expectedLineCount}</p>
-            <p className="break-all text-sm">{stock.blockers.join(' · ')}</p>
-            <p className="text-xs">{t('noStock')}</p>
-          </div>}
-          {readiness && <div role="status" className="rounded-xl border border-line p-3">
-            <h3 className="font-semibold">{t('refundReadiness')}</h3>
-            <p>{t('receipts')}: {readiness.availableOriginalReceiptMinor} {readiness.currencyCode}</p>
-            <p>{t('refund')}: {readiness.postedRefundMinor} {readiness.currencyCode}</p>
-            <p className="break-all text-sm">{readiness.blockers.join(' · ')}</p>
-            <p className="text-xs">{t('noRefund')}</p>
-          </div>}
-          <p className="text-xs text-content-secondary">{tr('استرداد نقدی هنوز فعال نیست.','نغدي بېرته ورکړه لا فعاله نه ده.','Cash refunds are not enabled.')}</p>
+          {credit && credit.salesReturnId === detail.id && credit.version === detail.version &&
+            <div role="status" className="space-y-3 rounded-xl border border-line p-3">
+              <h3 className="font-semibold">{t('creditPreview')}</h3>
+              <p className="text-xs text-content-secondary">{t('creditPreviewOnly')}</p>
+              {([
+                [t('returnValue'), credit.creditMinor],
+                [t('costValue'), credit.costMinor],
+                [t('outstandingAfter'), credit.outstandingAfterMinor],
+                [t('customerCredit'), credit.customerCreditAfterMinor]
+              ] as const).map(([label, value]) => <p className="text-sm" key={label}>
+                {label}: <bdi dir="ltr">{formatSalesScaled(value, credit.minorUnits)} {credit.currencyCode}</bdi>
+              </p>)}
+              {blockers(credit.blockers)}
+              {credit.canPost && !retry && <div className="space-y-3">
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={confirmed} disabled={busy || mustRefresh}
+                    onChange={event => setConfirmed(event.target.checked)} />
+                  <span>{t('confirmActual')}</span>
+                </label>
+                <button type="button" className={button} disabled={busy || !confirmed || mustRefresh}
+                  onClick={() => void postReturn()}>{t('postReturn')}</button>
+              </div>}
+            </div>}
+          {stock && stock.salesReturnId === detail.id && stock.version === detail.version &&
+            <div role="status" className="space-y-2 rounded-xl border border-line p-3">
+              <h3 className="font-semibold">{t('stockPreview')}</h3>
+              <p className="text-sm">{t('count')}: {stock.postedLineCount} / {stock.expectedLineCount}</p>
+              {blockers(stock.blockers)}
+              <p className="text-xs text-content-secondary">{t('noStock')}</p>
+            </div>}
+          {readiness && readiness.salesReturnId === detail.id && readiness.version === detail.version &&
+            <div role="status" className="space-y-2 rounded-xl border border-line p-3">
+              <h3 className="font-semibold">{t('refundReadiness')}</h3>
+              <p className="text-sm">{t('receipts')}: <bdi dir="ltr">
+                {readiness.availableOriginalReceiptMinor} {readiness.currencyCode} · {t('minorUnits')}
+              </bdi></p>
+              <p className="text-sm">{t('refund')}: <bdi dir="ltr">
+                {readiness.postedRefundMinor} {readiness.currencyCode} · {t('minorUnits')}
+              </bdi></p>
+              {blockers(readiness.blockers)}
+              <p className="text-xs text-content-secondary">{t('noRefund')}</p>
+            </div>}
+          <p className="text-xs text-content-secondary">{t('noCashRefund')}</p>
         </section>}
       </div>
     </>}
   </div>
 }
+
 export default function SalesReturnsWorkspace(): React.JSX.Element | null {
   const [ready, setReady] = useState(false)
   const [branchId, setBranchId] = useState<string | null>(null)
-  const {t} = useTranslation('salesReturns')
-  useEffect(() => {ensureSalesReturnTranslations(); setReady(true)}, [])
+  const { t } = useTranslation('salesReturns')
+  useEffect(() => {
+    ensureSalesReturnTranslations()
+    setReady(true)
+  }, [])
   if (!ready) return null
-  return <WorkspaceLayout>{({auth, workspace}) => {
+  return <WorkspaceLayout>{({ auth, workspace }) => {
     const branches = workspace.branches.filter(branch => permitted(workspace, branch, P.VIEW))
-    const branch = branches.find(value => value.id === branchId) ??
-      branches.find(value => value.id === workspace.activeBranchId) ?? branches[0] ?? null
+    const branch = branches.find(item => item.id === branchId) ??
+      branches.find(item => item.id === workspace.activeBranchId) ?? branches[0] ?? null
     return <main className="mx-auto max-w-[1600px] space-y-5 pb-8">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <div><h1 className="text-2xl font-bold">{t('title')}</h1>
-          <p className="text-content-secondary">{t('subtitle')}</p></div>
+        <div>
+          <h1 className="text-2xl font-bold">{t('title')}</h1>
+          <p className="text-content-secondary">{t('subtitle')}</p>
+        </div>
         {branch && <label className="text-sm">{t('branch')}
-          <select className={control} value={branch.id} onChange={event => setBranchId(event.target.value)}>
-            {branches.map(value => <option key={value.id} value={value.id}>{value.code} · {value.name}</option>)}
-          </select></label>}
+          <select className={control} value={branch.id}
+            onChange={event => setBranchId(event.target.value)}>
+            {branches.map(item => <option key={item.id} value={item.id}>
+              {item.code} · {item.name}
+            </option>)}
+          </select>
+        </label>}
       </header>
       {!branch ? <p role="alert">{t('permission')}</p> :
-        <ReturnBranch key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${branch.legalEntityId}:${branch.id}`}
-          branch={branch} context={workspace}/>}
+        <ReturnBranch
+          key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${branch.legalEntityId}:${branch.id}`}
+          branch={branch} context={workspace} />}
     </main>
   }}</WorkspaceLayout>
 }
