@@ -18,8 +18,8 @@ import type { SalesSettlementScope, SalesSettlementRequest, SalesSettlementState
 import { MAX_ACCOUNTING_MINOR as MAX } from '../../../shared/contracts/accounting/accounting-common'
 
 type Tx = Prisma.TransactionClient
-const proofInclude = { allocations: { take: 2 }, journalEntries: { take: 2, include: { lines: { take: 3 } } } } as const
-type PaymentWithProof = Prisma.PaymentGetPayload<{ include: typeof proofInclude }>
+export const proofInclude = { allocations: { take: 2 }, journalEntries: { take: 2, include: { lines: { take: 3 } } } } as const
+export type PaymentWithProof = Prisma.PaymentGetPayload<{ include: typeof proofInclude }>
 const digest = (value: readonly unknown[]): string => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const fail = (): never => { throw new RpcFault('CONFLICT') }
 
@@ -53,7 +53,7 @@ function isReceiptAuditSnapshot(value: unknown, hash: string | null): boolean {
 function paymentHash(p: PaymentWithProof): string {
   const a = p.allocations[0], j = p.journalEntries[0]
   if (!a || !j) return fail()
-  return digest(['sales-receipt-v1', p.id, p.tenantId, p.legalEntityId, p.branchId, p.sourceDocumentId,
+  return digest([...(p.internalNotes ? ['sales-receipt-v2', p.internalNotes, p.description] : ['sales-receipt-v1']), p.id, p.tenantId, p.legalEntityId, p.branchId, p.sourceDocumentId,
     p.partyId, p.partyAccountId, p.paymentMethodId, p.paymentCode, p.currencyCode, p.amountMinor.toString(), p.idempotencyKey, p.approvalReference,
     p.postedById, p.postedAt?.toISOString(), a.id, a.salesInvoiceId, a.amountMinor.toString(),
     a.targetOutstandingBeforeMinor?.toString(), a.targetOutstandingAfterMinor?.toString(), j.id, j.entryCode, j.accountingPeriodId,
@@ -184,7 +184,7 @@ function view(s: InvoiceState, c: Awaited<ReturnType<typeof configuration>>): Sa
     configurationFingerprint: c.blocker === null && s.outstanding > 0n ? c.fingerprint : null, blocker: s.outstanding === 0n ? 'FULLY_PAID' : c.blocker }
 }
 
-async function nextCodes(tx: Tx, s: InvoiceState): Promise<{ paymentCode: string; journalCode: string }> {
+export async function nextCodes(tx: Tx, s: InvoiceState): Promise<{ paymentCode: string; journalCode: string }> {
   const p = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`SELECT CAST(COALESCE(MAX(CAST(substr(paymentCode,4) AS INTEGER)),0) AS TEXT) AS maximum FROM Payment WHERE tenantId=${s.scope.tenantId} AND legalEntityId=${s.scope.legalEntityId} AND branchId=${s.branch.branchId} AND paymentCode GLOB 'SR-*' AND length(substr(paymentCode,4)) BETWEEN 1 AND 12 AND substr(paymentCode,4) NOT GLOB '*[^0-9]*'`)
   const j = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`SELECT CAST(COALESCE(MAX(CAST(substr(entryCode,5) AS INTEGER)),0) AS TEXT) AS maximum FROM JournalEntry WHERE tenantId=${s.scope.tenantId} AND legalEntityId=${s.scope.legalEntityId} AND entryCode GLOB 'SRJ-*' AND length(substr(entryCode,5)) BETWEEN 1 AND 12 AND substr(entryCode,5) NOT GLOB '*[^0-9]*'`)
   function code(prefix: string, value: string | undefined): string {
@@ -219,7 +219,7 @@ export const salesSettlementService = {
   }
 }
 
-export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor, q: SalesSettlementRequest, readVerifiedCredits?: SalesReceiptCreditReader): Promise<SalesSettlementResult> {
+export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor, q: SalesSettlementRequest, readVerifiedCredits?: SalesReceiptCreditReader, directSale = false): Promise<SalesSettlementResult> {
   if (!isSalesSettlementRequest(q)) throw new RpcFault('INVALID_PAYLOAD')
   await requireScope(tx,actor,q)
   const s = await loadInvoice(tx,actor,q,readVerifiedCredits)
@@ -233,17 +233,28 @@ export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor
   const now = new Date(), c = await configuration(tx,s,now), amount = BigInt(q.amountMinor)
   if (s.payments.length >= 200 || c.blocker !== null || q.version !== s.invoice.version || q.currencyCode !== s.currencyCode || q.expectedOutstandingMinor !== s.outstanding.toString() || q.configurationFingerprint !== c.fingerprint ||
     amount > s.outstanding || ((s.payments.length >= 199 || !s.invoice.allowPartialPayment || !s.account.allowPartialSettlement || !c.method.allowPartialPayment) && amount !== s.outstanding)) return fail()
+  if (!directSale && await tx.payment.count({where:{...s.branch,partyAccountId:s.account.id,sourceDocumentType:'CUSTOMER_ACCOUNT',status:'POSTED'}})) {
+    const { readAccountLedger } = await import('../payments/payments.customer-account-ledger.service')
+    const ledger = await readAccountLedger(tx,actor,{legalEntityId:q.legalEntityId,branchId:q.branchId,accountId:s.account.id})
+    if (amount>ledger.balance) return fail()
+  }
+  return result(q, await writeReceipt(tx,actor,s,c,q,amount,now))
+}
+
+export async function writeReceipt(tx: Tx, actor: SalesActor, s: InvoiceState,
+  c: Extract<Awaited<ReturnType<typeof configuration>>, {blocker:null}>, q: SalesSettlementRequest,
+  amount: bigint, now: Date, onAccount = false, note?: string, snapshot?: string): Promise<PaymentWithProof> {
   const { scope, branch, account, invoice, currencyCode } = s
   const codes = await nextCodes(tx,s)
   const actorFields = { createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId }
   const approvalReference = `LOCAL_OWNER_RECEIPT:${q.configurationFingerprint}`
   const p = await tx.payment.create({ data: { ...branch, ...actorFields, paymentCode: codes.paymentCode, partyId: s.customerId, partyCodeSnapshot: s.party.code, partyNameSnapshot: s.party.displayName, partyAccountId: account.id,
     paymentMethodId: c.method.id, paymentMethodCodeSnapshot: c.method.code, paymentMethodNameSnapshot: c.method.name, partyAccountCodeSnapshot: account.accountCode,
-    direction: 'RECEIPT', status: 'POSTED', source: 'SALES_INVOICE', settlementStatus: 'NOT_REQUIRED', currencyCode, amountMinor: amount,
-    allocatedAmountMinor: amount, unallocatedAmountMinor: 0n, sourceDocumentType: 'SALES_INVOICE', sourceDocumentId: invoice.id,
-    idempotencyKey: q.idempotencyKey, paymentDate: now, effectiveAt: now, lastAllocatedAt: now,
+    direction: 'RECEIPT', status: 'POSTED', source: onAccount ? 'SYSTEM' : 'SALES_INVOICE', settlementStatus: 'NOT_REQUIRED', currencyCode, amountMinor: amount,
+    allocatedAmountMinor: onAccount ? 0n : amount, unallocatedAmountMinor: onAccount ? amount : 0n, sourceDocumentType: onAccount ? 'CUSTOMER_ACCOUNT' : 'SALES_INVOICE', sourceDocumentId: onAccount ? account.id : invoice.id, description: note ?? null, internalNotes: snapshot ?? null,
+    idempotencyKey: q.idempotencyKey, paymentDate: now, effectiveAt: now, lastAllocatedAt: onAccount ? null : now,
     isSystemGenerated: true, requiresApproval: true, approvedAt: now, approvedById: actor.userId, approvalReference, postedAt: now, postedById: actor.userId } })
-  const allocation = await tx.paymentAllocation.create({ data: { ...branch, ...actorFields, paymentId: p.id, partyAccountId: account.id, currencyCode,
+  const allocation = onAccount ? null : await tx.paymentAllocation.create({ data: { ...branch, ...actorFields, paymentId: p.id, partyAccountId: account.id, currencyCode,
     allocationKey: 'INVOICE', allocationNumber: 1, kind: 'APPLY', status: 'POSTED', targetType: 'SALES_INVOICE', salesInvoiceId: invoice.id,
     amountMinor: amount, targetDocumentNumberSnapshot: invoice.invoiceCode, targetDocumentDateSnapshot: invoice.invoiceDate, targetCurrencyCodeSnapshot: currencyCode,
     targetTotalMinorSnapshot: s.total, targetOutstandingBeforeMinor: s.outstanding, targetOutstandingAfterMinor: s.outstanding-amount,
@@ -273,14 +284,25 @@ export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor
   if (periodChanged.count !== 1 || receivableChanged.count !== 1) return fail()
   const proof = await tx.payment.findFirst({ where: { ...branch, id: p.id }, include: proofInclude })
   if (!proof) return fail()
-  const hash = paymentHash(proof)
+  const hash = onAccount ? accountReceiptHash(proof) : paymentHash(proof)
   const changed = await tx.journalEntry.updateMany({ where: { ...scope, id: j.id, postingHash: null, status: 'POSTED' }, data: { postingHash: hash } })
   if (changed.count !== 1) return fail()
-  for (const event of [{ resourceType: 'PAYMENT' as const, actionCode: 'SALES_RECEIPT_POST', id: p.id }, { resourceType: 'PAYMENT_ALLOCATION' as const, actionCode: 'SALES_RECEIPT_ALLOCATE', id: allocation.id }, { resourceType: 'JOURNAL_ENTRY' as const, actionCode: 'SALES_RECEIPT_JOURNAL_POST', id: j.id }]) {
+  for (const event of [{ resourceType: 'PAYMENT' as const, actionCode: 'SALES_RECEIPT_POST', id: p.id }, ...(allocation ? [{ resourceType: 'PAYMENT_ALLOCATION' as const, actionCode: 'SALES_RECEIPT_ALLOCATE', id: allocation.id }] : []), { resourceType: 'JOURNAL_ENTRY' as const, actionCode: 'SALES_RECEIPT_JOURNAL_POST', id: j.id }]) {
     await appendSalesReceiptAudit(tx,actor,{ legalEntityId: q.legalEntityId, branchId: q.branchId, resourceType: event.resourceType, actionCode: event.actionCode,
       before: null, after: { id: event.id, status: 'POSTED', version: 1 }, changedFields: ['status','amountMinor'], lineFingerprint: hash, financialPosting: true })
   }
   const saved = await tx.payment.findFirst({ where: { ...branch, id: p.id }, include: proofInclude })
-  if (!saved || !verifyPayment(saved,invoice.id,s.customerId,account.id,c.receivable.id,currencyCode,s.total)) return fail()
-  return result(q,saved)
+  if (!saved || (onAccount ? !verifyAccountReceipt(saved, account.id, s.customerId, c.receivable.id, currencyCode) : !verifyPayment(saved,invoice.id,s.customerId,account.id,c.receivable.id,currencyCode,s.total))) return fail()
+  return saved
+}
+
+
+export function accountReceiptHash(p: PaymentWithProof): string {
+  const j=p.journalEntries[0]
+  if(!j) return fail()
+  return digest(['customer-account-receipt-v1',p.id,p.tenantId,p.legalEntityId,p.branchId,p.partyId,p.partyAccountId,p.sourceDocumentId,p.paymentCode,p.currencyCode,p.amountMinor.toString(),p.paymentMethodId,p.idempotencyKey,p.approvalReference,p.postedAt?.toISOString(),p.postedById,p.description,p.internalNotes,p.partyNameSnapshot,p.partyCodeSnapshot,j.id,j.entryCode,j.accountingPeriodId,j.postedAt?.toISOString(),j.postingRuleSetKey,j.postingRuleVersion,[...j.lines].sort((a,b)=>a.lineNumber-b.lineNumber).map(l=>[l.id,l.lineNumber,l.lineKey,l.ledgerAccountId,l.partyAccountId,l.currencyCode,l.debitMinor.toString(),l.creditMinor.toString(),l.baseDebitMinor.toString(),l.baseCreditMinor.toString(),l.postingRuleId])])
+}
+export function verifyAccountReceipt(p: PaymentWithProof, accountId:string, customerId:string, ledgerId:string, currency:string):boolean {
+  const j=p.journalEntries[0], dr=j?.lines.find(l=>l.lineNumber===1), cr=j?.lines.find(l=>l.lineNumber===2)
+  return p.status==='POSTED' && p.source==='SYSTEM' && p.sourceDocumentType==='CUSTOMER_ACCOUNT' && p.sourceDocumentId===accountId && p.partyAccountId===accountId && p.partyId===customerId && p.currencyCode===currency && p.direction==='RECEIPT' && p.settlementStatus==='NOT_REQUIRED' && p.amountMinor>0n && p.allocatedAmountMinor===0n && p.unallocatedAmountMinor===p.amountMinor && p.allocations.length===0 && !p.isAdvancePayment && !p.bankAccountId && !p.posSessionId && !p.posTerminalId && !p.requiresClearance && !p.reversedAt && !p.voidedAt && !p.reversesPaymentId && p.feeAmountMinor===0n && !!p.postedAt && !!p.postedById && p.approvedById===p.postedById && !!p.approvedAt && !!p.approvalReference?.startsWith('LOCAL_OWNER_RECEIPT:') && p.journalEntries.length===1 && !!j && j.status==='POSTED' && j.sourceType==='PAYMENT' && j.paymentId===p.id && j.sourceDocumentId===p.id && j.tenantId===p.tenantId && j.legalEntityId===p.legalEntityId && j.branchId===p.branchId && j.baseCurrencyCode===currency && j.baseDebitMinor===p.amountMinor && j.baseCreditMinor===p.amountMinor && j.lineCount===2 && j.postedLineCount===2 && j.lines.length===2 && !j.reversedAt && !j.reversesJournalEntryId && !!j.postedAt && j.postedById===p.postedById && j.approvalReference===p.approvalReference && !!dr && !!cr && dr.lineKey==='CASH' && cr.lineKey==='RECEIVABLE' && dr.partyAccountId===null && cr.partyAccountId===accountId && cr.ledgerAccountId===ledgerId && dr.ledgerAccountId!==ledgerId && dr.debitMinor===p.amountMinor && dr.creditMinor===0n && cr.creditMinor===p.amountMinor && cr.debitMinor===0n && j.lines.every(l=>l.tenantId===p.tenantId&&l.legalEntityId===p.legalEntityId&&l.currencyCode===currency&&l.debitMinor===l.baseDebitMinor&&l.creditMinor===l.baseCreditMinor&&l.sourceDocumentId===p.id&&l.sourceDocumentType==='PAYMENT'&&!!l.postingRuleId) && j.postingHash===accountReceiptHash(p)
 }

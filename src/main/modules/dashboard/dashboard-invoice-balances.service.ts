@@ -6,9 +6,8 @@ import type { AuthorizedFeatureActor } from '../../platform/authorization/featur
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { dashboardDenied, dashboardReady, dashboardUnavailable } from '../../../shared/contracts/dashboard/dashboard'
 import type { DashboardMetric } from '../../../shared/contracts/dashboard/dashboard'
-import { loadInvoice as loadSalesInvoice } from '../sales/sales.settlement.service'
+import { readAccountLedger } from '../payments/payments.customer-account-ledger.service'
 import { loadInvoice as loadPurchaseInvoice } from '../purchasing/purchasing.settlement.service'
-import { readVerifiedSalesReturnCredits } from '../sales-returns/sales-returns.posting'
 import { addDashboardAmount } from './dashboard-commerce.service'
 import type { DashboardReadScope } from './dashboard-commerce.service'
 
@@ -34,6 +33,24 @@ export async function scanDashboardInvoiceBalances(
     return dashboardUnavailable('INCOMPLETE_SOURCE')
   }
 
+  if (kind === 'receivables') {
+    const accounts=await tx.journalLine.findMany({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,partyAccountId:{not:null},partyAccount:{is:{accountType:'RECEIVABLE'}},entry:{...scope,status:'POSTED'}},select:{partyAccountId:true},distinct:['partyAccountId']})
+    const amounts=new Map<string,bigint>()
+    let outstandingCount=0, invoiceCount=0
+    try {
+      for(const row of accounts){
+        if(!row.partyAccountId)continue
+        const l=await readAccountLedger(tx,actor,{...scope,accountId:row.partyAccountId})
+        invoiceCount+=l.states.length
+        if(dueBefore!==undefined){
+          if(l.rows.length)return dashboardUnavailable('UNSUPPORTED_SCOPE')
+          for(const s of l.states)if(s.invoice.dueDate&&s.invoice.dueDate<dueBefore&&s.outstanding>0n){addDashboardAmount(amounts,s.currencyCode,s.outstanding);outstandingCount++}
+        }else if(l.balance>0n){addDashboardAmount(amounts,l.account.currencyCode,l.balance);outstandingCount+=l.states.filter(s=>s.outstanding>0n).length}
+      }
+      if(invoiceCount!==await tx.salesInvoice.count({where:{...scope,status:'POSTED'}}))return dashboardUnavailable('INCOMPLETE_SOURCE')
+      return dashboardReady({amounts,outstandingCount})
+    }catch(error){if(error instanceof RpcFault&&error.code==='ACCESS_DENIED')return dashboardDenied();if(error instanceof RpcFault)return dashboardUnavailable('INCOMPLETE_SOURCE');throw error}
+  }
   const deadline = performance.now() + SCAN_BUDGET_MS
   const amounts = new Map<string, bigint>()
   let outstandingCount = 0
@@ -52,18 +69,14 @@ export async function scanDashboardInvoiceBalances(
       orderBy: { id: 'asc' as const },
       take: PAGE_SIZE + 1
     }
-    const rows: readonly { id: string }[] = kind === 'receivables'
-      ? await tx.salesInvoice.findMany(query)
-      : await tx.purchaseInvoice.findMany(query)
+    const rows: readonly { id: string }[] = await tx.purchaseInvoice.findMany(query)
 
     const page = rows.slice(0, PAGE_SIZE)
     for (const row of page) {
       if (performance.now() >= deadline) return dashboardUnavailable('UNSUPPORTED_SCOPE')
       const request = { legalEntityId: scope.legalEntityId, branchId: scope.branchId, invoiceId: row.id }
       try {
-        const result = kind === 'receivables'
-          ? await loadSalesInvoice(tx, actor, request, readVerifiedSalesReturnCredits)
-          : await loadPurchaseInvoice(tx, actor, request)
+        const result = await loadPurchaseInvoice(tx, actor, request)
         if (result.outstanding < 0n) return dashboardUnavailable('INCOMPLETE_SOURCE')
         if (performance.now() >= deadline) return dashboardUnavailable('UNSUPPORTED_SCOPE')
         addDashboardAmount(amounts, result.currencyCode, result.outstanding)

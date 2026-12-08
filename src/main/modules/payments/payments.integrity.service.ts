@@ -30,7 +30,7 @@ export async function inspectPaymentIntegrity(tx: Tx, tenantId: string,
     tx.journalEntry.count({ where: { tenantId, paymentId: p.id } }),
     tx.auditEvent.findFirst({ where: { ...scope, resourceType: 'PAYMENT',
       resourceId: p.id, actionCode: { in: [
-        'PAYMENT_RECEIPT_DRAFT', 'PAYMENT_DISBURSEMENT_DRAFT'
+        'PAYMENT_RECEIPT_DRAFT', 'PAYMENT_DISBURSEMENT_DRAFT', 'SALES_RECEIPT_POST', 'PURCHASE_PAYMENT_POST'
       ] }, outcome: 'SUCCESS' }, select: { id: true, eventHash: true } })
   ])
   if (allocations.length > 10000 || refunds.length > 10000) throw new RpcFault('CONFLICT')

@@ -14,13 +14,13 @@ export const PAYMENTS_UI_PERMISSIONS = {
 export default defineNavigationFeature({
   id: 'payments',
   order: 60,
-  label: { fa: 'پرداخت‌ها و وجه نقد', ps: 'تادیات او نغدې پیسې', en: 'Payments and cash' },
+  label: { fa: 'قرض‌ها و صندوق', ps: 'تادیات او نغدې پیسې', en: 'Debts and cash' },
   icon: Wallet,
   items: [
     {
       id: 'payments-workspace',
       path: '/payments',
-      label: { fa: 'مدیریت پرداخت‌ها', ps: 'د تادیاتو مدیریت', en: 'Payment management' },
+      label: { fa: 'مدیریت قرض‌ها', ps: 'د تادیاتو مدیریت', en: 'Customer debts' },
       permission: { code: PAYMENTS_UI_PERMISSIONS.RECEIPTS_VIEW, scope: 'BRANCH' }
     }
   ]

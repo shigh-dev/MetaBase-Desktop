@@ -1,7 +1,7 @@
 // src/main/modules/payments/payments.events.ts
 
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
-import { PAYMENT_BANK_METHODS } from '../../../shared/contracts/payments/bank-accounts'
+import { CUSTOMER_DEBT_METHODS } from '../../../shared/contracts/payments/customer-debts'
 import { PAYMENT_ALLOCATION_METHODS } from '../../../shared/contracts/payments/payment-allocations'
 import { PAYMENT_DISBURSEMENT_METHODS } from '../../../shared/contracts/payments/payment-disbursements'
 import { PAYMENT_LIFECYCLE_METHODS } from '../../../shared/contracts/payments/payment-lifecycle'
@@ -31,9 +31,9 @@ const manifest: BusinessEventManifest = {
     { method: PAYMENT_ALLOCATION_METHODS.CREATE_DRAFT,
       topics: ['payments'],
       didCommit: (result) => record(result) },
-    { method: PAYMENT_BANK_METHODS.CREATE_DRAFT,
-      topics: ['payments'],
-      didCommit: (result) => record(result) },
+    { method: CUSTOMER_DEBT_METHODS.POST,
+      topics: ['sales','payments','accounting','parties'],
+      didCommit: (result) => object(result) && typeof result.id === 'string' },
     { method: PAYMENT_METHOD_METHODS.CREATE,
       topics: ['payments'],
       didCommit: (result) => record(result) },

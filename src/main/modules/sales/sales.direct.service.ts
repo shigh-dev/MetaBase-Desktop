@@ -159,7 +159,7 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     const state=await loadInvoice(tx,actor,invoiceScope),config=await configuration(tx,state,new Date())
     if(config.blocker!==null||state.outstanding.toString()!==q.expectedTotalMinor)return fail()
     markStage('receipt-post')
-    const receipt=await postSalesSettlementInTransaction(tx,actor,{...invoiceScope,version:posted.version,currencyCode:q.currencyCode,amountMinor:q.receivedMinor,expectedOutstandingMinor:state.outstanding.toString(),configurationFingerprint:config.fingerprint,idempotencyKey:keys.receipt,confirmed:true})
+    const receipt=await postSalesSettlementInTransaction(tx,actor,{...invoiceScope,version:posted.version,currencyCode:q.currencyCode,amountMinor:q.receivedMinor,expectedOutstandingMinor:state.outstanding.toString(),configurationFingerprint:config.fingerprint,idempotencyKey:keys.receipt,confirmed:true}, undefined, true)
     receiptCode=receipt.paymentCode;receiptJournalCode=receipt.journalCode
   }
   const result:DirectSaleResult={...scope,orderId:order.id,orderCode:order.orderCode,deliveryId:delivery.id,deliveryCode:delivery.deliveryCode,invoiceId:posted.id,invoiceCode:posted.invoiceCode,journalCode,receiptCode,receiptJournalCode,currencyCode:q.currencyCode,totalMinor:q.expectedTotalMinor,receivedMinor:q.receivedMinor,outstandingMinor:(BigInt(q.expectedTotalMinor)-BigInt(q.receivedMinor)).toString(),idempotencyKey:q.order.idempotencyKey}

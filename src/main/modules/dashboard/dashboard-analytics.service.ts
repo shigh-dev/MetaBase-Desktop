@@ -65,7 +65,7 @@ async function readTopProducts(tx: Prisma.TransactionClient, scope: DashboardRea
 }
 
 async function readPaymentMethods(tx: Prisma.TransactionClient, scope: DashboardReadScope, period: DashboardReadPeriod): Promise<DashboardMetric<readonly DashboardRankedAmount[]>> {
-  const receiptScope = { ...scope, status: 'POSTED' as const, direction: 'RECEIPT' as const, source: 'SALES_INVOICE' as const, sourceDocumentType: 'SALES_INVOICE' }
+  const receiptScope = { ...scope, status: 'POSTED' as const, direction: 'RECEIPT' as const, OR: [{source:'SALES_INVOICE' as const,sourceDocumentType:'SALES_INVOICE'},{source:'SYSTEM' as const,sourceDocumentType:'CUSTOMER_ACCOUNT'}] }
   const where = { ...receiptScope, postedAt: period }
   if (await tx.payment.findFirst({ where: { ...receiptScope, postedAt: null }, select: { id: true } })) return dashboardUnavailable('INCOMPLETE_SOURCE')
   if (await tx.payment.findFirst({ where: { ...where, OR: [{ postedById: null }, { amountMinor: { lte: 0n } }] }, select: { id: true } })) return dashboardUnavailable('INCOMPLETE_SOURCE')
