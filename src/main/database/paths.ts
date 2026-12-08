@@ -1,11 +1,11 @@
-
 // src/main/database/paths.ts
 
 import { app } from 'electron'
-import { lstatSync, mkdirSync } from 'node:fs'
+import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 
-export type DatabaseFileStatus = 'MISSING' | 'PRESENT'
+export type DatabaseFileStatus = 'MISSING' | 'EMPTY' | 'PRESENT'
 
 export type DatabasePathErrorCode =
   | 'DATABASE_NOT_FOUND'
@@ -73,15 +73,14 @@ export function getDatabaseFileStatus(): DatabaseFileStatus {
 
     if (
       !entry.isFile() ||
-      entry.isSymbolicLink() ||
-      entry.size === 0
+      entry.isSymbolicLink()
     ) {
       throw new DatabasePathError(
         'DATABASE_INVALID_FILE'
       )
     }
 
-    return 'PRESENT'
+    return entry.size === 0 ? 'EMPTY' : 'PRESENT'
   } catch (error: unknown) {
     if (isFileNotFound(error)) {
       return 'MISSING'
@@ -99,4 +98,44 @@ export function requireExistingDatabase(): string {
   }
 
   return getDatabasePath()
+}
+
+export function getLegacySecurityDirectory(): string {
+  return join(app.getPath('userData'), 'security')
+}
+
+export function getDevelopmentSecurityRoot(): string {
+  if (app.isPackaged) throw new Error('DEVELOPMENT_SCOPE_REQUIRED')
+  const project = realpathSync(app.getAppPath())
+  const key = createHash('sha256').update(
+    process.platform === 'win32' ? project.toLowerCase() : project
+  ).digest('hex')
+  return join(app.getPath('userData'), 'development-security', key)
+}
+
+export function getSecurityDirectory(): string {
+  return app.isPackaged
+    ? getLegacySecurityDirectory()
+    : join(getDevelopmentSecurityRoot(), 'active')
+}
+
+export function assertSafeDirectory(path: string): void {
+  const entry = lstatSync(path)
+  if (!entry.isDirectory() || entry.isSymbolicLink()) {
+    throw new DatabasePathError('DATABASE_UNSAFE_DIRECTORY')
+  }
+}
+
+
+export function assertNoOrphanedDatabaseSidecars(): void {
+  const path = getDatabasePath()
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    try {
+      lstatSync(path + suffix)
+    } catch (error) {
+      if (isFileNotFound(error)) continue
+      throw error
+    }
+    throw new DatabasePathError('DATABASE_INVALID_FILE')
+  }
 }

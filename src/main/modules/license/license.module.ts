@@ -38,7 +38,7 @@ import {
 
 import {
   getExistingInstallationIdentity,
-  isRegistrationSealed,
+  getRegistrationSeal,
   signInstallationProof
 } from '../registration/registration.security'
 
@@ -177,11 +177,9 @@ function persistPublicRequest(
 async function createIssuanceRequest():
 Promise<LicenseIssuanceRequestV1> {
   try {
-    if (!(await isRegistrationSealed())) {
-      throw new LicenseFault('BLOCKED')
-    }
-
     const prisma = await connectDatabase()
+    const seal = await getRegistrationSeal()
+    if (!seal) throw new LicenseFault('BLOCKED')
 
     const tenants = await prisma.tenant.findMany({
       take: 2,
@@ -193,13 +191,15 @@ Promise<LicenseIssuanceRequestV1> {
 
     if (
       tenants.length !== 1 ||
-      tenants[0].status !== 'ACTIVE'
+      tenants[0].status !== 'ACTIVE' ||
+      tenants[0].id !== seal.tenantId
     ) {
       throw new LicenseFault('BLOCKED')
     }
 
     const identity =
       await getExistingInstallationIdentity()
+    if (identity.deviceId !== seal.deviceId) throw new LicenseFault('DEVICE_MISMATCH')
 
     const device = await prisma.device.findUnique({
       where: {

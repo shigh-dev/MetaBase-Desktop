@@ -1,4 +1,5 @@
 // src/main/modules/sales/sales.invoices.posting.ts
+import { OperationFault } from '../../platform/ipc/operation-fault'
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -126,10 +127,10 @@ export async function planSalesInvoicePosting(tx: Tx, actor: SalesActor, invoice
     [receivable, income, expense, inventory].some(row => row.status !== 'ACTIVE' || row.archivedAt || !row.isPostable || !row.allowAutomaticPosting ||
       row.isCashAccount || row.isBankAccount || row.isTaxAccount || row.requiresBankReconciliation || row.version >= 2147483647 ||
       (row.currencyPolicy === 'SPECIFIC_CURRENCY' && row.currencyCode !== currencyCode))) return blocked('POSTING_ACCOUNTS_REQUIRED')
-  const mismatchedPurchases = await tx.journalLine.count({ where: { ...scope, lineKey: 'INVENTORY', sourceDocumentType: 'PURCHASE_INVOICE',
-    ledgerAccountId: { not: inventory.id }, entry: { is: { sourceType: 'PURCHASE_INVOICE', status: 'POSTED' } } } })
-  const matchedPurchases = await tx.journalLine.count({ where: { ...scope, lineKey: 'INVENTORY', sourceDocumentType: 'PURCHASE_INVOICE',
-    ledgerAccountId: inventory.id, debitMinor: { gt: 0n }, entry: { is: { sourceType: 'PURCHASE_INVOICE', status: 'POSTED' } } } })
+  const mismatchedPurchases = await tx.journalLine.count({ where: { ...scope, lineKey: 'INVENTORY', sourceDocumentType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] },
+    ledgerAccountId: { not: inventory.id }, entry: { is: { sourceType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] }, status: 'POSTED' } } } })
+  const matchedPurchases = await tx.journalLine.count({ where: { ...scope, lineKey: 'INVENTORY', sourceDocumentType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] },
+    ledgerAccountId: inventory.id, debitMinor: { gt: 0n }, entry: { is: { sourceType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] }, status: 'POSTED' } } } })
   if (mismatchedPurchases || !matchedPurchases) return blocked('POSTING_ACCOUNTS_REQUIRED')
   if (await tx.partyCreditTerm.count({ where: { ...scope, partyId: invoice.customerPartyId, accountType: 'RECEIVABLE', status: { in: ['DRAFT','ACTIVE','SUSPENDED'] } } })) return blocked('LOCAL_CREDIT_POLICY_EXISTS')
   const rows = [
@@ -209,7 +210,11 @@ export async function postSalesInvoice(tx: Tx, actor: SalesActor, invoice: Invoi
   }
   if (invoice.version !== request.version) throw new RpcFault('CONFLICT')
   const now = new Date(), plan = await planSalesInvoicePosting(tx, actor, invoice, now)
-  if (plan.blocker !== null) throw new RpcFault(plan.blocker === 'POSTING_PERMISSION_REQUIRED' || plan.blocker === 'LOCAL_OWNER_REQUIRED' ? 'ACCESS_DENIED' : 'CONFLICT')
+  if (plan.blocker !== null) {
+    const code = plan.blocker === 'POSTING_PERMISSION_REQUIRED' || plan.blocker === 'LOCAL_OWNER_REQUIRED'
+      ? 'ACCESS_DENIED' : 'CONFLICT'
+    throw new OperationFault(code, plan.blocker)
+  }
   const { scope, currencyCode, revenue, cost, rows, period, account, ruleSetKey, ruleVersion } = plan
   const total = salesJournalAmounts(revenue, cost.amount)
   const codes = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`

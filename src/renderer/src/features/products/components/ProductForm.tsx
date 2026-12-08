@@ -14,7 +14,7 @@ import { productUnitLabel } from '../product-presentation'
 import ProductCategoryPicker from './ProductCategoryPicker'
 import ProductOpeningStock from './ProductOpeningStock'
 import type { InventoryBranchScope } from '../../../../../shared/contracts/inventory-validation'
-import { parseOpeningQuantity } from '../../../../../shared/contracts/inventory-opening'
+import { parseOpeningQuantity, parseOpeningUnitCost } from '../../../../../shared/contracts/inventory-opening'
 
 export interface ProductFormProps {
   product?: ProductRecord | null
@@ -42,6 +42,8 @@ export default function ProductForm({ product = null, identityKey, canManage, op
   const [baseVersion, setBaseVersion] = useState(product?.version ?? null)
   const [dirty, setDirty] = useState(false)
   const [quantity, setQuantity] = useState('0')
+  const [unitCost, setUnitCost] = useState('')
+  const [costCurrencyCode, setCostCurrencyCode] = useState<'AFN' | 'USD'>('AFN')
   const [warehouseId, setWarehouseId] = useState('')
   const [openingConfirmed, setOpeningConfirmed] = useState(false)
   const readOnly = !canManage || product?.isSystemProtected === true || product?.status === 'ARCHIVED'
@@ -95,8 +97,10 @@ export default function ProductForm({ product = null, identityKey, canManage, op
           if (!preset || parseOpeningQuantity(quantity, preset.fractional ? 6 : 0) === null) { fail('opening.quantityInvalid'); return }
           if (!openingScope || !canOpenStock) { fail('opening.permission'); return }
           if (!warehouseId) { fail('opening.warehouseRequired'); return }
+          const unitCostMinor = parseOpeningUnitCost(unitCost)
+          if (unitCostMinor === null) { fail('opening.costInvalid'); return }
           if (!openingConfirmed) { fail('opening.confirmRequired'); return }
-          openingStock = { ...openingScope, warehouseId, quantity: quantity.trim(), confirmed: true }
+          openingStock = { ...openingScope, warehouseId, quantity: quantity.trim(), unitCostMinor, costCurrencyCode, confirmed: true }
           if (!isProductOpeningStockRequest(openingStock, presetCode)) { fail('opening.quantityInvalid'); return }
         }
         const request = { ...values, presetUnitCode: presetCode, defaultLocale: language === 'en' ? 'en-US' as const : language === 'ps' ? 'ps-AF' as const : 'fa-AF' as const, ...(openingStock ? { openingStock } : {}) }
@@ -131,7 +135,9 @@ export default function ProductForm({ product = null, identityKey, canManage, op
         <label><span className={labelClass}>{t('fields.modelName')} <span className="font-normal">({t('simpleForm.optional')})</span></span><input maxLength={160} value={model} placeholder={t('simpleForm.modelExample')} onChange={event => { setModel(event.target.value); changed() }} className={fieldClass}/></label>
       </div>
       {!product && <ProductOpeningStock identityKey={identityKey} scope={openingScope} allowed={canOpenStock} disabled={readOnly || mutation.saving}
-        unitCode={presetCode} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
+        unitCode={presetCode} unitCost={unitCost} costCurrencyCode={costCurrencyCode}
+        onUnitCost={value => { setUnitCost(value); setOpeningConfirmed(false); changed() }}
+        onCostCurrency={value => { setCostCurrencyCode(value); setOpeningConfirmed(false); changed() }} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
         onQuantity={value => { setQuantity(value); setOpeningConfirmed(false); changed() }}
         onWarehouse={value => { setWarehouseId(value); setOpeningConfirmed(false); changed() }}
         onConfirmed={value => { setOpeningConfirmed(value); changed() }}/>}

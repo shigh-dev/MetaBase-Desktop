@@ -1,5 +1,8 @@
 // src/renderer/src/i18n/inventory/fa.ts
 const fa = {
+  openingFinancialPolicy: "ذخیره، بهای واقعی افتتاحیه را ثبت می‌کند. ثبت مستقیم مالک واجد شرایط تنظیمات خالی حسابداری و سند مالی متوازن را ایجاد می‌کند.",
+  openingUnitCost: "بهای واقعی هر واحد",
+  openingCostCurrency: "ارز عملیاتی",
   title: 'موجودی اجناس',
   subtitle: 'موجودی، گردش اجناس، شمارش و انتقال',
   navigation: 'موجودی',

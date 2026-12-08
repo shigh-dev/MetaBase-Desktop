@@ -1,4 +1,7 @@
 // src/main/modules/inventory/inventory.counts.service.ts
+import { OperationFault } from '../../platform/ipc/operation-fault'
+import { authorizeAccounting, ACCOUNTING_PERMISSIONS } from '../accounting/accounting.access'
+import { authorizeOpeningAccounting } from './inventory.opening.valuation'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -123,6 +126,7 @@ async function mutateCount(
   )
 
   if (operation === 'APPROVE' || operation === 'POST') {
+    if (count.type === 'OPENING') await authorizeOpeningAccounting(context, actor, count.legalEntityId, false)
     await authorizeInventoryOperation(
       context,
       INVENTORY_PERMISSIONS.APPROVAL_APPLY,
@@ -198,6 +202,7 @@ async function mutateCount(
       }
     )
   } catch (error: unknown) {
+    if (error instanceof OperationFault) console.error('[MetaBase] Opening inventory failed:', { requestId: context.requestId, code: error.code, reason: error.reason })
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       ['P2002', 'P2034'].includes(error.code)
@@ -317,6 +322,18 @@ export const inventoryCountsService = {
       throw new RpcFault('INVALID_REQUEST')
     }
 
+    let viewOpeningCost = false
+    if (count.type === 'OPENING') {
+      try {
+        const financialActor = await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.JOURNALS_VIEW, count.legalEntityId)
+        const inventoryActor = await scopedCountActor(context, count.tenantId, count.legalEntityId, count.branchId, INVENTORY_PERMISSIONS.COUNTS_VIEW)
+        viewOpeningCost = financialActor.tenantId === inventoryActor.tenantId && financialActor.userId === inventoryActor.userId &&
+          financialActor.sessionId === inventoryActor.sessionId && financialActor.membershipId === inventoryActor.membershipId &&
+          financialActor.deviceId === inventoryActor.deviceId
+      } catch (error) {
+        if (!(error instanceof RpcFault && error.code === 'ACCESS_DENIED')) throw error
+      }
+    }
     const db = await connectDatabase()
     return db.$transaction(async (tx) => {
       const where = {
@@ -349,7 +366,7 @@ export const inventoryCountsService = {
       )
 
       return {
-        items: rows.map((row) => countLineToRecord(row, blind)),
+        items: rows.map((row) => countLineToRecord(row, blind, viewOpeningCost)),
 
         page: input.page,
         pageSize: input.pageSize,

@@ -1,10 +1,12 @@
-// src\renderer\src\app\router.tsx
+// src/renderer/src/app/router.tsx
 
 import { lazy, Suspense, useEffect, useState } from 'react'
 
 import type { ComponentType, ReactNode } from 'react'
 
 import { createHashRouter, Navigate, redirect, RouterProvider } from 'react-router'
+import { STARTUP_DESTINATIONS, STARTUP_METHODS, isStartupResult } from '../../../shared/contracts/startup/startup'
+import type { StartupState } from '../../../shared/contracts/startup/startup'
 
 export type RendererRouteAccess = 'public' | 'setup' | 'session'
 
@@ -25,47 +27,7 @@ export function defineRendererFeature<T extends RendererFeature>(feature: T): T 
   return feature
 }
 
-type StartupState =
-  | 'REGISTRATION_REQUIRED'
-  | 'LICENSE_REQUIRED'
-  | 'LOGIN_REQUIRED'
-  | 'LOCK_REQUIRED'
-  | 'APP_READY'
-  | 'BLOCKED'
-
-interface StartupResult {
-  state: StartupState
-  checkedAt: string
-  reason: string | null
-}
-
 type GateState = 'checking' | 'allowed' | 'blocked'
-
-const STARTUP_DESTINATIONS: Record<StartupState, string> = {
-  REGISTRATION_REQUIRED: '/registration',
-  LICENSE_REQUIRED: '/license',
-  LOGIN_REQUIRED: '/login',
-  LOCK_REQUIRED: '/lock',
-  APP_READY: '/workspace',
-  BLOCKED: '/startup'
-}
-
-const KNOWN_STATES = new Set<StartupState>(Object.keys(STARTUP_DESTINATIONS) as StartupState[])
-
-function isStartupResult(value: unknown): value is StartupResult {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-
-  const result = value as Record<string, unknown>
-
-  return (
-    typeof result.state === 'string' &&
-    KNOWN_STATES.has(result.state as StartupState) &&
-    typeof result.checkedAt === 'string' &&
-    (result.reason === null || typeof result.reason === 'string')
-  )
-}
 
 function isRouteAllowed(path: string, access: RendererRouteAccess, state: StartupState): boolean {
   if (state === 'BLOCKED') {
@@ -129,7 +91,7 @@ function RouteGate({ path, access, children }: RouteGateProps): React.JSX.Elemen
 
     const inspect = async (): Promise<void> => {
       try {
-        const result = await window.api.rpc.invoke<unknown>('startup.status', null)
+        const result = await window.api.rpc.invoke<unknown>(STARTUP_METHODS.STATUS, null)
 
         if (!active) return
 
@@ -188,7 +150,7 @@ const WorkspaceRoot = lazy(async () => {
 
 async function verifySessionRoute(): Promise<Response | null> {
   try {
-    const result = await window.api.rpc.invoke<unknown>('startup.status', null)
+    const result = await window.api.rpc.invoke<unknown>(STARTUP_METHODS.STATUS, null)
 
     if (!isStartupResult(result)) {
       return redirect('/startup')

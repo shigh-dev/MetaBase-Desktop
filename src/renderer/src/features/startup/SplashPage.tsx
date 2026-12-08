@@ -6,43 +6,45 @@ import { useNavigate } from 'react-router'
 import { ArrowRight, LockKeyhole, RefreshCw } from 'lucide-react'
 import metabaseLogo from '../../../../../resources/metabase.png'
 
-interface StartupDecision {
-  state:
-    | 'REGISTRATION_REQUIRED'
-    | 'LICENSE_REQUIRED'
-    | 'LOGIN_REQUIRED'
-    | 'BLOCKED'
-  checkedAt: string
-  reason: string | null
-}
-
-const STARTUP_ROUTES = {
-  REGISTRATION_REQUIRED: '/registration',
-  LICENSE_REQUIRED: '/license',
-  LOGIN_REQUIRED: '/login'
-} as const
+import { STARTUP_DESTINATIONS, STARTUP_METHODS, isStartupResult } from '../../../../shared/contracts/startup/startup'
+import type { StartupReason } from '../../../../shared/contracts/startup/startup'
 
 const MINIMUM_SPLASH_MS = 3_600
-const STARTUP_TIMEOUT_MS = 12_000
+const STARTUP_TIMEOUT_MS = 60_000
 
 const COPY = {
   fa: {
     subtitle: 'سیستم مدیریت فروشگاهی',
     blocked: 'دسترسی محدود',
     description: 'وضعیت امنیتی برنامه قابل تأیید نیست.',
-    retry: 'بررسی دوباره'
+    retry: 'بررسی دوباره',
+    database: 'دیتابیس محلی آماده نشد. وضعیت فایل‌ها و دسترسی ذخیره‌سازی را بررسی کنید.',
+    migration: 'ساختار یا تاریخچه دیتابیس ناسازگار است؛ اطلاعات موجود حذف نشده است.',
+    recovery: 'دیتابیس قبلی این نصب یافت نشد. نسخه پشتیبان معتبر را بازیابی کنید یا از مسیر بازنشانی مجاز استفاده کنید.',
+    identity: 'هویت امنیتی این نصب با دیتابیس مطابقت ندارد.',
+    timeout: 'آماده‌سازی برنامه بیش از زمان انتظار طول کشید.'
   },
   ps: {
     subtitle: 'د پلورنځي د مدیریت سیستم',
     blocked: 'محدود لاسرسی',
     description: 'د پروګرام امنیتي حالت نه شي تاییدېدای.',
-    retry: 'بیا کتنه'
+    retry: 'بیا کتنه',
+    database: 'ځايي ډیټابېس چمتو نه شو. د فایلونو او ذخیرې لاسرسی وګورئ.',
+    migration: 'د ډیټابېس جوړښت یا تاریخچه ناسمه ده؛ موجود معلومات نه دي ړنګ شوي.',
+    recovery: 'د دې نصب پخوانی ډیټابېس ونه موندل شو. معتبره بیک‌اپ بېرته را وګرځوئ یا اجازه لرونکې بیا تنظیمونه وکاروئ.',
+    identity: 'د نصب امنیتي پېژندنه له ډیټابېس سره سمون نه لري.',
+    timeout: 'د پروګرام چمتو کول تر ټاکلي وخت زیات وخت ونیو.'
   },
   en: {
     subtitle: 'Retail Management System',
     blocked: 'Access restricted',
     description: 'The application security state could not be verified.',
-    retry: 'Check again'
+    retry: 'Check again',
+    database: 'The local database could not be prepared. Check the files and storage access.',
+    migration: 'The database schema or migration history is inconsistent; existing data has not been deleted.',
+    recovery: 'The previous database for this installation is missing. Restore a valid backup or use an authorized reset.',
+    identity: 'The installation security identity does not match the database.',
+    timeout: 'Application preparation exceeded the waiting time.'
   }
 } as const
 
@@ -50,7 +52,7 @@ export default function SplashPage(): React.JSX.Element {
   const navigate = useNavigate()
   const { i18n } = useTranslation()
 
-  const [blocked, setBlocked] = useState(false)
+  const [failure, setFailure] = useState<StartupReason | 'TIMEOUT' | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   const language = i18n.language.startsWith('ps')
@@ -60,6 +62,13 @@ export default function SplashPage(): React.JSX.Element {
       : 'fa'
 
   const copy = COPY[language]
+  const description =
+    failure === 'TIMEOUT' ? copy.timeout :
+    failure === 'DATABASE_MIGRATION_REQUIRED' ? copy.migration :
+    failure === 'DATABASE_UNAVAILABLE' || failure === 'DATABASE_INTEGRITY_FAILED' ? copy.database :
+    failure === 'INSTALLATION_RESET_REQUIRES_RECOVERY' ? copy.recovery :
+    failure === 'INSTALLATION_IDENTITY_MISMATCH' ? copy.identity :
+    copy.description
 
   useEffect(() => {
     let active = true
@@ -67,33 +76,29 @@ export default function SplashPage(): React.JSX.Element {
     let transitionTimer: number | undefined
     const startedAt = performance.now()
 
-    const fail = (): void => {
+    const fail = (reason: StartupReason | 'TIMEOUT' = 'STARTUP_UNAVAILABLE'): void => {
       if (!active || settled) return
 
       settled = true
-      setBlocked(true)
+      setFailure(reason)
     }
 
-    const timeout = window.setTimeout(fail, STARTUP_TIMEOUT_MS)
+    const timeout = window.setTimeout(() => fail('TIMEOUT'), STARTUP_TIMEOUT_MS)
 
-    void window.api.rpc.invoke<StartupDecision>('startup.status', null)
+    void window.api.rpc.invoke<unknown>(STARTUP_METHODS.STATUS, null)
       .then((result) => {
         if (!active || settled) return
 
-        if (
-          !result ||
-          typeof result !== 'object' ||
-          typeof result.state !== 'string' ||
-          result.state === 'BLOCKED' ||
-          !Object.prototype.hasOwnProperty.call(STARTUP_ROUTES, result.state)
-        ) {
+        if (!isStartupResult(result)) {
           fail()
           return
         }
+        if (result.state === 'BLOCKED') {
+          fail(result.reason ?? 'STARTUP_UNAVAILABLE')
+          return
+        }
 
-        const destination = STARTUP_ROUTES[
-          result.state as keyof typeof STARTUP_ROUTES
-        ]
+        const destination = STARTUP_DESTINATIONS[result.state]
 
         settled = true
         const remaining = Math.max(0, MINIMUM_SPLASH_MS - (performance.now() - startedAt))
@@ -109,7 +114,7 @@ export default function SplashPage(): React.JSX.Element {
           }
         }, remaining)
       })
-      .catch(fail)
+      .catch(() => fail())
       .finally(() => {
         window.clearTimeout(timeout)
       })
@@ -124,7 +129,7 @@ export default function SplashPage(): React.JSX.Element {
   }, [navigate, attempt])
 
   function retry(): void {
-    setBlocked(false)
+    setFailure(null)
     setAttempt((value) => value + 1)
   }
 
@@ -264,15 +269,16 @@ export default function SplashPage(): React.JSX.Element {
             {copy.subtitle}
           </p>
 
-          {blocked ? (
+          {failure ? (
             <section role="alert" className="mt-9 flex w-full max-w-sm flex-col items-center gap-3">
               <LockKeyhole size={24} className="text-danger" aria-hidden="true" />
 
               <h2 className="text-base font-semibold">{copy.blocked}</h2>
 
               <p className="text-sm leading-7 text-content-secondary">
-                {copy.description}
+                {description}
               </p>
+              <p dir="ltr" className="text-xs text-content-secondary break-all">{failure}</p>
 
               <button
                 type="button"

@@ -1,4 +1,6 @@
 // src/main/modules/inventory/inventory.weighted-average-cost.service.ts
+import { OperationFault } from '../../platform/ipc/operation-fault'
+import { verifyOpeningMovementCost } from './inventory.opening.valuation'
 import { createHash } from 'node:crypto'
 import { isInventoryRecord } from '../../../shared/contracts/inventory-validation'
 import type { Prisma } from '../../../../generated/prisma/client'
@@ -66,7 +68,11 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
     lastTime = timestamp
     const delta = rescaleStockQuantity(movement.quantityDeltaScaled, movement.quantityScale, scale)
     if (delta !== rescaleStockQuantity(movement.baseQuantityDeltaScaled, movement.baseQuantityScale, scale)) throw new RpcFault('CONFLICT')
-    if (movement.movementType === 'PURCHASE_RECEIPT' && movement.sourceType === 'GOODS_RECEIPT' && delta > 0n &&
+    if (movement.movementType === 'OPENING' && delta > 0n) {
+      if (quantity !== 0n || value !== 0n || movement !== movements[0]) throw new RpcFault('CONFLICT')
+      value = await verifyOpeningMovementCost(tx, movement, currency, effectiveTime)
+      quantity = delta
+    } else if (movement.movementType === 'PURCHASE_RECEIPT' && movement.sourceType === 'GOODS_RECEIPT' && delta > 0n &&
       movement.goodsReceiptId && movement.sourceDocumentId === movement.goodsReceiptId && movement.sourceEventId === movement.goodsReceiptId) {
       const receipts = await tx.goodsReceiptLine.findMany({ where: { ...scope, goodsReceiptId: movement.goodsReceiptId,
         lineKey: movement.sourceLineKey, warehouseId: draft.warehouseId }, select: { id: true }, take: 2 })
@@ -127,7 +133,12 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       if (cost !== movement.totalCostMinor) throw new RpcFault('CONFLICT')
       value = assertInventoryInt64(value + cost)
       quantity = assertInventoryInt64(quantity + delta)
-    } else throw new RpcFault('CONFLICT')
+    } else {
+      const reason = movement.movementType === 'OPENING'
+        ? 'OPENING_SOURCE_INVALID'
+        : 'STOCK_MOVEMENT_UNSUPPORTED'
+      throw new OperationFault('CONFLICT', reason)
+    }
   }
   if (balance.lastMovementId !== movements[movements.length - 1].id ||
     balance.lastMovementEventId !== movements[movements.length - 1].eventId || quantity !== balance.onHandQuantityScaled ||

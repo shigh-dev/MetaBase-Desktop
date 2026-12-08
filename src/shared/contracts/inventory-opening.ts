@@ -28,6 +28,8 @@ const scopeKeys = ['legalEntityId', 'branchId', 'warehouseId'] as const
 export interface InventoryOpeningRequest extends InventoryWarehouseScope {
   readonly type: 'OPENING'
   readonly productId: string
+  readonly unitCostMinor: string
+  readonly costCurrencyCode: 'AFN' | 'USD'
   readonly quantity: string
   readonly description: string | null
   readonly ownerConfirmed?: true
@@ -58,6 +60,8 @@ export interface InventoryOpeningBatchLine {
   readonly productId: string
   readonly unitId: string
   readonly quantityScale: number
+  readonly unitCostMinor: string
+  readonly costCurrencyCode: 'AFN' | 'USD'
   readonly quantity: string
 }
 
@@ -71,6 +75,20 @@ export interface InventoryOpeningBatchResult {
     readonly productId: string
     readonly record: StockCountRecord
   }[]
+}
+
+export function isOpeningCost(value: unknown, currency: unknown): boolean {
+  return isInventoryPositiveInt64(value) && (currency === 'AFN' || currency === 'USD')
+}
+
+// AFN and USD both use two minor-unit decimal places.
+export function parseOpeningUnitCost(value: string): string | null {
+  if (!isInventoryText(value, 48, true)) return null
+  const text = normalizeMoneyDigits(value.trim()).replace(/٫/g, '.')
+  if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?$/.test(text)) return null
+  const [whole, fraction = ''] = text.split('.')
+  const minor = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))
+  return minor > 0n && minor <= INVENTORY_INT64_MAX ? minor.toString() : null
 }
 
 export function openingQuantityText(value: string): string | null {
@@ -118,7 +136,7 @@ function validDescription(value: unknown): boolean {
 export function isInventoryOpeningRequest(value: unknown): value is InventoryOpeningRequest {
   if (!isInventoryRecord(value)) return false
 
-  const keys = [...scopeKeys, 'type', 'productId', 'quantity', 'description']
+  const keys = [...scopeKeys, 'type', 'productId', 'quantity', 'unitCostMinor', 'costCurrencyCode', 'description']
 
   const explicit = Object.hasOwn(value, 'ownerConfirmed')
 
@@ -128,6 +146,7 @@ export function isInventoryOpeningRequest(value: unknown): value is InventoryOpe
     isInventoryWarehouseScope(value) &&
     value.type === 'OPENING' &&
     isInventoryUuid(value.productId) &&
+    isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
     typeof value.quantity === 'string' &&
     openingQuantityText(value.quantity) !== null &&
     validDescription(value.description)
@@ -182,10 +201,11 @@ export function isInventoryOpeningOption(
 function isBatchLine(value: unknown): value is InventoryOpeningBatchLine {
   return (
     isInventoryRecord(value) &&
-    hasExactInventoryKeys(value, ['productId', 'unitId', 'quantityScale', 'quantity']) &&
+    hasExactInventoryKeys(value, ['productId', 'unitId', 'quantityScale', 'quantity', 'unitCostMinor', 'costCurrencyCode']) &&
     isInventoryUuid(value.productId) &&
     isInventoryUuid(value.unitId) &&
     isInventoryScale(value.quantityScale) &&
+    isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
     typeof value.quantity === 'string' &&
     parseOpeningQuantity(value.quantity, value.quantityScale) !== null
   )

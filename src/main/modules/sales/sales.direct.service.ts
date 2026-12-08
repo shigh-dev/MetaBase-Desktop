@@ -1,4 +1,5 @@
 // src/main/modules/sales/sales.direct.service.ts
+import { OperationFault } from '../../platform/ipc/operation-fault'
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -109,10 +110,10 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     const line=lines[0]
     const identity={...dbScope,warehouseId:q.order.fulfillmentWarehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null}
     const balance=await tx.stockBalance.findFirst({where:{...balanceIdentityWhere(identity),balanceKey},select:{status:true,availableQuantityScaled:true,quantityScale:true}})
-    if(!balance||balance.status!=='CURRENT')return fail()
+    if (!balance || balance.status !== 'CURRENT') throw new OperationFault('CONFLICT', 'STOCK_BALANCE_NOT_CURRENT')
     let required=0n
     for(const item of lines)required=assertInventoryInt64(required+rescaleStockQuantity(BigInt(item.orderedQuantityScaled),item.quantityScale,balance.quantityScale))
-    if(required<=0n||balance.availableQuantityScaled<required)return fail()
+    if (required <= 0n || balance.availableQuantityScaled < required) throw new OperationFault('CONFLICT', 'STOCK_QUANTITY_CONFLICT')
   }
   markStage('order-create')
   const order=await createSalesDraft(tx,actor,{...q.order,idempotencyKey:keys.order},true)
@@ -133,8 +134,8 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
   if(q.allowSetup){
     markStage('accounting-setup')
     const setupScope={...invoiceScope,version:approved.version},preview=await prepareSalesAccounting(tx,actor,setupScope,new Date())
-    if(preview.status==='PREVIEW'&&preview.fingerprint){const applied=await prepareSalesAccounting(tx,actor,{...setupScope,fingerprint:preview.fingerprint,confirmed:true},new Date());if(applied.status!=='APPLIED'&&applied.status!=='READY')return fail()}
-    else if(preview.status!=='READY')return fail()
+    if(preview.status==='PREVIEW'&&preview.fingerprint){const applied=await prepareSalesAccounting(tx,actor,{...setupScope,fingerprint:preview.fingerprint,confirmed:true},new Date());if (applied.status!=='APPLIED'&&applied.status!=='READY') throw new OperationFault('CONFLICT', applied.blocker ?? 'ACCOUNTING_SETUP_NOT_READY')}
+    else if (preview.status!=='READY') throw new OperationFault('CONFLICT', preview.blocker ?? 'ACCOUNTING_SETUP_NOT_READY')
   }
   markStage('invoice-post')
   await postSalesInvoice(tx,actor,invoice,{...invoiceScope,version:approved.version,confirmed:true})
@@ -151,8 +152,8 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     if(q.allowSetup){
       markStage('receipt-setup')
       const preview=await prepareSalesReceiptSetup(tx,actor,invoiceScope,new Date())
-      if(preview.status==='PREVIEW'&&preview.fingerprint){const applied=await prepareSalesReceiptSetup(tx,actor,{...invoiceScope,fingerprint:preview.fingerprint,confirmed:true},new Date());if(applied.status!=='APPLIED'&&applied.status!=='READY')return fail()}
-      else if(preview.status!=='READY')return fail()
+      if(preview.status==='PREVIEW'&&preview.fingerprint){const applied=await prepareSalesReceiptSetup(tx,actor,{...invoiceScope,fingerprint:preview.fingerprint,confirmed:true},new Date());if (applied.status!=='APPLIED'&&applied.status!=='READY') throw new OperationFault('CONFLICT', applied.blocker ?? 'RECEIPT_SETUP_NOT_READY')}
+      else if (preview.status!=='READY') throw new OperationFault('CONFLICT', preview.blocker ?? 'RECEIPT_SETUP_NOT_READY')
     }
     markStage('receipt-configuration')
     const state=await loadInvoice(tx,actor,invoiceScope),config=await configuration(tx,state,new Date())
@@ -181,16 +182,29 @@ export function salesDirectValidationDiagnostic(error:unknown): {operation:strin
   const types=message.match(/\bExpected ([A-Za-z_][A-Za-z0-9_]{0,79}(?:\[\])?), provided ([A-Za-z_][A-Za-z0-9_]{0,79}(?:\[\])?)\b/)
   return {operation,field:(unknown??missing??invalid??generic)?.[1]??null,reason:unknown?'UNKNOWN_FIELD_OR_ARGUMENT':missing?'MISSING_ARGUMENT':invalid?'INVALID_VALUE_TYPE':'VALIDATION_ERROR',expectedType:types?.[1]??null,providedType:types?.[2]??null}
 }
-function reportSalesDirectValidation(context:RpcContext,stage:string,error:unknown):void {
+function reportSalesDirectFailure(context:RpcContext,stage:string,error:unknown):void {
   const detail=salesDirectValidationDiagnostic(error)
-  if(detail)console.error('[MetaBase] Sales direct validation failed:',{requestId:context.requestId,stage,...detail})
+  if (detail) {
+    console.error('[MetaBase] Sales direct validation failed:', { requestId: context.requestId, stage, ...detail })
+    return
+  }
+  const prismaCode = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined
+  const code = error instanceof RpcFault ? error.code :
+    prismaCode === 'P2002' || prismaCode === 'P2034' ? 'CONFLICT' :
+    prismaCode === 'P2003' || prismaCode === 'P2025' ? 'INVALID_REQUEST' : 'INTERNAL_ERROR'
+  console.error('[MetaBase] Sales direct failed:', {
+    requestId: context.requestId,
+    stage,
+    code,
+    reason: error instanceof OperationFault ? error.reason : prismaCode ?? 'UNSPECIFIED'
+  })
 }
 export const salesDirectService={async execute(context:RpcContext,q:DirectSaleRequest):Promise<DirectSaleResult>{
   if(!isDirectSaleRequest(q))throw new RpcFault('INVALID_PAYLOAD')
   let stage='authorization'
-  const actor=await authorize(context,q).catch((error:unknown)=>{reportSalesDirectValidation(context,stage,error);throw error})
+  const actor=await authorize(context,q).catch((error:unknown)=>{reportSalesDirectFailure(context,stage,error);throw error})
   stage='database-connect'
-  const db=await connectDatabase().catch((error:unknown)=>{reportSalesDirectValidation(context,stage,error);throw error})
+  const db=await connectDatabase().catch((error:unknown)=>{reportSalesDirectFailure(context,stage,error);throw error})
   stage='transaction-start'
-  try{return await db.$transaction(tx=>executeDirectSale(tx,actor,q,value=>{stage=value}),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:60000})}catch(error:unknown){reportSalesDirectValidation(context,stage,error);return accountingFailure(error)}
+  try{return await db.$transaction(tx=>executeDirectSale(tx,actor,q,value=>{stage=value}),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:60000})}catch(error:unknown){reportSalesDirectFailure(context,stage,error);return accountingFailure(error)}
 }}

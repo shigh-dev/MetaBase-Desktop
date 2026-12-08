@@ -17,36 +17,28 @@ import {
   authSessionService
 } from '../auth/auth.session'
 
-export const STARTUP_METHODS = {
-  STATUS: 'startup.status'
-} as const
+import { STARTUP_METHODS } from '../../../shared/contracts/startup/startup'
+import type { StartupResult, StartupState, StartupReason } from '../../../shared/contracts/startup/startup'
+import { connectDatabase, DatabaseStartupError } from '../../database/client'
+import { DatabasePathError } from '../../database/paths'
+import { InstallationStateError } from '../../database/installation-state'
+import { RegistrationFailure } from '../registration/registration.security'
 
-export type StartupState =
-  | 'REGISTRATION_REQUIRED'
-  | 'LICENSE_REQUIRED'
-  | 'LOGIN_REQUIRED'
-  | 'LOCK_REQUIRED'
-  | 'APP_READY'
-  | 'BLOCKED'
-
-export type StartupReason =
-  | 'REGISTRATION_STATE_INVALID'
-  | 'LICENSE_REQUIRED'
-  | 'LICENSE_EXPIRED'
-  | 'LICENSE_INVALID'
-  | 'LICENSE_REVOKED'
-  | 'LICENSE_DEVICE_MISMATCH'
-  | 'LICENSE_TENANT_MISMATCH'
-  | 'LICENSE_CLOCK_UNTRUSTED'
-  | 'LICENSE_BLOCKED'
-  | 'PASSWORD_CHANGE_REQUIRED'
-  | 'SESSION_UNAVAILABLE'
-  | 'STARTUP_UNAVAILABLE'
-
-export interface StartupResult {
-  state: StartupState
-  checkedAt: string
-  reason: StartupReason | null
+function startupFailure(error: unknown): StartupReason {
+  if (error instanceof InstallationStateError) return error.code
+  if (error instanceof RegistrationFailure) return 'INSTALLATION_IDENTITY_MISMATCH'
+  if (error instanceof DatabasePathError) {
+    return error.code === 'DATABASE_NOT_FOUND' ? 'DATABASE_UNAVAILABLE' : 'DATABASE_INTEGRITY_FAILED'
+  }
+  if (error instanceof DatabaseStartupError) {
+    return error.code === 'DATABASE_MIGRATION_REQUIRED' ? error.code : 'DATABASE_INTEGRITY_FAILED'
+  }
+  if (error instanceof Error && error.message.startsWith('DATABASE_MIGRATION_')) return 'DATABASE_MIGRATION_REQUIRED'
+  if (error instanceof Error && error.message === 'DATABASE_INTEGRITY_FAILED') return 'DATABASE_INTEGRITY_FAILED'
+  if (error instanceof Error && error.message === 'DATABASE_FOREIGN_KEYS_DISABLED') return 'DATABASE_INTEGRITY_FAILED'
+  if (typeof error === 'object' && error !== null && 'code' in error &&
+      (error.code === 'P2021' || error.code === 'P2022')) return 'DATABASE_MIGRATION_REQUIRED'
+  return 'DATABASE_UNAVAILABLE'
 }
 
 const registrationService = new RegistrationService()
@@ -76,6 +68,15 @@ async function inspectStartup(
     return decision('BLOCKED', 'STARTUP_UNAVAILABLE')
   }
 
+  // Database initialization and security reconciliation must complete before
+  // any registration seal or license is interpreted.
+  try {
+    await connectDatabase()
+  } catch (error: unknown) {
+    const reason = startupFailure(error)
+    console.error('[MetaBase] Database initialization failed:', { reason, name: error instanceof Error ? error.name : 'Unknown' })
+    return decision('BLOCKED', reason)
+  }
   try {
     const registration =
       await registrationService.getStatus()

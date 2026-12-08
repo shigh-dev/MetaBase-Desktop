@@ -1,82 +1,66 @@
-
- // src/main/database/bootstrap.ts
- import { createHash, randomUUID } from 'node:crypto'
+// src/main/database/bootstrap.ts
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, linkSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
- import {
-   ensureDatabaseDirectory,
-   getDatabaseFileStatus,
-   getDatabasePath
- } from './paths'
+import {
+  assertNoOrphanedDatabaseSidecars,
+  ensureDatabaseDirectory,
+  getDatabaseFileStatus,
+  getDatabasePath
+} from './paths'
 
- interface Migration {
-   name: string
-   sql: string
-   checksum: string
- }
+interface Migration {
+  name: string
+  sql: string
+  checksum: string
+}
 
- interface MigrationRecord {
-   migration_name: string
-   checksum: string
-   finished_at: string | null
-   rolled_back_at: string | null
- }
+interface MigrationRecord {
+  migration_name: string
+  checksum: string
+  finished_at: string | null
+  rolled_back_at: string | null
+}
 
- const INITIAL_MIGRATION = '20261114071448_initial_schema'
+const INITIAL_MIGRATION = '20261114071448_initial_schema'
 
- const migrationFiles = import.meta.glob<string>(
-   '../../../prisma/migrations/*/migration.sql',
-   {
-     query: '?raw',
-     import: 'default',
-     eager: true
-   }
- )
+const migrationFiles = import.meta.glob<string>('../../../prisma/migrations/*/migration.sql', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+})
 
- function loadMigrations(): Migration[] {
-   const migrations = Object.entries(migrationFiles).map(
-     ([path, sql]): Migration => {
-       const match = path.replace(/\\/g, '/').match(
-         /\/([^/]+)\/migration\.sql$/
-       )
+function loadMigrations(): Migration[] {
+  const migrations = Object.entries(migrationFiles).map(([path, sql]): Migration => {
+    const match = path.replace(/\\/g, '/').match(/\/([^/]+)\/migration\.sql$/)
 
-       if (!match || !sql.trim()) {
-         throw new Error('DATABASE_MIGRATION_BUNDLE_INVALID')
-       }
+    if (!match || !sql.trim()) {
+      throw new Error('DATABASE_MIGRATION_BUNDLE_INVALID')
+    }
 
-       if (
-         /(?:^|[;\r\n])\s*(?:BEGIN|COMMIT|ROLLBACK|END|SAVEPOINT|RELEASE)\b/i.test(sql)
-       ) {
-         throw new Error('DATABASE_MIGRATION_TRANSACTION_UNSUPPORTED')
-       }
+    if (/(?:^|[;\r\n])\s*(?:BEGIN|COMMIT|ROLLBACK|END|SAVEPOINT|RELEASE)\b/i.test(sql)) {
+      throw new Error('DATABASE_MIGRATION_TRANSACTION_UNSUPPORTED')
+    }
 
-       return {
-         name: match[1],
-         sql,
-         checksum: createHash('sha256')
-           .update(sql, 'utf8')
-           .digest('hex')
-       }
-     }
-   )
+    return {
+      name: match[1],
+      sql,
+      checksum: createHash('sha256').update(sql, 'utf8').digest('hex')
+    }
+  })
 
-   migrations.sort((a, b) =>
-     a.name < b.name ? -1 : a.name > b.name ? 1 : 0
-   )
+  migrations.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
-   if (
-     !migrations.some((migration) =>
-       migration.name === INITIAL_MIGRATION
-     ) ||
-     new Set(migrations.map((migration) => migration.name)).size !==
-       migrations.length
-   ) {
-     throw new Error('DATABASE_MIGRATION_BUNDLE_INVALID')
-   }
+  if (
+    !migrations.some((migration) => migration.name === INITIAL_MIGRATION) ||
+    new Set(migrations.map((migration) => migration.name)).size !== migrations.length
+  ) {
+    throw new Error('DATABASE_MIGRATION_BUNDLE_INVALID')
+  }
 
-   return migrations
- }
+  return migrations
+}
 
 function verifyIntegrity(db: Database.Database): void {
   const integrity = db.pragma('quick_check(1)', { simple: true })
@@ -92,28 +76,18 @@ function verifyIntegrity(db: Database.Database): void {
   }
 }
 
- function applyMigrations(
-   db: Database.Database,
-   migrations: Migration[]
- ): void {
-   const existingTables = db.prepare(
-     "SELECT name FROM sqlite_master WHERE type = 'table'"
-   ).all() as Array<{ name: string }>
+function applyMigrations(db: Database.Database, migrations: Migration[]): void {
+  const existingTables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+    .all() as Array<{ name: string }>
 
-   const hasHistory = existingTables.some(
-     (table) => table.name === '_prisma_migrations'
-   )
+  const hasHistory = existingTables.some((table) => table.name === '_prisma_migrations')
 
-   if (
-     !hasHistory &&
-     existingTables.some(
-       (table) => !table.name.startsWith('sqlite_')
-     )
-   ) {
-     throw new Error('DATABASE_MIGRATION_HISTORY_MISSING')
-   }
+  if (!hasHistory && existingTables.some((table) => !table.name.startsWith('sqlite_'))) {
+    throw new Error('DATABASE_MIGRATION_HISTORY_MISSING')
+  }
 
-   db.exec(`
+  db.exec(`
      CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
        "id" VARCHAR(36) PRIMARY KEY NOT NULL,
        "checksum" VARCHAR(64) NOT NULL,
@@ -126,47 +100,49 @@ function verifyIntegrity(db: Database.Database): void {
      )
    `)
 
-   const history = db.prepare(`
+  const history = db
+    .prepare(
+      `
      SELECT migration_name, checksum, finished_at, rolled_back_at
      FROM "_prisma_migrations"
-   `).all() as MigrationRecord[]
+   `
+    )
+    .all() as MigrationRecord[]
 
-   const available = new Map(
-     migrations.map((migration) => [migration.name, migration])
-   )
+  const available = new Map(migrations.map((migration) => [migration.name, migration]))
 
-   const applied = new Set<string>()
+  const applied = new Set<string>()
 
-   for (const record of history) {
-     if (record.rolled_back_at !== null) {
-       continue
-     }
+  for (const record of history) {
+    if (record.rolled_back_at !== null) {
+      continue
+    }
 
-     const migration = available.get(record.migration_name)
+    const migration = available.get(record.migration_name)
 
-     if (
-       !migration ||
-       record.finished_at === null ||
-       record.checksum !== migration.checksum ||
-       applied.has(record.migration_name)
-     ) {
-       throw new Error('DATABASE_MIGRATION_HISTORY_INVALID')
-     }
+    if (
+      !migration ||
+      record.finished_at === null ||
+      record.checksum !== migration.checksum ||
+      applied.has(record.migration_name)
+    ) {
+      throw new Error('DATABASE_MIGRATION_HISTORY_INVALID')
+    }
 
-     applied.add(record.migration_name)
-   }
+    applied.add(record.migration_name)
+  }
 
-   let pendingFound = false
+  let pendingFound = false
 
-   for (const migration of migrations) {
-     if (!applied.has(migration.name)) {
-       pendingFound = true
-     } else if (pendingFound) {
-       throw new Error('DATABASE_MIGRATION_ORDER_INVALID')
-     }
-   }
+  for (const migration of migrations) {
+    if (!applied.has(migration.name)) {
+      pendingFound = true
+    } else if (pendingFound) {
+      throw new Error('DATABASE_MIGRATION_ORDER_INVALID')
+    }
+  }
 
-   const recordMigration = db.prepare(`
+  const recordMigration = db.prepare(`
      INSERT INTO "_prisma_migrations" (
        id,
        checksum,
@@ -178,28 +154,22 @@ function verifyIntegrity(db: Database.Database): void {
      VALUES (?, ?, ?, ?, ?, 1)
    `)
 
-   for (const migration of migrations) {
-     if (applied.has(migration.name)) {
-       continue
-     }
+  for (const migration of migrations) {
+    if (applied.has(migration.name)) {
+      continue
+    }
 
-     db.exec(migration.sql)
+    db.exec(migration.sql)
 
-     if (!db.inTransaction) {
-       throw new Error('DATABASE_MIGRATION_TRANSACTION_LOST')
-     }
+    if (!db.inTransaction) {
+      throw new Error('DATABASE_MIGRATION_TRANSACTION_LOST')
+    }
 
-     const timestamp = new Date().toISOString()
+    const timestamp = new Date().toISOString()
 
-     recordMigration.run(
-       randomUUID(),
-       migration.checksum,
-       timestamp,
-       migration.name,
-       timestamp
-     )
-   }
- }
+    recordMigration.run(randomUUID(), migration.checksum, timestamp, migration.name, timestamp)
+  }
+}
 
 function initializeDatabaseFile(
   databasePath: string,
@@ -249,15 +219,14 @@ export function bootstrapDatabase(): void {
 
   const databasePath = getDatabasePath()
 
-  if (status === 'PRESENT') {
+  if (status !== 'PRESENT') assertNoOrphanedDatabaseSidecars()
+
+  if (status === 'PRESENT' || status === 'EMPTY') {
     initializeDatabaseFile(databasePath, true, migrations)
     return
   }
 
-  const temporaryPath = join(
-    dirname(databasePath),
-    `.metabase-bootstrap-${randomUUID()}.db`
-  )
+  const temporaryPath = join(dirname(databasePath), `.metabase-bootstrap-${randomUUID()}.db`)
 
   try {
     initializeDatabaseFile(temporaryPath, false, migrations)

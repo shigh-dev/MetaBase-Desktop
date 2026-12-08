@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
+import { isEmptyInstallation, recoverCommittedRegistration } from '../../database/installation-state'
 
 import type {
   RegistrationAvailability,
@@ -20,14 +21,14 @@ import {
   ensureInstallationIdentity,
   hashAdministratorPassword,
   isRegistrationSealed,
-  sealRegistration
+  sealRegistration,
+  writeRegistrationIntent,
+  clearRegistrationIntent
 } from './registration.security'
 
 import {
   grantCatalogOwnerPermissions
 } from '../catalog/catalog.permissions.bootstrap'
-
-type Db = Prisma.TransactionClient
 
 const OWNER_PERMISSIONS = [
   ['organization.manage', 'organization', 'manage', 'HIGH'],
@@ -49,54 +50,25 @@ function eventHash(
     .digest('hex')
 }
 
-async function isEmptyInstallation(
-  db: Db
-): Promise<boolean> {
-  if (await db.tenant.count() !== 0) return false
-  if (await db.legalEntity.count() !== 0) return false
-  if (await db.branch.count() !== 0) return false
-  if (await db.user.count() !== 0) return false
-  if (await db.userCredential.count() !== 0) return false
-  if (await db.userMembership.count() !== 0) return false
-  if (await db.device.count() !== 0) return false
-  if (await db.auditEvent.count() !== 0) return false
-
-  if (
-    await db.role.count({
-      where: { kind: 'TENANT' }
-    }) !== 0
-  ) {
-    return false
-  }
-
-  if (
-    await db.securityEvent.count({
-      where: {
-        tenantId: { not: null }
-      }
-    }) !== 0
-  ) {
-    return false
-  }
-
-  return true
-}
+let registering = false
 
 export class RegistrationService {
-  private registering = false
-
   async getStatus(): Promise<RegistrationAvailability> {
     try {
-      if (await isRegistrationSealed()) {
-        return { state: 'CLOSED' }
-      }
-
       const db = await connectDatabase()
+      if (registering) return { state: 'BLOCKED' }
+      const empty = await db.$transaction(tx => isEmptyInstallation(tx))
+      if (await isRegistrationSealed()) return { state: empty ? 'BLOCKED' : 'CLOSED' }
+      if (empty) return { state: 'OPEN' }
 
-      return (await isEmptyInstallation(db))
-        ? { state: 'OPEN' }
-        : { state: 'CLOSED' }
-    } catch {
+      // A successful registration transaction can survive a failed filesystem
+      // publication. Recover only from a previously encrypted intent.
+      await recoverCommittedRegistration(db)
+      return { state: 'CLOSED' }
+    } catch (error: unknown) {
+      console.error('[MetaBase] Registration status failed:', {
+        name: error instanceof Error ? error.name : 'Unknown'
+      })
       return { state: 'BLOCKED' }
     }
   }
@@ -104,11 +76,11 @@ export class RegistrationService {
   async register(
     payload: RegistrationRequest
   ): Promise<RegistrationResult> {
-    if (this.registering) {
+    if (registering) {
       throw new RegistrationFailure('BUSY')
     }
 
-    this.registering = true
+    registering = true
 
     try {
       enforceRegistrationRateLimit()
@@ -117,13 +89,13 @@ export class RegistrationService {
         throw new RegistrationFailure('BLOCKED')
       }
 
+      const prisma = await connectDatabase()
+
       if (await isRegistrationSealed()) {
         throw new RegistrationFailure('CLOSED')
       }
 
-      const prisma = await connectDatabase()
-
-      if (!(await isEmptyInstallation(prisma))) {
+      if (!(await prisma.$transaction(tx => isEmptyInstallation(tx)))) {
         throw new RegistrationFailure('CLOSED')
       }
 
@@ -136,6 +108,11 @@ export class RegistrationService {
         )
 
       const now = new Date()
+      const tenantId = randomUUID()
+      const administratorId = randomUUID()
+      await writeRegistrationIntent({
+        version: 1, tenantId, administratorId, deviceId: identity.deviceId
+      })
 
       const result = await prisma.$transaction(
         async (tx): Promise<RegistrationResult> => {
@@ -171,6 +148,7 @@ export class RegistrationService {
 
           const administrator = await tx.user.create({
             data: {
+              id: administratorId,
               username:
                 payload.administrator.username,
               usernameNormalized:
@@ -199,6 +177,7 @@ export class RegistrationService {
 
           const tenant = await tx.tenant.create({
             data: {
+              id: tenantId,
               code: payload.organization.code,
               name: payload.organization.name,
               status: 'ACTIVE',
@@ -533,6 +512,7 @@ export class RegistrationService {
         result.tenantId,
         result.deviceId
       )
+      clearRegistrationIntent()
 
       return result
     } catch (error: unknown) {
@@ -566,7 +546,7 @@ export class RegistrationService {
 
       throw new RegistrationFailure('UNAVAILABLE')
     } finally {
-      this.registering = false
+      registering = false
     }
   }
 }

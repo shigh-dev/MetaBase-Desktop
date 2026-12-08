@@ -66,28 +66,30 @@ async function assertSoleOwner(tx: Tx, actor: PurchasingActor, now: Date): Promi
 }
 
 export async function audit(tx: Tx, actor: PurchasingActor, legalEntityId: string, resourceType: string, id: string,
-  before: Prisma.InputJsonObject | null, after: Prisma.InputJsonObject, beforeVersion: number | null, version: number): Promise<void> {
-  const chainKey = `accounting.purchase-setup.v1:desktop:${actor.deviceId}`
+  before: Prisma.InputJsonObject | null, after: Prisma.InputJsonObject, beforeVersion: number | null, version: number, opening = false, branchId: string | null = null): Promise<void> {
+  const format = opening ? 'accounting.opening.v1' : 'accounting.purchase-setup.v1'
+  const chainKey = `${format}:desktop:${actor.deviceId}`
   const previous = await tx.auditEvent.findFirst({ where: { tenantId: actor.tenantId, chainKey }, orderBy: { chainSequence: 'desc' }, select: { chainSequence: true, eventHash: true } })
   const chainSequence = (previous?.chainSequence ?? 0n) + 1n
   if (chainSequence > 9223372036854775807n) return conflict()
   const eventId = randomUUID(), occurredAt = new Date(), originNodeKey = `desktop:${actor.deviceId}`
   const changedFieldsSnapshot = { names: Object.keys(after).filter(k => before === null || before[k] !== after[k]).sort() }
-  const actionCode = 'PURCHASE_ACCOUNTING_SETUP'
-  const envelope = { eventId, tenantId: actor.tenantId, legalEntityId, actionCode, resourceType, id, actorUserId: actor.userId,
+  const journalPosting = opening && resourceType === 'JOURNAL_ENTRY'
+  const actionCode = journalPosting ? 'OPENING_JOURNAL_POST' : opening ? 'OPENING_ACCOUNTING_SETUP' : 'PURCHASE_ACCOUNTING_SETUP'
+  const envelope = { eventId, tenantId: actor.tenantId, legalEntityId, ...(opening ? { branchId } : {}), actionCode, resourceType, id, actorUserId: actor.userId,
     actorMembershipId: actor.membershipId, actorDeviceId: actor.deviceId, chainKey, originNodeKey, chainSequence: chainSequence.toString(),
     previousEventHash: previous?.eventHash ?? null, occurredAt: occurredAt.toISOString(), before, after, beforeVersion, version, changedFieldsSnapshot }
-  await tx.auditEvent.create({ data: { eventId, tenantId: actor.tenantId, legalEntityId, branchId: null,
+  await tx.auditEvent.create({ data: { eventId, tenantId: actor.tenantId, legalEntityId, branchId,
     actorUserId: actor.userId, actorMembershipId: actor.membershipId, actorDeviceId: actor.deviceId, actorKind: 'USER',
     category: 'BUSINESS_OPERATION', outcome: 'SUCCESS', origin: 'DESKTOP', actionCode, resourceType, resourceId: id,
-    resourceLegalEntityId: legalEntityId, resourceBranchId: null, resourceVersionBefore: beforeVersion, resourceVersionAfter: version,
+    resourceLegalEntityId: legalEntityId, resourceBranchId: branchId, resourceVersionBefore: beforeVersion, resourceVersionAfter: version,
     beforeSnapshot: before ?? Prisma.DbNull, afterSnapshot: after, changedFieldsSnapshot, hasFieldChanges: true,
     beforeStateHash: before ? hash(before) : null, afterStateHash: hash(after), changeSetHash: hash(changedFieldsSnapshot),
     containsPersonalData: false, containsSensitiveData: false, isFinancialEvent: true, sensitivity: 'INTERNAL', retentionClass: 'BUSINESS',
-    redactionPolicyKey: 'accounting.purchase-setup.v1', payloadRedacted: true, payloadOmitted: false, originNodeKey,
+    redactionPolicyKey: format, payloadRedacted: true, payloadOmitted: false, originNodeKey,
     originDeviceId: actor.deviceId, chainKey, chainSequence, previousEventHash: previous?.eventHash ?? null,
     eventHash: hash(envelope), hashAlgorithm: 'SHA-256', canonicalizationVersion: 1,
-    metadata: { format: 'accounting.purchase-setup.v1', postingPerformed: false }, occurredAt }, select: { id: true } })
+    metadata: { format, postingPerformed: journalPosting }, occurredAt }, select: { id: true } })
 }
 
 function validSetupAccount(account: LedgerAccount, tax: boolean): boolean {

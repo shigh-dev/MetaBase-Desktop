@@ -104,8 +104,8 @@ async function plan(tx: Tx, actor: SalesActor, input: SalesAccountingSetupScope,
   const inventory = await tx.ledgerAccount.findFirst({ where: { ...scope, code: 'PUR-INV' } })
   if (!inventory || inventory.sourceKey !== 'METABASE:PURCHASE_ACCOUNTING_V1' || !ledgerUsable(inventory, currency) || inventory.type !== 'ASSET' ||
     inventory.normalBalance !== 'DEBIT' || inventory.requiresPartyAccount) return blocked('INVENTORY_ACCOUNT_REQUIRED')
-  const purchaseWhere = { ...scope, lineKey: 'INVENTORY', sourceDocumentType: 'PURCHASE_INVOICE' as const,
-    entry: { is: { sourceType: 'PURCHASE_INVOICE' as const, status: 'POSTED' as const } } }
+  const purchaseWhere = { ...scope, lineKey: 'INVENTORY', sourceDocumentType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] as ['PURCHASE_INVOICE', 'OPENING_BALANCE'] },
+    entry: { is: { sourceType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] as ['PURCHASE_INVOICE', 'OPENING_BALANCE'] }, status: 'POSTED' as const } } }
   if (await tx.journalLine.count({ where: { ...purchaseWhere, ledgerAccountId: { not: inventory.id } } }) ||
     !await tx.journalLine.count({ where: { ...purchaseWhere, ledgerAccountId: inventory.id, debitMinor: { gt: 0n }, creditMinor: 0n } })) return blocked('INVENTORY_ACCOUNT_REQUIRED')
   const accounts = await tx.ledgerAccount.findMany({ where: { ...scope, code: { in: definitions.map(row => row.code) } } })

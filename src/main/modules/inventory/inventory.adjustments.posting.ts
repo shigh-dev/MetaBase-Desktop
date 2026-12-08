@@ -1,4 +1,5 @@
 // src/main/modules/inventory/inventory.adjustments.posting.ts
+import { openingCost, postOpeningJournal } from './inventory.opening.valuation'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 
@@ -199,8 +200,16 @@ export async function postApprovedCountVarianceMovements(
       throw new RpcFault('CONFLICT')
     }
 
+    let cost = {}
+    if (count.type === 'OPENING') {
+      if (line.openingUnitCostMinor === null || line.openingCostCurrencyCode === null) throw new RpcFault('CONFLICT')
+      cost = await openingCost(tx, count, line.openingUnitCostMinor, line.openingCostCurrencyCode,
+        line.varianceQuantityScaled, line.quantityScale)
+    }
     const movement = await tx.stockMovement.create({
       data: {
+        ...cost,
+        ...(count.type === 'OPENING' ? { postedAt: new Date(now) } : {}),
         tenantId: draft.tenantId,
         legalEntityId: draft.legalEntityId,
         branchId: draft.branchId,
@@ -252,6 +261,8 @@ export async function postApprovedCountVarianceMovements(
         originBranchId: count.branchId
       }
     })
+
+    if (count.type === 'OPENING') await postOpeningJournal(tx, actor, movement, false)
 
     await applyInventoryMovementProjection(
       tx,

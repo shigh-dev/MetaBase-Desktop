@@ -11,6 +11,8 @@ import {
   DatabaseStartupError
 } from '../../database/client'
 import { DatabasePathError } from '../../database/paths'
+import { InstallationStateError, isEmptyInstallation } from '../../database/installation-state'
+import { isRegistrationSealed } from '../registration/registration.security'
 
 type Database = Awaited<ReturnType<typeof connectDatabase>>
 
@@ -72,6 +74,10 @@ export class BootstrapService {
       const prisma = await connectDatabase()
       return await this.inspect(prisma)
     } catch (error: unknown) {
+      if (error instanceof InstallationStateError) return blocked('INVALID_LOCAL_STATE')
+
+      if (error instanceof Error && error.message.startsWith('DATABASE_MIGRATION_')) return blocked('DATABASE_MIGRATION_REQUIRED')
+
       if (error instanceof DatabasePathError) {
         if (
           error.code === 'DATABASE_INVALID_FILE' ||
@@ -115,9 +121,7 @@ export class BootstrapService {
     })
 
     if (tenants.length === 0) {
-      const existingUsers = await prisma.user.count()
-
-      if (existingUsers > 0) {
+      if (!(await prisma.$transaction(tx => isEmptyInstallation(tx))) || await isRegistrationSealed()) {
         return blocked('INVALID_LOCAL_STATE')
       }
 

@@ -1,4 +1,6 @@
 // src/main/modules/inventory/inventory.opening.service.ts
+import { OperationFault } from '../../platform/ipc/operation-fault'
+import { authorizeOpeningAccounting, openingCost, postOpeningJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -434,6 +436,8 @@ async function createOpening(
       (expected &&
         (lines[0].unitId !== expected.unitId ||
           lines[0].quantityScale !== expected.quantityScale)) ||
+      lines[0].openingUnitCostMinor !== BigInt(input.unitCostMinor) ||
+      lines[0].openingCostCurrencyCode !== input.costCurrencyCode ||
       lines[0].countedQuantityScaled === null ||
       parseOpeningQuantity(input.quantity, lines[0].quantityScale) !==
         lines[0].countedQuantityScaled.toString()
@@ -471,6 +475,7 @@ async function createOpening(
         movement.quantityScale !== line.quantityScale
       )
         conflict()
+      await verifyOpeningMovementCost(tx, movement, input.costCurrencyCode, Date.now())
     }
 
     return countToRecord(previous)
@@ -510,6 +515,7 @@ async function createOpening(
     invalid()
 
   const amount = BigInt(scaled)
+  const cost = await openingCost(tx, scope, BigInt(input.unitCostMinor), input.costCurrencyCode, amount, dimension.quantityScale)
 
   const code = allocateCode ? await allocateCode() : await openingCodeAllocator(tx, scope)()
 
@@ -563,6 +569,8 @@ async function createOpening(
       countedBaseQuantityScaled: amount,
       varianceQuantityScaled: amount,
       varianceBaseQuantityScaled: amount,
+      openingUnitCostMinor: cost.unitCostScaled,
+      openingCostCurrencyCode: cost.costCurrencyCode,
       countAttemptNumber: 1,
       isUnexpectedItem: true,
       requiresReview: !direct,
@@ -607,6 +615,8 @@ async function createOpening(
     const inserted = await tx.stockMovement.create({
       data: {
         ...dimension,
+        ...cost,
+        postedAt: now,
         movementType: 'OPENING',
         sourceType: 'OPENING',
         sourceEventId: draft.sourceEventId,
@@ -626,14 +636,10 @@ async function createOpening(
         actorUserId: actor.userId,
         originDeviceId: actor.deviceId,
         originBranchId: scope.branchId
-      },
-      select: {
-        id: true,
-        eventId: true,
-        postedAt: true
       }
     })
 
+    await postOpeningJournal(tx, actor, inserted, true)
     await applyInventoryMovementProjection(tx, draft, inserted)
   }
 
@@ -748,6 +754,7 @@ async function authorizeDirect(
   input: InventoryWarehouseScope,
   actor: AuthorizedInventoryActor
 ): Promise<void> {
+  await authorizeOpeningAccounting(context, actor, input.legalEntityId, true)
   const catalog = await authorizeProductOperation(context, PRODUCT_PERMISSIONS.MANAGE)
 
   if (
@@ -859,6 +866,8 @@ export async function prepareProductOpening(
       productId,
       type: 'OPENING',
       quantity: input.quantity,
+      unitCostMinor: input.unitCostMinor,
+      costCurrencyCode: input.costCurrencyCode,
       description: null,
       ...(direct ? { ownerConfirmed: true as const } : {})
     }
@@ -868,6 +877,7 @@ export async function prepareProductOpening(
       if (record.status !== (direct ? 'POSTED' : 'IN_PROGRESS')) conflict()
       return { countId: record.id, status: direct ? 'POSTED' : 'IN_PROGRESS' }
     } catch (error) {
+      if (error instanceof OperationFault) console.error('[MetaBase] Opening inventory failed:', { requestId: context.requestId, code: error.code, reason: error.reason })
       if (error instanceof RpcFault) {
         if (error.code === 'INVALID_REQUEST') throw new RpcFault('PRODUCT_OPENING_NOT_ELIGIBLE')
         if (error.code === 'CONFLICT') throw new RpcFault('PRODUCT_OPENING_CONFLICT')
@@ -955,6 +965,8 @@ export const inventoryOpeningService = {
                 type: 'OPENING',
                 productId: row.productId,
                 quantity: row.quantity,
+                unitCostMinor: row.unitCostMinor,
+                costCurrencyCode: row.costCurrencyCode,
                 description: input.description,
                 ...(direct ? { ownerConfirmed: true as const } : {})
               },
@@ -977,6 +989,7 @@ export const inventoryOpeningService = {
         }
       )
     } catch (error) {
+      if (error instanceof OperationFault) console.error('[MetaBase] Opening inventory failed:', { requestId: context.requestId, code: error.code, reason: error.reason })
       return transactionError(error)
     }
   },
@@ -1011,6 +1024,7 @@ export const inventoryOpeningService = {
         }
       )
     } catch (error) {
+      if (error instanceof OperationFault) console.error('[MetaBase] Opening inventory failed:', { requestId: context.requestId, code: error.code, reason: error.reason })
       return transactionError(error)
     }
   }

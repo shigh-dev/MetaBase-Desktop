@@ -58,6 +58,8 @@ export const countLineSelect = {
   countedBaseQuantityScaled: true,
   varianceBaseQuantityScaled: true,
 
+  openingUnitCostMinor: true,
+  openingCostCurrencyCode: true,
   countAttemptNumber: true,
   requiresReview: true,
   version: true,
@@ -162,7 +164,7 @@ export function countToRecord(row: CountRow): StockCountRecord {
   }
 }
 
-export function countLineToRecord(row: CountLineRow, blind: boolean): CountDisplayLine {
+export function countLineToRecord(row: CountLineRow, blind: boolean, viewOpeningCost = false): CountDisplayLine {
   if (row.unit.tenantId !== null && row.unit.tenantId !== row.tenantId) {
     throw new RpcFault('CONFLICT')
   }
@@ -190,6 +192,8 @@ export function countLineToRecord(row: CountLineRow, blind: boolean): CountDispl
     lotId: row.lotId,
     serialNumberId: row.serialNumberId,
 
+    openingUnitCostMinor: viewOpeningCost ? row.openingUnitCostMinor?.toString() ?? null : null,
+    openingCostCurrencyCode: viewOpeningCost ? row.openingCostCurrencyCode : null,
     productName: row.product.name,
     productCode: row.product.code,
 

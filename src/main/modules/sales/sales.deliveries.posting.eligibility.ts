@@ -1,4 +1,4 @@
-// src\main\modules\sales\sales.deliveries.posting.eligibility.ts
+// src/main/modules/sales/sales.deliveries.posting.eligibility.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { checkInventoryPostingEligibility } from '../inventory/inventory.policies'
@@ -18,7 +18,7 @@ export async function verifySalesDeliveryIssueEligibility(
   const scope = { tenantId: draft.tenantId, legalEntityId: draft.legalEntityId,
     branchId: draft.branchId, warehouseId: draft.warehouseId }
   const [warehouse, product, variant, unit] = await Promise.all([
-    tx.warehouse.findFirst({ where: { ...scope, id: draft.warehouseId,
+    tx.warehouse.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId, branchId: scope.branchId, id: draft.warehouseId,
       archivedAt: null, isVirtualWarehouse: false,
       requireLocationTracking: false, requireBinTracking: false },
     select: { id: true, tenantId: true, legalEntityId: true, branchId: true,

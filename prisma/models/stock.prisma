@@ -1,5 +1,4 @@
-
- // prisma/models/stock.prisma
+// prisma/models/stock.prisma
 
 enum StockMovementType {
   OPENING
@@ -614,6 +613,9 @@ model StockCountLine {
   expectedBaseQuantityScaled BigInt?
   countedBaseQuantityScaled BigInt?
   varianceBaseQuantityScaled BigInt?
+
+  openingUnitCostMinor BigInt?
+  openingCostCurrencyCode String?
 
   countAttemptNumber Int @default(0)
 

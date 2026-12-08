@@ -73,7 +73,7 @@ export async function postSalesDeliveryIssueLine(
     conversionNumerator: line.conversionNumerator,
     conversionDenominator: line.conversionDenominator,
     ...cost,
-    occurredAt: now, effectiveAt: now, actorUserId: actor.userId,
+    occurredAt: now, effectiveAt: now, postedAt: now, actorUserId: actor.userId,
     originDeviceId: actor.deviceId, originBranchId: note.branchId
   }, select: { id: true, eventId: true, postedAt: true } })
   await applyInventoryMovementProjection(tx, draft, inserted)

@@ -22,6 +22,8 @@ import type {
 } from './stock-adjustments-counts'
 
 export interface CountDisplayLine extends StockCountLineRecord {
+  readonly openingUnitCostMinor: string | null
+  readonly openingCostCurrencyCode: string | null
   readonly productName: string
   readonly productCode: string
   readonly variantLabel: string | null
@@ -98,6 +100,9 @@ export function isMatchingCountLine(
     !STOCK_COUNT_LINE_STATUSES.some(
       status => status === value.status
     ) ||
+    ((value.openingUnitCostMinor !== null || value.openingCostCurrencyCode !== null) &&
+      (!isInventoryUnsignedInt64(value.openingUnitCostMinor) || value.openingUnitCostMinor === '0' ||
+        !['AFN','USD'].some(currency => currency === value.openingCostCurrencyCode))) ||
     !isInventoryText(value.productName, 300, true) ||
     !isInventoryText(value.productCode, 64, true) ||
     !isInventoryText(value.unitName, 300, true) ||

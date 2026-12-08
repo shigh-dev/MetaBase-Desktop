@@ -2,6 +2,9 @@
 
 const en = {
   opening: {
+    unitCost: "Actual cost per unit",
+    costInvalid: "Enter a positive unit cost with at most two decimals.",
+    costCurrency: "Functional currency",
     title: "Opening inventory",
     quantity: "Initial quantity",
     warehouse: "Warehouse",
@@ -21,7 +24,7 @@ const en = {
     noWarehouses: "No eligible warehouse on this page.",
     previous: "Previous",
     next: "Next",
-    policy: "Enter stock already on hand, not a new purchase. No purchase cost is created. Direct posting is limited to an eligible single owner; otherwise the opening count requires review.",
+    policy: "Enter actual opening cost. Eligible sole-owner posting also creates a balanced opening journal and initializes empty accounting setup.",
     confirm: "I confirm that this quantity is physically on hand in the selected warehouse.",
   },
   simpleForm: {

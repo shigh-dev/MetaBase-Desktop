@@ -9,7 +9,7 @@ import type { PresetUnitCode, PresetLanguage } from '../../../../../shared/contr
 import type { InventoryBranchScope } from '../../../../../shared/contracts/inventory-validation'
 import type { WarehouseListRequest } from '../../../../../shared/contracts/warehouses'
 import { isZeroProductOpeningQuantity } from '../../../../../shared/contracts/products'
-import { parseOpeningQuantity } from '../../../../../shared/contracts/inventory-opening'
+import { parseOpeningQuantity, parseOpeningUnitCost } from '../../../../../shared/contracts/inventory-opening'
 import { productErrorKey } from '../hooks/useProducts'
 
 interface Props {
@@ -18,6 +18,10 @@ interface Props {
   allowed: boolean
   disabled: boolean
   unitCode: PresetUnitCode
+  unitCost: string
+  costCurrencyCode: 'AFN' | 'USD'
+  onUnitCost: (value: string) => void
+  onCostCurrency: (value: 'AFN' | 'USD') => void
   quantity: string
   warehouseId: string
   confirmed: boolean
@@ -30,7 +34,7 @@ const fieldClass = 'min-h-11 w-full rounded-xl border border-line bg-field px-3 
 const buttonClass = 'inline-flex min-h-9 items-center gap-1 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-hover disabled:opacity-50'
 const pageSize = 25
 
-export default function ProductOpeningStock({ identityKey, scope, allowed, disabled, unitCode, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
+export default function ProductOpeningStock({ identityKey, scope, allowed, disabled, unitCode, unitCost, costCurrencyCode, onUnitCost, onCostCurrency, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('products')
   const language: PresetLanguage = i18n.language.startsWith('en') ? 'en' : i18n.language.startsWith('ps') ? 'ps' : 'fa'
   const [page, setPage] = useState(1)
@@ -41,7 +45,7 @@ export default function ProductOpeningStock({ identityKey, scope, allowed, disab
   const warehouses = useWarehouses(identityKey, query)
   const eligible = warehouses.items.filter(row => row.status === 'ACTIVE' && row.allowReceiving && !row.isVirtualWarehouse && !row.isQuarantineWarehouse && !row.requireLocationTracking && !row.requireBinTracking)
   const selected = eligible.some(row => row.id === warehouseId)
-  const ready = !!query && !warehouses.loading && !warehouses.error && selected
+  const ready = !!query && !warehouses.loading && !warehouses.error && selected && parseOpeningUnitCost(unitCost) !== null
 
   useEffect(() => {
     if (confirmed && !ready) onConfirmed(false)
@@ -61,6 +65,16 @@ export default function ProductOpeningStock({ identityKey, scope, allowed, disab
     {(!scope || !allowed) && <p className="text-xs text-content-secondary">{t(!scope ? 'opening.branchRequired' : 'opening.permission')}</p>}
     {!valid && <p role="alert" className="text-xs text-danger">{t('opening.quantityInvalid')}</p>}
     {query && <>
+      <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.unitCost')} *</span>
+        <input className={fieldClass} inputMode="decimal" dir="ltr" maxLength={48} value={unitCost} disabled={disabled}
+          aria-invalid={parseOpeningUnitCost(unitCost) === null} onChange={event => onUnitCost(event.target.value)} />
+        {unitCost && parseOpeningUnitCost(unitCost) === null && <span role="alert" className="mt-1 block text-xs text-danger">{t('opening.costInvalid')}</span>}
+      </label>
+      <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.costCurrency')} *</span>
+        <select className={fieldClass} value={costCurrencyCode} disabled={disabled} onChange={event => onCostCurrency(event.target.value === 'USD' ? 'USD' : 'AFN')}>
+          <option value="AFN">AFN</option><option value="USD">USD</option>
+        </select>
+      </label>
       <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.warehouse')} *</span>
         <select className={fieldClass} value={selected ? warehouseId : ''} disabled={disabled || warehouses.loading || !!warehouses.error} onChange={event => onWarehouse(event.target.value)}>
           <option value="">{t('opening.selectWarehouse')}</option>

@@ -20,6 +20,7 @@ import {
   isInventoryOpeningBatchRequest,
   isMatchingOpeningBatch,
   parseOpeningQuantity,
+  parseOpeningUnitCost,
   validOpeningQuantity
 } from '../../../../../shared/contracts/inventory-opening'
 import type {
@@ -51,6 +52,8 @@ interface Props {
 
 interface Entry {
   readonly product: InventoryOpeningOption
+  readonly unitCost: string
+  readonly costCurrencyCode: 'AFN' | 'USD'
   readonly quantity: string
 }
 
@@ -239,7 +242,7 @@ export default function InventoryOpeningForm({
         old.some((row) => row.product.id === exact.id) ||
         old.length >= MAX_OPENING_PRODUCTS
           ? old
-          : [...old, { product: exact, quantity: '' }]
+          : [...old, { product: exact, quantity: '', unitCost: '', costCurrencyCode: 'AFN' }]
       )
     }
   }, [
@@ -257,7 +260,7 @@ export default function InventoryOpeningForm({
 
   const disabled = !canManage || mutation.saving
 
-  const ready = entries.length > 0 && entries.every(validQuantity)
+  const ready = entries.length > 0 && entries.every(entry => validQuantity(entry) && parseOpeningUnitCost(entry.unitCost) !== null)
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -269,11 +272,11 @@ export default function InventoryOpeningForm({
 
       description: description.trim() || null,
 
-      items: entries.map(({ product, quantity }) => ({
+      items: entries.map(({ product, quantity, unitCost, costCurrencyCode }) => ({
         productId: product.id,
         unitId: product.unitId,
         quantityScale: product.quantityScale,
-        quantity: quantity.trim()
+        quantity: quantity.trim(), unitCostMinor: parseOpeningUnitCost(unitCost) ?? '', costCurrencyCode
       }))
     }
 
@@ -414,7 +417,7 @@ export default function InventoryOpeningForm({
                         old.some((row) => row.product.id === product.id) ||
                         old.length >= MAX_OPENING_PRODUCTS
                           ? old
-                          : [...old, { product, quantity: '' }]
+                          : [...old, { product, quantity: '', unitCost: '', costCurrencyCode: 'AFN' }]
                       )
                     }}
                   >
@@ -485,6 +488,7 @@ export default function InventoryOpeningForm({
           </div>
         </div>
 
+        <p className="text-xs text-content-secondary">{t('openingFinancialPolicy')}</p>
         <h3 className="font-medium">
           {text.selected} ({entries.length})
         </h3>
@@ -509,6 +513,7 @@ export default function InventoryOpeningForm({
                   <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {text.quantity}
                   </th>
+                  <th className="px-3 py-2 text-start">{t('openingUnitCost')}</th>
 
                   <th className="p-3" />
                 </tr>
@@ -561,6 +566,15 @@ export default function InventoryOpeningForm({
                       )}
                     </td>
 
+                    <td className="p-3">
+                      <input className={inventoryUiControl} inputMode="decimal" dir="ltr" maxLength={48} required
+                        aria-label={t('openingUnitCost')} aria-invalid={parseOpeningUnitCost(entry.unitCost) === null} value={entry.unitCost}
+                        onChange={event => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, unitCost: event.target.value } : row))}/>
+                      <select className={inventoryUiControl} aria-label={t('openingCostCurrency')} value={entry.costCurrencyCode}
+                        onChange={event => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, costCurrencyCode: event.target.value === 'USD' ? 'USD' : 'AFN' } : row))}>
+                        <option value="AFN">AFN</option><option value="USD">USD</option>
+                      </select>
+                    </td>
                     <td className="p-3">
                       <button
                         type="button"

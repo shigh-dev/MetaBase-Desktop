@@ -1,5 +1,8 @@
 // src/renderer/src/i18n/inventory/ps.ts
 const ps = {
+  openingFinancialPolicy: "ذخیره د پرانیستې اصلي لګښت ثبتوي. وړ یوازینی مالک تش حسابداري ترتیب او متوازن سند جوړوي.",
+  openingUnitCost: "د هر واحد اصلي لګښت",
+  openingCostCurrency: "فعاله اسعار",
   title: 'د توکو زېرمه',
   subtitle: 'زېرمه، د توکو حرکتونه، شمېرنه او لېږد',
   navigation: 'موجودي',

@@ -12,13 +12,16 @@ import {
   verify
 } from 'node:crypto'
 import {
-  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
+  unlinkSync,
+  linkSync,
   writeFileSync
 } from 'node:fs'
 import { join } from 'node:path'
+import { getSecurityDirectory } from '../../database/paths'
 import * as argon2 from 'argon2'
 import { isRegistrationPassword } from '../../../shared/contracts/registration'
 
@@ -53,6 +56,7 @@ interface StoredDevice {
 
 const DEVICE_FILE = 'installation-device.json'
 const SEAL_FILE = 'registration-complete.dat'
+const PENDING_FILE = 'registration-pending.dat'
 
 const ATTEMPT_WINDOW_MS = 300_000
 const MAX_ATTEMPTS = 3
@@ -69,7 +73,7 @@ function storageDirectory(): string {
     throw new RegistrationFailure('UNAVAILABLE')
   }
 
-  const path = join(app.getPath('userData'), 'security')
+  const path = getSecurityDirectory()
 
   mkdirSync(path, { recursive: true, mode: 0o700 })
 
@@ -86,25 +90,38 @@ function secureFilePath(name: string): string {
   return join(storageDirectory(), name)
 }
 
-function readSecureFile(name: string): string | null {
-  const path = secureFilePath(name)
-
-  if (!existsSync(path)) {
-    return null
+function readSecureFile(name: string, directory = storageDirectory()): string | null {
+  const path = join(directory, name)
+  let entry: ReturnType<typeof lstatSync>
+  try {
+    entry = lstatSync(path)
+  } catch (error: unknown) {
+    if (typeof error === 'object' && error !== null &&
+        'code' in error && error.code === 'ENOENT') return null
+    throw error
   }
-
-  const entry = lstatSync(path)
-
-  if (
-    !entry.isFile() ||
-    entry.isSymbolicLink() ||
-    entry.size === 0 ||
-    entry.size > 32_768
-  ) {
+  if (!entry.isFile() || entry.isSymbolicLink() ||
+      entry.size === 0 || entry.size > 32_768) {
     throw new RegistrationFailure('BLOCKED')
   }
-
   return readFileSync(path, 'utf8')
+}
+
+// Publish a fully written file. An interrupted write must not leave a partial
+// device, seal or pending registration file at its final name.
+function writeSecureFile(name: string, content: string, replace = false): void {
+  const path = secureFilePath(name)
+  const temporary = `${path}.${randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, content, { encoding: 'utf8', flag: 'wx', mode: 0o600, flush: true })
+    if (replace) renameSync(temporary, path)
+    else linkSync(temporary, path)
+  } finally {
+    try { unlinkSync(temporary) } catch (error: unknown) {
+      if (!(typeof error === 'object' && error !== null &&
+          'code' in error && error.code === 'ENOENT')) throw error
+    }
+  }
 }
 
 async function requireEncryption(): Promise<void> {
@@ -181,11 +198,11 @@ function parseStoredDevice(value: unknown): StoredDevice {
   return data as unknown as StoredDevice
 }
 
-async function openDeviceRecord(): Promise<{
+async function openDeviceRecord(directory?: string): Promise<{
   record: StoredDevice
   privateKeyPem: string
 }> {
-  const raw = readSecureFile(DEVICE_FILE)
+  const raw = readSecureFile(DEVICE_FILE, directory)
 
   if (raw === null) {
     throw new RegistrationFailure('BLOCKED')
@@ -229,9 +246,9 @@ async function openDeviceRecord(): Promise<{
   }
 }
 
-export async function getExistingInstallationIdentity():
+export async function getExistingInstallationIdentity(directory?: string):
 Promise<InstallationIdentity> {
-  const { record } = await openDeviceRecord()
+  const { record } = await openDeviceRecord(directory)
 
   return {
     deviceId: record.deviceId,
@@ -268,15 +285,7 @@ Promise<InstallationIdentity> {
   }
 
   try {
-    writeFileSync(
-      secureFilePath(DEVICE_FILE),
-      JSON.stringify(record),
-      {
-        encoding: 'utf8',
-        flag: 'wx',
-        mode: 0o600
-      }
-    )
+    writeSecureFile(DEVICE_FILE, JSON.stringify(record))
   } catch {
     throw new RegistrationFailure('BLOCKED')
   }
@@ -300,59 +309,80 @@ export async function signInstallationProof(
   return sign(null, message, createPrivateKey(privateKeyPem))
 }
 
-export async function isRegistrationSealed(): Promise<boolean> {
-  const raw = readSecureFile(SEAL_FILE)
+export interface RegistrationSeal {
+  version: 1
+  tenantId: string
+  deviceId: string
+}
 
-  if (raw === null) {
-    return false
-  }
+export interface RegistrationIntent extends RegistrationSeal {
+  administratorId: string
+}
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function parseSeal(value: unknown): RegistrationSeal {
+  if (typeof value !== 'object' || value === null ||
+      !('version' in value) || value.version !== 1 ||
+      !('tenantId' in value) || typeof value.tenantId !== 'string' ||
+      !UUID.test(value.tenantId) ||
+      !('deviceId' in value) || typeof value.deviceId !== 'string' ||
+      !UUID.test(value.deviceId)) throw new RegistrationFailure('BLOCKED')
+  return { version: 1, tenantId: value.tenantId, deviceId: value.deviceId }
+}
+
+export async function getRegistrationSeal(directory?: string): Promise<RegistrationSeal | null> {
+  const raw = readSecureFile(SEAL_FILE, directory)
+  if (raw === null) return null
   try {
-    const value: unknown = JSON.parse(await decrypt(raw))
-
-    if (
-      typeof value !== 'object' ||
-      value === null ||
-      !('version' in value) ||
-      value.version !== 1 ||
-      !('tenantId' in value) ||
-      typeof value.tenantId !== 'string' ||
-      !('deviceId' in value) ||
-      typeof value.deviceId !== 'string'
-    ) {
-      throw new Error('INVALID_SEAL')
-    }
-
-    return true
+    return parseSeal(JSON.parse(await decrypt(raw)))
   } catch {
     throw new RegistrationFailure('BLOCKED')
   }
 }
 
-export async function sealRegistration(
-  tenantId: string,
-  deviceId: string
-): Promise<void> {
-  if (await isRegistrationSealed()) {
-    throw new RegistrationFailure('CLOSED')
-  }
+export async function isRegistrationSealed(): Promise<boolean> {
+  return (await getRegistrationSeal()) !== null
+}
 
-  const encrypted = await encrypt(
-    JSON.stringify({
-      version: 1,
-      tenantId,
-      deviceId
-    })
-  )
-
+export async function readRegistrationIntent(): Promise<RegistrationIntent | null> {
+  const raw = readSecureFile(PENDING_FILE)
+  if (raw === null) return null
   try {
-    writeFileSync(secureFilePath(SEAL_FILE), encrypted, {
-      encoding: 'utf8',
-      flag: 'wx',
-      mode: 0o600
-    })
+    const value: unknown = JSON.parse(await decrypt(raw))
+    const seal = parseSeal(value)
+    if (typeof value !== 'object' || value === null ||
+        !('administratorId' in value) || typeof value.administratorId !== 'string' ||
+        !UUID.test(value.administratorId)) throw new RegistrationFailure('BLOCKED')
+    return { ...seal, administratorId: value.administratorId }
   } catch {
     throw new RegistrationFailure('BLOCKED')
+  }
+}
+
+export async function writeRegistrationIntent(intent: RegistrationIntent): Promise<void> {
+  if (await isRegistrationSealed()) throw new RegistrationFailure('CLOSED')
+  // Only the registration service calls this, after proving the database empty.
+  writeSecureFile(PENDING_FILE, await encrypt(JSON.stringify(intent)), true)
+}
+
+export async function sealRegistration(tenantId: string, deviceId: string): Promise<void> {
+  const existing = await getRegistrationSeal()
+  if (existing) {
+    if (existing.tenantId === tenantId && existing.deviceId === deviceId) return
+    throw new RegistrationFailure('CLOSED')
+  }
+  try {
+    writeSecureFile(SEAL_FILE, await encrypt(JSON.stringify({ version: 1, tenantId, deviceId })))
+  } catch {
+    throw new RegistrationFailure('BLOCKED')
+  }
+}
+
+export function clearRegistrationIntent(): void {
+  try { unlinkSync(secureFilePath(PENDING_FILE)) } catch (error: unknown) {
+    if (!(typeof error === 'object' && error !== null &&
+        'code' in error && error.code === 'ENOENT')) throw error
   }
 }
 

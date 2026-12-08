@@ -38,6 +38,9 @@ import { registerLanguageHandlers } from './language'
 
 import icon from '../../resources/icon.png?asset'
 
+const hasInstanceLock = app.requestSingleInstanceLock()
+if (!hasInstanceLock) app.exit(0)
+
 let databaseDisconnecting = false
 let databaseDisconnected = false
 
@@ -233,7 +236,7 @@ app.on('before-quit', (event) => {
     })
 })
 
-app.whenReady()
+if (hasInstanceLock) app.whenReady()
   .then(() => {
     electronApp.setAppUserModelId('af.metabase.app')
 
@@ -255,6 +258,15 @@ app.whenReady()
       contents.on('will-attach-webview', (event) => {
         event.preventDefault()
       })
+    })
+
+    app.on('second-instance', () => {
+      const window = BrowserWindow.getAllWindows()[0]
+      if (window && !window.isDestroyed()) {
+        if (window.isMinimized()) window.restore()
+        window.show()
+        window.focus()
+      }
     })
 
     registerApplicationServices()

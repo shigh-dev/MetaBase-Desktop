@@ -2,7 +2,7 @@
 
 import { findPresetUnit } from './product-presets'
 import type { PresetUnitCode } from './product-presets'
-import { parseOpeningQuantity } from './inventory-opening'
+import { parseOpeningQuantity, isOpeningCost } from './inventory-opening'
 import { isInventoryWarehouseScope, isInventoryUuid } from './inventory-validation'
 import type { InventoryWarehouseScope } from './inventory-validation'
 import { normalizeMoneyDigits } from './money-input'
@@ -145,6 +145,8 @@ export interface CreateProductRequest extends ProductBasicValues {
 
 export interface ProductOpeningStockRequest extends InventoryWarehouseScope {
   quantity: string
+  unitCostMinor: string
+  costCurrencyCode: 'AFN' | 'USD'
   confirmed: true
 }
 
@@ -164,8 +166,8 @@ export function isZeroProductOpeningQuantity(value: string): boolean {
 export function isProductOpeningStockRequest(value: unknown, unitCode: PresetUnitCode): value is ProductOpeningStockRequest {
   const preset = findPresetUnit(unitCode)
   return !!preset && isProductObject(value) &&
-    hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'confirmed']) &&
-    isInventoryWarehouseScope(value) && value.confirmed === true &&
+    hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'unitCostMinor', 'costCurrencyCode', 'confirmed']) &&
+    isInventoryWarehouseScope(value) && value.confirmed === true && isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
     typeof value.quantity === 'string' && parseOpeningQuantity(value.quantity, preset.fractional ? 6 : 0) !== null
 }
 

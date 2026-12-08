@@ -1,5 +1,8 @@
 // src/renderer/src/i18n/inventory/en.ts
 const en = {
+  openingFinancialPolicy: "Saving records actual opening costs. Eligible sole-owner posting initializes empty accounting setup and posts a balanced opening journal.",
+  openingUnitCost: "Actual cost per unit",
+  openingCostCurrency: "Functional currency",
   title: 'Inventory',
   subtitle: 'Stock, movements, counts and transfers',
   navigation: 'Inventory',

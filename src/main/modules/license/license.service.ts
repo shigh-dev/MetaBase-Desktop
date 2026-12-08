@@ -1,4 +1,4 @@
-// src\main\modules\license\license.service.ts
+// src/main/modules/license/license.service.ts
 
 import { app, safeStorage } from 'electron'
 import {
@@ -11,9 +11,10 @@ import {
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { connectDatabase } from '../../database/client'
+import { getSecurityDirectory } from '../../database/paths'
 import {
   getExistingInstallationIdentity,
-  isRegistrationSealed
+  getRegistrationSeal
 } from '../registration/registration.security'
 import type {
   LicenseActivationRequest,
@@ -110,7 +111,7 @@ export class LicenseService {
       throw new LicenseFault('BLOCKED')
     }
 
-    const directory = join(app.getPath('userData'), 'security')
+    const directory = getSecurityDirectory()
 
     try {
       const entry = lstatSync(directory)
@@ -240,11 +241,9 @@ export class LicenseService {
   }
 
   private async loadContext(): Promise<InstallationContext> {
-    if (!(await isRegistrationSealed())) {
-      throw new LicenseFault('BLOCKED')
-    }
-
     const prisma = await connectDatabase()
+    const seal = await getRegistrationSeal()
+    if (!seal) throw new LicenseFault('BLOCKED')
 
     const tenants = await prisma.tenant.findMany({
       take: 2,
@@ -256,12 +255,14 @@ export class LicenseService {
 
     if (
       tenants.length !== 1 ||
-      tenants[0].status !== 'ACTIVE'
+      tenants[0].status !== 'ACTIVE' ||
+      tenants[0].id !== seal.tenantId
     ) {
       throw new LicenseFault('BLOCKED')
     }
 
     const identity = await getExistingInstallationIdentity()
+    if (identity.deviceId !== seal.deviceId) throw new LicenseFault('DEVICE_MISMATCH')
 
     const device = await prisma.device.findUnique({
       where: { id: identity.deviceId },

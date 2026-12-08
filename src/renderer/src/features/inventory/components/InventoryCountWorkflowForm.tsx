@@ -614,6 +614,9 @@ function CountContent({
 
                     <td className="p-3">
                       <bdi>{amount(row.countedQuantityScaled, row)}</bdi>
+                      {row.openingUnitCostMinor !== null && <p className="text-xs text-content-secondary">
+                        {t('openingUnitCost')} <bdi>{amount(row.openingUnitCostMinor, { ...row, quantityScale: 2 })} {row.openingCostCurrencyCode}</bdi>
+                      </p>}
                     </td>
 
                     {!blind && (
