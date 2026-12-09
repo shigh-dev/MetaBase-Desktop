@@ -73,6 +73,7 @@ function Picker({ identityKey, scope, kind, label, value,
   const panelId = useId()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
   const [query, setQuery] = useState({ search: '', page: 1 })
   const [cached, setCached] = useState<PurchaseResourceOption | null>(null)
   const cachedMatch = cached && (kind === 'CURRENCY' ? cached.code : cached.id) === value && cached.kind === kind &&
@@ -105,6 +106,15 @@ function Picker({ identityKey, scope, kind, label, value,
   const selected = cachedMatch ?? lookup.items[0]
   const pages = Math.max(1, Math.ceil(state.total / 20))
   const blocked = disabled || state.loading || !!state.error || query.search !== search.trim()
+  const inputId = `${panelId}-input`
+  const choose = (row: PurchaseResourceOption): void => {
+    setCached(row)
+    setSearch('')
+    setQuery({ search: '', page: 1 })
+    setActiveIndex(0)
+    setOpen(false)
+    onSelect(row)
+  }
 
   useEffect(() => {
     if (open && !state.loading && !state.error && query.page > pages) {
@@ -112,37 +122,63 @@ function Picker({ identityKey, scope, kind, label, value,
     }
   }, [open, state.loading, state.error, query.page, pages])
 
-  return <div className="space-y-2">
-    <span className="text-sm font-medium">{label}{optional ? '' : ' *'}</span>
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={`${purchasingUiControl} flex flex-1 items-center justify-between gap-2 text-start`}
-        disabled={disabled} aria-label={label} aria-controls={panelId} aria-expanded={open && !disabled} onClick={() => setOpen(old => !old)}>
-        {<span className="min-w-0 break-words">{selected ? <>{selected.name} · <bdi>{selected.code}</bdi></> : value
-          ? disabled ? '—' : lookup.loading ? t('messages.loading') : text.unavailable : text.choose}</span>}<ChevronDown size={16} className="shrink-0" aria-hidden="true"/>
-      </button>
+  return <div className="space-y-1.5" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+  }}>
+    <label htmlFor={inputId} className="block text-sm font-medium">{label}{optional ? '' : ' *'}</label>
+    <div className="flex items-center gap-2">
+      <div className={`${purchasingUiControl} flex min-w-0 flex-1 items-center gap-2 px-2`}>
+        <Search size={17} className="shrink-0 text-content-secondary" aria-hidden="true"/>
+        <input id={inputId} type="search" role="combobox" aria-autocomplete="list"
+          aria-expanded={open && !disabled} aria-controls={panelId}
+          aria-activedescendant={open && !blocked && state.items[activeIndex] ? `${panelId}-option-${activeIndex}` : undefined}
+          autoComplete="off" maxLength={120} disabled={disabled}
+          className="w-full min-w-0 flex-1 bg-transparent py-1 text-sm text-content outline-none placeholder:text-content-secondary"
+          placeholder={value ? text.change : text.search}
+          value={open ? search : selected ? `${selected.name} · ${selected.code}` : value ? (lookup.loading ? t('messages.loading') : text.unavailable) : ''}
+          onFocus={() => { if (disabled) return; setOpen(true); setSearch(''); setQuery({ search: '', page: 1 }); setActiveIndex(0) }}
+          onChange={event => { setSearch(event.target.value); setActiveIndex(0); if (!open) setOpen(true) }}
+          onKeyDown={event => {
+            if (event.key === 'Escape') { setOpen(false); event.preventDefault(); return }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              if (!open) { setOpen(true); return }
+              if (!blocked && state.items.length) setActiveIndex(old =>
+                event.key === 'ArrowDown' ? (old + 1) % state.items.length : (old - 1 + state.items.length) % state.items.length)
+            }
+            if (event.key === 'Enter' && open) {
+              event.preventDefault()
+              if (!blocked && state.items[activeIndex]) choose(state.items[activeIndex])
+            }
+          }}/>
+        <ChevronDown size={16} className="shrink-0 text-content-secondary" aria-hidden="true"/>
+      </div>
       {optional && value && <button type="button" className={purchasingUiButton} disabled={disabled}
-        onClick={() => { setCached(null); onSelect(null); setOpen(false) }} aria-label={text.clear} title={text.clear}><X size={16} aria-hidden="true"/></button>}
+        onClick={() => { setCached(null); setSearch(''); setOpen(false); onSelect(null) }}
+        aria-label={text.clear} title={text.clear}><X size={16} aria-hidden="true"/></button>}
     </div>
     {!cachedMatch && lookup.error && <p role="alert" className="text-xs text-danger">{t(lookup.error)}</p>}
-    {open && !disabled && <div id={panelId} className="space-y-2 rounded-xl border border-line p-2" onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
-      <div className="flex items-center gap-2"><Search size={16} aria-hidden="true"/><input type="search" aria-label={text.search} placeholder={text.search} maxLength={120}
-        className={purchasingUiControl} value={search} onChange={e => setSearch(e.target.value)}/></div>
+    {open && !disabled && <div className="space-y-2 rounded-xl border border-line bg-surface p-2 shadow-sm">
       {state.loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
       {state.error && <p role="alert" className="text-xs text-danger">{t(state.error)}</p>}
-      <div className="max-h-48 overflow-y-auto divide-y divide-line">
-        {state.items.map(row => <button type="button" key={row.id} disabled={blocked}
-          className="flex w-full items-center justify-between gap-2 rounded-lg p-2 text-start text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
-          onClick={() => { setCached(row); onSelect(row); setOpen(false) }}>
-          <span>{row.name} · <bdi className="text-content-secondary">{row.code}</bdi></span>{(kind === 'CURRENCY' ? row.code : row.id) === value && <Check size={16} aria-hidden="true"/>}
+      <div id={panelId} role="listbox" aria-label={label} className="max-h-48 overflow-y-auto divide-y divide-line">
+        {state.items.map((row, index) => <button type="button" role="option" id={`${panelId}-option-${index}`}
+          key={row.id} disabled={blocked} aria-selected={(kind === 'CURRENCY' ? row.code : row.id) === value}
+          className={`flex w-full items-center justify-between gap-2 rounded-lg p-2 text-start text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand ${activeIndex === index && !blocked ? 'bg-surface-secondary' : ''}`}
+          onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(row)}>
+          <span>{row.name} · <bdi className="text-content-secondary">{row.code}</bdi></span>
+          {(kind === 'CURRENCY' ? row.code : row.id) === value && <Check size={16} aria-hidden="true"/>}
         </button>)}
-        {!blocked && !state.items.length && <p className="p-2 text-sm">{t('messages.noRecords')}</p>}
+        {!blocked && !state.items.length && <p className="p-2 text-sm" role="status">{t('messages.noRecords')}</p>}
       </div>
       <div className="flex items-center justify-end gap-2">
         <button type="button" className={purchasingUiButton} disabled={blocked || query.page <= 1}
-          onClick={() => setQuery(old => ({ ...old, page: old.page - 1 }))}><ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true"/><span className="sr-only">{t('pagination.previous')}</span></button>
+          onClick={() => { setQuery(old => ({ ...old, page: old.page - 1 })); setActiveIndex(0) }}
+          aria-label={t('pagination.previous')}><ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true"/></button>
         <bdi className="text-xs">{query.page}/{pages}</bdi>
         <button type="button" className={purchasingUiButton} disabled={blocked || query.page >= pages}
-          onClick={() => setQuery(old => ({ ...old, page: old.page + 1 }))}><ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true"/><span className="sr-only">{t('pagination.next')}</span></button>
+          onClick={() => { setQuery(old => ({ ...old, page: old.page + 1 })); setActiveIndex(0) }}
+          aria-label={t('pagination.next')}><ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true"/></button>
         {state.error && <button type="button" className={purchasingUiButton} onClick={state.refresh}>{t('actions.refresh')}</button>}
       </div>
     </div>}

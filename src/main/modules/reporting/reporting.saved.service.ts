@@ -93,6 +93,8 @@ export const reportingSavedService = {
         status: 'DRAFT', visibility: 'PRIVATE', isSystemReport: false }, select })
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     if (!row) return null
+    // Keep historical POS rows stored; they are no longer accessible/creatable.
+    if (row.dataSource === 'POS') throw new RpcFault('ACCESS_DENIED')
     if (!isReportingDraftSource(row.dataSource)) throw new RpcFault('CONFLICT')
     await authorizeSavedReportDraft(context, input, row.dataSource)
     return record(row)

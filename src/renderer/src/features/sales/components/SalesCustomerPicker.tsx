@@ -55,7 +55,7 @@ const copy = {
     page: 'پاڼه', total: 'پایلې', diagnostic: 'د تېروتنې کوډ کاپي', required: 'فعال پېرودونکی وټاکئ.' },
   en: { customer: 'Customer', choose: 'Select customer', search: 'Name, code or phone', new: 'New customer',
     empty: 'No matching customers.', loading: 'Loading customers…', retry: 'Retry',
-    denied: 'Customer viewing permission (and sensitive viewing permission for POS) is required.', restricted: 'Creating an active customer requires party management and status permissions.',
+    denied: 'Customer viewing permission is required. Viewing sensitive customers requires separate authorization.', restricted: 'Creating an active customer requires party management and status permissions.',
     invalid: 'This customer is not active or accessible. Select another customer.', failed: 'Customer operation failed.',
     pending: 'Customer saved but not selectable. Check its status in Parties.',
     uncertain: 'The save outcome is uncertain. Search Parties before retrying.', created: 'Customer saved.',

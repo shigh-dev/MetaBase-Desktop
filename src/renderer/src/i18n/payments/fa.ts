@@ -47,7 +47,7 @@ const translations = {
   "name": "نام",
   "currency": "ارز",
   "empty": "هیچ موردی موجود نیست",
-  "cashMethodOnly": "فقط روش نقدی خارج از POS فعال می‌شود. سایر روش‌ها معلق می‌مانند.",
+  "cashMethodOnly": "فقط روش‌های پرداخت نقدی فعال هستند. سایر روش‌ها غیرفعال می‌مانند.",
   "createCashMethod": "ایجاد روش نقدی",
   "bankName": "نام بانک",
   "accountHolder": "نام صاحب حساب",

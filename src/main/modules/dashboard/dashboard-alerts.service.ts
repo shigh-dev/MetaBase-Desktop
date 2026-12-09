@@ -96,7 +96,6 @@ export async function readDashboardAlerts(context: RpcContext, input: DashboardC
     const stock = access.balances ? await stockAlerts(tx, scope, now, access.tracking, configuration) : { out: dashboardDenied(), low: dashboardDenied(), expired: dashboardDenied(), expiring: dashboardDenied(), nextRefreshAtUtc: null }
     const receivables = access.finance && access.salesReturns && access.receipts ? await overdue(tx, access.actor, scope, new Date(today.fromInclusive), true) : dashboardDenied()
     const payables = access.finance && access.purchases && access.disbursements ? await overdue(tx, access.actor, scope, new Date(today.fromInclusive), false) : dashboardDenied()
-    const openTills = access.sessions ? dashboardReady(await tx.posSession.count({ where: { ...scope, cashierUserId: access.actor.userId, status: { in: ['OPENING', 'OPEN', 'SUSPENDED', 'CLOSING', 'PENDING_APPROVAL'] } } })) : dashboardDenied()
     let incompleteDocuments: DashboardCount = dashboardDenied()
     let pendingApproval: DashboardCount = dashboardDenied()
     if (access.sales && access.purchases) {
@@ -117,7 +116,6 @@ export async function readDashboardAlerts(context: RpcContext, input: DashboardC
       { kind: 'expiringSoon', count: stock.expiring, destination: 'inventory' },
       { kind: 'overdueReceivables', count: receivables, destination: 'sales' },
       { kind: 'overduePayables', count: payables, destination: 'purchasing' },
-      { kind: 'openTills', count: openTills, destination: 'pos' },
       { kind: 'incompleteDocuments', count: incompleteDocuments },
       { kind: 'pendingApproval', count: pendingApproval }
     ]

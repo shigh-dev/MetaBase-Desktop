@@ -1,6 +1,6 @@
 // src/renderer/src/features/purchase-returns/components/PurchaseReturnDraftForm.tsx
 import { useEffect, useState, useRef, useMemo } from 'react'
-import { Search, Save, X, CheckCheck } from 'lucide-react'
+import { Search, Save, X, CheckCheck, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_RETURN_DRAFT_METHODS, PURCHASE_RETURN_REASONS, isCreatePurchaseReturnDraftRequest,
@@ -24,9 +24,9 @@ export interface PurchaseReturnDraftFormProps {
   readonly onBusyChange?: (busy: boolean) => void
 }
 const labels = {
-  fa: { invoice: 'فاکتور اصلی خرید', search: 'جستجوی شماره فاکتور یا نام فروشنده', select: 'انتخاب', change: 'تغییر فاکتور', available: 'مقدار قابل برگشت', quantity: 'مقدار برگشت', product: 'جنس', none: 'فاکتور قابل نمایش پیدا نشد.', empty: 'هیچ مقدار قابل برگشت وجود ندارد.', invalid: 'مقدار برگشت را بررسی کنید.', scope: 'فعلاً فاکتورهای بدون تخفیف و مالیات قابل انتخاب هستند.' },
-  ps: { invoice: 'د پېرلو اصلي بل', search: 'د بل شمېره یا د پلورونکي نوم ولټوئ', select: 'ټاکل', change: 'بل بدلول', available: 'د بېرته ستنولو وړ مقدار', quantity: 'د بېرته ستنولو مقدار', product: 'جنس', none: 'بل ونه موندل شو.', empty: 'د بېرته ستنولو وړ مقدار نشته.', invalid: 'مقدار وګورئ.', scope: 'اوس یوازې له تخفیف او مالیې پرته بلونه ټاکل کېدای شي.' },
-  en: { invoice: 'Original purchase invoice', search: 'Search invoice number or supplier', select: 'Select', change: 'Change invoice', available: 'Returnable quantity', quantity: 'Return quantity', product: 'Product', none: 'No matching invoices.', empty: 'No remaining returnable quantity.', invalid: 'Check the return quantities.', scope: 'Only invoices without discount or tax are supported at present.' }
+  fa: { invoice: 'فاکتور اصلی خرید', search: 'جستجوی شماره فاکتور یا نام فروشنده', select: 'انتخاب', change: 'تغییر فاکتور', available: 'مقدار قابل برگشت', quantity: 'مقدار برگشت', product: 'جنس', none: 'فاکتور قابل نمایش پیدا نشد.', empty: 'هیچ مقدار قابل برگشت وجود ندارد.', invalid: 'مقدار برگشت را بررسی کنید.', scope: 'فاکتورهای خرید قابل برگشت' },
+  ps: { invoice: 'د پېرلو اصلي بل', search: 'د بل شمېره یا د پلورونکي نوم ولټوئ', select: 'ټاکل', change: 'بل بدلول', available: 'د بېرته ستنولو وړ مقدار', quantity: 'د بېرته ستنولو مقدار', product: 'جنس', none: 'بل ونه موندل شو.', empty: 'د بېرته ستنولو وړ مقدار نشته.', invalid: 'مقدار وګورئ.', scope: 'د بېرته ستنولو وړ پېرود بلونه' },
+  en: { invoice: 'Original purchase invoice', search: 'Search invoice number or supplier', select: 'Select', change: 'Change invoice', available: 'Returnable quantity', quantity: 'Return quantity', product: 'Product', none: 'No matching invoices.', empty: 'No remaining returnable quantity.', invalid: 'Check the return quantities.', scope: 'Eligible purchase invoices' }
 } as const
 interface Selection { readonly lineKey: string; readonly quantity: string; readonly reason: PurchaseReturnReason }
 const reasons = PURCHASE_RETURN_REASONS.filter(value => !['EXPIRED','PRICE_CORRECTION','AGREEMENT'].includes(value))
@@ -158,7 +158,7 @@ function Content({ identityKey, scope, canManage, initial, onSaved, onCancel, on
         <label className="flex gap-2 items-center"><Search size={17} aria-hidden/><input className={purchaseReturnUiControl} aria-label={text.search} placeholder={text.search} maxLength={120} value={search} onChange={event => setSearch(event.target.value)}/></label>
         <div className="max-h-64 overflow-y-auto divide-y divide-line">{invoices?.items.map(row => <button type="button" key={row.id} className="block w-full p-2 text-start hover:bg-surface-secondary" disabled={search.trim() !== query || loading || !!error} onClick={() => changeInvoice(row.id)}><bdi>{row.invoiceCode}</bdi> · {row.supplierName}</button>)}</div>
         {invoices && !invoices.items.length && <p className="text-sm">{text.none}</p>}
-        <div className="flex justify-end gap-2 items-center"><button type="button" className={purchaseReturnUiButton} disabled={loading || page <= 1} onClick={() => setPage(n => n-1)}>{t('actions.previous')}</button><bdi>{page}/{Math.max(1,invoices?.totalPages ?? 1)}</bdi><button type="button" className={purchaseReturnUiButton} disabled={loading || !invoices || page >= invoices.totalPages} onClick={() => setPage(n => n+1)}>{t('actions.next')}</button></div>
+        <div className="flex justify-end gap-2 items-center"><button type="button" className={purchaseReturnUiButton} disabled={loading || page <= 1} aria-label={t('actions.previous')} title={t('actions.previous')} onClick={() => setPage(n => n-1)}><ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true"/></button><bdi className="text-sm">{page}/{Math.max(1,invoices?.totalPages ?? 1)}</bdi><button type="button" className={purchaseReturnUiButton} disabled={loading || !invoices || page >= invoices.totalPages} aria-label={t('actions.next')} title={t('actions.next')} onClick={() => setPage(n => n+1)}><ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true"/></button></div>
       </div>}
       {invoiceId && <div className="flex flex-wrap justify-between items-center gap-2"><span>{source && <><bdi>{source.invoiceCode}</bdi> · {source.supplierName}</>}</span>{!initial && <button type="button" className={purchaseReturnUiButton} onClick={() => changeInvoice('')}>{text.change}</button>}</div>}
       <PurchaseReturnWorkflowFeedback loading={loading} error={error}/>

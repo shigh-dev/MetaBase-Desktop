@@ -12,7 +12,7 @@ import type { ReportingPanelProps } from '../ReportingWorkspace'
 
 const sourcePermissions: Record<ReportingDraftSource, string> = {
   SALES: 'reporting.sales.view', PURCHASES: 'reporting.purchases.view',
-  INVENTORY: 'reporting.inventory.view', POS: 'reporting.pos.view',
+  INVENTORY: 'reporting.inventory.view',
   PAYMENTS: 'reporting.payments.view', GENERAL_LEDGER: 'reporting.accounting.view'
 }
 const control = 'block w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'

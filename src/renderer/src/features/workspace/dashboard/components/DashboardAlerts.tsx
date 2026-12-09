@@ -2,7 +2,7 @@
 
 import { useState, useRef } from 'react'
 import type { FormEvent } from 'react'
-import { AlertTriangle, ChevronRight, Clock, PackageMinus, PackageX, Receipt, Wallet, ClipboardList, CalendarClock, ShieldAlert, KeyRound } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Clock, PackageMinus, PackageX, Receipt, ClipboardList, CalendarClock, ShieldAlert, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { DASHBOARD_METHODS, DASHBOARD_MAX_LOW_STOCK_UNITS, DASHBOARD_MAX_EXPIRY_WARNING_DAYS, isDashboardAlertSettingsRequest } from '../../../../../../shared/contracts/dashboard/dashboard'
@@ -11,7 +11,7 @@ import { dashboardDestination } from '../lib/dashboard-destinations'
 import { formatDashboardCount, formatDashboardDate } from '../lib/dashboard-formatters'
 import type { DashboardLanguage } from '../lib/dashboard-formatters'
 
-const icons = { outOfStock: PackageX, lowStock: PackageMinus, expired: AlertTriangle, expiringSoon: CalendarClock, overdueReceivables: Receipt, overduePayables: Receipt, openTills: Wallet, incompleteDocuments: ClipboardList, pendingApproval: Clock } satisfies Record<DashboardAlertKind, typeof PackageX>
+const icons = { outOfStock: PackageX, lowStock: PackageMinus, expired: AlertTriangle, expiringSoon: CalendarClock, overdueReceivables: Receipt, overduePayables: Receipt, incompleteDocuments: ClipboardList, pendingApproval: Clock } satisfies Record<DashboardAlertKind, typeof PackageX>
 const critical = new Set<DashboardAlertKind>(['expired', 'outOfStock'])
 
 function AlertSettingsForm({ configuration, legalEntityId, branchId }: { readonly configuration: DashboardAlertConfiguration; readonly legalEntityId: string; readonly branchId: string }): React.JSX.Element {

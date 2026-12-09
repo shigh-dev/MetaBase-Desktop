@@ -1,6 +1,6 @@
 // src/renderer/src/features/workspace/dashboard/components/DashboardRecentActivity.tsx
 
-import { ShoppingCart, Truck, Undo2, HandCoins, Wallet, UserRoundPlus, Package, ScanBarcode, ChevronRight } from 'lucide-react'
+import { ShoppingCart, Truck, Undo2, HandCoins, Wallet, UserRoundPlus, Package, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import type { DashboardActivityResult, DashboardActivityKind } from '../../../../../../shared/contracts/dashboard/dashboard'
@@ -8,7 +8,7 @@ import { dashboardDestination } from '../lib/dashboard-destinations'
 import { formatDashboardDate } from '../lib/dashboard-formatters'
 import type { DashboardLanguage } from '../lib/dashboard-formatters'
 
-const icons = { sale: ShoppingCart, salesReturn: Undo2, purchase: Truck, purchaseReturn: Undo2, receipt: HandCoins, payment: Wallet, customerCreated: UserRoundPlus, inventoryMovement: Package, pos: ScanBarcode } satisfies Record<DashboardActivityKind, typeof ShoppingCart>
+const icons = { sale: ShoppingCart, salesReturn: Undo2, purchase: Truck, purchaseReturn: Undo2, receipt: HandCoins, payment: Wallet, customerCreated: UserRoundPlus, inventoryMovement: Package } satisfies Record<DashboardActivityKind, typeof ShoppingCart>
 
 export default function DashboardRecentActivity({ data, language }: { readonly data: DashboardActivityResult; readonly language: DashboardLanguage }): React.JSX.Element {
   const { t } = useTranslation('dashboard')

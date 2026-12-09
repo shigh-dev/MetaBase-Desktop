@@ -1,12 +1,12 @@
 // src/renderer/src/features/workspace/dashboard/components/DashboardQuickActions.tsx
 
-import { ShoppingCart, Truck, PackagePlus, UserRoundPlus, Wallet, HandCoins, ScanBarcode, Warehouse, ChartNoAxesCombined } from 'lucide-react'
+import { ShoppingCart, Truck, PackagePlus, UserRoundPlus, Wallet, HandCoins, Warehouse, ChartNoAxesCombined } from 'lucide-react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import type { DashboardAction, DashboardActionKind } from '../../../../../../shared/contracts/dashboard/dashboard'
 import { dashboardDestination } from '../lib/dashboard-destinations'
 
-const icons = { newSale: ShoppingCart, newPurchase: Truck, newProduct: PackagePlus, newCustomer: UserRoundPlus, receivePayment: HandCoins, makePayment: Wallet, pos: ScanBarcode, inventory: Warehouse, reports: ChartNoAxesCombined } satisfies Record<DashboardActionKind, typeof ShoppingCart>
+const icons = { newSale: ShoppingCart, newPurchase: Truck, newProduct: PackagePlus, newCustomer: UserRoundPlus, receivePayment: HandCoins, makePayment: Wallet, inventory: Warehouse, reports: ChartNoAxesCombined } satisfies Record<DashboardActionKind, typeof ShoppingCart>
 
 export default function DashboardQuickActions({ actions }: { readonly actions: readonly DashboardAction[] }): React.JSX.Element {
   const { t } = useTranslation('dashboard')

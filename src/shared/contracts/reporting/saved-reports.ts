@@ -8,7 +8,7 @@ export const REPORTING_SAVED_METHODS = {
   CREATE_DRAFT: 'reporting.saved.create-draft'
 } as const
 export const REPORTING_DRAFT_SOURCES = [
-  'SALES', 'PURCHASES', 'INVENTORY', 'POS', 'PAYMENTS', 'GENERAL_LEDGER'
+  'SALES', 'PURCHASES', 'INVENTORY', 'PAYMENTS', 'GENERAL_LEDGER'
 ] as const
 export type ReportingDraftSource = typeof REPORTING_DRAFT_SOURCES[number]
 export interface SavedReportDraftListRequest extends ReportingBranchScope {

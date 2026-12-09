@@ -8,7 +8,6 @@ import type { DashboardContextRequest } from '../../../shared/contracts/dashboar
 import { resolveDashboardReadAccess } from './dashboard.service'
 import { INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
 import { INVENTORY_RPC_GATE_PERMISSION } from '../inventory/inventory.rpc-policy'
-import { POS_PERMISSIONS, POS_RPC_GATE_PERMISSION } from '../pos/pos.access'
 import { SALES_PERMISSIONS } from '../sales/sales.permission-definitions'
 import { PURCHASING_PERMISSIONS } from '../purchasing/purchasing.permission-definitions'
 import { PARTIES_PERMISSIONS } from '../parties/parties.permissions'
@@ -34,9 +33,6 @@ export async function resolveDashboardOperationsAccess(context: RpcContext, inpu
   const balances = base.inventory || (inventoryView && await check(INVENTORY_PERMISSIONS.BALANCES_VIEW, branch))
   const tracking = balances && await check(INVENTORY_PERMISSIONS.TRACKING_VIEW, branch)
   const movements = base.inventory || (inventoryView && await check(INVENTORY_PERMISSIONS.MOVEMENTS_VIEW, branch))
-  const posGate = await check(POS_RPC_GATE_PERMISSION, tenant)
-  const terminals = posGate && await check(POS_PERMISSIONS.TERMINALS_VIEW, branch)
-  const sessions = terminals && await check(POS_PERMISSIONS.SESSIONS_VIEW, branch)
   const newSale = base.sales && await check(SALES_PERMISSIONS.INVOICES_MANAGE, branch)
   const newPurchase = base.purchases && await check(PURCHASING_PERMISSIONS.INVOICES_MANAGE, branch)
   const newProduct = await check(PRODUCT_PERMISSIONS.VIEW, tenant) && await check(PRODUCT_PERMISSIONS.MANAGE, tenant)
@@ -44,7 +40,7 @@ export async function resolveDashboardOperationsAccess(context: RpcContext, inpu
   const receivePayment = base.receipts && await check(PAYMENTS_PERMISSIONS.RECEIPTS_MANAGE, branch)
   const makePayment = base.receipts && base.disbursements && base.purchases && await check(PAYMENTS_PERMISSIONS.DISBURSEMENTS_MANAGE, branch)
   const reports = base.sales && await check(REPORTING_RPC_GATE_PERMISSION, tenant) && await check(REPORTING_PERMISSIONS.SALES_VIEW, branch)
-  return { ...base, inventoryView, balances, tracking, movements, terminals, sessions, newSale, newPurchase, newProduct, newCustomer, receivePayment, makePayment, reports }
+  return { ...base, inventoryView, balances, tracking, movements, newSale, newPurchase, newProduct, newCustomer, receivePayment, makePayment, reports }
 }
 
 export function requireUnchangedOperationsAccess(before: Awaited<ReturnType<typeof resolveDashboardOperationsAccess>>, after: Awaited<ReturnType<typeof resolveDashboardOperationsAccess>>): void {

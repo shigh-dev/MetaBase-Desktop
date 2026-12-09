@@ -47,7 +47,7 @@ const translations = {
   "name": "Name",
   "currency": "Currency",
   "empty": "No records",
-  "cashMethodOnly": "Only non-POS cash methods can be enabled. Other methods remain suspended.",
+  "cashMethodOnly": "Only cash payment methods are available. Other methods remain suspended.",
   "createCashMethod": "Create cash method",
   "bankName": "Bank name",
   "accountHolder": "Account holder",

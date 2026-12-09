@@ -29,7 +29,7 @@ export async function readDashboardActivity(context: RpcContext, input: Dashboar
     const where = { ...scope, status: 'POSTED' as const, postedAt: date }
     const orderBy = [{ postedAt: 'desc' as const }, { id: 'asc' as const }]
     const query = { where, orderBy, take: LIMIT }
-    const [sales, returns, purchases, purchaseReturns, receipts, payments, customers, movements, sessions] = await Promise.all([
+    const [sales, returns, purchases, purchaseReturns, receipts, payments, customers, movements] = await Promise.all([
       access.sales ? tx.salesInvoice.findMany({ ...query, select: { id: true, postedAt: true, invoiceCode: true } }) : [],
       access.salesReturns ? tx.salesReturn.findMany({ ...query, select: { id: true, postedAt: true, returnCode: true } }) : [],
       access.purchases ? tx.purchaseInvoice.findMany({ ...query, select: { id: true, postedAt: true, invoiceCode: true } }) : [],
@@ -37,8 +37,7 @@ export async function readDashboardActivity(context: RpcContext, input: Dashboar
       access.receipts ? tx.payment.findMany({ ...query, where: { ...where, direction: 'RECEIPT', OR: [{source:'SALES_INVOICE',sourceDocumentType:'SALES_INVOICE'},{source:'SYSTEM',sourceDocumentType:'CUSTOMER_ACCOUNT'}] }, select: { id: true, postedAt: true, paymentCode: true } }) : [],
       access.disbursements && access.purchases && access.receipts ? tx.payment.findMany({ ...query, where: { ...where, direction: 'DISBURSEMENT', source: 'PURCHASE_INVOICE', sourceDocumentType: 'PURCHASE_INVOICE' }, select: { id: true, postedAt: true, paymentCode: true } }) : [],
       access.customers ? tx.partyRole.findMany({ where: { tenantId: scope.tenantId, roleType: 'CUSTOMER', status: { not: 'ARCHIVED' }, archivedAt: null, createdAt: date, party: { archivedAt: null, mergedIntoPartyId: null, status: { notIn: ['DRAFT', 'MERGED', 'ARCHIVED'] }, ...(access.sensitive ? {} : { privacyLevel: 'TENANT', isSensitive: false }) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: LIMIT, select: { id: true, createdAt: true } }) : [],
-      access.movements ? tx.stockMovement.findMany({ where: { ...scope, postedAt: date }, orderBy, take: LIMIT, select: { id: true, postedAt: true } }) : [],
-      access.sessions ? tx.posSession.findMany({ where: { ...scope, cashierUserId: access.actor.userId, openedAt: date }, orderBy: [{ openedAt: 'desc' }, { id: 'asc' }], take: LIMIT, select: { id: true, openedAt: true, sessionNumber: true } }) : []
+      access.movements ? tx.stockMovement.findMany({ where: { ...scope, postedAt: date }, orderBy, take: LIMIT, select: { id: true, postedAt: true } }) : []
     ])
     const items = [
       ...toItems(sales.map(x => ({ id: x.id, at: x.postedAt, reference: x.invoiceCode })), 'sale', 'sales'),
@@ -48,8 +47,7 @@ export async function readDashboardActivity(context: RpcContext, input: Dashboar
       ...toItems(receipts.map(x => ({ id: x.id, at: x.postedAt, reference: x.paymentCode })), 'receipt', 'payments'),
       ...toItems(payments.map(x => ({ id: x.id, at: x.postedAt, reference: x.paymentCode })), 'payment', 'payments'),
       ...toItems(customers.map(x => ({ id: x.id, at: x.createdAt, reference: null })), 'customerCreated', 'parties'),
-      ...toItems(movements.map(x => ({ id: x.id, at: x.postedAt, reference: null })), 'inventoryMovement', 'inventory'),
-      ...toItems(sessions.map(x => ({ id: x.id, at: x.openedAt, reference: x.sessionNumber })), 'pos', 'pos')
+      ...toItems(movements.map(x => ({ id: x.id, at: x.postedAt, reference: null })), 'inventoryMovement', 'inventory')
     ].sort((a,b) => b.occurredAt.localeCompare(a.occurredAt) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id)).slice(0, LIMIT)
     const actions: DashboardAction[] = []
     if (access.newSale) actions.push({ kind: 'newSale', destination: 'sales' })
@@ -58,10 +56,9 @@ export async function readDashboardActivity(context: RpcContext, input: Dashboar
     if (access.newCustomer) actions.push({ kind: 'newCustomer', destination: 'parties' })
     if (access.receivePayment) actions.push({ kind: 'receivePayment', destination: 'payments' })
     if (access.makePayment) actions.push({ kind: 'makePayment', destination: 'payments' })
-    if (access.terminals) actions.push({ kind: 'pos', destination: 'pos' })
     if (access.inventoryView) actions.push({ kind: 'inventory', destination: 'inventory' })
     if (access.reports) actions.push({ kind: 'reports', destination: 'reports' })
-    return { legalEntityId: input.legalEntityId, branchId: input.branchId, period, asOfUtc: now.toISOString(), items, actions, restricted: ![access.sales, access.salesReturns, access.purchases, access.receipts, access.disbursements, access.customers, access.movements, access.sessions].every(Boolean) }
+    return { legalEntityId: input.legalEntityId, branchId: input.branchId, period, asOfUtc: now.toISOString(), items, actions, restricted: ![access.sales, access.salesReturns, access.purchases, access.receipts, access.disbursements, access.customers, access.movements].every(Boolean) }
   })
   requireUnchangedOperationsAccess(access, await resolveDashboardOperationsAccess(context, input))
   await requireDashboardCurrentSession(context, access.actor)

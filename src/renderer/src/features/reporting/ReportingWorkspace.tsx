@@ -34,7 +34,7 @@ function allowed(context: WorkspaceContextResult, branch: WorkspaceBranch, code:
 }
 const VIEW_PERMISSIONS = [
   'reporting.sales.view', 'reporting.purchases.view', 'reporting.inventory.view',
-  'reporting.pos.view', 'reporting.payments.view', 'reporting.accounting.view',
+  'reporting.payments.view', 'reporting.accounting.view',
   'reporting.integrity.view', 'reporting.saved.manage'
 ] as const
 const UTC_DAY = 86400000

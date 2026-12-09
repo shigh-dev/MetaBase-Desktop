@@ -131,7 +131,6 @@ const en = {
     "expiringSoon": "Expiring soon",
     "overdueReceivables": "Overdue unpaid sales invoices",
     "overduePayables": "Overdue unpaid purchase invoices",
-    "openTills": "Your open cash register sessions",
     "incompleteDocuments": "Draft sales and purchase invoices",
     "pendingApproval": "Sales and purchase invoices pending approval",
     "licenseExpiry": "License expiration",
@@ -155,7 +154,6 @@ const en = {
     "newCustomer": "Customer management",
     "receivePayment": "Receipts workspace",
     "makePayment": "Payments workspace",
-    "pos": "Point of sale",
     "inventory": "Warehouse inventory",
     "reports": "Reports",
     "noActions": "No available actions."
@@ -171,7 +169,6 @@ const en = {
     "payment": "Payment made",
     "customerCreated": "Customer role registered",
     "inventoryMovement": "Inventory movement",
-    "pos": "Register session opened",
     "accounting": "Accounting entry",
     "reference": "Reference",
     "time": "Time",
@@ -179,7 +176,7 @@ const en = {
     "status": "Status",
     "noActivity": "No recent activity in this scope.",
     "loadMore": "Load more",
-    "scopeDescription": "Latest 10 accessible records in the selected period. Customers are tenant-wide; other records are branch-scoped. Cash register sessions are your own.",
+    "scopeDescription": "Latest 10 accessible records in the selected period. Customers are tenant-wide; other records are branch-scoped.",
     "restricted": "Some activity sources are restricted by access permissions."
   },
   "status": {

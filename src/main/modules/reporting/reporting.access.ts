@@ -10,7 +10,7 @@ export const REPORTING_PERMISSIONS = {
   SALES_VIEW: 'reporting.sales.view',
   PURCHASES_VIEW: 'reporting.purchases.view',
   INVENTORY_VIEW: 'reporting.inventory.view',
-  POS_VIEW: 'reporting.pos.view',
+  POS_VIEW: 'reporting.pos.view', // Historical constant for phase-1 compatibility only; not granted.
   PAYMENTS_VIEW: 'reporting.payments.view',
   ACCOUNTING_VIEW: 'reporting.accounting.view',
   INTEGRITY_VIEW: 'reporting.integrity.view',
@@ -32,9 +32,11 @@ const definitions = [
 ] as const
 
 export const REPORTING_PERMISSION_DEFINITIONS = Object.values(REPORTING_PERMISSIONS)
-  .map((code, i) => ({ code, module: 'reporting' as const,
+  .flatMap((code, i) => code === REPORTING_PERMISSIONS.POS_VIEW ? [] : [{
+    code, module: 'reporting' as const,
     resource: definitions[i][0], action: definitions[i][1], riskLevel: definitions[i][2],
-    allowedScope: 'BRANCH' as const, canUseOffline: false }))
+    allowedScope: 'BRANCH' as const, canUseOffline: false
+  }])
 
 export async function authorizeReportingSource(
   context: RpcContext,

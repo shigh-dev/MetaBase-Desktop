@@ -178,8 +178,8 @@ export interface DashboardAnalytics extends DashboardContextResult {
   readonly paymentMethods: DashboardMetric<readonly DashboardRankedAmount[]>
 }
 
-export type DashboardAlertKind = 'outOfStock' | 'lowStock' | 'expired' | 'expiringSoon' | 'overdueReceivables' | 'overduePayables' | 'openTills' | 'incompleteDocuments' | 'pendingApproval'
-export type DashboardDestination = 'sales' | 'purchasing' | 'products' | 'newProduct' | 'parties' | 'payments' | 'pos' | 'inventory' | 'reports' | 'salesReturns' | 'purchaseReturns'
+export type DashboardAlertKind = 'outOfStock' | 'lowStock' | 'expired' | 'expiringSoon' | 'overdueReceivables' | 'overduePayables' | 'incompleteDocuments' | 'pendingApproval'
+export type DashboardDestination = 'sales' | 'purchasing' | 'products' | 'newProduct' | 'parties' | 'payments' | 'inventory' | 'reports' | 'salesReturns' | 'purchaseReturns'
 export interface DashboardAlert {
   readonly kind: DashboardAlertKind
   readonly count: DashboardCount
@@ -227,7 +227,7 @@ export interface DashboardAlertsResult extends DashboardContextResult {
   readonly nextRefreshAtUtc: string | null
   readonly alerts: readonly DashboardAlert[]
 }
-export type DashboardActivityKind = 'sale' | 'salesReturn' | 'purchase' | 'purchaseReturn' | 'receipt' | 'payment' | 'customerCreated' | 'inventoryMovement' | 'pos'
+export type DashboardActivityKind = 'sale' | 'salesReturn' | 'purchase' | 'purchaseReturn' | 'receipt' | 'payment' | 'customerCreated' | 'inventoryMovement'
 export interface DashboardActivityItem {
   readonly id: string
   readonly kind: DashboardActivityKind
@@ -235,7 +235,7 @@ export interface DashboardActivityItem {
   readonly occurredAt: string
   readonly destination: DashboardDestination
 }
-export type DashboardActionKind = 'newSale' | 'newPurchase' | 'newProduct' | 'newCustomer' | 'receivePayment' | 'makePayment' | 'pos' | 'inventory' | 'reports'
+export type DashboardActionKind = 'newSale' | 'newPurchase' | 'newProduct' | 'newCustomer' | 'receivePayment' | 'makePayment' | 'inventory' | 'reports'
 export interface DashboardAction {
   readonly kind: DashboardActionKind
   readonly destination: DashboardDestination

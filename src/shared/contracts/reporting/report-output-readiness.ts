@@ -21,7 +21,7 @@ export interface ReportingOutputInspectResult {
   readonly legalEntityId: string
   readonly branchId: string
   readonly reportId: string
-  readonly dataSource: 'SALES' | 'PURCHASES' | 'INVENTORY' | 'POS' | 'PAYMENTS' | 'GENERAL_LEDGER'
+  readonly dataSource: 'SALES' | 'PURCHASES' | 'INVENTORY' | 'PAYMENTS' | 'GENERAL_LEDGER'
   readonly reportStatus: 'DRAFT'
   readonly reportVisibility: 'PRIVATE'
   readonly snapshotRecords: number

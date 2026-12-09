@@ -1,6 +1,6 @@
 // src/renderer/src/features/purchasing/pages/PurchasingPage.tsx
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { ClipboardList, PackageCheck, ReceiptText, Plus } from 'lucide-react'
+import { ClipboardList, PackageCheck, ReceiptText, Plus, ShoppingBag, Building2 } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { isInventoryUuid } from '../../../../../shared/contracts/inventory-validation'
@@ -66,9 +66,8 @@ function PurchasingWorkspace({ context, identityKey, requestedTab }: PurchasingW
   const branchKey = activeBranch ? `${activeBranch.legalEntityId}:${activeBranch.id}` : 'no-access'
   return <main className="mx-auto w-full max-w-[1800px] space-y-5 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4">
-      <div><h1 className="text-2xl font-bold text-content">{t('title')}</h1>
-        </div>
-      {activeBranch && <label className="block min-w-[220px] text-sm">{t('selectBranch')}
+      <h1 className="flex items-center gap-2 text-xl font-bold text-content"><ShoppingBag size={23} aria-hidden="true"/>{t('title')}</h1>
+      {activeBranch && branches.length > 1 && <label className="block min-w-[220px] text-sm"><span className="flex items-center gap-2"><Building2 size={16} aria-hidden="true"/>{t('selectBranch')}</span>
         <select className="mt-1 min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-content"
           value={activeBranch.id} disabled={directOpen} onChange={(event) => setSelectedBranchId(event.target.value)}>
           {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
@@ -132,14 +131,16 @@ function PurchasingBranchWorkspace({ identityKey, navigationIdentityKey, context
       onCancel={() => { setDirect(false); setCurrentTab('orders') }}
       onSaved={result => { setDirect(false); setDirectNotice(result.invoiceCode); setInitialInvoiceId(result.invoiceId); setCurrentTab('invoices', result.invoiceId) }}/>
       : <>
-    {directAllowed && <button type="button" className={`${purchasingUiButton} inline-flex items-center gap-2 bg-brand text-white`}
-      onClick={() => { setDirectNotice(null); setDirect(true) }}><Plus size={18} aria-hidden="true"/>{directLabel}</button>}
-    {directNotice && <p role="status" className="text-sm">{directLabel} · <bdi>{directNotice}</bdi> · ✓</p>}
-    <div role="tablist" aria-label={t('navigation')} className="flex flex-wrap gap-2">
-      {tabs.map((tab) => <button type="button" role="tab" aria-selected={activeTab === tab}
-        className={`${purchasingUiButton} inline-flex items-center gap-2 ${activeTab === tab ? 'bg-brand-soft text-brand' : ''}`}
-        key={tab} onClick={() => setCurrentTab(tab)}>{(() => { const Icon = tabIcons[tab]; return <Icon size={17} aria-hidden="true"/> })()}{t(`tabs.${tab}`)}</button>)}
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <nav aria-label={t('navigation')} className="flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-line bg-surface p-1.5">
+        {tabs.map((tab) => <button type="button" aria-current={activeTab === tab ? 'page' : undefined}
+          className={`${purchasingUiButton} inline-flex items-center gap-2 border-transparent px-3 ${activeTab === tab ? 'bg-brand-soft text-brand' : 'font-medium text-content-secondary'}`}
+          key={tab} onClick={() => setCurrentTab(tab)}>{(() => { const Icon = tabIcons[tab]; return <Icon size={17} aria-hidden="true"/> })()}{t(`tabs.${tab}`)}</button>)}
+      </nav>
+      {directAllowed && <button type="button" className={`${purchasingUiButton} inline-flex items-center gap-2 border-brand bg-brand text-white hover:opacity-90`}
+        onClick={() => { setDirectNotice(null); setDirect(true) }}><Plus size={18} aria-hidden="true"/>{directLabel}</button>}
     </div>
+    {directNotice && <p role="status" className="flex items-center gap-2 text-sm text-content-secondary"><ReceiptText size={16} aria-hidden="true"/>{directLabel} · <bdi>{directNotice}</bdi> · ✓</p>}
 
     {activeTab === 'orders' && <PurchasingOrdersWorkspace identityKey={identityKey} scope={scope}
       canView={can(P.ORDERS_VIEW)} canManage={can(P.ORDERS_MANAGE)}

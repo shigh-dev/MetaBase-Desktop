@@ -47,7 +47,7 @@ const translations = {
   "name": "نوم",
   "currency": "اسعار",
   "empty": "هیڅ ریکارډ نشته",
-  "cashMethodOnly": "یوازې له POS څخه بهر نغدي لاره فعالېږي؛ نورې لارې ځنډول کېږي.",
+  "cashMethodOnly": "یوازې د نغدو پیسو طریقې فعالې دي؛ نورې طریقې ځنډول کېږي.",
   "createCashMethod": "نغدي لاره جوړه کړئ",
   "bankName": "د بانک نوم",
   "accountHolder": "د حساب خاوند",

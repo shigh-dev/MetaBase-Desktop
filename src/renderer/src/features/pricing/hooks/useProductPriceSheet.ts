@@ -7,7 +7,7 @@ import { pricingErrorKey } from './usePricing'
 
 const SECURITY_TOPICS = new Set(['*', 'auth', 'permissions', 'license'])
 const OPTION_TOPICS = new Set(['pricing', 'pricing.currencies', 'settings', 'branches', 'organization'])
-const SHEET_TOPICS = new Set([...OPTION_TOPICS, 'products', 'catalog', 'inventory', 'warehouses', 'sales', 'pos', 'purchasing', 'purchase-returns', 'sales-returns'])
+const SHEET_TOPICS = new Set([...OPTION_TOPICS, 'products', 'catalog', 'inventory', 'warehouses', 'sales', 'purchasing', 'purchase-returns', 'sales-returns'])
 
 interface Snapshot<T> {
   readonly key: string

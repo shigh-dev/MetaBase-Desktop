@@ -15,8 +15,8 @@ const IDLE: DashboardDataState<never> = { status: 'IDLE', data: null, error: nul
 const LOADING: DashboardDataState<never> = { status: 'LOADING', data: null, error: null }
 const SECURITY_TOPICS = new Set(['*', 'auth', 'permissions', 'license', 'parties'])
 const KNOWN_TOPICS = new Set(['sales', 'sales-returns', 'purchasing', 'purchase-returns', 'inventory', 'parties',
-  'payments', 'accounting', 'pos', 'products', 'warehouses', 'catalog', 'settings', 'dashboard.alerts'])
-const ANALYTICS_INDEPENDENT_TOPICS = new Set(['inventory', 'warehouses', 'pos'])
+  'payments', 'accounting', 'products', 'warehouses', 'catalog', 'settings', 'dashboard.alerts'])
+const ANALYTICS_INDEPENDENT_TOPICS = new Set(['inventory', 'warehouses'])
 
 export function dashboardInvalidation(method: string, topics: readonly string[]): 'SECURE' | 'REFRESH' | 'IGNORE' {
   if (topics.some(topic => SECURITY_TOPICS.has(topic))) return 'SECURE'
@@ -24,7 +24,6 @@ export function dashboardInvalidation(method: string, topics: readonly string[])
   if (method !== DASHBOARD_METHODS.ALERTS && topics.every(topic => topic === 'dashboard.alerts')) return 'IGNORE'
   if (topics.some(topic => !KNOWN_TOPICS.has(topic))) return 'SECURE'
   if ((method === DASHBOARD_METHODS.ANALYTICS || method === DASHBOARD_METHODS.BRANCH_ANALYTICS) && topics.every(topic => ANALYTICS_INDEPENDENT_TOPICS.has(topic))) return 'IGNORE'
-  if (method === DASHBOARD_METHODS.SNAPSHOT && topics.every(topic => topic === 'pos')) return 'IGNORE'
   return 'REFRESH'
 }
 const ACCESS_ERRORS = new Set(['ACCESS_DENIED', 'AUTH_REQUIRED', 'SETUP_REQUIRED', 'SESSION_EXPIRED', 'LICENSE_REQUIRED'])

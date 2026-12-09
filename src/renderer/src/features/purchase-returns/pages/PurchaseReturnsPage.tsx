@@ -40,7 +40,7 @@ function PurchaseReturnsBranchSelector({ context, identityKey }: WorkspaceProps)
       <div>
         <h1 className="flex items-center gap-2 text-xl font-bold text-content"><PackageMinus size={24} aria-hidden/>{t('title')}</h1>
       </div>
-      {branch && <label className="block min-w-[220px] text-sm">
+      {branch && branches.length > 1 && <label className="block min-w-[220px] text-sm">
         <span className="flex items-center gap-2"><Building2 size={16} aria-hidden/>{t('selectBranch')}</span>
         <select className={`${purchaseReturnUiControl} mt-1`} value={branch.id} disabled={scopeLocked}
           onChange={(event) => { if (!scopeLocked && branches.some(item => item.id === event.target.value)) setRequestedBranchId(event.target.value) }}>

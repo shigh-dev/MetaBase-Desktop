@@ -1,40 +1,10 @@
 // src\main\modules\payments\payments.cash.integrity.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
-import type { PosActor } from '../pos/pos.access'
-import { requirePosCashSession, readPosCashLedger } from '../pos/pos.cash.ledger'
-import type { PaymentCashSessionRequest, PaymentCashSessionPreview,
-  PaymentCashExposureRequest, PaymentCashExposure } from
+import type { PaymentCashExposureRequest, PaymentCashExposure } from
   '../../../shared/contracts/payments/cash-reconciliation'
 type Tx = Prisma.TransactionClient
 const MAX = 9223372036854775807n
-export async function readPaymentCashSession(tx: Tx, actor: PosActor,
-  input: PaymentCashSessionRequest): Promise<PaymentCashSessionPreview> {
-  const { session, currencyCode } = await requirePosCashSession(tx, actor, input)
-  const ledger = await readPosCashLedger(tx, actor, input, session, currencyCode)
-  const where = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-    branchId: input.branchId, posSessionId: session.id }
-  const [linkedPaymentCount, linkedSalesInvoiceCount, linkedRefundCount] = await Promise.all([
-    tx.payment.count({ where }),
-    tx.salesInvoice.count({ where }),
-    tx.refund.count({ where: { tenantId: actor.tenantId,
-      legalEntityId: input.legalEntityId, branchId: input.branchId,
-      originalPayment: { is: { posSessionId: session.id } } } })
-  ])
-  const blockers = ['POS_SETTLEMENT_PIPELINE_NOT_IMPLEMENTED',
-    ...(linkedPaymentCount || linkedSalesInvoiceCount || linkedRefundCount ?
-      ['POS_LINKED_DOCUMENTS_REQUIRE_SOURCE_OWNED_SETTLEMENT'] : []),
-    ...(session.salesInvoiceCount !== 0 || session.refundCount !== 0 ?
-      ['POS_SESSION_COUNTERS_REQUIRE_RECONCILIATION'] : [])]
-  return { posSessionId: session.id, sessionStatus: session.status,
-    currencyCode, sessionVersion: session.version,
-    expectedDrawerMinor: ledger.summary.expectedCashMinor,
-    openingFloatMinor: ledger.summary.openingFloatMinor,
-    manualMovementCount: ledger.summary.movementCount,
-    lastMovementSequence: ledger.summary.lastMovementSequence,
-    linkedPaymentCount, linkedSalesInvoiceCount, linkedRefundCount,
-    canSettle: false, financialPostingPerformed: false, blockers }
-}
 export async function readNonPosCashExposure(tx: Tx, tenantId: string,
   input: PaymentCashExposureRequest): Promise<PaymentCashExposure> {
   const currency = await tx.currency.findFirst({ where: {

@@ -40,6 +40,7 @@ const expectedMethods: readonly string[] = [
   ...Object.values(PAYMENT_DISBURSEMENT_METHODS),
   ...Object.values(PAYMENT_LIFECYCLE_METHODS),
   ...Object.values(PAYMENT_ALLOCATION_METHODS),
+  // The cash RPC retains only branch-scoped non-POS cash exposure.
   ...Object.values(PAYMENT_CASH_METHODS),
   ...Object.values(PAYMENT_REFUND_METHODS),
   ...Object.values(PAYMENT_REVERSAL_METHODS),
