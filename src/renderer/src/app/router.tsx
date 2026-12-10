@@ -136,7 +136,7 @@ function RouteGate({ path, access, children }: RouteGateProps): React.JSX.Elemen
   return <>{children}</>
 }
 
-const featureModules = import.meta.glob<RendererFeature>('../features/*/routes.tsx', {
+const featureModules = import.meta.glob<RendererFeature>(['../features/*/routes.tsx', '!../features/accounting/routes.tsx', '!../features/reporting/routes.tsx'], {
   eager: true,
   import: 'default'
 })

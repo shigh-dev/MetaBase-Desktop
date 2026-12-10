@@ -23,7 +23,7 @@ interface RouteManifest {
 
 const navigationModules =
   import.meta.glob<NavigationFeature>(
-    '../../features/*/navigation.ts',
+    ['../../features/*/navigation.ts', '!../../features/accounting/navigation.ts', '!../../features/reporting/navigation.ts'],
     {
       eager: true,
       import: 'default'
@@ -32,7 +32,7 @@ const navigationModules =
 
 const routeModules =
   import.meta.glob<RouteManifest>(
-    '../../features/*/routes.tsx',
+    ['../../features/*/routes.tsx', '!../../features/accounting/routes.tsx', '!../../features/reporting/routes.tsx'],
     {
       eager: true,
       import: 'default'

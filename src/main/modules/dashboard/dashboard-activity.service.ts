@@ -57,7 +57,6 @@ export async function readDashboardActivity(context: RpcContext, input: Dashboar
     if (access.receivePayment) actions.push({ kind: 'receivePayment', destination: 'payments' })
     if (access.makePayment) actions.push({ kind: 'makePayment', destination: 'payments' })
     if (access.inventoryView) actions.push({ kind: 'inventory', destination: 'inventory' })
-    if (access.reports) actions.push({ kind: 'reports', destination: 'reports' })
     return { legalEntityId: input.legalEntityId, branchId: input.branchId, period, asOfUtc: now.toISOString(), items, actions, restricted: ![access.sales, access.salesReturns, access.purchases, access.receipts, access.disbursements, access.customers, access.movements].every(Boolean) }
   })
   requireUnchangedOperationsAccess(access, await resolveDashboardOperationsAccess(context, input))

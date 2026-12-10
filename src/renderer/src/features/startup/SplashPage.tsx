@@ -9,12 +9,11 @@ import metabaseLogo from '../../../../../resources/metabase.png'
 import { STARTUP_DESTINATIONS, STARTUP_METHODS, isStartupResult } from '../../../../shared/contracts/startup/startup'
 import type { StartupReason } from '../../../../shared/contracts/startup/startup'
 
-const MINIMUM_SPLASH_MS = 3_600
+const MINIMUM_SPLASH_MS = 5_000
 const STARTUP_TIMEOUT_MS = 60_000
 
 const COPY = {
   fa: {
-    subtitle: 'سیستم مدیریت فروشگاهی',
     blocked: 'دسترسی محدود',
     description: 'وضعیت امنیتی برنامه قابل تأیید نیست.',
     retry: 'بررسی دوباره',
@@ -25,7 +24,7 @@ const COPY = {
     timeout: 'آماده‌سازی برنامه بیش از زمان انتظار طول کشید.'
   },
   ps: {
-    subtitle: 'د پلورنځي د مدیریت سیستم',
+    
     blocked: 'محدود لاسرسی',
     description: 'د پروګرام امنیتي حالت نه شي تاییدېدای.',
     retry: 'بیا کتنه',
@@ -36,7 +35,6 @@ const COPY = {
     timeout: 'د پروګرام چمتو کول تر ټاکلي وخت زیات وخت ونیو.'
   },
   en: {
-    subtitle: 'Retail Management System',
     blocked: 'Access restricted',
     description: 'The application security state could not be verified.',
     retry: 'Check again',
@@ -264,11 +262,6 @@ export default function SplashPage(): React.JSX.Element {
           <h1 dir="ltr" className="mt-6 text-4xl font-bold tracking-tight sm:text-5xl">
             MetaBase <span className="font-medium">Desktop</span>
           </h1>
-
-          <p className="mt-3 text-base font-medium leading-relaxed text-content-secondary sm:text-lg">
-            {copy.subtitle}
-          </p>
-
           {failure ? (
             <section role="alert" className="mt-9 flex w-full max-w-sm flex-col items-center gap-3">
               <LockKeyhole size={24} className="text-danger" aria-hidden="true" />

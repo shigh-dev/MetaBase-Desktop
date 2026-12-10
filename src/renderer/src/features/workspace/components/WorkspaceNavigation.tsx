@@ -58,8 +58,7 @@ export default function WorkspaceNavigation({
     return items.length ? [{ feature, items }] : []
   }) : []
   const unavailableLabel = language === 'fa' ? 'بخش‌های خارج از دسترس' : language === 'ps' ? 'نه لاسرسي وړ برخې' : 'Unavailable modules'
-  const featuresLabel = language === 'fa' ? 'قابلیت‌های لایسنس تأییدشده' : language === 'ps' ? 'د تایید شوي جواز وړتیاوې' : 'Verified license features'
-  const noFeaturesLabel = language === 'fa' ? 'هیچ قابلیت اضافی ثبت نشده است' : language === 'ps' ? 'اضافي وړتیا نشته' : 'No additional features'
+
   const reasonFor = (code: string): string => {
     if (!access || !access.registeredPermissionCodes.includes(code)) {
       return language === 'fa' ? 'مجوز در Manifest ثبت نشده' : language === 'ps' ? 'اجازه په Manifest کې نشته' : 'Permission not registered'
@@ -284,12 +283,6 @@ export default function WorkspaceNavigation({
               })}
             </>
           )}
-          <details className="rounded-lg border border-line px-2.5 py-2.5 text-xs text-content-secondary">
-            <summary className="cursor-pointer rounded-sm font-medium leading-5 focus-visible:outline-2 focus-visible:outline-brand">{featuresLabel}</summary>
-            <p className="mt-2 break-words" dir="ltr">
-              {access.licensedFeatures.length ? access.licensedFeatures.join(', ') : noFeaturesLabel}
-            </p>
-          </details>
         </section>
       )}
     </nav>

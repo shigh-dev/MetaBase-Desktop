@@ -13,7 +13,6 @@ import { PURCHASING_PERMISSIONS } from '../purchasing/purchasing.permission-defi
 import { PARTIES_PERMISSIONS } from '../parties/parties.permissions'
 import { PRODUCT_PERMISSIONS } from '../products/products.permissions'
 import { PAYMENTS_PERMISSIONS } from '../payments/payments.access'
-import { REPORTING_RPC_GATE_PERMISSION, REPORTING_PERMISSIONS } from '../reporting/reporting.access'
 
 export async function resolveDashboardOperationsAccess(context: RpcContext, input: DashboardContextRequest) {
   const base = await resolveDashboardReadAccess(context, input)
@@ -39,8 +38,7 @@ export async function resolveDashboardOperationsAccess(context: RpcContext, inpu
   const newCustomer = base.customers && await check(PARTIES_PERMISSIONS.MANAGE, tenant)
   const receivePayment = base.receipts && await check(PAYMENTS_PERMISSIONS.RECEIPTS_MANAGE, branch)
   const makePayment = base.receipts && base.disbursements && base.purchases && await check(PAYMENTS_PERMISSIONS.DISBURSEMENTS_MANAGE, branch)
-  const reports = base.sales && await check(REPORTING_RPC_GATE_PERMISSION, tenant) && await check(REPORTING_PERMISSIONS.SALES_VIEW, branch)
-  return { ...base, inventoryView, balances, tracking, movements, newSale, newPurchase, newProduct, newCustomer, receivePayment, makePayment, reports }
+  return { ...base, inventoryView, balances, tracking, movements, newSale, newPurchase, newProduct, newCustomer, receivePayment, makePayment }
 }
 
 export function requireUnchangedOperationsAccess(before: Awaited<ReturnType<typeof resolveDashboardOperationsAccess>>, after: Awaited<ReturnType<typeof resolveDashboardOperationsAccess>>): void {

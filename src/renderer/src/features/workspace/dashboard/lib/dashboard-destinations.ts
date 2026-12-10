@@ -2,8 +2,8 @@
 
 import type { DashboardDestination } from '../../../../../../shared/contracts/dashboard/dashboard'
 
-const destinations: Readonly<Record<DashboardDestination, string>> = {
-  sales: '/sales/invoices', purchasing: '/purchasing/invoices', products: '/products', newProduct: '/products/new', parties: '/parties', payments: '/payments', inventory: '/inventory', reports: '/reports', salesReturns: '/sales-returns', purchaseReturns: '/purchase-returns'
+const destinations: Readonly<Partial<Record<DashboardDestination, string>>> = {
+  sales: '/sales/invoices', purchasing: '/purchasing/invoices', products: '/products', newProduct: '/products/new', parties: '/parties', payments: '/payments', inventory: '/inventory', salesReturns: '/sales-returns', purchaseReturns: '/purchase-returns'
 }
 
 export function dashboardDestination(destination: DashboardDestination): string | undefined {
