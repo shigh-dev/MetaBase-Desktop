@@ -18,6 +18,10 @@ import { ACCOUNTING_SOURCE_METHODS } from
   '../../../shared/contracts/accounting/accounting-source-readiness'
 import { ACCOUNTING_OVERVIEW_METHODS } from
   '../../../shared/contracts/accounting/accounting-overview'
+import { ACCOUNTING_POSTED_LEDGER_METHODS } from
+  '../../../shared/contracts/accounting/accounting-posted-ledger'
+import { ACCOUNTING_TRIAL_BALANCE_METHODS } from
+  '../../../shared/contracts/accounting/accounting-trial-balance'
 
 const rpcFiles = import.meta.glob<readonly RpcOperation[]>('./accounting.*.rpc.ts', {
   eager: true, import: 'default'
@@ -32,7 +36,9 @@ const expectedFiles = new Set([
   './accounting.rules.rpc.ts',
   './accounting.journals.integrity.rpc.ts',
   './accounting.sources.rpc.ts',
-  './accounting.overview.rpc.ts'
+  './accounting.overview.rpc.ts',
+  './accounting.posted-ledger.rpc.ts',
+  './accounting.trial-balance.rpc.ts'
 ])
 const expectedMethods: readonly string[] = [
   ...Object.values(ACCOUNTING_ACCOUNT_METHODS),
@@ -44,7 +50,9 @@ const expectedMethods: readonly string[] = [
   ...Object.values(ACCOUNTING_RULE_METHODS),
   ...Object.values(ACCOUNTING_JOURNAL_INTEGRITY_METHODS),
   ...Object.values(ACCOUNTING_SOURCE_METHODS),
-  ...Object.values(ACCOUNTING_OVERVIEW_METHODS)
+  ...Object.values(ACCOUNTING_OVERVIEW_METHODS),
+  ...Object.values(ACCOUNTING_POSTED_LEDGER_METHODS),
+  ...Object.values(ACCOUNTING_TRIAL_BALANCE_METHODS)
 ]
 const expectedSet = new Set(expectedMethods)
 if (expectedSet.size !== expectedMethods.length ||

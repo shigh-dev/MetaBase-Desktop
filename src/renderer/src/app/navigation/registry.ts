@@ -9,7 +9,8 @@ import type {
 import type {
   NavigationFeature,
   NavigationItem,
-  NavigationPermission
+  NavigationPermission,
+  NavigationPermissionRequirement
 } from './types'
 
 interface RouteManifest {
@@ -92,22 +93,20 @@ function validatePermission(
   }
 
   const permission = item.permission
-
-  if (
-    !permission ||
-    typeof permission.code !== 'string' ||
-    !PERMISSION_PATTERN.test(permission.code) ||
-    permission.code.length > 96 ||
-    (
-      permission.scope !== undefined &&
-      permission.scope !== 'TENANT' &&
-      permission.scope !== 'LEGAL_ENTITY' &&
-      permission.scope !== 'BRANCH'
-    )
-  ) {
-    throw new Error(
-      `INVALID_NAVIGATION_PERMISSION:${featureId}:${item.id}`
-    )
+  const validSingle = (entry: NavigationPermissionRequirement): boolean =>
+    typeof entry.code === 'string' && PERMISSION_PATTERN.test(entry.code) &&
+    entry.code.length <= 96 &&
+    (entry.scope === undefined || entry.scope === 'TENANT' ||
+      entry.scope === 'LEGAL_ENTITY' || entry.scope === 'BRANCH')
+  const alternatives = permission?.anyOf
+  if (!permission || !validSingle(permission) ||
+    (alternatives !== undefined && (
+      !Array.isArray(alternatives) || alternatives.length === 0 ||
+      alternatives.length > 8 ||
+      !alternatives.every(entry => entry && typeof entry === 'object' && validSingle(entry)) ||
+      new Set([permission.code, ...alternatives.map(entry => entry.code)]).size !== alternatives.length + 1
+    ))) {
+    throw new Error(`INVALID_NAVIGATION_PERMISSION:${featureId}:${item.id}`)
   }
 }
 
@@ -262,10 +261,10 @@ export function hasNavigationPermission(
         : null
     )
 
-  return context.permissions.some(
+  const matchesOne = (single: NavigationPermissionRequirement): boolean => context.permissions.some(
     (permission) => {
       if (
-        permission.code !== required.code
+        permission.code !== single.code
       ) {
         return false
       }
@@ -281,12 +280,12 @@ export function hasNavigationPermission(
         permission.legalEntityId ===
           activeBranch.legalEntityId
 
-      if (required.scope === 'TENANT') {
+      if (single.scope === 'TENANT') {
         return permission.scope === 'TENANT'
       }
 
       if (
-        required.scope === 'LEGAL_ENTITY'
+        single.scope === 'LEGAL_ENTITY'
       ) {
         return (
           permission.scope === 'TENANT' ||
@@ -297,7 +296,7 @@ export function hasNavigationPermission(
         )
       }
 
-      if (required.scope === 'BRANCH') {
+      if (single.scope === 'BRANCH') {
         return (
           activeBranch !== undefined &&
           (
@@ -327,6 +326,7 @@ export function hasNavigationPermission(
       )
     }
   )
+  return matchesOne(required) || (required.anyOf?.some(matchesOne) ?? false)
 }
 
 export interface VisibleNavigationFeature {

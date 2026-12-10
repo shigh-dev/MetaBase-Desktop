@@ -36,7 +36,7 @@ export const accountingOverviewService = {
         ] } })
       ])
       const warnings: AccountingOverviewWarning[] = [
-        'POSTING_ENGINE_NOT_IMPLEMENTED', 'AUDIT_CHAIN_UNVERIFIED',
+        'MANUAL_POSTING_NOT_IMPLEMENTED', 'AUDIT_CHAIN_UNVERIFIED',
         'LEDGER_BALANCES_UNVERIFIED'
       ]
       if (postedJournalsWithoutEvidence > 0) warnings.push('POSTED_JOURNAL_EVIDENCE_INCOMPLETE')

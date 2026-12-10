@@ -1,0 +1,106 @@
+// src/renderer/src/features/accounting/components/AccountingPostedLedgerPanel.tsx
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ChevronLeft, ChevronRight, FileText, LoaderCircle, Search } from 'lucide-react'
+import { ACCOUNTING_POSTED_LEDGER_METHODS } from
+  '../../../../../shared/contracts/accounting/accounting-posted-ledger'
+import type { PostedLedgerListResult, PostedLedgerGetResult } from
+  '../../../../../shared/contracts/accounting/accounting-posted-ledger'
+import type { AccountingPanelProps } from '../AccountingWorkspace'
+const invoke = <T,>(method: string, input: unknown): Promise<T> =>
+  window.api.rpc.invoke<T>(method, input)
+const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+export default function AccountingPostedLedgerPanel({ scope, permitted, revision }:
+  AccountingPanelProps): React.JSX.Element {
+  const { t } = useTranslation('accounting')
+  const canView = permitted('accounting.journals.view')
+  const [pages, setPages] = useState<readonly string[]>([])
+  const [data, setData] = useState<PostedLedgerListResult | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [detail, setDetail] = useState<PostedLedgerGetResult | null>(null)
+  const [linePage, setLinePage] = useState(1)
+  const [loading, setLoading] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => { setPages([]); setSelected(null); setDetail(null) },
+    [scope.legalEntityId, scope.branchId])
+  useEffect(() => {
+    if (!canView) return
+    let active = true
+    setLoading(true); setError(null); setData(null)
+    const cursorId = pages[pages.length - 1]
+    void invoke<PostedLedgerListResult>(ACCOUNTING_POSTED_LEDGER_METHODS.LIST, {
+      ...scope, pageSize: 20, ...(cursorId ? { cursorId } : {})
+    }).then(result => { if (active) setData(result) })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'RPC_ERROR') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [scope.legalEntityId, scope.branchId, canView, revision, pages])
+  useEffect(() => {
+    if (!canView || !selected) return
+    let active = true
+    setDetailLoading(true); setDetail(null)
+    void invoke<PostedLedgerGetResult | null>(ACCOUNTING_POSTED_LEDGER_METHODS.GET,
+      { ...scope, journalEntryId: selected, linePage, linePageSize: 25 })
+      .then(result => { if (active) setDetail(result) })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'RPC_ERROR') })
+      .finally(() => { if (active) setDetailLoading(false) })
+    return () => { active = false }
+  }, [scope.legalEntityId, scope.branchId, canView, selected, linePage, revision])
+  if (!canView) return <p>{t('permission')}</p>
+  return <section className="space-y-3" aria-label={t('postedLedgerTitle')}>
+    <div className="flex items-center gap-2"><FileText size={18} aria-hidden="true" />
+      <h3 className="font-semibold">{t('postedLedgerTitle')}</h3></div>
+    <p className="text-xs text-content-secondary">{t('postedLedgerHint')}</p>
+    <p className="text-xs text-content-secondary">{t('amountsInMinorUnits')}</p>
+    {error && <p role="alert" className="text-sm text-red-600 break-all">{error}</p>}
+    {loading && <p role="status" className="flex items-center gap-2 text-sm"><LoaderCircle size={16} className="animate-spin" />{t('loadingLedger')}</p>}
+    <ul className="space-y-2">
+      {data?.items.map(item => <li key={item.id}>
+        <button type="button" className="w-full rounded-xl border border-line p-3 text-start hover:bg-surface-secondary"
+          onClick={() => { setSelected(value => value === item.id ? null : item.id); setLinePage(1) }}>
+          <span className="flex items-center justify-between gap-2">
+            <strong className="truncate text-sm">{item.entryCode}</strong>
+            <span className="text-xs text-content-secondary">{item.accountingDate.slice(0,10)}</span>
+          </span>
+          <span className="block truncate text-sm text-content-secondary">{item.description}</span>
+          <span className="text-xs text-content-secondary">{item.baseDebitMinor} / {item.baseCreditMinor} {item.baseCurrencyCode} · {item.sourceType}</span>
+          {!item.hasPostingEvidence && <span className="block text-xs text-amber-600">{t('ledgerEvidenceMissing')}</span>}
+        </button>
+      </li>)}
+      {!loading && data?.items.length === 0 && <li className="text-sm text-content-secondary">{t('empty')}</li>}
+    </ul>
+    {data && <nav className="flex items-center justify-between gap-2" aria-label={t('pagination')}>
+      <button type="button" className={button} disabled={loading || pages.length === 0}
+        onClick={() => { setPages(s => s.slice(0,-1)); setSelected(null) }}>
+        <ChevronLeft size={16} className="inline" /> {t('previous')}</button>
+      <span className="text-xs text-content-secondary">{t('page')} {pages.length+1}</span>
+      <button type="button" className={button} disabled={loading || !data.hasMore || !data.nextCursorId}
+        onClick={() => { if (data.nextCursorId) { setPages(s => [...s, data.nextCursorId!]); setSelected(null) } }}>
+        {t('next')} <ChevronRight size={16} className="inline" /></button>
+    </nav>}
+    {selected && <div className="space-y-3 rounded-xl border border-line p-3">
+      <h4 className="text-sm font-medium flex items-center gap-2"><Search size={16} aria-hidden="true" />{t('journalLines')}</h4>
+      {detailLoading && <p role="status">{t('loadingLedger')}</p>}
+      {!detailLoading && !detail && <p>{t('empty')}</p>}
+      {detail && <>
+        <p className="text-xs text-content-secondary">{detail.entry.entryCode} · {detail.entry.status} · {detail.entry.sourceDocumentNumber ?? '—'}</p>
+        <div className="overflow-x-auto"><table className="min-w-full text-sm">
+          <thead><tr><th className="p-2 text-start">{t('code')}</th><th className="p-2 text-start">{t('name')}</th>
+            <th className="p-2 text-end">{t('debitLabel')}</th><th className="p-2 text-end">{t('creditLabel')}</th></tr></thead>
+          <tbody>{detail.lines.map(line => <tr key={line.id} className="border-t border-line">
+            <td className="p-2">{line.accountCode}</td><td className="p-2">{line.accountName ?? '—'}</td>
+            <td className="p-2 text-end tabular-nums">{line.baseDebitMinor}</td>
+            <td className="p-2 text-end tabular-nums">{line.baseCreditMinor}</td></tr>)}</tbody>
+        </table></div>
+        <nav aria-label={t('pagination')} className="flex items-center justify-between gap-2">
+          <button type="button" className={button} disabled={detailLoading || linePage===1}
+            onClick={() => setLinePage(p => Math.max(1,p-1))}>{t('previous')}</button>
+          <span className="text-xs">{t('page')} {linePage}</span>
+          <button type="button" className={button} disabled={detailLoading || !detail.hasMoreLines}
+            onClick={() => setLinePage(p => p+1)}>{t('next')}</button>
+        </nav>
+      </>}
+    </div>}
+  </section>
+}

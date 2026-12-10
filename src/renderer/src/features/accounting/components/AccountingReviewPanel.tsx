@@ -1,6 +1,7 @@
 // src\renderer\src\features\accounting\components\AccountingReviewPanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ChevronDown, Plus } from 'lucide-react'
 import { ACCOUNTING_OVERVIEW_METHODS } from
   '../../../../../shared/contracts/accounting/accounting-overview'
 import type { AccountingOverviewResult } from
@@ -14,6 +15,7 @@ import { ACCOUNTING_RULE_METHODS, RULE_SOURCE_TYPES } from
 import type { PostingRuleListResult, PostingRuleDraftRecord, RuleSourceType, RuleSide } from
   '../../../../../shared/contracts/accounting/posting-rules'
 import type { AccountingPanelProps } from '../AccountingWorkspace'
+import AccountingReferencePicker from './AccountingReferencePicker'
 
 const control = 'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
 const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
@@ -36,6 +38,7 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
   const [ruleAccountId, setRuleAccountId] = useState('')
   const [ruleSourceType, setRuleSourceType] = useState<RuleSourceType>('SALES_INVOICE')
   const [ruleSide, setRuleSide] = useState<RuleSide>('DEBIT')
+  const [showForm, setShowForm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -82,7 +85,7 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
   }
   async function createRule(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (!canRules || busy) return
+    if (!canRules || busy || !ruleAccountId.trim()) return
     await run(async () => {
       const amountSource = ruleSourceType === 'PAYMENT' ? 'PAYMENT_AMOUNT' :
         ruleSourceType === 'REFUND' ? 'REFUND_AMOUNT' : 'TOTAL_AMOUNT'
@@ -134,7 +137,12 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
           {rule.ruleCode} · {rule.sourceType} · {rule.side} · {rule.status}</li>)}
         {rules.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
       </ul>
-      <form className="grid gap-2" onSubmit={event => void createRule(event)}>
+      <button type="button" className={button + ' inline-flex items-center gap-2'}
+        aria-expanded={showForm} onClick={() => setShowForm(value => !value)}>
+        <Plus size={16} aria-hidden="true" />{t('newDraftRule')}
+        <ChevronDown size={16} aria-hidden="true" className={showForm ? 'rotate-180' : ''} />
+      </button>
+      {showForm && <form className="grid gap-2" onSubmit={event => void createRule(event)}>
         <h4 className="font-medium">{t('newDraftRule')}</h4>
         <label>{t('ruleSetKey')}<input className={control} required value={ruleSetKey}
           onChange={event => setRuleSetKey(event.target.value)}/></label>
@@ -142,8 +150,9 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
           onChange={event => setRuleCode(event.target.value)}/></label>
         <label>{t('name')}<input className={control} required value={ruleName}
           onChange={event => setRuleName(event.target.value)}/></label>
-        <label>{t('ledgerAccountId')}<input className={control} required value={ruleAccountId}
-          onChange={event => setRuleAccountId(event.target.value)}/></label>
+        <AccountingReferencePicker kind="account" legalEntityId={scope.legalEntityId}
+          label={t('ledgerAccountId')} value={ruleAccountId} onChange={setRuleAccountId}
+          canBrowse={permitted('accounting.accounts.view')} disabled={busy} />
         <label>{t('sourceType')}<select className={control} value={ruleSourceType}
           onChange={event => setRuleSourceType(event.target.value as RuleSourceType)}>
           {RULE_SOURCE_TYPES.map(type => <option value={type} key={type}>{type}</option>)}
@@ -154,7 +163,7 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
         </select></label>
         <p className="text-xs text-content-secondary">{t('draftRulesOnly')}</p>
         <button className={button} disabled={busy} type="submit">{t('createDraft')}</button>
-      </form>
+      </form>}
     </div>}
     <p className="text-xs text-content-secondary">{t('unverifiedTotals')}</p>
   </section>

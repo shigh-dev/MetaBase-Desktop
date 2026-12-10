@@ -10,6 +10,17 @@ export default defineNavigationFeature({
   items: [
     { id: 'accounting-workspace', path: '/accounting',
       label: { fa: 'مدیریت حسابداری', ps: 'د حسابدارۍ مدیریت', en: 'Accounting workspace' },
-      permission: { code: 'accounting.accounts.view', scope: 'LEGAL_ENTITY' } }
+      permission: {
+        code: 'accounting.accounts.view', scope: 'LEGAL_ENTITY',
+        anyOf: [
+          { code: 'accounting.accounts.manage', scope: 'LEGAL_ENTITY' },
+          { code: 'accounting.periods.view', scope: 'LEGAL_ENTITY' },
+          { code: 'accounting.periods.manage', scope: 'LEGAL_ENTITY' },
+          { code: 'accounting.journals.view', scope: 'LEGAL_ENTITY' },
+          { code: 'accounting.journals.manage', scope: 'LEGAL_ENTITY' },
+          { code: 'accounting.integrity.view', scope: 'LEGAL_ENTITY' },
+          { code: 'accounting.posting.manage', scope: 'LEGAL_ENTITY' }
+        ]
+      } }
   ]
 })

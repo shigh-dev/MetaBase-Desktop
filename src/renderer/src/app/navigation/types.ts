@@ -15,9 +15,14 @@ export interface NavigationLabel {
   readonly en: string
 }
 
-export interface NavigationPermission {
+export interface NavigationPermissionRequirement {
   readonly code: string
   readonly scope?: NavigationScope
+}
+
+/** A permission and optional alternative permissions (OR, not AND). */
+export interface NavigationPermission extends NavigationPermissionRequirement {
+  readonly anyOf?: readonly NavigationPermissionRequirement[]
 }
 
 export interface NavigationItem {

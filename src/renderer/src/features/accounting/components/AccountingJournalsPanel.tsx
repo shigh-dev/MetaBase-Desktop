@@ -1,6 +1,7 @@
 // src\renderer\src\features\accounting\components\AccountingJournalsPanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ChevronDown, Plus } from 'lucide-react'
 import { ACCOUNTING_JOURNAL_METHODS } from
   '../../../../../shared/contracts/accounting/journal-drafts'
 import type { JournalDraftRecord, JournalListResult } from
@@ -14,6 +15,7 @@ import { ACCOUNTING_JOURNAL_INTEGRITY_METHODS } from
 import type { JournalIntegrityResult } from
   '../../../../../shared/contracts/accounting/journal-integrity'
 import type { AccountingPanelProps } from '../AccountingWorkspace'
+import AccountingReferencePicker from './AccountingReferencePicker'
 
 const control = 'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
 const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
@@ -39,6 +41,9 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
   const [selectedId, setSelectedId] = useState('')
   const [integrity, setIntegrity] = useState<JournalIntegrityResult | null>(null)
   const [readiness, setReadiness] = useState<JournalPostingReadinessResult | null>(null)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [showForm, setShowForm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -46,14 +51,15 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
     if (!canView) return
     let active = true
     void invoke<JournalListResult>(ACCOUNTING_JOURNAL_METHODS.LIST,
-      { ...scope, page: 1, pageSize: 100 })
-      .then(result => { if (active) setItems(result.items) })
+      { ...scope, page, pageSize: 50 })
+      .then(result => { if (active) { setItems(result.items); setTotal(result.total) } })
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'RPC_ERROR') })
     return () => { active = false }
-  }, [scope.legalEntityId, scope.branchId, canView, revision])
+  }, [scope.legalEntityId, scope.branchId, canView, revision, page])
   async function create(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     if (busy || !canManage || !/^[1-9][0-9]*$/.test(amount) ||
+      !periodId.trim() || !debitAccount.trim() || !creditAccount.trim() ||
       debitAccount === creditAccount || !date) return
     setBusy(true); setError(null)
     try {
@@ -110,6 +116,13 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
       </li>)}
       {items.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
     </ul> : <p>{t('permission')}</p>}
+    {canView && total > 50 && <nav aria-label={t('pagination')} className="flex items-center justify-between gap-2 text-sm">
+      <button type="button" className={button} disabled={page <= 1 || busy}
+        onClick={() => setPage(value => Math.max(1, value - 1))}>{t('previous')}</button>
+      <span className="text-content-secondary">{t('page')} {page} / {Math.ceil(total / 50)}</span>
+      <button type="button" className={button} disabled={page * 50 >= total || busy}
+        onClick={() => setPage(value => value + 1)}>{t('next')}</button>
+    </nav>}
     {(canIntegrity || canPosting) && <div className="space-y-2">
       <label>{t('journalId')}<input className={control} value={selectedId}
         onChange={event => { setSelectedId(event.target.value); setIntegrity(null); setReadiness(null) }}/></label>
@@ -125,25 +138,36 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
       </div>}
       {readiness && <p className="break-all text-sm">{t('blockers')}: {readiness.blockers.join(' · ')}</p>}
     </div>}
-    {canManage && <form onSubmit={event => void create(event)} className="grid gap-2">
+    {canManage && <div className="space-y-3">
+      <button type="button" className={button + ' inline-flex items-center gap-2'}
+        aria-expanded={showForm} onClick={() => setShowForm(value => !value)}>
+        <Plus size={16} aria-hidden="true" />{t('newDraftJournal')}
+        <ChevronDown size={16} aria-hidden="true" className={showForm ? 'rotate-180' : ''} />
+      </button>
+      {showForm && <form onSubmit={event => void create(event)} className="grid gap-2">
       <h3 className="font-medium">{t('newDraftJournal')}</h3>
-      <label>{t('periodId')}<input className={control} required value={periodId}
-        onChange={event => setPeriodId(event.target.value)}/></label>
+      <AccountingReferencePicker kind="period" legalEntityId={scope.legalEntityId}
+        label={t('periodId')} value={periodId} onChange={setPeriodId}
+        canBrowse={permitted('accounting.periods.view')} disabled={busy} />
       <label>{t('entryCode')}<input className={control} required value={entryCode}
         onChange={event => setEntryCode(event.target.value)}/></label>
       <label>{t('description')}<input className={control} required value={description}
         onChange={event => setDescription(event.target.value)}/></label>
-      <label>{t('debitAccountId')}<input className={control} required value={debitAccount}
-        onChange={event => setDebitAccount(event.target.value)}/></label>
-      <label>{t('creditAccountId')}<input className={control} required value={creditAccount}
-        onChange={event => setCreditAccount(event.target.value)}/></label>
+      <AccountingReferencePicker kind="account" legalEntityId={scope.legalEntityId}
+        label={t('debitAccountId')} value={debitAccount} onChange={setDebitAccount}
+        canBrowse={permitted('accounting.accounts.view')} disabled={busy} />
+      <AccountingReferencePicker kind="account" legalEntityId={scope.legalEntityId}
+        label={t('creditAccountId')} value={creditAccount} onChange={setCreditAccount}
+        canBrowse={permitted('accounting.accounts.view')} disabled={busy} />
       <label>{t('amountMinor')}<input className={control} inputMode="numeric" required value={amount}
         onChange={event => setAmount(event.target.value)}/></label>
       <label>{t('journalDate')}<input className={control} type="date" required value={date}
         onChange={event => setDate(event.target.value)}/></label>
       <p className="text-xs text-content-secondary">{t('exactMinorUnits')}</p>
-      <button type="submit" disabled={busy || debitAccount.trim() === creditAccount.trim()}
+      <button type="submit" disabled={busy || !periodId || !debitAccount || !creditAccount ||
+        debitAccount.trim() === creditAccount.trim()}
         className={button}>{t('createDraft')}</button>
-    </form>}
+      </form>}
+    </div>}
   </section>
 }

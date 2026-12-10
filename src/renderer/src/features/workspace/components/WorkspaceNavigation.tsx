@@ -275,7 +275,7 @@ export default function WorkspaceNavigation({
                       {items.map((item) => (
                         <p key={item.id}>
                           {feature.items.length > 1 ? `${navigationText(item.label, language)}: ` : ''}
-                          {item.permission ? reasonFor(item.permission.code) : ''}
+                          {item.permission ? (item.permission.anyOf?.length ? (language === 'fa' ? 'یکی از مجوزهای مرتبط لازم است' : language === 'ps' ? 'له اړوندو اجازو یوه اړینه ده' : 'One relevant permission is required') : reasonFor(item.permission.code)) : ''}
                         </p>
                       ))}
                     </div>
