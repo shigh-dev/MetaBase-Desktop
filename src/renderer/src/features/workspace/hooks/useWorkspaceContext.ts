@@ -112,14 +112,18 @@
 
      void refresh()
 
+     // Focus and visibility often arrive together. Coalesce only these automatic events.
+     let focusTimer: number | undefined
      const onFocus = (): void => {
-       void refresh(true)
+       if (focusTimer !== undefined) return
+       focusTimer = window.setTimeout(() => {
+         focusTimer = undefined
+         void refresh(true)
+       }, 50)
      }
 
      const onVisibilityChange = (): void => {
-       if (document.visibilityState === 'visible') {
-         void refresh(true)
-       }
+       if (document.visibilityState === 'visible') onFocus()
      }
 
      const interval = window.setInterval(() => {
@@ -136,6 +140,7 @@
      return () => {
        requestVersion.current += 1
 
+       if (focusTimer !== undefined) window.clearTimeout(focusTimer)
        window.clearInterval(interval)
        window.removeEventListener('focus', onFocus)
 

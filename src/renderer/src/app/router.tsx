@@ -148,9 +148,12 @@ const WorkspaceRoot = lazy(async () => {
   return { default: module.WorkspaceRoot }
 })
 
-async function verifySessionRoute(): Promise<Response | null> {
+async function verifySessionRoute({ request }: { request: Request }): Promise<Response | null> {
   try {
+    // A cancelled navigation cannot publish a session decision or start another RPC.
+    request.signal.throwIfAborted()
     const result = await window.api.rpc.invoke<unknown>(STARTUP_METHODS.STATUS, null)
+    request.signal.throwIfAborted()
 
     if (!isStartupResult(result)) {
       return redirect('/startup')

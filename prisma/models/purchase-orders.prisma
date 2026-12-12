@@ -571,7 +571,6 @@ model GoodsReceiptLine {
   @@unique([tenantId, goodsReceiptId, lineNumber])
   @@unique([tenantId, branchId, idempotencyKey])
 
-  @@index([tenantId, legalEntityId, branchId, warehouseId, goodsReceiptId])
   @@index([tenantId, goodsReceiptId, status])
   @@index([tenantId, purchaseOrderId, purchaseOrderLineId])
   @@index([tenantId, productId, productVariantId])

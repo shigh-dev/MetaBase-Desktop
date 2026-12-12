@@ -90,7 +90,10 @@ export async function resolvePriceQuote(
       ...(request.legalEntityId
         ? { OR: [{ legalEntityId: request.legalEntityId }, { legalEntityId: null }] }
         : { legalEntityId: null })
-    }
+    },
+    select: { id: true, type: true, legalEntityId: true, customerGroupKey: true,
+      contractReference: true, isDefault: true, priority: true, effectiveFrom: true,
+      effectiveUntil: true, unitPriceScale: true, roundingMode: true }
   })
 
   const lists = listRows.filter((row) => eligiblePriceList(row, request, at))
@@ -107,7 +110,11 @@ export async function resolvePriceQuote(
         ...(request.productVariantId
           ? { OR: [{ productVariantId: request.productVariantId }, { productVariantId: null }] }
           : { productVariantId: null })
-      }
+      },
+      select: { id: true, priceListId: true, productVariantId: true,
+        minimumQuantityScaled: true, quantityScale: true, priority: true,
+        effectiveFrom: true, effectiveUntil: true, unitPriceScale: true, unitPriceScaled: true,
+        minimumAllowedPriceScaled: true, maximumAllowedPriceScaled: true, taxIncluded: true }
     })
 
     const byList = new Map<string, typeof rows>()
@@ -117,8 +124,12 @@ export async function resolvePriceQuote(
       else byList.set(row.priceListId, [row])
     }
     for (const list of batch) {
-      const item = (byList.get(list.id) ?? []).filter((row) => eligiblePriceTier(row, request, quantity, at))
-        .sort(comparePriceTiers)[0]
+      // The same comparator selects the winner without sorting every eligible tier.
+      let item: typeof rows[number] | undefined
+      for (const row of byList.get(list.id) ?? []) {
+        if (eligiblePriceTier(row, request, quantity, at) &&
+          (!item || comparePriceTiers(row, item) < 0)) item = row
+      }
       if (!item) continue
       if (!isMoneyScale(item.unitPriceScale) || item.unitPriceScale !== list.unitPriceScale ||
         item.unitPriceScaled < 0n ||

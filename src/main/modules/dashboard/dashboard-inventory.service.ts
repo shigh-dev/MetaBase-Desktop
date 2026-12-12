@@ -25,17 +25,17 @@ export async function readDashboardInventoryValue(
   }
 
   try {
-    const [movementCount, balances] = await Promise.all([
-      tx.stockMovement.count({ where: scope, take: MAX_MOVEMENTS + 1 }),
-      tx.stockBalance.findMany({ where: scope, orderBy: { id: 'asc' }, take: MAX_BALANCES + 1,
-        select: { warehouseId: true, productId: true, productVariantId: true, unitId: true,
-          storageLocationId: true, storageBinId: true, lotId: true, status: true,
-          quantityScale: true, onHandQuantityScaled: true, reservedQuantityScaled: true,
-          availableQuantityScaled: true, quarantinedQuantityScaled: true, damagedQuantityScaled: true,
-          sourceMovementCount: true, lastMovementPostedAt: true } })
-    ])
+    const movementCount = await tx.stockMovement.count({ where: scope, take: MAX_MOVEMENTS + 1 })
     checkBudget()
-    if (movementCount > MAX_MOVEMENTS || balances.length > MAX_BALANCES) return dashboardUnavailable('UNSUPPORTED_SCOPE')
+    if (movementCount > MAX_MOVEMENTS) return dashboardUnavailable('UNSUPPORTED_SCOPE')
+    const balances = await tx.stockBalance.findMany({ where: scope, orderBy: { id: 'asc' }, take: MAX_BALANCES + 1,
+      select: { warehouseId: true, productId: true, productVariantId: true, unitId: true,
+        storageLocationId: true, storageBinId: true, lotId: true, status: true,
+        quantityScale: true, onHandQuantityScaled: true, reservedQuantityScaled: true,
+        availableQuantityScaled: true, quarantinedQuantityScaled: true, damagedQuantityScaled: true,
+        sourceMovementCount: true, lastMovementPostedAt: true } })
+    checkBudget()
+    if (balances.length > MAX_BALANCES) return dashboardUnavailable('UNSUPPORTED_SCOPE')
     if (movementCount === 0 && balances.length === 0) return dashboardReady([])
     if (movementCount === 0 || balances.length === 0) return dashboardUnavailable('INCOMPLETE_SOURCE')
 

@@ -279,7 +279,6 @@ model AuditEvent {
   @@index([tenantId, outcome, occurredAt])
   @@index([tenantId, origin, occurredAt])
   @@index([tenantId, actionCode, occurredAt])
-  @@index([tenantId, resourceType, resourceId])
   @@index([tenantId, resourceType, resourceId, occurredAt])
   @@index([tenantId, resourceLegalEntityId, resourceBranchId])
   @@index([tenantId, sourceDocumentType, sourceDocumentId])
@@ -587,8 +586,6 @@ model FieldChangeEvent {
   @@unique([tenantId, id])
   @@unique([tenantId, auditEventId, changeIndex])
 
-  @@index([tenantId, auditEventId])
-  @@index([tenantId, resourceType, resourceId])
   @@index([tenantId, resourceType, resourceId, fieldPath])
   @@index([tenantId, resourceType, resourceId, occurredAt])
   @@index([tenantId, fieldPath, occurredAt])

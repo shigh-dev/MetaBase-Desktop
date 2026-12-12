@@ -64,12 +64,17 @@ export async function readAllPricingReferences<T extends { readonly id: string }
     const ids = new Set<string>()
     let expectedTotal: number | null = null
 
-    for (let page = 1; page <= Math.ceil(5000 / pageSize); page++) {
+    const fetchPage = async (page: number): Promise<PricingReadPage<T>> => {
       if (!current()) throw new Error('INVALID_REQUEST')
       const result = readPricingPage(
         await window.api.rpc.invoke<unknown>(method, { productId, page, pageSize }),
         page, pageSize, validate
       )
+      if (!current()) throw new Error('INVALID_REQUEST')
+      return result
+    }
+    const accept = (result: PricingReadPage<T>): void => {
+      const page = result.page
       if (!current()) throw new Error('INVALID_REQUEST')
       if (result.total > 5000 || (expectedTotal !== null && result.total !== expectedTotal)) {
         throw new Error('CONFLICT')
@@ -82,8 +87,21 @@ export async function readAllPricingReferences<T extends { readonly id: string }
         ids.add(row.id)
         if (!options.retain || options.retain(row)) rows.push(row)
       }
-      if (ids.size === result.total) return rows
     }
+    // Discover and validate the total first, then fetch a bounded number of pages.
+    const first = await fetchPage(1)
+    accept(first)
+    const lastPage = Math.ceil(first.total / pageSize)
+    for (let page = 2; page <= lastPage; page += 3) {
+      const batch = Array.from({length: Math.min(3, lastPage - page + 1)}, (_, i) => page + i)
+      // Wait for all requests before fallback/retry; preserve page order for validation.
+      const results = await Promise.allSettled(batch.map(fetchPage))
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason
+        accept(result.value)
+      }
+    }
+    if (ids.size === first.total) return rows
     throw new Error('INVALID_REQUEST')
   }
 

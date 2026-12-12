@@ -296,88 +296,34 @@ async function authorizePermission(
     deny()
   }
 
-  const assignments = await prisma.roleAssignment.findMany({
-    where: {
-      tenantId: context.tenantId,
-      membershipId: context.membershipId,
-      status: 'ACTIVE',
-      revokedAt: null,
-      validFrom: {
-        lte: now
-      },
-      OR: [
-        {
-          validUntil: null
-        },
-        {
-          validUntil: {
-            gt: now
-          }
-        }
-      ],
-      AND: [
-        {
-          OR: targetAssignments(target)
-        }
-      ]
-    },
-    select: {
-      roleId: true
-    }
-  })
-
-  if (assignments.length === 0) {
-    deny()
-  }
-
-  const assignedRoleIds = [...new Set(assignments.map((item) => item.roleId))]
-
-  const roles = await prisma.role.findMany({
-    where: {
-      id: {
-        in: assignedRoleIds
-      },
-      tenantId: context.tenantId,
-      ownerKey: context.tenantId,
-      kind: 'TENANT',
-      status: 'ACTIVE',
-      archivedAt: null
-    },
-    select: {
-      id: true
-    }
-  })
-
-  if (roles.length === 0) {
-    deny()
-  }
-
+  // Check the grant, role and matching assignment together, without materializing
+  // role identifiers or trusting a role from an earlier database read.
   const rolePermission = await prisma.rolePermission.findFirst({
     where: {
       roleOwnerKey: context.tenantId,
-      roleId: {
-        in: roles.map((role) => role.id)
-      },
       permissionId: permission.id,
       status: 'ACTIVE',
       revokedAt: null,
-      validFrom: {
-        lte: now
-      },
-      OR: [
-        {
-          validUntil: null
-        },
-        {
-          validUntil: {
-            gt: now
-          }
-        }
-      ]
+      validFrom: { lte: now },
+      OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+      role: { is: {
+        tenantId: context.tenantId,
+        ownerKey: context.tenantId,
+        kind: 'TENANT',
+        status: 'ACTIVE',
+        archivedAt: null,
+        roleAssignments: { some: {
+          tenantId: context.tenantId,
+          membershipId: context.membershipId,
+          status: 'ACTIVE',
+          revokedAt: null,
+          validFrom: { lte: now },
+          OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+          AND: [{ OR: targetAssignments(target) }]
+        } }
+      } }
     },
-    select: {
-      id: true
-    }
+    select: { id: true }
   })
 
   if (!rolePermission) {
@@ -411,6 +357,29 @@ export async function requireScopedPermission(
   }
 
   return current
+}
+
+// Read-only authorization sequences use one authenticated snapshot while checking
+// every individual permission, then authenticate again before returning any result.
+export async function withScopedReadPermissions<T>(
+  senderId: number,
+  work: (actor: AuthenticatedContext, check: (code: string, target: AuthorizationTarget) => Promise<void>) => Promise<T>
+): Promise<T> {
+  if (!Number.isSafeInteger(senderId) || senderId <= 0) deny()
+  const actor = await authSessionService.requireAuthenticated(senderId)
+  let open = true
+  try {
+    const result = await work(actor, async (code, target) => {
+      if (!open) deny()
+      await authorizePermission(actor, code, target)
+    })
+    const current = await authSessionService.requireAuthenticated(senderId)
+    if (current.sessionId !== actor.sessionId || current.userId !== actor.userId ||
+      current.tenantId !== actor.tenantId || current.deviceId !== actor.deviceId ||
+      current.membershipId !== actor.membershipId || current.credentialVersion !== actor.credentialVersion ||
+      current.mfaSatisfied !== actor.mfaSatisfied || current.mustChangePassword !== actor.mustChangePassword) deny()
+    return result
+  } finally { open = false }
 }
 
 function isSelfServiceOperation(method: string, policy: string): boolean {

@@ -258,7 +258,6 @@ model PartyContact {
   @@unique([tenantId, id])
   @@unique([tenantId, partyId, contactType, normalizedValue])
   @@index([tenantId, partyId, status])
-  @@index([tenantId, partyId, contactType])
   @@index([tenantId, partyId, isPrimary])
   @@index([tenantId, partyId, isPreferred])
   @@index([tenantId, contactType, normalizedValue])

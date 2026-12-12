@@ -164,7 +164,6 @@ model UserDashboardLayout {
 
   @@unique([userId, workspaceKey, dashboardKey, layoutKey, deviceClass])
   @@index([userId, status])
-  @@index([userId, workspaceKey, dashboardKey])
   @@index([userId, deviceClass, status])
   @@index([userId, isDefault])
   @@index([userId, isPinned, sortOrder])

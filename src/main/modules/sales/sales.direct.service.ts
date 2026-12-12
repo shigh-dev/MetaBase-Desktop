@@ -106,10 +106,16 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     const rows=groups.get(key)??[]
     rows.push(line);groups.set(key,rows)
   }
+  // Keep every identity predicate; load the requested balances once in this transaction.
+  const balances = await tx.stockBalance.findMany({where:{...dbScope,warehouseId:q.order.fulfillmentWarehouseId,
+    OR:[...groups].map(([balanceKey,lines])=>({...balanceIdentityWhere({...dbScope,warehouseId:q.order.fulfillmentWarehouseId,
+      productId:lines[0].productId,productVariantId:lines[0].productVariantId,unitId:lines[0].unitId,
+      storageLocationId:null,storageBinId:null,lotId:null}),balanceKey}))},
+    select:{balanceKey:true,status:true,availableQuantityScaled:true,quantityScale:true}})
+  const byKey=new Map(balances.map(balance=>[balance.balanceKey,balance]))
+  if(byKey.size!==balances.length)throw new OperationFault('CONFLICT','STOCK_BALANCE_NOT_CURRENT')
   for(const [balanceKey,lines] of groups){
-    const line=lines[0]
-    const identity={...dbScope,warehouseId:q.order.fulfillmentWarehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null}
-    const balance=await tx.stockBalance.findFirst({where:{...balanceIdentityWhere(identity),balanceKey},select:{status:true,availableQuantityScaled:true,quantityScale:true}})
+    const balance=byKey.get(balanceKey)
     if (!balance || balance.status !== 'CURRENT') throw new OperationFault('CONFLICT', 'STOCK_BALANCE_NOT_CURRENT')
     let required=0n
     for(const item of lines)required=assertInventoryInt64(required+rescaleStockQuantity(BigInt(item.orderedQuantityScaled),item.quantityScale,balance.quantityScale))

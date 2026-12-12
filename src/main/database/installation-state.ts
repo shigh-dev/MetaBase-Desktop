@@ -80,8 +80,11 @@ export async function isEmptyInstallation(db: Db, diagnose = false): Promise<boo
     if (diagnose) console.info('[MetaBase] Database classification:', { reason })
     return false
   }
-  const tenants = await db.tenant.count()
-  const users = tenants && !diagnose ? 0 : await db.user.count()
+  // Registration status needs existence, not an exhaustive row count.
+  const tenants = diagnose ? await db.tenant.count()
+    : Number(Boolean(await db.tenant.findFirst({ select: { id: true } })))
+  const users = diagnose ? await db.user.count()
+    : tenants ? 0 : Number(Boolean(await db.user.findFirst({ select: { id: true } })))
   if (tenants || users) {
     if (diagnose) console.info('[MetaBase] Database registration rows:', { tenants, users })
     return nonempty('TENANT_OR_USER_PRESENT')
@@ -106,25 +109,18 @@ export async function isEmptyInstallation(db: Db, diagnose = false): Promise<boo
     (name) => !['_prisma_migrations', 'Unit', 'Currency'].includes(name)
   )
   for (let offset = 0; offset < ordinary.length; offset += 100) {
-    const sql = ordinary
-      .slice(offset, offset + 100)
-      .map(
-        (name) =>
-          `SELECT 1 AS present WHERE EXISTS (SELECT 1 FROM "${name.replace(/"/g, '""')}" LIMIT 1)`
-      )
-      .join(' UNION ALL ')
-    if ((await db.$queryRawUnsafe<Array<{ present: number }>>(sql + ' LIMIT 1')).length) {
-      if (diagnose) {
-        // Inspect only known model names; never print any row data.
-        const occupied: string[] = []
-        for (const name of ordinary.slice(offset, offset + 100)) {
-          const quoted = name.replace(/"/g, '""')
-          if ((await db.$queryRawUnsafe<Array<{ present: number }>>(
-            `SELECT 1 AS present FROM "${quoted}" LIMIT 1`
-          )).length) occupied.push(name)
-        }
-        console.info('[MetaBase] Database occupied models:', { models: occupied })
-      }
+    const batch = ordinary.slice(offset, offset + 100)
+    // Return only numeric indexes into the validated model list; no row data.
+    const sql = batch.map((name, index) =>
+      `SELECT ${index} AS modelIndex WHERE EXISTS (SELECT 1 FROM "${name.replace(/"/g, '""')}" LIMIT 1)`
+    ).join(' UNION ALL ')
+    const occupied = await db.$queryRawUnsafe<Array<{ modelIndex: number | bigint }>>(
+      sql + (diagnose ? '' : ' LIMIT 1')
+    )
+    if (occupied.length) {
+      if (diagnose) console.info('[MetaBase] Database occupied models:', {
+        models: occupied.map(row => batch[Number(row.modelIndex)])
+      })
       return nonempty('NON_PRESET_ROWS_PRESENT')
     }
   }
@@ -388,7 +384,7 @@ export async function recoverCommittedRegistration(db: Db): Promise<void> {
 async function reconcileInstallationState(db: PrismaClient): Promise<void> {
   if (process.platform !== 'win32')
     throw new InstallationStateError('INSTALLATION_IDENTITY_MISMATCH', 'UNSUPPORTED_PLATFORM')
-  console.info('[MetaBase] Installation diagnostic revision: STARTUP-RECOVERY-03-DIAGNOSTIC')
+  console.info('[MetaBase] Installation diagnostic revision: STARTUP-RECOVERY-03-DIAGNOSTIC-P2')
   const empty = await db.$transaction((tx) => isEmptyInstallation(tx, true))
   console.info('[MetaBase] Installation startup:', { mode: app.isPackaged ? 'PRODUCTION' : 'DEVELOPMENT', database: empty ? 'EMPTY' : 'NONEMPTY' })
   const directory = getSecurityDirectory()

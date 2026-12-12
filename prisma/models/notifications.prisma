@@ -239,7 +239,6 @@ model NotificationPreference {
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId, notificationType, channel])
-  @@index([tenantId, userId])
   @@index([tenantId, notificationType, channel])
   @@index([userId, enabled])
   @@index([muteUntil])

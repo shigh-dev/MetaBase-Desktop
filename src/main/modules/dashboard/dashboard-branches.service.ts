@@ -21,45 +21,56 @@ function sameActor(a: AuthorizedFeatureActor, b: AuthorizedFeatureActor): boolea
     a.membershipId === b.membershipId && a.deviceId === b.deviceId
 }
 
-export function sumDashboardBranchMoney(metrics: readonly DashboardMoney[]): DashboardMoney {
-  if (metrics.some(metric => metric.status === 'DENIED')) return dashboardDenied()
+export function sumDashboardBranchMoney(metrics: Iterable<DashboardMoney>): DashboardMoney {
   const totals = new Map<string, { minorUnits: number; amount: bigint }>()
+  let failure: DashboardMoney | undefined
   for (const metric of metrics) {
-    if (metric.status !== 'READY') return metric
+    if (metric.status === 'DENIED') return dashboardDenied()
+    if (failure) continue
+    if (metric.status !== 'READY') { failure = metric; continue }
     for (const row of metric.value) {
       const previous = totals.get(row.currencyCode)
       if (!Number.isInteger(row.minorUnits) || row.minorUnits < 0 || row.minorUnits > 9 ||
           !/^-?\d+$/.test(row.amountMinor) || (previous && previous.minorUnits !== row.minorUnits)) {
-        return dashboardUnavailable('INCOMPLETE_SOURCE')
+        failure = dashboardUnavailable('INCOMPLETE_SOURCE')
+        break
       }
       totals.set(row.currencyCode, { minorUnits: row.minorUnits, amount: (previous?.amount ?? 0n) + BigInt(row.amountMinor) })
     }
   }
+  if (failure) return failure
   const values: DashboardCurrencyAmount[] = [...totals.entries()].sort(([a], [b]) => a.localeCompare(b))
     .map(([currencyCode, row]) => ({ currencyCode, minorUnits: row.minorUnits, amountMinor: row.amount.toString() }))
   return dashboardReady(values)
 }
 
-export function sumDashboardBranchCounts(metrics: readonly DashboardCount[]): DashboardCount {
-  if (metrics.some(metric => metric.status === 'DENIED')) return dashboardDenied()
+export function sumDashboardBranchCounts(metrics: Iterable<DashboardCount>): DashboardCount {
   let total = 0
+  let failure: DashboardCount | undefined
   for (const metric of metrics) {
-    if (metric.status !== 'READY') return metric
+    if (metric.status === 'DENIED') return dashboardDenied()
+    if (failure) continue
+    if (metric.status !== 'READY') { failure = metric; continue }
     if (!Number.isSafeInteger(metric.value) || metric.value < 0 || !Number.isSafeInteger(total + metric.value)) {
-      return dashboardUnavailable('INCOMPLETE_SOURCE')
+      failure = dashboardUnavailable('INCOMPLETE_SOURCE')
+      continue
     }
     total += metric.value
   }
-  return dashboardReady(total)
+  return failure ?? dashboardReady(total)
+}
+
+function* branchMetrics<K extends keyof DashboardBranchMetrics>(rows: readonly DashboardBranchAnalyticsRow[], key: K): Iterable<DashboardBranchMetrics[K]> {
+  for (const row of rows) yield row.metrics[key]
 }
 
 export function aggregateDashboardBranches(rows: readonly DashboardBranchAnalyticsRow[]): DashboardBranchMetrics {
   if (!rows.length) return { netSales: dashboardDenied(), purchases: dashboardDenied(), grossProfit: dashboardDenied(), salesTransactions: dashboardDenied() }
   return {
-    netSales: sumDashboardBranchMoney(rows.map(row => row.metrics.netSales)),
-    purchases: sumDashboardBranchMoney(rows.map(row => row.metrics.purchases)),
-    grossProfit: sumDashboardBranchMoney(rows.map(row => row.metrics.grossProfit)),
-    salesTransactions: sumDashboardBranchCounts(rows.map(row => row.metrics.salesTransactions))
+    netSales: sumDashboardBranchMoney(branchMetrics(rows, 'netSales')),
+    purchases: sumDashboardBranchMoney(branchMetrics(rows, 'purchases')),
+    grossProfit: sumDashboardBranchMoney(branchMetrics(rows, 'grossProfit')),
+    salesTransactions: sumDashboardBranchCounts(branchMetrics(rows, 'salesTransactions'))
   }
 }
 

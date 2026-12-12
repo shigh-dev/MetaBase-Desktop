@@ -12,8 +12,10 @@ export { allocateWeightedAverageIssueCost as allocateSalesIssueCost }
 export async function resolveSalesIssueCost(tx: Prisma.TransactionClient, actor: SalesActor,
   draft: StockMovementDraft): Promise<{ totalCostMinor: bigint; costCurrencyCode: string;
     valuationMethodSnapshot: 'WEIGHTED_AVERAGE' }> {
+  const issueQuantity = -BigInt(draft.quantityDeltaScaled)
+  if (issueQuantity <= 0n) throw new RpcFault('CONFLICT')
   const basis = await readVerifiedWeightedAverageStock(tx, actor, draft)
-  const issue = rescaleStockQuantity(-BigInt(draft.quantityDeltaScaled), draft.quantityScale, basis.quantityScale)
+  const issue = rescaleStockQuantity(issueQuantity, draft.quantityScale, basis.quantityScale)
   if (issue > basis.availableQuantityScaled) throw new RpcFault('CONFLICT')
   return { totalCostMinor: allocateWeightedAverageIssueCost(basis.valueMinor, basis.quantityScaled, issue),
     costCurrencyCode: basis.currencyCode, valuationMethodSnapshot: 'WEIGHTED_AVERAGE' }

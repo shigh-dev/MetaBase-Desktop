@@ -52,6 +52,7 @@ model UserProfile {
   id String @id @default(uuid())
   userId String @unique
   avatarMediaAssetId String?
+  coverMediaAssetId String?
 
   displayName String
   firstName String?
@@ -68,11 +69,14 @@ model UserProfile {
 
   displayNameVisibility ProfileVisibility @default(AUTHORIZED)
   avatarVisibility ProfileVisibility @default(PRIVATE)
+  coverVisibility ProfileVisibility @default(PRIVATE)
   bioVisibility ProfileVisibility @default(PRIVATE)
   locationVisibility ProfileVisibility @default(PRIVATE)
 
   avatarRevision Int @default(0)
   avatarChangedAt DateTime?
+  coverRevision Int @default(0)
+  coverChangedAt DateTime?
   profileCompletedAt DateTime?
 
   version Int @default(1)
@@ -83,6 +87,7 @@ model UserProfile {
 
   user User @relation("UserProfileUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatarMediaAsset MediaAsset? @relation("UserProfileAvatarMediaAsset", fields: [avatarMediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  coverMediaAsset MediaAsset? @relation("UserProfileCoverMediaAsset", fields: [coverMediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   addresses UserAddress[] @relation("UserAddressProfile")
   contactMethods UserContactMethod[] @relation("UserContactMethodProfile")
@@ -93,6 +98,7 @@ model UserProfile {
   @@index([status, visibility])
   @@index([displayName])
   @@index([avatarMediaAssetId])
+  @@index([coverMediaAssetId])
   @@index([updatedAt])
 }
 
@@ -210,7 +216,6 @@ model UserSocialLink {
 
   @@unique([userProfileId, platformKey, profileUrl])
   @@index([userProfileId, status])
-  @@index([userProfileId, platformKey])
   @@index([userProfileId, isFeatured, sortOrder])
   @@index([normalizedUrl])
   @@index([archivedAt])

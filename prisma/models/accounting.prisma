@@ -623,7 +623,6 @@ model JournalLine {
   @@unique([tenantId, journalEntryId, lineKey])
   @@unique([tenantId, journalEntryId, lineNumber])
 
-  @@index([tenantId, legalEntityId, journalEntryId])
   @@index([tenantId, legalEntityId, ledgerAccountId])
   @@index([tenantId, legalEntityId, partyAccountId])
   @@index([tenantId, ledgerAccountId, currencyCode])

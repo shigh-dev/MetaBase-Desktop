@@ -211,10 +211,12 @@ async function provision(
   requestedCode?: string
 ): Promise<void> {
   const alreadyProvisioned = provisionedByTenant.get(tenantId)
-  const selected = [...permissionEntries.entries()].filter(([code, entry]) =>
-    !LEGACY_MANIFESTS.has(entry.manifestId) &&
-    (requestedCode === undefined || requestedCode === code) &&
-    !alreadyProvisioned?.has(code)
+  const requested = requestedCode === undefined ? undefined : permissionEntries.get(requestedCode)
+  const entries: Iterable<[string, PermissionEntry]> = requestedCode === undefined
+    ? permissionEntries.entries()
+    : requested ? [[requestedCode, requested]] : []
+  const selected = [...entries].filter(([code, entry]) =>
+    !LEGACY_MANIFESTS.has(entry.manifestId) && !alreadyProvisioned?.has(code)
   )
 
   if (selected.length === 0) return
@@ -353,7 +355,10 @@ export async function ensureFeatureOwnerPermissions(
   tenantId: string,
   permissionCode?: string
 ): Promise<void> {
-  if (permissionCode && !permissionEntries.has(permissionCode)) return
+  if (permissionCode) {
+    const entry = permissionEntries.get(permissionCode)
+    if (!entry || LEGACY_MANIFESTS.has(entry.manifestId) || provisionedByTenant.get(tenantId)?.has(permissionCode)) return
+  }
   await serialized(tenantId, () => provision(tenantId, permissionCode))
 }
 
@@ -413,4 +418,29 @@ export async function authorizeFeatureOperation(
     sessionId: current.sessionId,
     membershipId: current.membershipId
   }
+}
+
+// For bounded, read-only permission graphs. Permission checks remain live and
+// are not cached across calls; callers must revalidate access before returning data.
+export async function withFeatureReadChecks<T>(
+  context: RpcContext,
+  work: (actor: AuthorizedFeatureActor, check: (code: string, scope: FeatureScope) => Promise<void>) => Promise<T>
+): Promise<T> {
+  if (context.principal.kind !== 'session') deny()
+  const principal = context.principal
+  const { withScopedReadPermissions } = await import('../../modules/auth/auth.authorization')
+  return withScopedReadPermissions(context.senderId, async (actor, check) => {
+    if (actor.userId !== principal.userId || actor.tenantId !== principal.tenantId ||
+      actor.deviceId !== principal.deviceId || actor.sessionId !== principal.sessionId) deny()
+    return work({ userId: actor.userId, tenantId: actor.tenantId, deviceId: actor.deviceId,
+      sessionId: actor.sessionId, membershipId: actor.membershipId }, async (code, scope) => {
+      await ensureFeatureOwnerPermissions(actor.tenantId, code)
+      const target: AuthorizationTarget = scope.scope === 'TENANT'
+        ? { scope: 'TENANT', tenantId: actor.tenantId }
+        : scope.scope === 'LEGAL_ENTITY'
+          ? { scope: 'LEGAL_ENTITY', tenantId: actor.tenantId, legalEntityId: scope.legalEntityId }
+          : { scope: 'BRANCH', tenantId: actor.tenantId, legalEntityId: scope.legalEntityId, branchId: scope.branchId }
+      await check(code, target)
+    })
+  })
 }

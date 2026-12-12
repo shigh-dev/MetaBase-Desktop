@@ -142,6 +142,7 @@ model MediaAsset {
   storageLocations MediaStorageLocation[] @relation("MediaStorageLocationAsset")
 
   userProfileAvatars UserProfile[] @relation("UserProfileAvatarMediaAsset")
+  userProfileCovers UserProfile[] @relation("UserProfileCoverMediaAsset")
   userProfilePhotoHistory UserProfilePhotoHistory[] @relation("UserProfilePhotoHistoryMediaAsset")
 
   businessProfileLogos BusinessProfile[] @relation("BusinessProfileLogoMediaAsset")
@@ -157,7 +158,6 @@ model MediaAsset {
   @@index([createdById])
   @@index([updatedById])
   @@index([originDeviceId])
-  @@index([tenantId, legalEntityId])
   @@index([tenantId, legalEntityId, branchId])
   @@index([productId, sortOrder])
   @@index([productVariantId, sortOrder])

@@ -6,8 +6,7 @@ import {
   timingSafeEqual
 } from 'node:crypto'
 import { connectDatabase } from '../../database/client'
-import { requireActiveLicense } from '../license/license.service'
-import { getExistingInstallationIdentity } from '../registration/registration.security'
+import { requireActiveLicenseWithDevice } from '../license/license.service'
 import {
   AUTH_LIMITS
 } from '../../../shared/contracts/auth'
@@ -135,16 +134,13 @@ export class AuthSessionService {
       throw new AuthFault('ACCESS_DENIED')
     }
 
-    const claims = await requireActiveLicense()
+    const { claims, deviceId } = await requireActiveLicenseWithDevice()
 
     if (claims.tenantId !== identity.tenantId) {
       throw new AuthFault('ACCESS_DENIED')
     }
 
-    const installation =
-      await getExistingInstallationIdentity()
-
-    if (installation.deviceId !== identity.deviceId) {
+    if (deviceId !== identity.deviceId) {
       throw new AuthFault('ACCESS_DENIED')
     }
 
@@ -226,17 +222,14 @@ export class AuthSessionService {
       return null
     }
 
-    const claims = await requireActiveLicense()
+    const { claims, deviceId } = await requireActiveLicenseWithDevice()
 
     if (claims.tenantId !== local.tenantId) {
       this.release(senderId)
       throw new AuthFault('ACCESS_DENIED')
     }
 
-    const installation =
-      await getExistingInstallationIdentity()
-
-    if (installation.deviceId !== local.deviceId) {
+    if (deviceId !== local.deviceId) {
       this.release(senderId)
       throw new AuthFault('ACCESS_DENIED')
     }

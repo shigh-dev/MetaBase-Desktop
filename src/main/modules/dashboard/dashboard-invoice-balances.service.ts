@@ -34,7 +34,7 @@ export async function scanDashboardInvoiceBalances(
   }
 
   if (kind === 'receivables') {
-    const accounts=await tx.journalLine.findMany({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,partyAccountId:{not:null},partyAccount:{is:{accountType:'RECEIVABLE'}},entry:{...scope,status:'POSTED'}},select:{partyAccountId:true},distinct:['partyAccountId']})
+    const accounts=await tx.journalLine.groupBy({by:['partyAccountId'],where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,partyAccountId:{not:null},partyAccount:{is:{accountType:'RECEIVABLE'}},entry:{...scope,status:'POSTED'}}})
     const amounts=new Map<string,bigint>()
     let outstandingCount=0, invoiceCount=0
     try {
@@ -45,7 +45,7 @@ export async function scanDashboardInvoiceBalances(
         if(dueBefore!==undefined){
           if(l.rows.length)return dashboardUnavailable('UNSUPPORTED_SCOPE')
           for(const s of l.states)if(s.invoice.dueDate&&s.invoice.dueDate<dueBefore&&s.outstanding>0n){addDashboardAmount(amounts,s.currencyCode,s.outstanding);outstandingCount++}
-        }else if(l.balance>0n){addDashboardAmount(amounts,l.account.currencyCode,l.balance);outstandingCount+=l.states.filter(s=>s.outstanding>0n).length}
+        }else if(l.balance>0n){addDashboardAmount(amounts,l.account.currencyCode,l.balance);for(const state of l.states)if(state.outstanding>0n)outstandingCount++}
       }
       if(invoiceCount!==await tx.salesInvoice.count({where:{...scope,status:'POSTED'}}))return dashboardUnavailable('INCOMPLETE_SOURCE')
       return dashboardReady({amounts,outstandingCount})

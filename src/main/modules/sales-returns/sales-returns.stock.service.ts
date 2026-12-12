@@ -199,8 +199,9 @@ export const salesReturnStockService = {
           invoice.currencyTotals.length !== 1 || !invoice.currencyTotals[0].isFinalized) {
           throw new RpcFault('CONFLICT')
         }
+        const originalById = new Map(invoice.lines.map(line => [line.id, line]))
         for (const line of doc.lines) {
-          const original = invoice.lines.find(l => l.id === line.originalSalesInvoiceLineId)
+          const original = line.originalSalesInvoiceLineId ? originalById.get(line.originalSalesInvoiceLineId) : undefined
           if (!original || original.status !== 'POSTED' ||
             original.productId !== line.productId ||
             original.productVariantId !== line.productVariantId ||
@@ -223,32 +224,41 @@ export const salesReturnStockService = {
         if (invoice.deliveryNoteId && (!delivery || !delivery.postedAt || !delivery.postedById)) {
           throw new RpcFault('CONFLICT')
         }
-        for (const line of doc.lines) {
-          const original = invoice.lines.find(row => row.id === line.originalSalesInvoiceLineId)
+        const deliveredById = new Map((delivery?.lines ?? []).map(line => [line.id, line]))
+        const sourceRequests = doc.lines.map(line => {
+          const original = line.originalSalesInvoiceLineId ? originalById.get(line.originalSalesInvoiceLineId) : undefined
           if (!original) throw new RpcFault('CONFLICT')
-          const delivered = delivery?.lines.find(row => row.id === original.deliveryNoteLineId)
-          if (!original.requiresStockMovement && (!delivered ||
+          const delivered = original.deliveryNoteLineId ? deliveredById.get(original.deliveryNoteLineId) : undefined
+          if (!original.requiresStockMovement && (!delivery || !delivered ||
             !delivered.sourceStockMovementId || !delivered.sourceStockMovementEventId)) {
             throw new RpcFault('CONFLICT')
           }
-          const sources = await tx.stockMovement.findMany({ where: {
-            ...scope, movementType: 'SALES_ISSUE',
-            sourceType: original.requiresStockMovement ? 'SALES_INVOICE' : 'DELIVERY_NOTE',
-            sourceDocumentId: original.requiresStockMovement ? invoice.id : delivery?.id,
-            sourceLineKey: original.requiresStockMovement ? original.lineKey : delivered?.lineKey
-          }, select: { id: true, eventId: true, quantityDeltaScaled: true,
-            baseQuantityDeltaScaled: true }, take: 2 })
-          const reversedCount = sources.length === 1 ? await tx.stockMovement.count({ where: {
-            tenantId: actor.tenantId, reversesMovementId: sources[0].id
-          } }) : 1
-          if (sources.length !== 1 || reversedCount !== 0 ||
-            sources[0].quantityDeltaScaled !== -original.invoicedQuantityScaled ||
-            sources[0].baseQuantityDeltaScaled !== -original.invoicedBaseQuantityScaled ||
-            (delivered && (sources[0].id !== delivered.sourceStockMovementId ||
-              sources[0].eventId !== delivered.sourceStockMovementEventId))) {
-            throw new RpcFault('CONFLICT')
-          }
+          const identity = original.requiresStockMovement
+            ? { sourceType: 'SALES_INVOICE' as const, sourceDocumentId: invoice.id, sourceLineKey: original.lineKey }
+            : { sourceType: 'DELIVERY_NOTE' as const, sourceDocumentId: delivery!.id, sourceLineKey: delivered!.lineKey }
+          return { original, delivered, identity }
+        })
+        const sourceKey = (row: {sourceType: string; sourceDocumentId: string; sourceLineKey: string}) =>
+          JSON.stringify([row.sourceType, row.sourceDocumentId, row.sourceLineKey])
+        const sources = await tx.stockMovement.findMany({ where: {
+          ...scope, movementType: 'SALES_ISSUE', OR: sourceRequests.map(row => row.identity)
+        }, select: { id: true, eventId: true, sourceType: true, sourceDocumentId: true,
+          sourceLineKey: true, quantityDeltaScaled: true, baseQuantityDeltaScaled: true },
+          take: doc.lines.length + 1 })
+        // Each requested source must have exactly one matching issue. Never silently truncate duplicates.
+        if (sources.length > doc.lines.length) throw new RpcFault('CONFLICT')
+        const sourcesByKey = new Map(sources.map(source => [sourceKey(source), source]))
+        if (sourcesByKey.size !== sources.length) throw new RpcFault('CONFLICT')
+        for (const { original, delivered, identity } of sourceRequests) {
+          const source = sourcesByKey.get(sourceKey(identity))
+          if (!source || source.quantityDeltaScaled !== -original.invoicedQuantityScaled ||
+            source.baseQuantityDeltaScaled !== -original.invoicedBaseQuantityScaled ||
+            (delivered && (source.id !== delivered.sourceStockMovementId ||
+              source.eventId !== delivered.sourceStockMovementEventId))) throw new RpcFault('CONFLICT')
         }
+        if (await tx.stockMovement.findFirst({ where: {
+          tenantId: actor.tenantId, reversesMovementId: { in: sources.map(source => source.id) }
+        }, select: { id: true } })) throw new RpcFault('CONFLICT')
         await verifyApproval(tx, actor, doc)
         const changed = await tx.salesReturn.updateMany({ where: {
           ...scope, id: doc.id, version: doc.version, status: 'APPROVED',
@@ -258,23 +268,32 @@ export const salesReturnStockService = {
         if (changed.count !== 1) throw new RpcFault('CONFLICT')
         const now = new Date()
         const movementIds: string[] = []
+        const referenceReads = new Map<string, Promise<{ id: string } | null>>()
+        function readReference(key: readonly string[], load: () => Promise<{ id: string } | null>) {
+          const serialized = JSON.stringify(key)
+          const existing = referenceReads.get(serialized)
+          if (existing) return existing
+          const result = load()
+          referenceReads.set(serialized, result)
+          return result
+        }
         for (const line of doc.lines) {
           const warehouseId = line.warehouseId!
           const [warehouse, product, variant, unit, existing] = await Promise.all([
-            tx.warehouse.findFirst({ where: { ...scope, id: warehouseId,
+            readReference(['warehouse', warehouseId], () => tx.warehouse.findFirst({ where: { ...scope, id: warehouseId,
               status: 'ACTIVE', archivedAt: null, allowReceiving: true,
               isVirtualWarehouse: false, isQuarantineWarehouse: false,
               requireLocationTracking: false, requireBinTracking: false },
-            select: { id: true } }),
-            tx.product.findFirst({ where: { tenantId: actor.tenantId,
+            select: { id: true } })),
+            readReference(['product', line.productId], () => tx.product.findFirst({ where: { tenantId: actor.tenantId,
               id: line.productId, status: 'ACTIVE', trackInventory: true,
               trackLots: false, trackSerialNumbers: false, requiresExpiryDate: false },
-            select: { id: true } }),
-            tx.productVariant.findFirst({ where: { tenantId: actor.tenantId,
+            select: { id: true } })),
+            readReference(['variant', line.productId, line.productVariantId], () => tx.productVariant.findFirst({ where: { tenantId: actor.tenantId,
               id: line.productVariantId, productId: line.productId,
-              status: 'ACTIVE' }, select: { id: true } }),
-            tx.unit.findFirst({ where: { id: line.unitId, ownerKey: line.unitOwnerKey,
-              status: 'ACTIVE' }, select: { id: true } }),
+              status: 'ACTIVE' }, select: { id: true } })),
+            readReference(['unit', line.unitId, line.unitOwnerKey], () => tx.unit.findFirst({ where: { id: line.unitId, ownerKey: line.unitOwnerKey,
+              status: 'ACTIVE' }, select: { id: true } })),
             tx.stockMovement.count({ where: { tenantId: actor.tenantId,
               branchId: doc.branchId, sourceType: 'SALES_RETURN',
               sourceDocumentId: doc.id, sourceLineKey: line.lineKey } })

@@ -491,7 +491,6 @@ model DocumentAttachment {
 
   @@index([tenantId, legalEntityId, branchId, status])
   @@index([tenantId, attachmentId, status])
-  @@index([tenantId, documentType, documentId])
   @@index([tenantId, documentType, documentId, status])
   @@index([tenantId, documentType, documentId, documentVersion])
   @@index([tenantId, documentType, documentId, role])
@@ -668,7 +667,6 @@ model PrintJob {
   @@index([tenantId, status, nextRetryAt])
   @@index([tenantId, status, expiresAt])
   @@index([tenantId, type, status])
-  @@index([tenantId, documentType, documentId])
   @@index([tenantId, documentType, documentId, status])
   @@index([tenantId, documentTemplateId, status])
   @@index([tenantId, salesInvoiceId])

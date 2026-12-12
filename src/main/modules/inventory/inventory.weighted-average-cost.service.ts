@@ -57,6 +57,24 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
   const currency = settings.functionalCurrencyCode
   let quantity = 0n, value = 0n, lastTime = -1, latestInvoiceTime = -1
   const scale = balance.quantityScale
+  // Fetch exact delivery audit evidence in bounded batches within this transaction.
+  // No audit event is trusted until the per-movement hash and snapshot checks below.
+  const issueDocumentIds = [...new Set(movements.filter(m => m.movementType === 'SALES_ISSUE' &&
+    m.sourceType === 'DELIVERY_NOTE' && m.quantityDeltaScaled < 0n).map(m => m.sourceDocumentId))]
+  const issueEvents = new Map<string, { afterSnapshot: Prisma.JsonValue | null; afterStateHash: string | null }>()
+  for (let offset = 0; offset < issueDocumentIds.length; offset += 32) {
+    checkBudget()
+    const ids = issueDocumentIds.slice(offset, offset + 32)
+    const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: 'DELIVERY_NOTE',
+      resourceId: { in: ids }, actionCode: 'SALES_DELIVERY_POST_STOCK', outcome: 'SUCCESS' },
+      select: { resourceId: true, afterSnapshot: true, afterStateHash: true }, take: ids.length + 1 })
+    checkBudget()
+    if (events.length !== ids.length) throw new RpcFault('CONFLICT')
+    for (const event of events) {
+      if (issueEvents.has(event.resourceId)) throw new RpcFault('CONFLICT')
+      issueEvents.set(event.resourceId, event)
+    }
+  }
   for (const movement of movements) {
     checkBudget()
     const timestamp = movement.postedAt.getTime()
@@ -107,12 +125,9 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
         quantityScale: movement.quantityScale, baseQuantityScale: movement.baseQuantityScale,
         deliveryNote: { is: { status: 'POSTED' } } },
         select: { id: true }, take: 2 })
-      const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: 'DELIVERY_NOTE',
-        resourceId: movement.sourceDocumentId, actionCode: 'SALES_DELIVERY_POST_STOCK', outcome: 'SUCCESS' },
-        select: { afterSnapshot: true, afterStateHash: true }, take: 2 })
-      const event = events[0]
+      const event = issueEvents.get(movement.sourceDocumentId)
       const snapshot = event?.afterSnapshot
-      if (delivered.length !== 1 || events.length !== 1 || !isInventoryRecord(snapshot) ||
+      if (delivered.length !== 1 || !event || !isInventoryRecord(snapshot) ||
         snapshot.status !== 'POSTED' || !Array.isArray(snapshot.costEvidence) ||
         event.afterStateHash !== createHash('sha256').update(JSON.stringify(snapshot), 'utf8').digest('hex')) throw new RpcFault('CONFLICT')
       const evidence = snapshot.costEvidence.filter(row => isInventoryRecord(row) && row.movementId === movement.id)

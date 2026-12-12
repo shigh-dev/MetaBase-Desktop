@@ -76,7 +76,7 @@ function verifyIntegrity(db: Database.Database): void {
   }
 }
 
-function applyMigrations(db: Database.Database, migrations: Migration[]): void {
+function applyMigrations(db: Database.Database, migrations: Migration[]): boolean {
   const existingTables = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
     .all() as Array<{ name: string }>
@@ -154,6 +154,7 @@ function applyMigrations(db: Database.Database, migrations: Migration[]): void {
      VALUES (?, ?, ?, ?, ?, 1)
    `)
 
+  let changed = false
   for (const migration of migrations) {
     if (applied.has(migration.name)) {
       continue
@@ -168,7 +169,9 @@ function applyMigrations(db: Database.Database, migrations: Migration[]): void {
     const timestamp = new Date().toISOString()
 
     recordMigration.run(randomUUID(), migration.checksum, timestamp, migration.name, timestamp)
+    changed = true
   }
+  return changed || !hasHistory
 }
 
 function initializeDatabaseFile(
@@ -182,14 +185,15 @@ function initializeDatabaseFile(
   })
 
   try {
-    verifyIntegrity(db)
-
     db.pragma('foreign_keys = OFF')
     db.exec('BEGIN IMMEDIATE')
 
+    let changed = false
     try {
-      applyMigrations(db, migrations)
+      // Inspect the locked database before changing its schema.
       verifyIntegrity(db)
+      changed = applyMigrations(db, migrations)
+      if (changed) verifyIntegrity(db)
       db.exec('COMMIT')
     } catch (error: unknown) {
       if (db.inTransaction) {
@@ -205,7 +209,9 @@ function initializeDatabaseFile(
       throw new Error('DATABASE_FOREIGN_KEYS_DISABLED')
     }
 
-    verifyIntegrity(db)
+    // Prisma independently verifies the reopened connection. Retain the post-commit
+    // check here whenever schema or history changed.
+    if (changed) verifyIntegrity(db)
   } finally {
     db.close()
   }

@@ -22,6 +22,7 @@ async function overdue(tx: Prisma.TransactionClient, actor: AuthorizedFeatureAct
 
 const DAY_MS = 86_400_000
 const MAX_BALANCE_ROWS = 10_000
+const QUANTITY_SCALE_FACTORS = Array.from({ length: 19 }, (_, scale) => 10n ** BigInt(18 - scale))
 
 async function stockAlerts(tx: Prisma.TransactionClient, scope: DashboardReadScope, now: Date, tracking: boolean, config: DashboardAlertConfiguration | null): Promise<{ out: DashboardCount; low: DashboardCount; expired: DashboardCount; expiring: DashboardCount; nextRefreshAtUtc: string | null }> {
   const where = { ...scope, product: { status: 'ACTIVE' as const, trackInventory: true, isSellable: true }, variant: { status: 'ACTIVE' as const, isSellable: true } }
@@ -37,7 +38,7 @@ async function stockAlerts(tx: Prisma.TransactionClient, scope: DashboardReadSco
   } else if (rows.every(row => row.status === 'CURRENT' && row.product.baseUnitId !== null && row.product.baseUnitId === row.unitId && Number.isInteger(row.quantityScale) && row.quantityScale >= 0 && row.quantityScale <= 18)) {
     const totals = new Map<string, bigint>()
     for (const row of rows) {
-      const amount = row.availableQuantityScaled * 10n ** BigInt(18 - row.quantityScale)
+      const amount = row.availableQuantityScaled * QUANTITY_SCALE_FACTORS[row.quantityScale]
       totals.set(row.productVariantId, (totals.get(row.productVariantId) ?? 0n) + amount)
     }
     let outCount = 0, lowCount = 0

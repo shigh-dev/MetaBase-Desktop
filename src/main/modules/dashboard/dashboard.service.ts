@@ -1,7 +1,7 @@
 // src/main/modules/dashboard/dashboard.service.ts
 import { connectDatabase } from '../../database/client'
-import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
-import type { FeatureScope, AuthorizedFeatureActor } from '../../platform/authorization/feature.authorization'
+import { withFeatureReadChecks } from '../../platform/authorization/feature.authorization'
+import type { FeatureScope } from '../../platform/authorization/feature.authorization'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { dashboardDenied, dashboardReady } from '../../../shared/contracts/dashboard/dashboard'
@@ -26,43 +26,41 @@ import { INVENTORY_RPC_GATE_PERMISSION } from '../inventory/inventory.rpc-policy
 import { PAYMENTS_PERMISSIONS, PAYMENTS_RPC_GATE_PERMISSION } from '../payments/payments.access'
 import { PRODUCT_PERMISSIONS } from '../products/products.permissions'
 
-async function allows(context: RpcContext, actor: AuthorizedFeatureActor, code: string, scope: FeatureScope): Promise<boolean> {
-  try {
-    const authorized = await authorizeFeatureOperation(context, code, scope)
-    return authorized.sessionId === actor.sessionId && authorized.userId === actor.userId &&
-      authorized.tenantId === actor.tenantId && authorized.deviceId === actor.deviceId &&
-      authorized.membershipId === actor.membershipId
-  } catch (error) {
-    if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return false
-    throw error
-  }
-}
-
 export async function resolveDashboardReadAccess(context: RpcContext, input: DashboardContextRequest) {
-  const actor = await authorizeDashboardBranch(context, input)
-  const tenant: FeatureScope = { scope: 'TENANT' }
-  const entity: FeatureScope = { scope: 'LEGAL_ENTITY', legalEntityId: input.legalEntityId }
-  const branch: FeatureScope = { scope: 'BRANCH', legalEntityId: input.legalEntityId, branchId: input.branchId }
-  const check = (code: string, scope: FeatureScope): Promise<boolean> => allows(context, actor, code, scope)
-  const customers = await check(PARTIES_PERMISSIONS.VIEW, tenant)
-  const sensitive = customers && await check(PARTIES_PERMISSIONS.SENSITIVE_VIEW, tenant)
-  const sales = sensitive && await check(SALES_RPC_GATE_PERMISSION, tenant) && await check(SALES_PERMISSIONS.INVOICES_VIEW, branch)
-  const salesReturns = sales && await check(SALES_RETURNS_RPC_GATE, tenant) && await check(SALES_RETURNS_PERMISSIONS.VIEW, branch)
-  const purchases = sensitive && await check(PURCHASING_RPC_GATE_PERMISSION, tenant) &&
-    await check(PURCHASING_PERMISSIONS.INVOICES_VIEW, branch) && await check(PURCHASE_RETURNS_RPC_GATE_PERMISSION, tenant) &&
-    await check(PURCHASE_RETURN_PERMISSIONS.VIEW, branch)
-  const finance = sensitive && await check(ACCOUNTING_RPC_GATE_PERMISSION, tenant) &&
-    await check(ACCOUNTING_PERMISSIONS.ACCOUNTS_VIEW, entity) && await check(ACCOUNTING_PERMISSIONS.JOURNALS_VIEW, entity)
-  const inventory = finance && salesReturns && purchases && await check(SALES_PERMISSIONS.DELIVERIES_VIEW, branch) &&
-    await check(INVENTORY_RPC_GATE_PERMISSION, tenant) && await check(INVENTORY_PERMISSIONS.VIEW, branch) &&
-    await check(INVENTORY_PERMISSIONS.BALANCES_VIEW, branch) && await check(INVENTORY_PERMISSIONS.MOVEMENTS_VIEW, branch)
-  const payments = sensitive && await check(PAYMENTS_RPC_GATE_PERMISSION, tenant)
-  const receipts = payments && await check(PAYMENTS_PERMISSIONS.RECEIPTS_VIEW, branch)
-  const disbursements = payments && await check(PAYMENTS_PERMISSIONS.DISBURSEMENTS_VIEW, branch)
-  const paymentMethods = receipts && await check(PAYMENTS_PERMISSIONS.METHODS_VIEW, branch)
-  const cash = payments && await check(PAYMENTS_PERMISSIONS.CASH_VIEW, branch)
-  const products = salesReturns && await check(PRODUCT_PERMISSIONS.VIEW, tenant)
-  return { actor, customers, sensitive, sales, salesReturns, purchases, finance, inventory, receipts, disbursements, paymentMethods, cash, products }
+  const initial = await authorizeDashboardBranch(context, input)
+  return withFeatureReadChecks(context, async (actor, requirePermission) => {
+    if (actor.sessionId !== initial.sessionId || actor.userId !== initial.userId || actor.tenantId !== initial.tenantId ||
+        actor.deviceId !== initial.deviceId || actor.membershipId !== initial.membershipId) throw new RpcFault('ACCESS_DENIED')
+    const tenant: FeatureScope = { scope: 'TENANT' }
+    const entity: FeatureScope = { scope: 'LEGAL_ENTITY', legalEntityId: input.legalEntityId }
+    const branch: FeatureScope = { scope: 'BRANCH', legalEntityId: input.legalEntityId, branchId: input.branchId }
+    const check = async (code: string, scope: FeatureScope): Promise<boolean> => {
+      try { await requirePermission(code, scope); return true }
+      catch (error) {
+        if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return false
+        throw error
+      }
+    }
+    const customers = await check(PARTIES_PERMISSIONS.VIEW, tenant)
+    const sensitive = customers && await check(PARTIES_PERMISSIONS.SENSITIVE_VIEW, tenant)
+    const sales = sensitive && await check(SALES_RPC_GATE_PERMISSION, tenant) && await check(SALES_PERMISSIONS.INVOICES_VIEW, branch)
+    const salesReturns = sales && await check(SALES_RETURNS_RPC_GATE, tenant) && await check(SALES_RETURNS_PERMISSIONS.VIEW, branch)
+    const purchases = sensitive && await check(PURCHASING_RPC_GATE_PERMISSION, tenant) &&
+      await check(PURCHASING_PERMISSIONS.INVOICES_VIEW, branch) && await check(PURCHASE_RETURNS_RPC_GATE_PERMISSION, tenant) &&
+      await check(PURCHASE_RETURN_PERMISSIONS.VIEW, branch)
+    const finance = sensitive && await check(ACCOUNTING_RPC_GATE_PERMISSION, tenant) &&
+      await check(ACCOUNTING_PERMISSIONS.ACCOUNTS_VIEW, entity) && await check(ACCOUNTING_PERMISSIONS.JOURNALS_VIEW, entity)
+    const inventory = finance && salesReturns && purchases && await check(SALES_PERMISSIONS.DELIVERIES_VIEW, branch) &&
+      await check(INVENTORY_RPC_GATE_PERMISSION, tenant) && await check(INVENTORY_PERMISSIONS.VIEW, branch) &&
+      await check(INVENTORY_PERMISSIONS.BALANCES_VIEW, branch) && await check(INVENTORY_PERMISSIONS.MOVEMENTS_VIEW, branch)
+    const payments = sensitive && await check(PAYMENTS_RPC_GATE_PERMISSION, tenant)
+    const receipts = payments && await check(PAYMENTS_PERMISSIONS.RECEIPTS_VIEW, branch)
+    const disbursements = payments && await check(PAYMENTS_PERMISSIONS.DISBURSEMENTS_VIEW, branch)
+    const paymentMethods = receipts && await check(PAYMENTS_PERMISSIONS.METHODS_VIEW, branch)
+    const cash = payments && await check(PAYMENTS_PERMISSIONS.CASH_VIEW, branch)
+    const products = salesReturns && await check(PRODUCT_PERMISSIONS.VIEW, tenant)
+    return { actor, customers, sensitive, sales, salesReturns, purchases, finance, inventory, receipts, disbursements, paymentMethods, cash, products }
+  })
 }
 
 export async function requireUnchangedDashboardReadAccess(

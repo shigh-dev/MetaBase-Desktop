@@ -211,7 +211,6 @@ model ProductUnit {
   @@unique([tenantId, productId, targetKey, unitOwnerKey, unitId])
   @@index([tenantId, productId, status])
   @@index([tenantId, productId, productVariantId, status])
-  @@index([tenantId, productId, targetKey])
   @@index([tenantId, productId, isBaseUnit])
   @@index([tenantId, productId, isStockUnit])
   @@index([tenantId, productId, isSalesUnit])

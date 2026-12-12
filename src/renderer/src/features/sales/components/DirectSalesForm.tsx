@@ -38,8 +38,9 @@ function blank(): SalesOrderLineDraft {
   }
 }
 
-async function runLimited<T>(items: readonly T[], operation: (item: T) => Promise<void>): Promise<void> {
+async function runLimited<T>(items: readonly T[], operation: (item: T) => Promise<void>, current: () => boolean): Promise<void> {
   for (let start = 0; start < items.length; start += 3) {
+    if (!current()) return
     await Promise.all(items.slice(start, start + 3).map(operation))
   }
 }
@@ -70,6 +71,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   const [retry, setRetry] = useState<DirectSaleRequest | null>(null)
   const [result, setResult] = useState<DirectSaleResult | null>(null)
   const pending = useRef(false)
+  const quoteRevision = useRef(0)
   const mounted = useRef(false)
   const activePermission = useRef(canSell)
   activePermission.current = canSell
@@ -93,6 +95,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   const ready = customerAccess.canView && !!customer && validated === customer && !!warehouse
 
   function invalidate(): void {
+    quoteRevision.current += 1
     setQuote(null)
     setConfirmed(false)
     setAmount('')
@@ -128,6 +131,8 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   async function calculate(): Promise<void> {
     if (!edit || !ready || pending.current) return
     invalidate()
+    const revision = quoteRevision.current
+    const current = () => mounted.current && activePermission.current && quoteRevision.current === revision
     await run(async () => {
       const draft = order()
       if (!isCreateSalesOrderRequest(draft) || draft.lines.length > 50 ||
@@ -155,10 +160,12 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         const stock = ordinarySalesStock(response, line.unitId)
         if (!stock) throw new Error('STOCK_UNVERIFIED')
         if (!salesStockEnough(stock, line)) throw new Error('STOCK_INSUFFICIENT')
-      })
+      }, current)
+      if (!current()) return
       let total = 0n
       let minorUnits: number | null = null
       for (let start = 0; start < draft.lines.length; start += 3) {
+        if (!current()) return
         const responses = await Promise.all(draft.lines.slice(start, start + 3).map(async line => {
           const request = {...scope, line}
           const response: unknown = await window.api.rpc.invoke(SALES_ORDER_METHODS.QUOTE, request)
@@ -175,7 +182,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         }
       }
       if (total <= 0n || minorUnits === null) throw new Error('INVALID_FORM')
-      if (mounted.current && activePermission.current) {
+      if (current()) {
         setQuote({totalMinor: total.toString(), minorUnits, currencyCode: draft.lines[0].currencyCode})
       }
     })

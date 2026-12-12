@@ -23,16 +23,30 @@ export async function readAccountLedger(tx:Tx,actor:SalesActor,q:DebtScope, pend
   const rows=await tx.payment.findMany({where:{...branch,partyAccountId:account.id,sourceDocumentType:'CUSTOMER_ACCOUNT',status:{not:'CANCELLED'}},include:proofInclude,orderBy:[{paymentDate:'asc'},{id:'asc'}]})
   if(!states.length&&!rows.length)return fail()
   let paid=0n
+  const evidenceFor=(p:typeof rows[number])=>[
+    {resourceType:'PAYMENT',resourceId:p.id,actionCode:'SALES_RECEIPT_POST'},
+    {resourceType:'JOURNAL_ENTRY',resourceId:p.journalEntries[0].id,actionCode:'SALES_RECEIPT_JOURNAL_POST'}
+  ]
+  const evidenceKey=(actorUserId:string|null,e:{resourceType:string;resourceId:string;actionCode:string})=>
+    JSON.stringify([actorUserId,e.resourceType,e.resourceId,e.actionCode])
   for(const p of rows){
     if(!verifyAccountReceipt(p,account.id,account.partyId,account.ledgerAccountId,account.currencyCode))return fail()
     try{const snap=JSON.parse(p.internalNotes??'');if(snap.format!=='customer-account-receipt-v1'||typeof snap.before!=='string'||typeof snap.after!=='string'||!/^\d+$/.test(snap.before)||!/^\d+$/.test(snap.after)||BigInt(snap.before)-BigInt(snap.after)!==p.amountMinor)return fail()}catch{return fail()}
-    const j=p.journalEntries[0], fingerprint=j.postingHash
-    const expected=[{resourceType:'PAYMENT',resourceId:p.id,actionCode:'SALES_RECEIPT_POST'},{resourceType:'JOURNAL_ENTRY',resourceId:j.id,actionCode:'SALES_RECEIPT_JOURNAL_POST'}]
-    const proof=await tx.auditEvent.findMany({where:{...branch,outcome:'SUCCESS',isFinancialEvent:true,actorUserId:p.postedById,resourceVersionAfter:1,OR:expected},select:{resourceType:true,resourceId:true,actionCode:true,afterStateHash:true,afterSnapshot:true}})
-    const hash=createHash('sha256').update(JSON.stringify({lineFingerprint:fingerprint,status:'POSTED',version:1})).digest('hex')
-    if(proof.length!==2||expected.some(e=>proof.filter(x=>x.resourceType===e.resourceType&&x.resourceId===e.resourceId&&x.actionCode===e.actionCode&&x.afterStateHash===hash&&!!x.afterSnapshot&&typeof x.afterSnapshot==='object'&&!Array.isArray(x.afterSnapshot)&&x.afterSnapshot.lineFingerprint===fingerprint&&x.afterSnapshot.status==='POSTED'&&x.afterSnapshot.version===1).length!==1))return fail()
-    if(await tx.refund.count({where:{...branch,originalPaymentId:p.id,status:{notIn:['CANCELLED','FAILED','REJECTED']}}})||await tx.payment.count({where:{...branch,reversesPaymentId:p.id,status:{notIn:['CANCELLED','VOIDED','FAILED']}}}))return fail()
     paid+=p.amountMinor
+  }
+  for(let offset=0;offset<rows.length;offset+=32){
+    const batch=rows.slice(offset,offset+32),ids=batch.map(p=>p.id)
+    const predicates=batch.flatMap(p=>evidenceFor(p).map(e=>({...e,actorUserId:p.postedById})))
+    const proof=await tx.auditEvent.findMany({where:{...branch,outcome:'SUCCESS',isFinancialEvent:true,resourceVersionAfter:1,OR:predicates},select:{actorUserId:true,resourceType:true,resourceId:true,actionCode:true,afterStateHash:true,afterSnapshot:true},take:predicates.length+1})
+    if(proof.length!==predicates.length)return fail()
+    const byKey=new Map(proof.map(e=>[evidenceKey(e.actorUserId,e),e]))
+    if(byKey.size!==predicates.length)return fail()
+    for(const p of batch){
+      const fingerprint=p.journalEntries[0].postingHash
+      const hash=createHash('sha256').update(JSON.stringify({lineFingerprint:fingerprint,status:'POSTED',version:1})).digest('hex')
+      if(evidenceFor(p).some(e=>{const x=byKey.get(evidenceKey(p.postedById,e));return !(x&&x.afterStateHash===hash&&!!x.afterSnapshot&&typeof x.afterSnapshot==='object'&&!Array.isArray(x.afterSnapshot)&&x.afterSnapshot.lineFingerprint===fingerprint&&x.afterSnapshot.status==='POSTED'&&x.afterSnapshot.version===1)}))return fail()
+    }
+    if(await tx.refund.findFirst({where:{...branch,originalPaymentId:{in:ids},status:{notIn:['CANCELLED','FAILED','REJECTED']}},select:{id:true}})||await tx.payment.findFirst({where:{...branch,reversesPaymentId:{in:ids},status:{notIn:['CANCELLED','VOIDED','FAILED']}},select:{id:true}}))return fail()
   }
   const balance=calculateCustomerAccountBalance(states,rows.map(p=>p.amountMinor))
   if(balance>9223372036854775807n||balance< -9223372036854775807n)return fail()

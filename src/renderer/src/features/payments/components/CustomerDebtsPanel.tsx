@@ -1,5 +1,5 @@
 // src/renderer/src/features/payments/components/CustomerDebtsPanel.tsx
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CUSTOMER_DEBT_METHODS as M } from "../../../../../shared/contracts/payments/customer-debts";
 import type {
@@ -184,30 +184,20 @@ export default function CustomerDebtsPanel({
       setBusy(false);
     }
   }
-  const receipts =
-    data?.accounts
-      .flatMap((x) => x.receipts)
-      .filter((r) =>
-        (r.name + " " + r.code + " " + r.customerCode)
-          .toLowerCase()
-          .includes(historySearch.toLowerCase()),
-      )
-      .sort((a, b) => b.date.localeCompare(a.date)) ?? [];
-  const matches = (data?.accounts ?? [])
-    .filter(
-      (x) =>
-        (BigInt(x.balanceMinor) !== 0n || x.accountId === selected) &&
-        (x.name + " " + x.code + " " + (x.phone ?? ""))
-          .toLocaleLowerCase()
-          .includes(search.trim().toLocaleLowerCase()),
-    )
-    .sort(
-      (x, y) =>
-        Number(BigInt(y.balanceMinor) > 0n) -
-          Number(BigInt(x.balanceMinor) > 0n) ||
-        x.name.localeCompare(y.name, i18n.language) ||
-        x.currencyCode.localeCompare(y.currencyCode),
-    );
+  const sortedReceipts = useMemo(() => (data?.accounts.flatMap((x) => x.receipts) ?? [])
+    .sort((a, b) => b.date.localeCompare(a.date)), [data]);
+  const receipts = useMemo(() => {
+    const query = historySearch.toLowerCase();
+    return sortedReceipts.filter((r) => (r.name + " " + r.code + " " + r.customerCode).toLowerCase().includes(query));
+  }, [sortedReceipts, historySearch]);
+  const matches = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    return (data?.accounts ?? [])
+      .filter((x) => (BigInt(x.balanceMinor) !== 0n || x.accountId === selected) &&
+        (x.name + " " + x.code + " " + (x.phone ?? "")).toLocaleLowerCase().includes(query))
+      .sort((x, y) => Number(BigInt(y.balanceMinor) > 0n) - Number(BigInt(x.balanceMinor) > 0n) ||
+        x.name.localeCompare(y.name, i18n.language) || x.currencyCode.localeCompare(y.currencyCode));
+  }, [data, selected, search, i18n.language]);
   const frozen = busy || !!pending.current;
   useEffect(() => {
     function outside(e: PointerEvent) {

@@ -396,12 +396,14 @@ export class LicenseService {
   ): Promise<void> {
     const [users, devices] = await Promise.all([
       context.prisma.userMembership.count({
+        take: claims.maxUsers + 1,
         where: {
           tenantId: context.tenantId,
           status: 'ACTIVE'
         }
       }),
       context.prisma.device.count({
+        take: claims.maxDevices + 1,
         where: {
           tenantId: context.tenantId,
           status: 'ACTIVE'
@@ -419,7 +421,7 @@ export class LicenseService {
 
   private async inspectActive(
     feature?: string
-  ): Promise<LicenseClaimsV1> {
+  ): Promise<{ claims: LicenseClaimsV1; deviceId: string }> {
     const context = await this.loadContext()
     const stored = await this.readVault()
 
@@ -477,13 +479,13 @@ export class LicenseService {
       })
     }
 
-    return claims
+    return { claims, deviceId: context.deviceId }
   }
 
   async getStatus(): Promise<LicenseStatusResult> {
     return this.exclusive(async () => {
       try {
-        const claims = await this.inspectActive()
+        const { claims } = await this.inspectActive()
 
         return {
           state: 'ACTIVE',
@@ -565,9 +567,14 @@ export class LicenseService {
     })
   }
 
-  async requireActiveLicense(
+  async requireActiveLicense(feature?: string): Promise<LicenseClaimsV1> {
+    const { claims } = await this.requireActiveLicenseWithDevice(feature)
+    return claims
+  }
+
+  async requireActiveLicenseWithDevice(
     feature?: string
-  ): Promise<LicenseClaimsV1> {
+  ): Promise<{ claims: LicenseClaimsV1; deviceId: string }> {
     return this.exclusive(async () => {
       try {
         return await this.inspectActive(feature)
@@ -588,4 +595,10 @@ export async function requireActiveLicense(
   feature?: string
 ): Promise<LicenseClaimsV1> {
   return licenseService.requireActiveLicense(feature)
+}
+
+export async function requireActiveLicenseWithDevice(
+  feature?: string
+): Promise<{ claims: LicenseClaimsV1; deviceId: string }> {
+  return licenseService.requireActiveLicenseWithDevice(feature)
 }

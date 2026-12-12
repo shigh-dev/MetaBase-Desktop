@@ -113,27 +113,43 @@ export async function loadInvoice(tx: Tx, actor: SalesActor, q: SalesSettlementS
     status: { not: 'CANCELLED' } }, include: proofInclude, take: 201 })
   if (payments.length > 200) return fail()
   const ids = payments.map(p => p.id)
-  if (ids.length && (await tx.refund.count({ where: { ...branch, originalPaymentId: { in: ids }, status: { notIn: ['CANCELLED','FAILED','REJECTED'] } } }) ||
-    await tx.payment.count({ where: { ...branch, reversesPaymentId: { in: ids }, status: { notIn: ['CANCELLED','VOIDED','FAILED'] } } }))) return fail()
+  if (ids.length && (await tx.refund.findFirst({ where: { ...branch, originalPaymentId: { in: ids }, status: { notIn: ['CANCELLED','FAILED','REJECTED'] } }, select: { id: true } }) ||
+    await tx.payment.findFirst({ where: { ...branch, reversesPaymentId: { in: ids }, status: { notIn: ['CANCELLED','VOIDED','FAILED'] } }, select: { id: true } }))) return fail()
   const allocated = await tx.paymentAllocation.count({ where: { ...branch, salesInvoiceId: invoice.id, status: 'POSTED' } })
   if (allocated !== payments.length) return fail()
   let paid = 0n
+  // Validate each payment before batching its exact audit predicates. No evidence is sampled.
   for (const payment of payments) {
     if (!verifyPayment(payment, invoice.id, customerId, account.id, receivable.ledgerAccountId, currencyCode, total)) return fail()
-    const j = payment.journalEntries[0]
-    const a = payment.allocations[0]
-    const evidence = [
-      { resourceType: 'PAYMENT', resourceId: payment.id, actionCode: 'SALES_RECEIPT_POST' },
-      { resourceType: 'PAYMENT_ALLOCATION', resourceId: a.id, actionCode: 'SALES_RECEIPT_ALLOCATE' },
-      { resourceType: 'JOURNAL_ENTRY', resourceId: j.id, actionCode: 'SALES_RECEIPT_JOURNAL_POST' }
-    ]
-    const events = await tx.auditEvent.findMany({ where: { ...branch, outcome: 'SUCCESS', isFinancialEvent: true,
-      actorUserId: payment.postedById, resourceVersionAfter: 1, OR: evidence },
-      select: { resourceType: true, resourceId: true, actionCode: true, afterStateHash: true, afterSnapshot: true }, take: 4 })
-    const afterHash = createHash('sha256').update(JSON.stringify({ lineFingerprint: j.postingHash, status: 'POSTED', version: 1 })).digest('hex')
-    if (events.length !== 3 || evidence.some(e => events.filter(event => event.resourceType === e.resourceType && event.resourceId === e.resourceId && event.actionCode === e.actionCode && event.afterStateHash === afterHash && isReceiptAuditSnapshot(event.afterSnapshot, j.postingHash)).length !== 1)) return fail()
     paid += payment.amountMinor
     if (paid > total) return fail()
+  }
+  const evidenceFor = (payment: PaymentWithProof) => [
+    { resourceType: 'PAYMENT', resourceId: payment.id, actionCode: 'SALES_RECEIPT_POST' },
+    { resourceType: 'PAYMENT_ALLOCATION', resourceId: payment.allocations[0].id, actionCode: 'SALES_RECEIPT_ALLOCATE' },
+    { resourceType: 'JOURNAL_ENTRY', resourceId: payment.journalEntries[0].id, actionCode: 'SALES_RECEIPT_JOURNAL_POST' }
+  ]
+  const evidenceKey = (actorUserId: string | null, e: { resourceType: string; resourceId: string; actionCode: string }) =>
+    JSON.stringify([actorUserId, e.resourceType, e.resourceId, e.actionCode])
+  // Bound SQLite parameters and reject duplicate or missing evidence rather than truncating it.
+  for (let offset = 0; offset < payments.length; offset += 32) {
+    const batch = payments.slice(offset, offset + 32)
+    const predicates = batch.flatMap(payment => evidenceFor(payment).map(e => ({ ...e, actorUserId: payment.postedById })))
+    const events = await tx.auditEvent.findMany({ where: { ...branch, outcome: 'SUCCESS', isFinancialEvent: true,
+      resourceVersionAfter: 1, OR: predicates },
+      select: { actorUserId: true, resourceType: true, resourceId: true, actionCode: true, afterStateHash: true, afterSnapshot: true },
+      take: predicates.length + 1 })
+    if (events.length !== predicates.length) return fail()
+    const byKey = new Map(events.map(event => [evidenceKey(event.actorUserId, event), event]))
+    if (byKey.size !== predicates.length) return fail()
+    for (const payment of batch) {
+      const j = payment.journalEntries[0]
+      const afterHash = createHash('sha256').update(JSON.stringify({ lineFingerprint: j.postingHash, status: 'POSTED', version: 1 })).digest('hex')
+      if (evidenceFor(payment).some(e => {
+        const event = byKey.get(evidenceKey(payment.postedById, e))
+        return !(event && event.afterStateHash === afterHash && isReceiptAuditSnapshot(event.afterSnapshot, j.postingHash))
+      })) return fail()
+    }
   }
   if (payments.length >= 200 && paid + credited < total) return fail()
   const other = await tx.paymentAllocation.count({ where: { ...branch, salesInvoiceId: invoice.id, status: { notIn: ['POSTED','CANCELLED'] } } })

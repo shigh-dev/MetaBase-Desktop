@@ -429,7 +429,6 @@ model SalesInvoiceCurrencyTotal {
   @@unique([tenantId, id])
   @@unique([tenantId, salesInvoiceId, currencyCode])
   @@index([tenantId, legalEntityId, branchId, salesInvoiceId])
-  @@index([tenantId, currencyCode])
   @@index([tenantId, currencyCode, isFinalized])
   @@index([tenantId, isFinalized, finalizedAt])
   @@index([tenantId, calculationHash])

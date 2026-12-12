@@ -68,7 +68,11 @@ function drainDashboardJobs(): void {
   queueMicrotask(() => {
     drainScheduled = false
     if (executing) return
-    const job = [...pendingJobs].sort((a, b) => a.priority - b.priority)[0]
+    // Select the first highest-priority job without copying or sorting the entire queue.
+    let job: DashboardJob | undefined
+    for (const candidate of pendingJobs) {
+      if (!job || candidate.priority < job.priority) job = candidate
+    }
     if (!job) return
     pendingJobs.delete(job)
     executing = true

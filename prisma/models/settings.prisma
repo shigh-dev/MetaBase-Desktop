@@ -396,7 +396,6 @@ model ExchangeRate {
 
   @@unique([tenantId, legalEntityId, baseCurrencyCode, quoteCurrencyCode, effectiveFrom, sourceKey])
   @@index([tenantId, legalEntityId, status])
-  @@index([tenantId, legalEntityId, baseCurrencyCode, quoteCurrencyCode, effectiveFrom])
   @@index([tenantId, legalEntityId, sourceKey])
   @@index([status, effectiveFrom])
   @@index([status, effectiveUntil])

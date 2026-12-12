@@ -55,6 +55,8 @@ let registering = false
 export class RegistrationService {
   async getStatus(): Promise<RegistrationAvailability> {
     try {
+      // Avoid database initialization/waiting when registration is already in progress.
+      if (registering) return { state: 'BLOCKED' }
       const db = await connectDatabase()
       if (registering) return { state: 'BLOCKED' }
       const empty = await db.$transaction(tx => isEmptyInstallation(tx))

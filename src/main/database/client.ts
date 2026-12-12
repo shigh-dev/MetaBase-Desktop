@@ -20,10 +20,9 @@ export class DatabaseStartupError extends Error {
   }
 }
 
-interface MigrationRow {
-  migration_name: string
-  finished_at: string | null
-  rolled_back_at: string | null
+interface MigrationState {
+  failed: number | bigint
+  initialApplied: number | bigint
 }
 
 interface IntegrityResult {
@@ -82,7 +81,7 @@ async function verifyDatabase(prisma: PrismaClient): Promise<void> {
 
   const violations = await prisma.$queryRawUnsafe<
     Record<string, unknown>[]
-  >('PRAGMA foreign_key_check')
+  >('SELECT 1 AS violation FROM pragma_foreign_key_check LIMIT 1')
 
   if (violations.length > 0) {
     throw new DatabaseStartupError('DATABASE_INTEGRITY_FAILED')
@@ -103,27 +102,14 @@ async function verifyDatabase(prisma: PrismaClient): Promise<void> {
     throw new DatabaseStartupError('DATABASE_MIGRATION_REQUIRED')
   }
 
-  const migrations = await prisma.$queryRawUnsafe<MigrationRow[]>(
-    `
-      SELECT migration_name, finished_at, rolled_back_at
-      FROM _prisma_migrations
-    `
-  )
+  const [migrationState] = await prisma.$queryRaw<MigrationState[]>`
+    SELECT
+      EXISTS(SELECT 1 FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL) AS failed,
+      EXISTS(SELECT 1 FROM _prisma_migrations WHERE migration_name = ${INITIAL_MIGRATION}
+        AND finished_at IS NOT NULL AND rolled_back_at IS NULL) AS initialApplied
+  `
 
-  const failedMigration = migrations.some(
-    (migration) =>
-      migration.finished_at === null &&
-      migration.rolled_back_at === null
-  )
-
-  const initialMigrationApplied = migrations.some(
-    (migration) =>
-      migration.migration_name === INITIAL_MIGRATION &&
-      migration.finished_at !== null &&
-      migration.rolled_back_at === null
-  )
-
-  if (failedMigration || !initialMigrationApplied) {
+  if (!migrationState || Number(migrationState.failed) !== 0 || Number(migrationState.initialApplied) !== 1) {
     throw new DatabaseStartupError('DATABASE_MIGRATION_REQUIRED')
   }
 }

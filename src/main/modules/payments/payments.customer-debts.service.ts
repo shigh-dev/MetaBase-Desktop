@@ -19,7 +19,7 @@ export const customerDebtsService={
     const a=await authorizeSensitivePayment(ctx,PAYMENTS_PERMISSIONS.RECEIPTS_VIEW,q.legalEntityId,q.branchId),db=await connectDatabase()
     return db.$transaction(async tx=>{
       await requirePaymentsActiveDevice(tx,a,q.legalEntityId,q.branchId)
-      const ids=await tx.journalLine.findMany({where:{tenantId:a.tenantId,legalEntityId:q.legalEntityId,partyAccountId:{not:null},partyAccount:{is:{accountType:'RECEIVABLE'}},entry:{branchId:q.branchId,status:'POSTED'}},select:{partyAccountId:true},distinct:['partyAccountId']})
+      const ids=await tx.journalLine.groupBy({by:['partyAccountId'],where:{tenantId:a.tenantId,legalEntityId:q.legalEntityId,partyAccountId:{not:null},partyAccount:{is:{accountType:'RECEIVABLE'}},entry:{branchId:q.branchId,status:'POSTED'}}})
       const accounts:DebtList["accounts"]=[],totals=new Map<string,{currencyCode:string;minorUnits:number;amountMinor:string}>()
       for(const id of ids){if(!id.partyAccountId)continue;const x=(await readAccountLedger(tx,a,{...q,accountId:id.partyAccountId})).view
         accounts.push(x)
@@ -39,9 +39,11 @@ export const customerDebtsService={
     return db.$transaction(async tx=>{
       const ledger=await readAccountLedger(tx,actor,q)
       await requirePaymentsActiveDevice(tx,actor,q.legalEntityId,q.branchId)
-      const replay=ledger.view.receipts.find(r=>ledger.rows.some(p=>p.id===r.id&&p.idempotencyKey===q.idempotencyKey)||ledger.states.some(s=>s.payments.some(p=>p.id===r.id&&p.idempotencyKey===q.idempotencyKey)))
+      const payments=[...ledger.rows,...ledger.states.flatMap(s=>s.payments)]
+      const replayIds=new Set(payments.filter(p=>p.idempotencyKey===q.idempotencyKey).map(p=>p.id))
+      const replay=ledger.view.receipts.find(r=>replayIds.has(r.id))
       if(replay){
-        const original=[...ledger.rows,...ledger.states.flatMap(s=>s.payments)].find(p=>p.id===replay.id)
+        const original=payments.find(p=>p.id===replay.id)
         if(!original||original.createdById!==actor.userId||original.originDeviceId!==actor.deviceId||replay.amountMinor!==q.amountMinor||replay.beforeMinor!==q.expectedBalanceMinor||replay.invoiceId!==(q.invoiceId??null)||replay.description!==(q.description??null))return fail()
         return replay
       }
