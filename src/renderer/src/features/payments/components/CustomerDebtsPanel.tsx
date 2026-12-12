@@ -1,3 +1,4 @@
+import { openPrintPreview } from '../../printing/printing.store'
 // src/renderer/src/features/payments/components/CustomerDebtsPanel.tsx
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -169,14 +170,7 @@ export default function CustomerDebtsPanel({
     setError("");
     try {
       const lang = i18n.language.split("-")[0];
-      const result = await invoke<{ status: string }>(M.PRINT, {
-        ...scope,
-        paymentId: r.id,
-        locale: lang === "fa" || lang === "ps" ? lang : "en",
-        paper,
-      });
-      if (result.status !== "SUBMITTED" && result.status !== "CANCELLED")
-        setError(t("debtsError"));
+      openPrintPreview({documentType:'payments.receipt',legalEntityId:scope.legalEntityId,branchId:scope.branchId,documentId:r.id},{locale:lang==='fa'||lang==='ps'?lang:'en',direction:lang==='en'?'ltr':'rtl',paper});
     } catch {
       setError(t("debtsError"));
     } finally {

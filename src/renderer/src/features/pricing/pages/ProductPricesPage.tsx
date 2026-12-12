@@ -7,7 +7,7 @@ import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { hasNavigationPermission } from '../../../app/navigation/registry'
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
 import { PRICE_SHEET_LIST_PAGE_SIZE, PRICE_SHEET_PAGE_SIZE, PRICE_SHEET_PRINT_LIMIT, formatSheetAmount } from '../../../../../shared/contracts/pricing/product-price-sheet'
-import type { PriceSheetList, PriceSheetRequest, PriceSheetPrintResult, SheetPrice } from '../../../../../shared/contracts/pricing/product-price-sheet'
+import type { PriceSheetList, PriceSheetRequest, SheetPrice } from '../../../../../shared/contracts/pricing/product-price-sheet'
 import { PRICING_UI_PERMISSIONS } from '../navigation'
 import { ensurePricingTranslations } from '../routes'
 import { usePriceSheetOptions, useProductPriceSheet, printProductPriceSheet } from '../hooks/useProductPriceSheet'
@@ -139,10 +139,9 @@ function PageContent({ identityKey, workspace }: PageProps) {
     setPrinting(true); setPrintMessage(null)
     try {
       const locale = i18n.language.startsWith('fa') ? 'fa' : i18n.language.startsWith('ps') ? 'ps' : 'en'
-      const response = await printProductPriceSheet({ legalEntityId: request.legalEntityId, branchId: request.branchId, saleListId: request.saleListId,
+      printProductPriceSheet({ legalEntityId: request.legalEntityId, branchId: request.branchId, saleListId: request.saleListId,
         purchaseListId: request.purchaseListId, search: request.search, category: request.category, locale })
-      const keys: Record<PriceSheetPrintResult['status'], string> = { SUBMITTED: 'sheet.printSubmitted', CANCELLED: 'sheet.printCancelled', LIMIT: 'sheet.printLimit', EMPTY: 'sheet.printEmpty', FAILED: 'sheet.printFailed', SIZE_LIMIT: 'sheet.printSizeLimit' }
-      if (mounted.current && printGeneration.current === serial) setPrintMessage({ key: keys[response.status], count: response.count, error: response.status === 'LIMIT' || response.status === 'FAILED' || response.status === 'SIZE_LIMIT' })
+
     } catch (error: unknown) {
       if (mounted.current && printGeneration.current === serial) setPrintMessage({ key: pricingErrorKey(error), error: true })
     } finally {

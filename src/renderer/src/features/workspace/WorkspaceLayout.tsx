@@ -1,6 +1,6 @@
 // src\renderer\src\features\workspace\WorkspaceLayout.tsx
 
-import { createContext, Suspense, useContext, useEffect, useRef } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +18,7 @@ import { navigationLanguage } from '../../app/navigation/types'
 
 import type { NavigationLanguage, NavigationPermission } from '../../app/navigation/types'
 
+import { closePrintPreview, usePrintSelection } from '../printing/printing.store'
 import { SettingsProvider } from '../settings/SettingsProvider'
 
 import WorkspaceShell from './components/WorkspaceShell'
@@ -41,6 +42,9 @@ interface WorkspaceLayoutProps {
   requiredPermission?: NavigationPermission
   children: (state: WorkspaceLayoutState) => ReactNode
 }
+
+const PrintPreview = lazy(() => import('../printing/PrintPreview'))
+function PrintingHost(){const selection=usePrintSelection();return selection?<Suspense fallback={null}><PrintPreview/></Suspense>:null}
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayoutState | null>(null)
 
@@ -72,6 +76,9 @@ function WorkspaceContentLoading({
 
 export function WorkspaceRoot(): React.JSX.Element {
   const { t, i18n } = useTranslation('auth')
+  const printLocation=useLocation()
+  useEffect(()=>{closePrintPreview();return ()=>closePrintPreview()},[printLocation.key])
+  useEffect(()=>window.api.businessEvents.subscribe(({topics})=>{if(topics.some(topic=>['auth','permissions','license','*'].includes(topic)))closePrintPreview()}),[])
 
   const { pageState, snapshot, busy, error, inspect, performAction, reportSettingsError } =
     useWorkspaceSession()
@@ -81,6 +88,8 @@ export function WorkspaceRoot(): React.JSX.Element {
     context,
     refresh
   } = useWorkspaceContext(pageState === 'ready' && snapshot ? snapshot.auth.identity : null)
+
+  useEffect(()=>{closePrintPreview()},[pageState,contextState,context?.activeBranchId])
 
   useEffect(() => {
     if (pageState !== 'ready' || contextState !== 'ready') return
@@ -130,10 +139,12 @@ export function WorkspaceRoot(): React.JSX.Element {
   const { auth, license } = snapshot
 
   const lock = (): void => {
+    closePrintPreview()
     void performAction('lock')
   }
 
   const logout = (): void => {
+    closePrintPreview()
     void performAction('logout')
   }
 
@@ -215,6 +226,7 @@ export function WorkspaceRoot(): React.JSX.Element {
           <Suspense fallback={<WorkspaceContentLoading language={language} />}>
             <Outlet />
           </Suspense>
+          <PrintingHost/>
         </WorkspaceLayoutContext.Provider>
       </WorkspaceShell>
     </SettingsProvider>

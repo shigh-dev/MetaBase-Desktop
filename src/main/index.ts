@@ -7,7 +7,8 @@ import {
   BrowserWindow,
   ipcMain,
   nativeTheme,
-  session
+  session,
+  protocol
 } from 'electron'
 import { join } from 'node:path'
 import {
@@ -36,11 +37,16 @@ import {
 import { registerThemeHandlers } from './theme'
 import { registerLanguageHandlers } from './language'
 
+import { registerPrintingTransport, clearPrintArtifacts } from './modules/printing/printing.transport'
+
 import icon from '../../resources/icon.png?asset'
+
+protocol.registerSchemesAsPrivileged([{scheme:'metabase-print',privileges:{standard:true,secure:true,supportFetchAPI:true}}])
 
 const hasInstanceLock = app.requestSingleInstanceLock()
 if (!hasInstanceLock) app.exit(0)
 
+let primaryWindow: BrowserWindow | null = null
 let databaseDisconnecting = false
 let databaseDisconnected = false
 
@@ -150,7 +156,11 @@ function createWindow(): BrowserWindow {
     }
   })
 
+  primaryWindow = mainWindow
+  mainWindow.once('closed', () => { if (primaryWindow === mainWindow) primaryWindow = null })
   registerTrustedIpcWindow(mainWindow)
+  const senderId = mainWindow.webContents.id
+  mainWindow.webContents.once('destroyed', () => clearPrintArtifacts(senderId))
 
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow.isDestroyed()) {
@@ -198,6 +208,7 @@ function registerApplicationServices(): void {
   registerLanguageHandlers()
   registerBootstrapIpcHandlers()
   registerApplicationModules()
+  registerPrintingTransport()
 
   ipcMain.on('ping', (event, ...args: unknown[]) => {
     assertTrustedIpcSender(event)
@@ -222,6 +233,7 @@ app.on('before-quit', (event) => {
   }
 
   databaseDisconnecting = true
+  clearPrintArtifacts()
 
   void disconnectDatabase()
     .catch((error: unknown) => {
@@ -261,7 +273,7 @@ if (hasInstanceLock) app.whenReady()
     })
 
     app.on('second-instance', () => {
-      const window = BrowserWindow.getAllWindows()[0]
+      const window = primaryWindow
       if (window && !window.isDestroyed()) {
         if (window.isMinimized()) window.restore()
         window.show()
@@ -273,7 +285,7 @@ if (hasInstanceLock) app.whenReady()
     createWindow()
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!primaryWindow || primaryWindow.isDestroyed()) {
         createWindow()
       }
     })

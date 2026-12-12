@@ -1,4 +1,5 @@
 // src/renderer/src/features/sales/components/SalesInvoiceWorkspace.tsx
+import PrintButton from '../../printing/components/PrintButton'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SalesInvoiceSummary, SalesInvoiceListRequest } from
@@ -107,6 +108,7 @@ export default function SalesInvoiceWorkspace({identityKey, scope, canView,
         {selected && <p className="text-sm">{t('fields.status')}: {t(`statuses.${selected.status}`, {defaultValue: selected.status})}</p>}
         <SalesOrderWorkflowFeedback loading={detail.loading} error={detail.error}/>
         {record && <>
+          {record.status==='POSTED'&&<PrintButton source={{documentType:'sales.invoice',documentId:record.id,legalEntityId:scope.legalEntityId,branchId:scope.branchId}} className={salesUiButton}/>}
           <p className="text-sm">{t('fields.taxState')}: {record.taxCalculationStatus === 'FINAL' ? t('common.yes') :
             t('messages.invoiceTaxPending', {defaultValue: 'Invoice tax recalculation remains pending.'})}</p>
           <h4 className="font-semibold">{t('sections.currencyTotals')}</h4>

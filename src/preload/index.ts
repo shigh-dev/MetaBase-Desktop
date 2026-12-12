@@ -1,6 +1,7 @@
 // src/preload/index.ts
 
 import { contextBridge, ipcRenderer } from 'electron'
+import { PRINTING_BINARY_CHANNEL, isPrintArtifactRequest } from '../shared/contracts/printing/printing'
 import type { IpcRendererEvent } from 'electron'
 import { BUSINESS_EVENT_CHANNEL, isBusinessInvalidation } from '../shared/contracts/business-events/business-events'
 import type { BusinessEventsAPI, BusinessEventSubscriber } from '../shared/contracts/business-events/business-events'
@@ -28,6 +29,7 @@ interface ThemeState {
 
 interface MetaBaseAPI {
   businessEvents: BusinessEventsAPI
+  printing: { read: (artifactId: string) => Promise<Uint8Array> }
   rpc: {
     invoke: <T = unknown>(
       method: string,
@@ -347,6 +349,13 @@ const api: MetaBaseAPI = {
     subscribe: subscribeBusinessEvents
   },
 
+  printing: { read: async (artifactId) => {
+    const request = {artifactId}
+    if (!isPrintArtifactRequest(request)) throw new Error('INVALID_PRINT_ARTIFACT')
+    const value: unknown = await ipcRenderer.invoke(PRINTING_BINARY_CHANNEL, request)
+    if (!(value instanceof Uint8Array) || value.byteLength < 5 || value.byteLength > 24*1024*1024) throw new Error('INVALID_PRINT_TRANSFER')
+    return value
+  } },
   rpc: {
     invoke: invokeRpc
   },

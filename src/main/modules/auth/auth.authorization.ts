@@ -13,6 +13,7 @@ import { requireActiveLicense, LicenseFault } from '../license/license.service'
 import { WORKSPACE_METHODS } from '../../../shared/contracts/workspace'
 
 import { SETTINGS_METHODS } from '../../../shared/contracts/settings'
+import { PRINTING_METHODS, PRINTING_POLICY } from '../../../shared/contracts/printing/printing'
 import { USER_PROFILE_METHODS, USER_PROFILE_POLICY } from '../../../shared/contracts/user-profile/user-profile'
 
 import { authSessionService } from './auth.session'
@@ -189,7 +190,7 @@ async function validateResource(target: AuthorizationTarget): Promise<void> {
   }
 }
 
-async function authorizeWorkspaceContext(context: AuthenticatedContext): Promise<void> {
+export async function authorizeWorkspaceContext(context: AuthenticatedContext): Promise<void> {
   const license = await requireActiveLicense()
 
   if (license.tenantId !== context.tenantId) {
@@ -380,6 +381,7 @@ export async function withScopedReadPermissions<T>(
 }
 
 function isSelfServiceOperation(method: string, policy: string): boolean {
+  if (policy === PRINTING_POLICY) return Object.values(PRINTING_METHODS).some(value => value === method)
   if (policy === USER_PROFILE_POLICY) return Object.values(USER_PROFILE_METHODS).some(value => value === method)
   if (policy !== 'settings.self') {
     return false

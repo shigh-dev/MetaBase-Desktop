@@ -11,6 +11,7 @@ export interface DebtList { accounts:DebtAccount[]; totals:{currencyCode:string;
 export const isDebtList = (v:unknown):v is PaymentBranchScope => isPaymentObject(v)&&paymentKeys(v,['legalEntityId','branchId'])&&isPaymentScope(v)
 export const isDebtScope = (v:unknown):v is DebtScope => isPaymentObject(v)&&paymentKeys(v,['legalEntityId','branchId','accountId'])&&isPaymentScope(v)&&isPaymentId(v.accountId)
 export const isDebtPost = (v:unknown):v is DebtPost => isPaymentObject(v)&&paymentKeys(v,['legalEntityId','branchId','accountId','amountMinor','expectedBalanceMinor','idempotencyKey'],['invoiceId','description'])&&isPaymentScope(v)&&isPaymentId(v.accountId)&&isPaymentMinor(v.amountMinor)&&isPaymentMinor(v.expectedBalanceMinor)&&isPaymentKey(v.idempotencyKey)&&(v.invoiceId===undefined||isPaymentId(v.invoiceId))&&(v.description===undefined||isPaymentText(v.description,1,500))
+export type DebtPrintResult = import('../printing/printing-jobs').PrintArtifactRef
 export interface DebtPrint extends PaymentBranchScope { paymentId:string; locale:'fa'|'ps'|'en'; paper:'A4'|'A5'|'80mm' }
 export const isDebtPrint = (v:unknown):v is DebtPrint => isPaymentObject(v)&&paymentKeys(v,['legalEntityId','branchId','paymentId','locale','paper'])&&isPaymentScope(v)&&isPaymentId(v.paymentId)&&['fa','ps','en'].some(x=>x===v.locale)&&['A4','A5','80mm'].some(x=>x===v.paper)
 

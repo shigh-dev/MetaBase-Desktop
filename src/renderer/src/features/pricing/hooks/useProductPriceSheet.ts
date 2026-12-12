@@ -1,8 +1,9 @@
 // src/renderer/src/features/pricing/hooks/useProductPriceSheet.ts
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isPriceSheetOptionsResult, isPriceSheetResult, isPriceSheetPrintRequest, isPriceSheetPrintResult, PRICE_SHEET_METHODS } from '../../../../../shared/contracts/pricing/product-price-sheet'
-import type { PriceSheetOptionsRequest, PriceSheetOptionsResult, PriceSheetRequest, PriceSheetResult, PriceSheetPrintRequest, PriceSheetPrintResult } from '../../../../../shared/contracts/pricing/product-price-sheet'
+import { isPriceSheetOptionsResult, isPriceSheetResult, isPriceSheetPrintRequest, PRICE_SHEET_METHODS } from '../../../../../shared/contracts/pricing/product-price-sheet'
+import type { PriceSheetOptionsRequest, PriceSheetOptionsResult, PriceSheetRequest, PriceSheetResult, PriceSheetPrintRequest } from '../../../../../shared/contracts/pricing/product-price-sheet'
+import { openPrintPreview } from '../../printing/printing.store'
 import { pricingErrorKey } from './usePricing'
 
 const SECURITY_TOPICS = new Set(['*', 'auth', 'permissions', 'license'])
@@ -130,9 +131,7 @@ export function useProductPriceSheet(identityKey: string, tenantId: string, requ
   }, SHEET_TOPICS)
 }
 
-export async function printProductPriceSheet(request: PriceSheetPrintRequest): Promise<PriceSheetPrintResult> {
+export function printProductPriceSheet(request: PriceSheetPrintRequest): void {
   if (!isPriceSheetPrintRequest(request)) throw new Error('INVALID_REQUEST')
-  const result = await window.api.rpc.invoke<unknown>(PRICE_SHEET_METHODS.PRINT, request)
-  if (!isPriceSheetPrintResult(result)) throw new Error('INVALID_REQUEST')
-  return result
+  openPrintPreview({documentType:'pricing.sheet',legalEntityId:request.legalEntityId,branchId:request.branchId,filters:{saleListId:request.saleListId,purchaseListId:request.purchaseListId,search:request.search,category:request.category}},{locale:request.locale,direction:request.locale==='en'?'ltr':'rtl',orientation:request.purchaseListId?'landscape':'portrait'})
 }

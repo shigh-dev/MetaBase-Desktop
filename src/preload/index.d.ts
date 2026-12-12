@@ -17,6 +17,7 @@ export interface ThemeState {
 export interface MetaBaseAPI {
   businessEvents: BusinessEventsAPI
 
+  printing: { read: (artifactId: string) => Promise<Uint8Array> }
   rpc: {
     invoke: <T = unknown>(
       method: string,

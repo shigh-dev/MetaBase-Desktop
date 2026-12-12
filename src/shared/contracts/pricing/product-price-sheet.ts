@@ -157,15 +157,12 @@ export type PriceSheetPrintLocale = 'fa' | 'ps' | 'en'
 export interface PriceSheetPrintRequest extends Omit<PriceSheetRequest, 'page' | 'pageSize'> {
   readonly locale: PriceSheetPrintLocale
 }
-export type PriceSheetPrintResult = { readonly status: 'SUBMITTED' | 'CANCELLED' | 'LIMIT' | 'EMPTY' | 'FAILED' | 'SIZE_LIMIT'; readonly count: number }
+export type PriceSheetPrintResult = import('../printing/printing-jobs').PrintArtifactRef
 export function isPriceSheetPrintRequest(value: unknown): value is PriceSheetPrintRequest {
   if (!isInventoryRecord(value) || !hasExactInventoryKeys(value, ['legalEntityId', 'branchId', 'saleListId', 'purchaseListId', 'search', 'category', 'locale']) ||
     (value.locale !== 'fa' && value.locale !== 'ps' && value.locale !== 'en')) return false
   return isPriceSheetRequest({ legalEntityId: value.legalEntityId, branchId: value.branchId, saleListId: value.saleListId, purchaseListId: value.purchaseListId, search: value.search, category: value.category, page: 1, pageSize: PRICE_SHEET_PAGE_SIZE })
 }
-export function isPriceSheetPrintResult(value: unknown): value is PriceSheetPrintResult {
-  return isInventoryRecord(value) && hasExactInventoryKeys(value, ['status', 'count']) &&
-    (value.status === 'LIMIT' ? isInventoryInteger(value.count, PRICE_SHEET_PRINT_LIMIT + 1, Number.MAX_SAFE_INTEGER) :
-      value.status === 'EMPTY' ? value.count === 0 :
-      (value.status === 'SUBMITTED' || value.status === 'CANCELLED' || value.status === 'FAILED' || value.status === 'SIZE_LIMIT') && isInventoryInteger(value.count, 1, PRICE_SHEET_PRINT_LIMIT))
+export function isPriceSheetPrintResult(value:unknown):value is PriceSheetPrintResult {
+  return isInventoryRecord(value)&&typeof value.artifactId==='string'&&/^[a-f0-9]{64}$/.test(value.artifactId)&&typeof value.sha256==='string'&&/^[a-f0-9]{64}$/.test(value.sha256)&&typeof value.sizeBytes==='number'&&Number.isSafeInteger(value.sizeBytes)&&value.sizeBytes>=5&&value.sizeBytes<=24*1024*1024&&isInventoryTimestamp(value.expiresAt)
 }
