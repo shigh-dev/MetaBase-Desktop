@@ -4,6 +4,7 @@ import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
 import { PrismaClient } from '../../../generated/prisma/client'
 import { requireExistingDatabase } from './paths'
 import { bootstrapDatabase } from './bootstrap'
+import { initializeInstallationState } from './installation-state'
 import { initializeStandardUnits } from './standard-units'
 import { initializeStandardCurrencies } from './standard-currencies'
 
@@ -143,6 +144,7 @@ async function initializeDatabase(): Promise<PrismaClient> {
     await verifyDatabase(prisma)
     await initializeStandardUnits(prisma)
     await initializeStandardCurrencies(prisma)
+    await initializeInstallationState(prisma)
 
     client = prisma
 

@@ -76,7 +76,7 @@ export default function WorkspaceShell({
         </main>
 
         <footer className="border-t border-line px-5 py-4 text-center text-[11px] text-content-muted sm:px-8">
-          MetaBase Desktop
+          MetaBase
         </footer>
       </div>
     </div>

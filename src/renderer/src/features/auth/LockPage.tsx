@@ -379,7 +379,7 @@ export default function LockPage(): React.JSX.Element {
       </main>
 
       <footer className="px-6 py-6 text-center text-[11px] text-content-muted">
-        MetaBase Desktop
+        MetaBase
       </footer>
     </div>
   )

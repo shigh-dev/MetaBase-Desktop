@@ -112,7 +112,7 @@ const ps: TranslationDictionary = {
 
   footer: {
     local: 'سیمه‌ییز چاپېریال',
-    copyright: 'MetaBase Desktop'
+    copyright: 'MetaBase'
   }
 }
 

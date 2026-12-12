@@ -576,7 +576,7 @@ export default function LicensePage(): React.JSX.Element {
         </main>
 
         <footer className="border-t border-line py-4 text-center text-xs text-content-muted">
-          MetaBase Desktop
+          MetaBase
         </footer>
       </div>
     </div>

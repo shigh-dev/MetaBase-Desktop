@@ -112,7 +112,7 @@ const fa: TranslationDictionary = {
 
   footer: {
     local: 'محیط محلی',
-    copyright: 'MetaBase Desktop'
+    copyright: 'MetaBase'
   }
 }
 
