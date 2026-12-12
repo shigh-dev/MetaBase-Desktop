@@ -160,6 +160,10 @@ export class RegistrationService {
             }
           })
 
+          await tx.userProfile.create({
+            data: { userId: administrator.id, displayName: payload.administrator.username }
+          })
+
           await tx.userCredential.create({
             data: {
               userId: administrator.id,

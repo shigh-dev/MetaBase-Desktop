@@ -73,7 +73,7 @@ export async function inspectProductDeletion(tx: Prisma.TransactionClient, tenan
     orderBy: { id: 'asc' },
     select: { id: true, tenantId: true, productId: true, productVariantId: true, ownershipScope: true, kind: true, status: true, version: true,
       productVariant: { select: { tenantId: true, productId: true } },
-      _count: { select: { userProfileAvatars: true, userProfilePhotoHistory: true, businessProfileLogos: true, branchProfileLogos: true, attachments: true } } }
+      _count: { select: { userProfileAvatars: true, userProfileCovers: true, userProfilePhotoHistory: true, businessProfileLogos: true, branchProfileLogos: true, attachments: true } } }
   })
   if (media.some(asset => asset.tenantId !== tenantId || asset.productId !== row.id || asset.ownershipScope !== 'TENANT' || asset.kind !== 'IMAGE' ||
     (asset.productVariantId !== null && (asset.productVariant?.tenantId !== tenantId || asset.productVariant?.productId !== row.id)) ||

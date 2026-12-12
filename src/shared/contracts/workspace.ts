@@ -12,6 +12,8 @@
    id: string
    username: string
    displayName: string
+   avatarRevision: number
+   hasAvatar: boolean
  }
 
  export interface WorkspaceTenant {

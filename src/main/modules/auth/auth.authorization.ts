@@ -13,6 +13,7 @@ import { requireActiveLicense, LicenseFault } from '../license/license.service'
 import { WORKSPACE_METHODS } from '../../../shared/contracts/workspace'
 
 import { SETTINGS_METHODS } from '../../../shared/contracts/settings'
+import { USER_PROFILE_METHODS, USER_PROFILE_POLICY } from '../../../shared/contracts/user-profile/user-profile'
 
 import { authSessionService } from './auth.session'
 
@@ -296,8 +297,6 @@ async function authorizePermission(
     deny()
   }
 
-  // Check the grant, role and matching assignment together, without materializing
-  // role identifiers or trusting a role from an earlier database read.
   const rolePermission = await prisma.rolePermission.findFirst({
     where: {
       roleOwnerKey: context.tenantId,
@@ -359,8 +358,6 @@ export async function requireScopedPermission(
   return current
 }
 
-// Read-only authorization sequences use one authenticated snapshot while checking
-// every individual permission, then authenticate again before returning any result.
 export async function withScopedReadPermissions<T>(
   senderId: number,
   work: (actor: AuthenticatedContext, check: (code: string, target: AuthorizationTarget) => Promise<void>) => Promise<T>
@@ -383,6 +380,7 @@ export async function withScopedReadPermissions<T>(
 }
 
 function isSelfServiceOperation(method: string, policy: string): boolean {
+  if (policy === USER_PROFILE_POLICY) return Object.values(USER_PROFILE_METHODS).some(value => value === method)
   if (policy !== 'settings.self') {
     return false
   }
@@ -494,10 +492,6 @@ const authorizers: RpcAuthorizers = {
       if (error instanceof LicenseFault) {
         throw new RpcFault('ACCESS_DENIED')
       }
-
-      // Unexpected database and infrastructure
-      // errors must not be reported as an
-      // expired or missing session.
       throw error
     }
   }

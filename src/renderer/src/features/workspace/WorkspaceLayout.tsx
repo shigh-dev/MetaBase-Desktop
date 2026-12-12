@@ -82,6 +82,13 @@ export function WorkspaceRoot(): React.JSX.Element {
     refresh
   } = useWorkspaceContext(pageState === 'ready' && snapshot ? snapshot.auth.identity : null)
 
+  useEffect(() => {
+    if (pageState !== 'ready' || contextState !== 'ready') return
+    return window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.includes('user-profile') || topics.includes('*')) void refresh(true)
+    })
+  }, [pageState, contextState, refresh])
+
   const location = useLocation()
   const previousLocationKey = useRef(location.key)
 

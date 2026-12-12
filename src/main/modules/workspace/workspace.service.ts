@@ -121,7 +121,8 @@
          select: {
            id: true,
            username: true,
-           status: true
+           status: true,
+           profile: { select: { displayName: true, status: true, archivedAt: true, avatarMediaAssetId: true, avatarRevision: true } }
          }
        }),
 
@@ -545,9 +546,12 @@
          id: user.id,
          username: user.username ?? session.username,
          displayName:
+           (user.profile?.status === 'ACTIVE' && user.profile.archivedAt === null ? user.profile.displayName.trim() : '') ||
            membership.displayAlias?.trim() ||
            user.username ||
-           session.username
+           session.username,
+         avatarRevision: user.profile?.status === 'ACTIVE' && user.profile.archivedAt === null ? user.profile.avatarRevision : 0,
+         hasAvatar: user.profile?.status === 'ACTIVE' && user.profile.archivedAt === null && user.profile.avatarMediaAssetId !== null
        },
        tenant: {
          id: tenant.id,

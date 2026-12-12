@@ -6,6 +6,9 @@ import {
   UserRound
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { ensureProfileTranslations } from '../../user-profile/routes'
+import { useProfileImage } from '../../user-profile/hooks/useProfileImage'
 
 import type {
   WorkspaceContextResult
@@ -35,7 +38,10 @@ export default function WorkspaceHeader({
   onSettingsError,
   onOpenNavigation
 }: WorkspaceHeaderProps): React.JSX.Element {
+  ensureProfileTranslations()
   const { i18n } = useTranslation('auth')
+  const { t } = useTranslation('user-profile')
+  const avatar = useProfileImage(`${context.tenant.id}:${context.user.id}:${context.device.id}`, 'avatar', context.user.avatarRevision, context.user.hasAvatar, true)
 
   const language = navigationLanguage(i18n.language)
 
@@ -73,19 +79,19 @@ export default function WorkspaceHeader({
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 ms-auto justify-end">
         <WorkspacePreferences onError={onSettingsError} />
 
-        <div className="flex min-w-0 max-w-full items-center gap-2 border-s border-line ps-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface-secondary text-content-secondary">
-            <UserRound size={18} strokeWidth={1.8} aria-hidden="true" />
+        <Link to="/profile" title={t('title')} aria-label={t('title')} className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border-s border-line ps-3 pe-1 py-1 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand">
+          <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-surface-secondary text-content-secondary">
+            {avatar.src ? <img src={avatar.src} alt="" className="size-full object-cover"/> : <UserRound size={18} strokeWidth={1.8} aria-hidden="true" />}
           </div>
           <div className="min-w-0 max-w-36 sm:max-w-48">
             <p dir="auto" title={displayName} className="truncate text-sm font-semibold leading-5 text-content">
               {displayName}
             </p>
-            <p dir="auto" title={username} className="truncate text-[11px] leading-4 text-content-muted">
-              {username}
+            <p dir="auto" title={context.user.username} className="truncate text-[11px] leading-4 text-content-muted">
+              {context.user.username}
             </p>
           </div>
-        </div>
+        </Link>
 
         <div className="flex shrink-0 items-center gap-0.5 lg:hidden">
           {lockAction}
