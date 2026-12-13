@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { BackupControlStatus,BackupConfigurationRequest,BackupSettingsRequest } from '../../../shared/contracts/backup/backup-control'
+import type { BackupControlStatus,BackupConfigurationRequest,BackupSettingsRequest,BackupRotationRequest } from '../../../shared/contracts/backup/backup-control'
 import { DEFAULT_BACKUP_SETTINGS,type BackupSettings } from '../../../shared/contracts/backup/backup-settings'
 import type { BackupProgress,BackupResult } from '../../../shared/contracts/backup/backup'
 import { requireActiveLicenseWithDevice,licenseService } from '../license/license.service'
@@ -10,6 +10,7 @@ import { BackupJobs } from './backup.jobs'
 import { BackupScheduler,type ScheduleState } from './backup.scheduler'
 import { backupPaths,ensureBackupPaths,validateBackupDestination,checkBackupSpace } from './backup.local-paths'
 import { loadEnrollment,saveEnrollment,assertEnrollmentLicense,type BackupEnrollment } from './backup.entitlement.store'
+import { keyGeneration } from './backup.key-lifecycle'
 import { decodeRecoveryKey } from './backup.keys'
 import { readLocalBackupSettings,writeLocalBackupSettings } from './backup.settings.store'
 import { loadCatalog,saveCatalog,pruneCatalog,type CatalogEntry } from './backup.catalog'
@@ -22,27 +23,32 @@ import { openBackupDb } from './backup.sqlite'
 import { readMigrations } from './backup.manifest'
 import { loadPreferences,savePreferences,type BackupPreferences } from './backup.preferences'
 import { isRecoveryPending } from './recovery/recovery.gate'
+function pathFailure(e:unknown):never{
+  if(e instanceof Error&&e.message==='BACKUP_PATH_INVALID')throw e
+  if(e&&typeof e==='object'&&'code' in e&&['ENOENT','ENOTDIR','EACCES','EPERM','EROFS'].includes(String(e.code)))throw new Error('BACKUP_PATH_INVALID')
+  throw e
+}
 class BackupRuntime {
-  private jobs=new BackupJobs();private scheduler:BackupScheduler|undefined;private enrollment:BackupEnrollment|null=null;private preferences:BackupPreferences|null=null;private schedulerGeneration=0;private schedule:ScheduleState={lastSuccessMs:0,lastAttemptMs:0};private history:CatalogEntry[]=[];private jobId:string|null=null;private progress:BackupProgress|null=null;private lastResult:BackupResult|null=null;private lastError:string|null=null;private queue=Promise.resolve();private stopped=false;private initializationFailed=false
+  private jobs=new BackupJobs();private rotating=false;private scheduler:BackupScheduler|undefined;private enrollment:BackupEnrollment|null=null;private preferences:BackupPreferences|null=null;private schedulerGeneration=0;private schedule:ScheduleState={lastSuccessMs:0,lastAttemptMs:0};private history:CatalogEntry[]=[];private jobId:string|null=null;private progress:BackupProgress|null=null;private lastResult:BackupResult|null=null;private lastError:string|null=null;private queue=Promise.resolve();private stopped=false;private initializationFailed=false
   private serial<T>(fn:()=>Promise<T>):Promise<T>{const operation=this.queue.then(fn);this.queue=operation.then(()=>undefined,()=>undefined);return operation}
   async initialize():Promise<void>{return this.serial(async()=>{if(this.stopped)return;const p=backupPaths();const loaded=await loadEnrollment(p.configuration);if(!loaded){this.preferences=await loadPreferences(p.preferences);return}await ensureBackupPaths();const history=await loadCatalog(p.catalog);const schedule=(await readLocalBackupSettings(p.schedule)).schedule;this.enrollment=loaded;this.history=history;this.schedule=schedule;this.arm()}).catch(e=>{this.initializationFailed=true;throw e})}
-  private arm(){this.scheduler?.stop();const generation=++this.schedulerGeneration;if(this.stopped||!this.enrollment||isRecoveryPending())return;this.scheduler=new BackupScheduler(()=>this.jobs.busy?{...(this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS),enabled:false}:this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS,()=>this.schedule,async()=>{const job=await this.serial(()=>{if(generation!==this.schedulerGeneration)throw new Error('BACKUP_SCHEDULE_STALE');return this.start(true)});await job.done},async s=>{await this.serial(async()=>{if(generation!==this.schedulerGeneration||this.stopped)return;const next={lastSuccessMs:Math.max(s.lastSuccessMs,this.schedule.lastSuccessMs),lastAttemptMs:Math.max(s.lastAttemptMs,this.schedule.lastAttemptMs)};await writeLocalBackupSettings(backupPaths().schedule,{version:1,settings:this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS,schedule:next});this.schedule=next})},()=>{this.lastError='BACKUP_AUTOMATIC_FAILED'});this.scheduler.start()}
-  status(tenantId:string,deviceId:string,licenseReady:boolean):Promise<BackupControlStatus>{return this.serial(async()=>{if(this.initializationFailed)throw new Error('BACKUP_INITIALIZATION_FAILED');const valid=this.enrollment?.tenantId===tenantId&&this.enrollment.deviceId===deviceId;const prefs=this.preferences?.tenantId===tenantId&&this.preferences.deviceId===deviceId?this.preferences.settings:DEFAULT_BACKUP_SETTINGS;const history=this.history.filter(e=>e.tenantId===tenantId).slice(0,50).map(e=>({...e.result}));return {configured:valid,licenseReady,settings:{...(valid?this.enrollment!.settings:prefs)},running:valid&&this.jobs.busy,jobId:valid?this.jobId:null,progress:valid?this.progress:null,lastResult:valid&&this.lastResult?{...this.lastResult}:null,lastError:valid?this.lastError:null,history}})}
+  private arm(){this.scheduler?.stop();const generation=++this.schedulerGeneration;if(this.stopped||!this.enrollment||isRecoveryPending())return;this.scheduler=new BackupScheduler(()=>this.jobs.busy?{...(this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS),enabled:false}:this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS,()=>this.schedule,async()=>{const job=await this.serial(()=>{if(generation!==this.schedulerGeneration||this.jobs.busy||this.stopped||isRecoveryPending())throw new Error('BACKUP_SCHEDULE_STALE');return this.start(true)});await job.done},async s=>{await this.serial(async()=>{if(generation!==this.schedulerGeneration||this.stopped)return;const next={lastSuccessMs:Math.max(s.lastSuccessMs,this.schedule.lastSuccessMs),lastAttemptMs:Math.max(s.lastAttemptMs,this.schedule.lastAttemptMs)};await writeLocalBackupSettings(backupPaths().schedule,{version:1,settings:this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS,schedule:next});this.schedule=next})},e=>{if(generation===this.schedulerGeneration&&!this.stopped&&!(e instanceof Error&&e.message==='BACKUP_SCHEDULE_STALE'))this.lastError='BACKUP_AUTOMATIC_FAILED'});this.scheduler.start()}
+  status(tenantId:string,deviceId:string,licenseReady:boolean):Promise<BackupControlStatus>{return this.serial(async()=>{if(this.initializationFailed)throw new Error('BACKUP_INITIALIZATION_FAILED');const valid=this.enrollment?.tenantId===tenantId&&this.enrollment.deviceId===deviceId;const prefs=this.preferences?.tenantId===tenantId&&this.preferences.deviceId===deviceId?this.preferences.settings:DEFAULT_BACKUP_SETTINGS;const generation=valid?keyGeneration(this.enrollment!.recoveryKey):null;const history=this.history.filter(e=>e.tenantId===tenantId).slice(0,50).map(e=>({...e.result,keyStatus:e.keyGeneration===undefined||generation===null?'UNKNOWN' as const:e.keyGeneration===generation?'CURRENT' as const:'HISTORICAL' as const}));return {configured:valid,licenseReady,settings:valid?{...this.enrollment!.settings}:{...prefs,enabled:false},running:valid&&this.jobs.busy,jobId:valid?this.jobId:null,progress:valid?this.progress:null,lastResult:valid&&this.lastResult?{...this.lastResult}:null,lastError:valid?this.lastError:null,history,keyGeneration:generation,keyChangedAt:valid?this.enrollment!.keyChangedAt??null:null,rotating:valid&&this.rotating}})}
   configure(actor:{tenantId:string;userId:string;deviceId:string},input:BackupConfigurationRequest,reauthorize:()=>Promise<void>):Promise<void>{return this.serial(async()=>{
     if(this.initializationFailed||this.stopped||this.jobs.busy||isRecoveryPending())throw new Error('BACKUP_BUSY')
     const {claims,deviceId,token}=await licenseService.getActiveBackupAuthorization();assertCurrentOwner(actor.tenantId,actor.userId)
     if(deviceId!==actor.deviceId||claims.tenantId!==actor.tenantId)throw new Error('BACKUP_LICENSE_MISMATCH')
     const p=await ensureBackupPaths(),old=await loadEnrollment(p.configuration)
     // No key rotation or replacement via setup. Existing recovery key remains authoritative.
-    if(old)throw new Error('BACKUP_ALREADY_CONFIGURED')
+    if(old||input.confirmed!==true)throw new Error('BACKUP_ALREADY_CONFIGURED')
     const prefs=await loadPreferences(p.preferences)
     if(!prefs||prefs.tenantId!==actor.tenantId||prefs.deviceId!==deviceId||!prefs.settings.destination)throw new Error('BACKUP_SETTINGS_REQUIRED')
-    const destination=await validateBackupDestination(prefs.settings.destination)
-    const config:BackupEnrollment={version:1,tenantId:actor.tenantId,ownerId:actor.userId,deviceId,token,recoveryKey:input.recoveryKey,settings:{...prefs.settings,destination},lastObservedMs:Date.now()}
+    const destination=await validateBackupDestination(prefs.settings.destination).catch(pathFailure)
+    const config:BackupEnrollment={version:1,tenantId:actor.tenantId,ownerId:actor.userId,deviceId,token,recoveryKey:input.recoveryKey,settings:{...prefs.settings,destination,enabled:input.enableAutomatic},lastObservedMs:Date.now(),keyChangedAt:Date.now()}
     assertEnrollmentLicense(config,claims,deviceId,token);assertCurrentOwner(actor.tenantId,actor.userId)
     const catalog=await loadCatalog(p.catalog);await reauthorize();if(isRecoveryPending())throw new Error('BACKUP_BUSY');await saveEnrollment(p.configuration,config)
-    this.enrollment=config;this.history=catalog;this.lastError=null;this.arm()
-    if(input.startNow)await this.start(false,reauthorize)
+    this.enrollment=config;this.history=catalog;this.lastError=null
+    try{if(input.startNow||input.enableAutomatic)await this.start(false,reauthorize)}catch(e){this.lastError='BACKUP_FAILED';throw e}finally{this.arm()}
   })}
   updateSettings(actor:{tenantId:string;userId:string;deviceId:string},input:BackupSettingsRequest):Promise<void>{return this.serial(async()=>{
     if(this.initializationFailed||this.stopped||this.jobs.busy||isRecoveryPending())throw new Error('BACKUP_BUSY')
@@ -50,7 +56,7 @@ class BackupRuntime {
     if(deviceId!==actor.deviceId||claims.tenantId!==actor.tenantId)throw new Error('BACKUP_LICENSE_MISMATCH')
     assertCurrentOwner(actor.tenantId,actor.userId)
     const p=await ensureBackupPaths(),old=await loadEnrollment(p.configuration)
-    const destination=input.settings.destination?await validateBackupDestination(input.settings.destination):''
+    const destination=input.settings.destination?await validateBackupDestination(input.settings.destination).catch(pathFailure):''
     const settings:BackupSettings={...input.settings,destination}
     assertCurrentOwner(actor.tenantId,actor.userId)
     if(old){
@@ -58,10 +64,23 @@ class BackupRuntime {
       // Settings do not change key, token, owner, device or clock watermark.
       const config:BackupEnrollment={...old,settings};await saveEnrollment(p.configuration,config);this.enrollment=config
     }else{
+      if(settings.enabled)throw new Error('BACKUP_KEY_CONFIRMATION_REQUIRED')
       const prefs:BackupPreferences={version:1,tenantId:actor.tenantId,deviceId,settings};await savePreferences(p.preferences,prefs);this.preferences=prefs
     }
     this.lastError=null;this.arm()
   })}
+  reveal(actor:{tenantId:string;userId:string;deviceId:string},reauthorize:()=>Promise<void>):Promise<string>{return this.serial(async()=>{
+    const config=this.enrollment;if(!config||this.stopped||isRecoveryPending()||config.tenantId!==actor.tenantId||config.deviceId!==actor.deviceId||this.rotating)throw new Error('BACKUP_NOT_CONFIGURED')
+    const {claims,deviceId,token}=await licenseService.getActiveBackupAuthorization();assertEnrollmentLicense(config,claims,deviceId,token);assertCurrentOwner(actor.tenantId,actor.userId);await reauthorize();return config.recoveryKey
+  })}
+  rotate(actor:{tenantId:string;userId:string;deviceId:string},input:BackupRotationRequest,expectedGeneration:string|null,reauthorize:()=>Promise<void>):Promise<string>{return this.serial(async()=>{
+    const current=this.enrollment
+    if(!current||current.tenantId!==actor.tenantId||current.deviceId!==actor.deviceId||input.confirmed!==true||keyGeneration(current.recoveryKey)!==expectedGeneration||current.recoveryKey===input.recoveryKey)throw new Error('BACKUP_KEY_STALE')
+    assertCurrentOwner(actor.tenantId,actor.userId)
+    const job=await this.start(false,reauthorize,{...current,ownerId:actor.userId,recoveryKey:input.recoveryKey,keyChangedAt:Date.now()})
+    return job.id
+  })}
+  protectionConfigured(tenantId:string,deviceId:string):Promise<boolean>{return this.serial(async()=>!!this.enrollment&&this.enrollment.tenantId===tenantId&&this.enrollment.deviceId===deviceId)}
   manual(actor:{tenantId:string;userId:string;deviceId:string},reauthorize:()=>Promise<void>):Promise<string>{return this.serial(async()=>{if(this.enrollment?.tenantId!==actor.tenantId||this.enrollment.deviceId!==actor.deviceId)throw new Error('BACKUP_NOT_CONFIGURED');assertCurrentOwner(actor.tenantId,actor.userId);return (await this.start(false,reauthorize)).id})}
   async manualVerified(actor:{tenantId:string;userId:string;deviceId:string},reauthorize:()=>Promise<void>):Promise<BackupResult>{
     const job=await this.serial(async()=>{
@@ -69,8 +88,47 @@ class BackupRuntime {
       assertCurrentOwner(actor.tenantId,actor.userId);return this.start(false,reauthorize)
     });return job.done
   }
-  private async start(automatic:boolean,reauthorize?:()=>Promise<void>){if(this.initializationFailed||this.stopped||this.jobs.busy||isRecoveryPending())throw new Error('BACKUP_BUSY');const config=this.enrollment;if(!config||automatic&&!config.settings.enabled)throw new Error('BACKUP_NOT_CONFIGURED');const p=await ensureBackupPaths();const {claims,deviceId,token}=await licenseService.getActiveBackupAuthorization();assertEnrollmentLicense(config,claims,deviceId,token);assertCurrentOwner(config.tenantId,config.ownerId);const destination=await validateBackupDestination(config.settings.destination);await checkBackupSpace(p.source,p.privateRoot,destination);const db=openBackupDb(p.source,true);try{const migrations=trustedBackupMigrations();const applied=readMigrations(db);validateMigrationPrefix(applied,migrations);if(applied.length!==migrations.length)throw new Error('BACKUP_SCHEMA_MISMATCH')}finally{db.close()}if(this.history.length>=1000)throw new Error('BACKUP_CATALOG_LIMIT');const next={...config,token,lastObservedMs:Date.now()};await saveEnrollment(p.configuration,next);this.enrollment=next;if(reauthorize)await reauthorize();if(isRecoveryPending())throw new Error('BACKUP_BUSY');const path=join(destination,'MetaBase_'+new Date().toISOString().replace(/[:.]/g,'-')+'_'+randomUUID()+'.mbbackup');this.progress=null;this.lastError=null;const job=this.jobs.start(async(signal,report)=>{const key=decodeRecoveryKey(config.recoveryKey);try{const result=await executeBackupWorker({source:p.source,privateRoot:p.privateRoot,destination:path,tenantId:config.tenantId,portableLicense:token,rootKey:key,reviewedTables:REVIEWED_BACKUP_TABLES},signal,report);const entry:CatalogEntry={path,tenantId:config.tenantId,createdAt:result.createdAt,sha256:result.sha256,verified:true,automatic,protected:!automatic,result};const entries=[entry,...this.history];await saveCatalog(p.catalog,entries);this.history=entries;this.lastResult=result;if(automatic)this.history=await pruneCatalog(p.catalog,entries,entry,config.settings.retentionCount);else{const schedule={...this.schedule,lastSuccessMs:Date.now()};await writeLocalBackupSettings(p.schedule,{version:1,settings:config.settings,schedule});this.schedule=schedule}return result}catch(e){this.lastError=signal.aborted?'BACKUP_CANCELLED':'BACKUP_FAILED';throw e}finally{key.fill(0);this.jobId=null}},(_id,v)=>{this.progress=v});this.jobId=job.id;void job.done.catch(()=>undefined);return job}
-  cancel(tenantId:string):boolean{return this.enrollment?.tenantId===tenantId&&this.jobId!==null&&this.jobs.cancel(this.jobId)}
+  private async start(automatic:boolean,reauthorize?:()=>Promise<void>,replacement?:BackupEnrollment){
+    if(this.initializationFailed||this.stopped||this.jobs.busy||isRecoveryPending())throw new Error('BACKUP_BUSY')
+    const config=this.enrollment;if(!config||automatic&&!config.settings.enabled)throw new Error('BACKUP_NOT_CONFIGURED')
+    const p=await ensureBackupPaths(),{claims,deviceId,token}=await licenseService.getActiveBackupAuthorization()
+    assertEnrollmentLicense(config,claims,deviceId,token);assertCurrentOwner(config.tenantId,replacement?.ownerId??config.ownerId)
+    const destination=await validateBackupDestination(config.settings.destination).catch(pathFailure);await checkBackupSpace(p.source,p.privateRoot,destination)
+    const db=openBackupDb(p.source,true);try{const migrations=trustedBackupMigrations();const applied=readMigrations(db);validateMigrationPrefix(applied,migrations);if(applied.length!==migrations.length)throw new Error('BACKUP_SCHEMA_MISMATCH')}finally{db.close()}
+    if(this.history.length>=1000)throw new Error('BACKUP_CATALOG_LIMIT')
+    const next={...(replacement??config),token,lastObservedMs:Date.now()}
+    assertEnrollmentLicense(next,claims,deviceId,token)
+    if(reauthorize)await reauthorize();if(this.stopped||isRecoveryPending())throw new Error('BACKUP_BUSY')
+    // A rotation must never publish the new active key before a verified archive exists.
+    if(!replacement){await saveEnrollment(p.configuration,next);this.enrollment=next}
+    if(this.stopped||isRecoveryPending())throw new Error('BACKUP_BUSY')
+    const path=join(destination,'MetaBase_'+new Date().toISOString().replace(/[:.]/g,'-')+'_'+randomUUID()+'.mbbackup')
+    this.progress=null;this.lastError=null;this.rotating=!!replacement
+    const job=this.jobs.start(async(signal,report)=>{
+      const key=decodeRecoveryKey(next.recoveryKey)
+      try{
+        const result=await executeBackupWorker({source:p.source,privateRoot:p.privateRoot,destination:path,tenantId:next.tenantId,portableLicense:token,rootKey:key,reviewedTables:REVIEWED_BACKUP_TABLES},signal,report)
+        const entry:CatalogEntry={path,tenantId:next.tenantId,createdAt:result.createdAt,sha256:result.sha256,verified:true,automatic,protected:!automatic,result,keyGeneration:keyGeneration(next.recoveryKey)}
+        const entries=[entry,...this.history];await saveCatalog(p.catalog,entries);this.history=entries
+        if(replacement){
+          // A cancelled or interrupted operation keeps the old configuration.
+          if(signal.aborted||this.stopped||isRecoveryPending())throw new Error('BACKUP_CANCELLED')
+          if(reauthorize)await reauthorize()
+          const live=await licenseService.getActiveBackupAuthorization();assertEnrollmentLicense(next,live.claims,live.deviceId,live.token);assertCurrentOwner(next.tenantId,next.ownerId)
+          if(signal.aborted||this.stopped||isRecoveryPending())throw new Error('BACKUP_CANCELLED')
+          const committed={...next,token:live.token,lastObservedMs:Date.now(),keyChangedAt:Date.now()}
+          await saveEnrollment(p.configuration,committed);this.enrollment=committed
+        }
+        this.lastResult=result
+        if(automatic)this.history=await pruneCatalog(p.catalog,entries,entry,next.settings.retentionCount)
+        else{const schedule={...this.schedule,lastSuccessMs:Date.now()};this.schedule=schedule;try{await writeLocalBackupSettings(p.schedule,{version:1,settings:next.settings,schedule})}catch{this.lastError='BACKUP_SCHEDULE_SAVE_FAILED'}}
+        return result
+      }catch(e){this.lastError=replacement?'BACKUP_ROTATION_FAILED':signal.aborted?'BACKUP_CANCELLED':'BACKUP_FAILED';throw e}
+      finally{key.fill(0);this.jobId=null;this.rotating=false}
+    },(_id,v)=>{this.progress=v})
+    this.jobId=job.id;void job.done.catch(()=>undefined);return job
+  }
+  cancel(tenantId:string):boolean{return !this.rotating&&this.enrollment?.tenantId===tenantId&&this.jobId!==null&&this.jobs.cancel(this.jobId)}
   async stop(){this.stopped=true;this.schedulerGeneration++;this.scheduler?.stop();await this.queue;await this.jobs.stop();this.enrollment=null}
 }
 export const backupRuntime=new BackupRuntime()

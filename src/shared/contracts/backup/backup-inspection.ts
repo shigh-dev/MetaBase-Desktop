@@ -29,3 +29,5 @@ export function isBackupPreloginRestoreRequest(v:unknown):v is BackupPreloginRes
  const x=v as Record<string,unknown>
  return Object.keys(x).length===7&&Object.keys(x).every(k=>['username','password','recoveryKey','currentUsername','currentPassword','confirmed','selectionId'].includes(k))&&x.confirmed===true&&isAuthLoginRequest({username:x.currentUsername,password:x.currentPassword})&&isBackupInspectionRequest({username:x.username,password:x.password,recoveryKey:x.recoveryKey,selectionId:x.selectionId})&&typeof x.selectionId==='string'
 }
+
+export type BackupPreloginExportResult = {status:'CREATED';result:import('./backup').BackupResult}|{status:'FAILED';reason:'BUSY'|'UNAVAILABLE'|'SETUP_REQUIRED'}

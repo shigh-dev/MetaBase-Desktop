@@ -1,5 +1,7 @@
 // src/shared/contracts/rpc.ts
 
+import { BACKUP_CONTROL_ERROR_CODES, type BackupControlErrorCode } from './backup/backup-control'
+
 export const RPC_CHANNEL = 'metabase:rpc' as const
 export const RPC_PROTOCOL_VERSION = 1 as const
 
@@ -134,6 +136,7 @@ export type ProductRpcErrorCode =
 export type RpcErrorCode =
   | ProductRpcErrorCode
   | CatalogRpcErrorCode
+  | BackupControlErrorCode
   | 'INVALID_REQUEST'
   | 'METHOD_NOT_FOUND'
   | 'INVALID_PAYLOAD'
@@ -189,7 +192,8 @@ const ERROR_CODES = new Set<RpcErrorCode>([
   'UNAVAILABLE',
   'INTERNAL_ERROR',
   ...CATALOG_RPC_ERROR_CODES,
-  ...PRODUCT_RPC_ERROR_CODES
+  ...PRODUCT_RPC_ERROR_CODES,
+  ...BACKUP_CONTROL_ERROR_CODES
 ])
 
 export function isRpcErrorCode(

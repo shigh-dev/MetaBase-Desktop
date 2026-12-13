@@ -3,6 +3,7 @@ import { app, webContents } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import * as argon2 from 'argon2'
+import type { BackupPreloginExportResult } from '../../../shared/contracts/backup/backup-inspection'
 import { normalizeAuthUsername, type AuthLoginRequest } from '../../../shared/contracts/auth'
 import { authSessionService } from '../auth/auth.session'
 import { enforceAuthRateLimit, withAccountLock } from '../auth/auth.security'
@@ -66,11 +67,12 @@ export async function verifyPreloginOwner(senderId:number,input:AuthLoginRequest
  })
 }
 let exportBusy=false
-export async function exportBeforeLogin(senderId:number,input:AuthLoginRequest){
+export async function exportBeforeLogin(senderId:number,input:AuthLoginRequest):Promise<BackupPreloginExportResult>{
  if(exportBusy)return {status:'FAILED' as const,reason:'BUSY' as const}
  exportBusy=true
  try{
   const owner=await verifyPreloginOwner(senderId,input)
+  if(!await backupRuntime.protectionConfigured(owner.tenantId,owner.deviceId))return {status:'FAILED' as const,reason:'SETUP_REQUIRED' as const}
   const result=await backupRuntime.manualVerified(owner,async()=>{const current=await verifyPreloginOwner(senderId,input,false);if(current.userId!==owner.userId||current.tenantId!==owner.tenantId||current.deviceId!==owner.deviceId||current.credentialVersion!==owner.credentialVersion)throw new Error('BACKUP_ACCESS_DENIED')})
   return {status:'CREATED' as const,result}
  }catch{return {status:'FAILED' as const,reason:'UNAVAILABLE' as const}}finally{exportBusy=false}

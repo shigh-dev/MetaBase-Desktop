@@ -1,5 +1,29 @@
 // src/main/modules/backup/backup.rate-limit.ts
 
-// Process-local throttle for authenticated RPC reauthentication. Persistent pre-login recovery uses a separate guard in the final integration.
-const attempts=new Map<string,{since:number;count:number}>()
-export function consumeBackupAttempt(key:string,now=Date.now()):void{for(const [k,v] of attempts)if(now-v.since>=300000)attempts.delete(k);if(attempts.size>=128&&!attempts.has(key))throw new Error('BACKUP_RATE_LIMITED');const v=attempts.get(key)??{since:now,count:0};if(v.count>=5)throw new Error('BACKUP_RATE_LIMITED');v.count++;attempts.set(key,v)}
+// Authenticated owner reauthentication only. Pre-login and recovery keep their independent durable limits.
+const WINDOW_MS=5*60_000, MAX_FAILURES=5, MAX_ACCOUNTS=128, MAX_ACTIVE=4
+interface Bucket { failures:number[]; active:boolean }
+const attempts=new Map<string,Bucket>()
+let active=0
+export function beginBackupAttempt(key:string,now:()=>number=()=>performance.now()):(failed:boolean)=>void{
+  const started=now()
+  for(const [k,v] of attempts){
+    v.failures=v.failures.filter(t=>started-t<WINDOW_MS)
+    if(!v.active&&!v.failures.length)attempts.delete(k)
+  }
+  const old=attempts.get(key)
+  if(old&&old.failures.length>=MAX_FAILURES)throw new Error('BACKUP_RATE_LIMITED')
+  if(old?.active||active>=MAX_ACTIVE)throw new Error('BACKUP_BUSY')
+  if(!old&&attempts.size>=MAX_ACCOUNTS)throw new Error('BACKUP_RATE_LIMITED')
+  const bucket=old??{failures:[],active:false}
+  bucket.active=true;active++;attempts.set(key,bucket)
+  let finished=false
+  return failed=>{
+    if(finished)return
+    finished=true;active--;bucket.active=false
+    const ended=now()
+    bucket.failures=bucket.failures.filter(t=>ended-t<WINDOW_MS)
+    if(failed)bucket.failures.push(ended)
+    if(!bucket.failures.length)attempts.delete(key)
+  }
+}

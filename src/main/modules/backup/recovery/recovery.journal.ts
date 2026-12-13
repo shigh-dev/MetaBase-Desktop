@@ -11,6 +11,7 @@ import { verifyLiveBackupLicense } from '../backup.license'
 import { UUID_PATTERN } from '../../../../shared/contracts/license-portable'
 import { safeDirectory } from '../backup.local-paths'
 import { readProtectedJson,writeProtectedJson } from '../backup.protector'
+import { loadEnrollment,saveEnrollment,assertEnrollmentLicense } from '../backup.entitlement.store'
 import { hashBackupFile } from '../backup.verification'
 import { inspectPolicyCoverage } from '../backup.policy'
 import { openBackupDb,readSchema } from '../backup.sqlite'
@@ -31,7 +32,16 @@ function marker(){return join(dirname(getSecurityDirectory()),'recovery-pending-
 async function exists(p:string){try{return await lstat(p)}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e}}
 async function regularHash(p:string):Promise<string>{const st=await exists(p);if(!st?.isFile()||st.isSymbolicLink()||!st.size)return fail();return hashBackupFile(p)}
 async function noSidecars(p:string){for(const s of ['-wal','-shm','-journal'])if(await exists(p+s))fail()}
-async function vaultHashes(p:string):Promise<string[]>{await safeDirectory(p);const names=(await readdir(p)).sort();if(JSON.stringify(names)!==JSON.stringify([...VAULT_FILES].sort()))return fail();return Promise.all(VAULT_FILES.map(n=>regularHash(join(p,n))))}
+async function vaultHashes(p:string):Promise<string[]>{
+  await safeDirectory(p)
+  const names=(await readdir(p)).sort(),base=[...VAULT_FILES].sort()
+  const withConfig=[...base,'backup-v1'].sort()
+  const hasConfig=JSON.stringify(names)===JSON.stringify(withConfig)
+  if(!hasConfig&&JSON.stringify(names)!==JSON.stringify(base))return fail()
+  const hashes=await Promise.all(VAULT_FILES.map(n=>regularHash(join(p,n))))
+  if(hasConfig){const root=join(p,'backup-v1');await safeDirectory(root);if(JSON.stringify(await readdir(root))!==JSON.stringify(['configuration.dat']))return fail();hashes.push(await regularHash(join(root,'configuration.dat')))}
+  return hashes
+}
 async function emptyVault(p:string):Promise<void>{await safeDirectory(p);if((await readdir(p)).length)fail()}
 async function emptyDb(p:string):Promise<void>{
   const st=await exists(p);if(!st?.isFile()||st.isSymbolicLink())fail()
@@ -44,7 +54,7 @@ async function emptyDb(p:string):Promise<void>{
   }finally{db.close()}
   await noSidecars(p)
 }
-function parse(v:unknown):Journal{if(!v||typeof v!=='object')return fail();const x=v as Journal;if(Object.keys(x).length!==4||x.version!==1||typeof x.id!=='string'||!UUID_PATTERN.test(x.id)||typeof x.databaseHash!=='string'||!HEX.test(x.databaseHash)||!Array.isArray(x.vaultHashes)||x.vaultHashes.length!==3||x.vaultHashes.some(h=>typeof h!=='string'||!HEX.test(h)))return fail();return x}
+function parse(v:unknown):Journal{if(!v||typeof v!=='object')return fail();const x=v as Journal;if(Object.keys(x).length!==4||x.version!==1||typeof x.id!=='string'||!UUID_PATTERN.test(x.id)||typeof x.databaseHash!=='string'||!HEX.test(x.databaseHash)||!Array.isArray(x.vaultHashes)||![3,4].includes(x.vaultHashes.length)||x.vaultHashes.some(h=>typeof h!=='string'||!HEX.test(h)))return fail();return x}
 
 /** Fresh installation only. The old database and old (empty) vault are never deleted. */
 export async function createFreshRecoveryWorkspace(){
@@ -80,6 +90,12 @@ export async function assertVault(path:string,j?:Journal){
   if(!seal||seal.deviceId!==identity.deviceId||!stored||stored.version!==1||stored.deviceId!==seal.deviceId||stored.tenantId!==seal.tenantId||typeof stored.licenseKey!=='string'||typeof stored.lastObservedAt!=='string')return fail()
   const lastObservedMs=Date.parse(stored.lastObservedAt)
   const claims=verifyLiveBackupLicense(stored.licenseKey,seal.tenantId,identity,Date.now(),lastObservedMs)
+  if(j?.vaultHashes.length===4){
+    if(claims.version!==1)return fail()
+    const config=await loadEnrollment(join(path,'backup-v1','configuration.dat'))
+    if(!config||config.settings.enabled)return fail()
+    assertEnrollmentLicense(config,claims,identity.deviceId,stored.licenseKey)
+  }
   return {identity,seal,claims,token:stored.licenseKey,lastObservedMs}
 }
 export async function assertPair(database:string,vault:string,j?:Journal):Promise<void>{
@@ -178,4 +194,32 @@ export async function stageRetiredRecoveryVault(work:Awaited<ReturnType<typeof c
   if(JSON.stringify(await vaultHashes(p.vaultStage))!==JSON.stringify(candidate.hashes)||JSON.stringify(await originalHashes(candidate.directory))!==JSON.stringify(candidate.hashes))fail()
   const staged=await assertVault(p.vaultStage)
   if(staged.token!==candidate.token||staged.seal.tenantId!==candidate.tenantId||JSON.stringify(staged.identity)!==JSON.stringify(candidate.identity))fail()
+  // The archive key is not the current key. Only reuse independently protected
+  // local enrollment if all retained copies of this identity agree on the key.
+  // A missing or conflicting copy requires explicit setup, not a silent rollback.
+  const root=getDevelopmentSecurityRoot()
+  const retired=(await readdir(root,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&RETIRED.test(e.name))
+  if(retired.length>64||source.claims.version!==1)return
+  let config:Awaited<ReturnType<typeof loadEnrollment>>=null
+  let matched=0
+  try{
+    for(const entry of retired){
+      const directory=join(root,entry.name);await safeDirectory(directory)
+      const identity=await getExistingInstallationIdentity(directory)
+      if(identity.deviceId!==candidate.identity.deviceId&&identity.installationIdHash!==candidate.identity.installationIdHash&&identity.publicKeyFingerprint!==candidate.identity.publicKeyFingerprint)continue
+      if(JSON.stringify(identity)!==JSON.stringify(candidate.identity))return
+      const configRoot=join(directory,'backup-v1');await safeDirectory(configRoot)
+      const stored=await loadEnrollment(join(configRoot,'configuration.dat'));if(!stored)return
+      assertEnrollmentLicense(stored,source.claims,source.identity.deviceId,source.token)
+      if(config&&config.recoveryKey!==stored.recoveryKey)return
+      matched++
+      // When all copies agree on the key, prefer the selected original's settings.
+      if(!config||directory===candidate.directory)config=stored
+    }
+  }catch{return}
+  if(!matched||!config)return
+  const targetRoot=join(p.vaultStage,'backup-v1');await mkdir(targetRoot,{mode:0o700});await safeDirectory(targetRoot)
+  // Retain the verified key; pause automatic jobs until owner reviews destination
+  // and schedule on the recovered database. Do not import retired catalog paths.
+  await saveEnrollment(join(targetRoot,'configuration.dat'),{...config,settings:{...config.settings,enabled:false}})
 }
