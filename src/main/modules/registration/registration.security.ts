@@ -20,7 +20,7 @@ import {
   linkSync,
   writeFileSync
 } from 'node:fs'
-import { join } from 'node:path'
+import { join, isAbsolute } from 'node:path'
 import { getSecurityDirectory } from '../../database/paths'
 import * as argon2 from 'argon2'
 import { isRegistrationPassword } from '../../../shared/contracts/registration'
@@ -414,4 +414,33 @@ export async function hashAdministratorPassword(
     parallelism: 1,
     hashLength: 32
   })
+}
+
+// Recovery-only: the caller supplies a newly created, private staging directory.
+// No active security file is replaced by either of these functions.
+export async function createRecoveryIdentity(directory: string): Promise<InstallationIdentity> {
+  if (!app.isReady() || process.platform !== 'win32' || !isAbsolute(directory)) throw new RegistrationFailure('BLOCKED')
+  const entry = lstatSync(directory)
+  if (!entry.isDirectory() || entry.isSymbolicLink()) throw new RegistrationFailure('BLOCKED')
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const record: StoredDevice = {
+    version: 1, installationId: randomUUID(), deviceId: randomUUID(),
+    publicKeyPem: publicKey.export({type:'spki',format:'pem'}).toString(),
+    encryptedPrivateKey: await encrypt(privateKey.export({type:'pkcs8',format:'pem'}).toString())
+  }
+  writeFileSync(join(directory, DEVICE_FILE), JSON.stringify(record), {flag:'wx',mode:0o600,flush:true})
+  return getExistingInstallationIdentity(directory)
+}
+
+export async function sealRecoveryIdentity(directory: string, tenantId: string, deviceId: string, token: string): Promise<void> {
+  if (!app.isReady() || process.platform !== 'win32' || !isAbsolute(directory) || !UUID.test(tenantId) || !UUID.test(deviceId)) throw new RegistrationFailure('BLOCKED')
+  const entry = lstatSync(directory)
+  if (!entry.isDirectory() || entry.isSymbolicLink() || (await getExistingInstallationIdentity(directory)).deviceId !== deviceId) throw new RegistrationFailure('BLOCKED')
+  // The public issuer signature is checked again before creating a local activation.
+  const { validatePortableEntitlement } = await import('../license/license.portable.service')
+  validatePortableEntitlement(token, tenantId)
+  writeFileSync(join(directory, SEAL_FILE), await encrypt(JSON.stringify({version:1,tenantId,deviceId})), {flag:'wx',mode:0o600,flush:true})
+  const vault = await safeStorage.encryptStringAsync(JSON.stringify({version:1,tenantId,deviceId,licenseKey:token,lastObservedAt:new Date().toISOString()}))
+  if (!vault.length || vault.length > 32768) throw new RegistrationFailure('BLOCKED')
+  writeFileSync(join(directory,'license-activation.dat'),vault,{flag:'wx',mode:0o600,flush:true})
 }

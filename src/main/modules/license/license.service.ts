@@ -25,9 +25,9 @@ import type {
 } from '../../../shared/contracts/license'
 import { isLicenseActivationRequest } from '../../../shared/contracts/license'
 import {
-  LicenseSignatureError,
-  verifyLicenseSignature
+  LicenseSignatureError
 } from './license.crypto'
+import { claimsForInstallation } from './license.activation-v2'
 
 type FailureState = Exclude<LicenseStatus, 'ACTIVE'>
 type Database = Awaited<ReturnType<typeof connectDatabase>>
@@ -439,7 +439,7 @@ export class LicenseService {
     let claims: LicenseClaimsV1
 
     try {
-      claims = verifyLicenseSignature(stored.value.licenseKey)
+      claims = claimsForInstallation(stored.value.licenseKey, context)
     } catch (error: unknown) {
       if (error instanceof LicenseSignatureError) {
         throw new LicenseFault(error.state)
@@ -537,7 +537,7 @@ export class LicenseService {
       let claims: LicenseClaimsV1
 
       try {
-        claims = verifyLicenseSignature(request.licenseKey)
+        claims = claimsForInstallation(request.licenseKey, context)
       } catch (error: unknown) {
         if (error instanceof LicenseSignatureError) {
           throw new LicenseFault(error.state)
@@ -564,6 +564,18 @@ export class LicenseService {
         licenseId: claims.licenseId,
         expiresAt: claims.expiresAt
       }
+    })
+  }
+
+  // Internal only. Do not expose the stored token to the renderer or IPC.
+  async getActiveBackupAuthorization(): Promise<{claims:LicenseClaimsV1;deviceId:string;token:string}> {
+    return this.exclusive(async () => {
+      const active = await this.inspectActive()
+      const stored = await this.readVault()
+      if (!stored || stored.value.tenantId !== active.claims.tenantId || stored.value.deviceId !== active.deviceId) throw new LicenseFault('BLOCKED')
+      const claims = claimsForInstallation(stored.value.licenseKey, active.claims)
+      if (claims.licenseId !== active.claims.licenseId || claims.installationIdHash !== active.claims.installationIdHash || claims.devicePublicKeyFingerprint !== active.claims.devicePublicKeyFingerprint || JSON.stringify(claims) !== JSON.stringify(active.claims)) throw new LicenseFault('BLOCKED')
+      return {...active,token:stored.value.licenseKey}
     })
   }
 

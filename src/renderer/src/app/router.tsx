@@ -80,7 +80,7 @@ function RouteGate({ path, access, children }: RouteGateProps): React.JSX.Elemen
   useEffect(() => {
     let active = true
 
-    if (path === '/startup') {
+    if (path === '/startup' || path === '/backup-inspect') {
       setDestination(null)
       setState('allowed')
       return

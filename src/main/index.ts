@@ -17,6 +17,10 @@ import {
   is
 } from '@electron-toolkit/utils'
 
+import { finishPendingLocalRecovery } from './modules/backup/recovery/recovery.local-journal'
+import { finishPendingFreshRecovery } from './modules/backup/recovery/recovery.journal'
+import { backupRuntime } from './modules/backup/backup.runtime'
+import { cleanupInspectionWorkspaces } from './modules/backup/recovery/recovery.inspection'
 import { disconnectDatabase } from './database/client'
 import {
   assertTrustedIpcSender,
@@ -235,7 +239,7 @@ app.on('before-quit', (event) => {
   databaseDisconnecting = true
   clearPrintArtifacts()
 
-  void disconnectDatabase()
+  void backupRuntime.stop().then(() => disconnectDatabase())
     .catch((error: unknown) => {
       console.error(
         '[MetaBase] Database disconnect failed:',
@@ -249,7 +253,9 @@ app.on('before-quit', (event) => {
 })
 
 if (hasInstanceLock) app.whenReady()
-  .then(() => {
+  .then(async () => {
+    await finishPendingLocalRecovery()
+    await finishPendingFreshRecovery()
     electronApp.setAppUserModelId('af.metabase.app')
 
     session.defaultSession.setPermissionRequestHandler(
@@ -283,6 +289,8 @@ if (hasInstanceLock) app.whenReady()
 
     registerApplicationServices()
     createWindow()
+    void backupRuntime.initialize().catch(() => console.warn('[MetaBase] Backup initialization unavailable'))
+    void cleanupInspectionWorkspaces().catch(() => console.warn('[MetaBase] Backup inspection cleanup unavailable'))
 
     app.on('activate', () => {
       if (!primaryWindow || primaryWindow.isDestroyed()) {

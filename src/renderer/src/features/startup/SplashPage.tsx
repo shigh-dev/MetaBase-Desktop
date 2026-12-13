@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import BackupInspectLink from '../backup/components/BackupInspectLink'
 import { ArrowRight, LockKeyhole, RefreshCw } from 'lucide-react'
 import metabaseLogo from '../../../../../resources/metabase.png'
 
@@ -260,7 +261,7 @@ export default function SplashPage(): React.JSX.Element {
           </div>
 
           <h1 dir="ltr" className="mt-6 text-4xl font-bold tracking-tight sm:text-5xl">
-            MetaBase <span className="font-medium">Desktop</span>
+            MetaBase
           </h1>
           {failure ? (
             <section role="alert" className="mt-9 flex w-full max-w-sm flex-col items-center gap-3">
@@ -272,6 +273,7 @@ export default function SplashPage(): React.JSX.Element {
                 {description}
               </p>
               <p dir="ltr" className="text-xs text-content-secondary break-all">{failure}</p>
+              <BackupInspectLink/>
 
               <button
                 type="button"

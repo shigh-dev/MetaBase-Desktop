@@ -3,6 +3,7 @@
 import { memo, useEffect, useReducer, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router'
+import BackupInspectLink from '../backup/components/BackupInspectLink'
 import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
@@ -539,7 +540,8 @@ export default function LoginPage(): React.JSX.Element {
               <h1 dir="ltr" className="text-xl font-bold tracking-tight sm:text-2xl">MetaBase</h1>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <BackupInspectLink entry="login"/>
               <div
                 ref={languageRoot}
                 className="relative z-20"

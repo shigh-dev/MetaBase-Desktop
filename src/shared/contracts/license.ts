@@ -84,7 +84,7 @@ const ISO_UTC =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
 
 const LICENSE_PATTERN =
-  /^MB1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+  /^MB[12]\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 
 const PUBLIC_KEY_PATTERN =
   /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\r?\n?$/

@@ -1,6 +1,7 @@
 // src/main/platform/ipc/rpc-router.ts
 
 import type { IpcMainInvokeEvent } from 'electron'
+import { isRecoveryPending } from '../../modules/backup/recovery/recovery.gate'
 
 import {
   RPC_CHANNEL,
@@ -292,6 +293,8 @@ export class RpcRouter {
         return failure(requestId, 'INVALID_REQUEST')
       }
 
+      if (isRecoveryPending()) return failure(requestId, 'BUSY')
+
       const operation = this.operations.get(raw.method)
 
       if (!operation) {
@@ -311,6 +314,7 @@ export class RpcRouter {
       }
 
       const principal = await this.authorize(event, operation)
+      if (isRecoveryPending()) return failure(requestId, 'BUSY')
 
       const context: RpcContext = Object.freeze({
         requestId: raw.requestId,

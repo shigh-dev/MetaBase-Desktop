@@ -50,6 +50,10 @@ const TRUSTED_ISSUER_PUBLIC_KEYS: Readonly<
 const REVOKED_LICENSE_IDS: ReadonlySet<string> =
   new Set()
 
+export function assertLicenseNotRevoked(licenseId: string): void {
+  if (REVOKED_LICENSE_IDS.has(licenseId)) throw new LicenseSignatureError('REVOKED')
+}
+
 function decodeBase64Url(
   value: string,
   maxBytes: number
@@ -210,13 +214,7 @@ export function verifyLicenseSignature(
     throw new LicenseSignatureError('INVALID')
   }
 
-  if (
-    REVOKED_LICENSE_IDS.has(
-      payload.licenseId
-    )
-  ) {
-    throw new LicenseSignatureError('REVOKED')
-  }
+  assertLicenseNotRevoked(payload.licenseId)
 
   return payload
 }

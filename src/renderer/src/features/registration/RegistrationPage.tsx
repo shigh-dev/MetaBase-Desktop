@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, InputHTMLAttributes } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import BackupInspectLink from '../backup/components/BackupInspectLink'
 import {
   ArrowLeft, ArrowRight, Building2, Check, Eye, EyeOff,
   KeyRound, Languages, LockKeyhole, Monitor, Moon,
@@ -317,7 +318,8 @@ export default function RegistrationPage(): React.JSX.Element {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+              <BackupInspectLink entry="registration"/>
             <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3">
               <Languages size={16} aria-hidden="true" />
               <select
