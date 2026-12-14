@@ -466,6 +466,15 @@ export class AuthSessionService {
     return verified.context
   }
 
+  // Network background checks must never extend the local user's idle session.
+  async requireAuthenticatedPassive(senderId: number): Promise<AuthenticatedContext> {
+    const verified = await this.resolve(senderId, false)
+    if (!verified) throw new AuthFault('AUTH_REQUIRED')
+    if (verified.local.locked) throw new AuthFault('SESSION_LOCKED')
+    if (verified.context.mustChangePassword) throw new AuthFault('PASSWORD_CHANGE_REQUIRED')
+    return verified.context
+  }
+
   async lock(senderId: number): Promise<AuthStatus> {
     const verified = await this.resolve(senderId, false)
 

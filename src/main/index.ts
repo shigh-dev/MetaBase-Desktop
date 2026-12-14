@@ -20,6 +20,8 @@ import {
 import { finishPendingLocalRecovery } from './modules/backup/recovery/recovery.local-journal'
 import { finishPendingFreshRecovery } from './modules/backup/recovery/recovery.journal'
 import { backupRuntime } from './modules/backup/backup.runtime'
+import { connectRuntime } from './modules/connect/connect.runtime'
+import { onRecoveryPending } from './modules/backup/recovery/recovery.gate'
 import { cleanupInspectionWorkspaces } from './modules/backup/recovery/recovery.inspection'
 import { disconnectDatabase } from './database/client'
 import {
@@ -213,6 +215,7 @@ function registerApplicationServices(): void {
   registerBootstrapIpcHandlers()
   registerApplicationModules()
   registerPrintingTransport()
+  onRecoveryPending(() => { void connectRuntime.stop().catch(() => console.warn('[MetaBase] Connect stop failed')) })
 
   ipcMain.on('ping', (event, ...args: unknown[]) => {
     assertTrustedIpcSender(event)
@@ -239,7 +242,10 @@ app.on('before-quit', (event) => {
   databaseDisconnecting = true
   clearPrintArtifacts()
 
-  void backupRuntime.stop().then(() => disconnectDatabase())
+  void connectRuntime.stop()
+    .catch(() => console.warn('[MetaBase] Connect stop failed'))
+    .then(() => backupRuntime.stop())
+    .then(() => disconnectDatabase())
     .catch((error: unknown) => {
       console.error(
         '[MetaBase] Database disconnect failed:',

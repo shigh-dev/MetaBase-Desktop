@@ -47,8 +47,10 @@ function isTrustedRendererUrl(value: string): boolean {
     }
 
     const expectedFile = resolve(
-      __dirname,
-      '../renderer/index.html'
+      app.getAppPath(),
+      'out',
+      'renderer',
+      'index.html'
     )
 
     return resolve(fileURLToPath(actual)) === expectedFile

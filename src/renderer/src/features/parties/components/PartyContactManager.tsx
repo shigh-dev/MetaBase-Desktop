@@ -287,7 +287,7 @@ export default function PartyContactManager(
     : draft.contactType === 'EMAIL'
       ? 'example@email.com'
       : draft.contactType === 'WEBSITE'
-        ? 'https://example.com'
+        ? 'https://metabase.af'
         : draft.contactType === 'TELEGRAM'
           ? '@username'
           : t('contacts.fields.value')
