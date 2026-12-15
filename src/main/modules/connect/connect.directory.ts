@@ -15,6 +15,16 @@ interface Lookup {id:string; found:Map<string,ConnectEndpoint>; finish:(error?:E
 export class ConnectDirectory {
   private socket:Socket|null=null
   private searches=new Map<string,Lookup>()
+  private joined=new Set<string>()
+  private refreshTimer:ReturnType<typeof setInterval>|undefined
+  private refresh():void {
+    if(!this.socket)return
+    const active=new Set(interfaces().map(i=>i.address))
+    for(const address of this.joined)if(!active.has(address)){try{this.socket.dropMembership(GROUP,address)}catch{/* adapter removed */}this.joined.delete(address)}
+    for(const address of active)if(!this.joined.has(address)){try{this.socket.addMembership(GROUP,address);this.joined.add(address)}catch{/* retry on next refresh */}}
+  }
+  isOpen():boolean{return this.socket!==null}
+  available():boolean{return this.socket!==null&&this.joined.size>0}
   private window=0; private replies=0
   private constructor(private readonly self:string){}
   static async open(self:string):Promise<ConnectDirectory>{
@@ -27,9 +37,7 @@ export class ConnectDirectory {
       socket.bind(PORT,'0.0.0.0',()=>{clearTimeout(timer);socket.off('error',fail);resolve()})
     })
     socket.on('error',()=>dir.stop());socket.setMulticastTTL(1);socket.setMulticastLoopback(false)
-    let joined=0
-    for(const i of interfaces()){try{socket.addMembership(GROUP,i.address);joined++}catch{/* unavailable adapter */}}
-    if(!joined)throw new Error('CONNECT_NO_ADDRESS')
+    dir.refresh();dir.refreshTimer=setInterval(()=>dir.refresh(),5000);dir.refreshTimer.unref()
     socket.on('message',(data,info)=>dir.receive(data,info.address,info.port));return dir
     }catch(error){dir.stop();throw error}
   }
@@ -51,7 +59,8 @@ export class ConnectDirectory {
   find(id:string,signal:AbortSignal,expectedPeer?:string):Promise<ConnectEndpoint>{
     if(!isConnectDeviceId(id))return Promise.reject(new Error('CONNECT_ID_INVALID'))
     if(id===deviceAlias(this.self))return Promise.reject(new Error('CONNECT_SELF'))
-    if(!this.socket||signal.aborted)return Promise.reject(new Error('CONNECT_DISCOVERY_FAILED'))
+    this.refresh()
+    if(!this.socket||!this.joined.size||signal.aborted)return Promise.reject(new Error('CONNECT_DISCOVERY_FAILED'))
     if(this.searches.size>=2)return Promise.reject(new Error('CONNECT_PAIRING_BUSY'))
     const socket=this.socket,nonce=randomBytes(16).toString('hex'),found=new Map<string,ConnectEndpoint>()
     return new Promise((resolve,reject)=>{
@@ -62,5 +71,5 @@ export class ConnectDirectory {
       this.searches.set(nonce,{id,found,finish});signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();else transmit()
     })
   }
-  stop():void {const socket=this.socket;this.socket=null;for(const q of [...this.searches.values()])q.finish(new Error('CONNECT_DISCOVERY_FAILED'));try{socket?.close()}catch{/* already closed */}}
+  stop():void {clearInterval(this.refreshTimer);this.joined.clear();const socket=this.socket;this.socket=null;for(const q of [...this.searches.values()])q.finish(new Error('CONNECT_DISCOVERY_FAILED'));try{socket?.close()}catch{/* already closed */}}
 }

@@ -7,6 +7,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { createHashRouter, Navigate, redirect, RouterProvider } from 'react-router'
 import { STARTUP_DESTINATIONS, STARTUP_METHODS, isStartupResult } from '../../../shared/contracts/startup/startup'
 import type { StartupState } from '../../../shared/contracts/startup/startup'
+import { BRANCH_WORKSPACE_ROUTE } from '../../../shared/contracts/connect/connect.workspace'
 
 export type RendererRouteAccess = 'public' | 'setup' | 'session'
 
@@ -231,7 +232,9 @@ function buildFeatureRoutes(): {
 
 const { publicRoutes, sessionRoutes } = buildFeatureRoutes()
 
-const router = createHashRouter([
+const BranchWorkspaceRoot = lazy(() => import('../features/connect/BranchWorkspaceRoot'))
+const branchRoutes = [{path: BRANCH_WORKSPACE_ROUTE, element: <Suspense fallback={null}><BranchWorkspaceRoot/></Suspense>}, {path:'*', element:<Navigate to={BRANCH_WORKSPACE_ROUTE} replace/>}]
+const router = window.location.hash === `#${BRANCH_WORKSPACE_ROUTE}` ? createHashRouter(branchRoutes) : createHashRouter([
   {
     path: '/',
     element: <Navigate to="/startup" replace />

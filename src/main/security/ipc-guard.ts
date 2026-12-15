@@ -9,8 +9,29 @@ import type {
 } from 'electron'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { RPC_CHANNEL } from '../../shared/contracts/rpc'
 
 const trustedWebContents = new Set<WebContents>()
+const branchWebContents = new Map<WebContents, () => Promise<void>>()
+const branchChannels: ReadonlySet<string> = new Set([
+  RPC_CHANNEL, 'metabase:theme:get', 'metabase:theme:set',
+  'metabase:language:get', 'metabase:language:set'
+])
+
+export function isBranchIpcSender(sender: WebContents): boolean {
+  return branchWebContents.has(sender)
+}
+
+// Branch scope is assigned only by Main, never by a renderer-provided URL or payload.
+export function registerBranchIpcWindow(window: BrowserWindow, authorize: () => Promise<void>): () => void {
+  if (window.isDestroyed() || window.webContents.isDestroyed()) throw new Error('IPC_WINDOW_UNAVAILABLE')
+  const contents = window.webContents
+  if (trustedWebContents.has(contents) || branchWebContents.has(contents)) throw new Error('IPC_ACCESS_DENIED')
+  branchWebContents.set(contents, authorize)
+  const cleanup = (): void => { branchWebContents.delete(contents) }
+  contents.once('destroyed', cleanup)
+  return () => { cleanup(); contents.removeListener('destroyed', cleanup) }
+}
 
 type IpcEvent = IpcMainEvent | IpcMainInvokeEvent
 
@@ -68,6 +89,7 @@ export function registerTrustedIpcWindow(
 
   const contents = window.webContents
 
+  if (branchWebContents.has(contents)) throw new Error('IPC_ACCESS_DENIED')
   trustedWebContents.add(contents)
 
   const cleanup = (): void => {
@@ -82,12 +104,12 @@ export function registerTrustedIpcWindow(
   }
 }
 
-export function assertTrustedIpcSender(event: IpcEvent): void {
+export function assertTrustedIpcSender(event: IpcEvent, channel?: string): void {
   const sender = event.sender
 
   if (
     sender.isDestroyed() ||
-    !trustedWebContents.has(sender)
+    (!trustedWebContents.has(sender) && !(channel && branchChannels.has(channel) && branchWebContents.has(sender)))
   ) {
     throw new Error('IPC_ACCESS_DENIED')
   }
@@ -120,9 +142,15 @@ export function registerProtectedIpcHandler(
   channel: `metabase:${string}`,
   handler: ProtectedIpcHandler
 ): void {
-  ipcMain.handle(channel, (event, ...args: unknown[]) => {
-    assertTrustedIpcSender(event)
-
+  ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+    assertTrustedIpcSender(event, channel)
+    const branchAuthorize = branchWebContents.get(event.sender)
+    // RPC dispatch has its own bounded, structured authorization path.
+    if (branchAuthorize && channel !== RPC_CHANNEL) {
+      await branchAuthorize()
+      assertTrustedIpcSender(event, channel)
+      if (branchWebContents.get(event.sender) !== branchAuthorize) throw new Error('IPC_ACCESS_DENIED')
+    }
     return handler(event, ...args)
   })
 }

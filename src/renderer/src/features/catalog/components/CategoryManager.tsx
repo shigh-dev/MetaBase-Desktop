@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CircleCheck, CircleMinus, Eye, Folder, FolderTree, LockKeyhole, Pencil, Plus, Power, RefreshCw, Search, Star, Trash2 } from 'lucide-react'
+import { Eye, FolderTree, Pencil, Plus, Power, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CatalogCategory, CatalogCategoryCreateRequest, CatalogCategoryDeletePreview, CatalogListStatus } from '../../../../../shared/contracts/catalog'
 import { catalogApi, catalogErrorKey, useCategoryList, useCatalogMutation } from '../hooks/useCatalog'
 import CatalogTable from './CatalogTable'
+import { CategoryName, CategoryStatus } from './CategoryPresentation'
 import type { CatalogTableColumn } from './CatalogTable'
 import CategoryDialogs from './CategoryDialogs'
 import type { CategoryDialogState } from './CategoryDialogs'
@@ -19,11 +20,6 @@ interface CategoryManagerProps {
 
 const statuses: readonly CatalogListStatus[] = ['ALL', 'ACTIVE', 'INACTIVE']
 const iconButton = 'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40'
-
-function StatusIcon({ status }: { status: CatalogCategory['status'] }): React.JSX.Element {
-  const Icon = status === 'ACTIVE' ? CircleCheck : CircleMinus
-  return <Icon size={17} aria-hidden="true" className={status === 'ACTIVE' ? 'text-success' : 'text-content-muted'} />
-}
 
 export default function CategoryManager({ identityKey, pageSize, canManage }: CategoryManagerProps): React.JSX.Element {
   const { t } = useTranslation('catalog')
@@ -86,12 +82,9 @@ export default function CategoryManager({ identityKey, pageSize, canManage }: Ca
   }
 
   const columns: CatalogTableColumn<CatalogCategory>[] = [
-    { key: 'name', title: t('name'), render: (row) => <button type="button" disabled={unavailable || mutation.saving} onClick={() => open({ mode: 'view', record: row })} aria-label={`${t('view')}: ${row.name}`} className="flex w-full min-w-44 items-center gap-3 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-secondary text-content-secondary"><Folder size={20} aria-hidden="true" /></span>
-      <span className="min-w-0 flex-1"><span className="flex items-center gap-2 font-semibold text-content"><span className="break-words">{row.name}</span>{row.isFeatured && <Star size={14} className="shrink-0 text-brand" aria-label={t('featured')} />}</span><span className="mt-1 flex flex-wrap gap-2 text-xs text-content-muted"><bdi>{row.code}</bdi>{row.parentCategoryId && <span>{t('legacyChildCategory')}</span>}</span></span>
-    </button> },
+    { key: 'name', title: t('name'), render: row => <CategoryName row={row} disabled={unavailable || mutation.saving} onOpen={()=>open({mode:'view',record:row})}/> },
     { key: 'products', title: t('productCount'), render: (row) => <span className="tabular-nums">{row.productCount}</span> },
-    { key: 'status', title: t('status'), render: (row) => <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs font-medium"><StatusIcon status={row.status} />{t(row.status === 'ARCHIVED' ? 'legacyInactiveCategory' : row.status.toLowerCase())}{row.isSystemProtected && <LockKeyhole size={14} className="text-content-muted" aria-label={t('isSystemProtected')} />}</span> },
+    { key: 'status', title: t('status'), render: row => <CategoryStatus row={row}/> },
     { key: 'actions', title: t('actions'), render: (row) => {
       const busy = unavailable || mutation.saving
       const manage = canManage && !row.isSystemProtected

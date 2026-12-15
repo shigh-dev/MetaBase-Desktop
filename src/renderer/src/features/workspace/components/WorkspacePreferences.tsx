@@ -22,12 +22,18 @@ type Language = (typeof languages)[number]['value']
 
 const buttonClass = 'inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-secondary text-content-secondary transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none'
 
-export default function WorkspacePreferences({
-  onError
-}: WorkspacePreferencesProps): React.JSX.Element {
+export default function WorkspacePreferences({onError}: WorkspacePreferencesProps): React.JSX.Element {
+  const { state, saving, updatePreferences } = useSettings()
+  return <WorkspacePreferenceControls onError={onError} ready={state === 'ready'} saving={saving} updatePreferences={updatePreferences}/>
+}
+
+export function WorkspacePreferenceControls({onError, ready, saving, updatePreferences}: WorkspacePreferencesProps & {
+  ready: boolean
+  saving: boolean
+  updatePreferences: (changes: {language?: Language; theme?: 'light' | 'dark'}) => Promise<void>
+}): React.JSX.Element {
   const { t, i18n } = useTranslation('auth')
   const { resolved } = useTheme()
-  const { state, saving, updatePreferences } = useSettings()
   const [open, setOpen] = useState(false)
   const menuId = useId()
   const wrapperRef = useRef<HTMLDivElement>(null)
@@ -40,7 +46,7 @@ export default function WorkspacePreferences({
       ? 'en'
       : 'fa'
   const activeLanguage = languages.find(item => item.value === language) ?? languages[0]
-  const disabled = saving || state !== 'ready'
+  const disabled = saving || !ready
   const expanded = open && !disabled
   const nextTheme = resolved === 'dark' ? 'light' : 'dark'
   const AppearanceIcon = resolved === 'dark' ? Moon : Sun

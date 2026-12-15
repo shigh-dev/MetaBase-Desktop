@@ -10,6 +10,8 @@ import { salesUiButton, salesUiCard, salesUiControl,
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import SalesOrderWorkflowFeedback from './SalesOrderWorkflowFeedback'
 
+import SalesOrderListItems from './SalesOrderListItems'
+
 export interface SalesOrderListPanelProps {
   readonly identityKey: string
   readonly scope: SalesBranchScope | null
@@ -49,15 +51,7 @@ export default function SalesOrderListPanel({identityKey, scope, canView,
     {!scope || !canView ? <p className="text-sm text-content-secondary">
       {t('errors.ACCESS_DENIED', {defaultValue: 'No access to this branch.'})}</p> : <>
       <SalesOrderWorkflowFeedback loading={result.loading} error={result.error}/>
-      <div className="space-y-2">{result.items.map((item) => <button
-        type="button" key={item.id} onClick={() => onSelect(item)}
-        aria-pressed={selectedId === item.id}
-        className={`w-full rounded-xl border px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand ${selectedId === item.id ?
-          'border-brand bg-surface-secondary' : 'border-line bg-surface'}`}>
-        <span className="font-semibold">{item.orderCode}</span>
-        <span className="ms-2 text-content-secondary">{t(`statuses.${item.status}`, {defaultValue: item.status})}</span>
-
-      </button>)}</div>
+      <SalesOrderListItems items={result.items} selectedId={selectedId} onSelect={onSelect}/>
       {!result.loading && result.items.length === 0 && !result.error && <p className="text-sm text-content-secondary">
         {t('states.empty', {defaultValue: 'No sales orders found.'})}</p>}
       <div className="flex items-center justify-between gap-3 text-sm">

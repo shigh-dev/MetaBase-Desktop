@@ -19,7 +19,8 @@ const sidebarTheme =
   '[--mb-surface:#ffffff] [--mb-surface-secondary:#f4f4f5] [--mb-surface-hover:#eaeaec] [--mb-text:#18181b] [--mb-text-secondary:#52525b] [--mb-text-muted:#71717a] [--mb-border:#e4e4e7] [--mb-border-strong:#a1a1aa] [--mb-primary:#52525b] [--mb-primary-soft:#f4f4f5] [--mb-focus:#52525b] dark:[--mb-surface:#101012] dark:[--mb-surface-secondary:#18181b] dark:[--mb-surface-hover:#242428] dark:[--mb-text:#f4f4f5] dark:[--mb-text-secondary:#d4d4d8] dark:[--mb-text-muted:#a1a1aa] dark:[--mb-border:#303036] dark:[--mb-border-strong:#71717a] dark:[--mb-primary:#d4d4d8] dark:[--mb-primary-soft:#242428] dark:[--mb-focus:#d4d4d8]'
 
 interface WorkspaceSidebarProps {
-  context: WorkspaceContextResult
+  context?: WorkspaceContextResult
+  branch?: { navigation: (onNavigate?: () => void) => ReactNode; closeLabel: string }
   lockAction: ReactNode
   logoutAction: ReactNode
   mobileOpen: boolean
@@ -27,7 +28,8 @@ interface WorkspaceSidebarProps {
 }
 
 interface SidebarContentProps {
-  context: WorkspaceContextResult
+  context?: WorkspaceContextResult
+  branch?: { navigation: (onNavigate?: () => void) => ReactNode; closeLabel: string }
   lockAction: ReactNode
   logoutAction: ReactNode
   onNavigate?: () => void
@@ -35,6 +37,7 @@ interface SidebarContentProps {
 
 function SidebarContent({
   context,
+  branch,
   lockAction,
   logoutAction,
   onNavigate
@@ -42,12 +45,12 @@ function SidebarContent({
   const { i18n } = useTranslation()
   const language = navigationLanguage(i18n.language)
 
-  const securityLabel =
+  const securityLabel = branch?.closeLabel ?? (
     language === 'fa'
       ? 'امنیت حساب'
       : language === 'ps'
         ? 'د حساب امنیت'
-        : 'Account security'
+        : 'Account security')
 
   return (
     <>
@@ -64,10 +67,7 @@ function SidebarContent({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 [scrollbar-width:thin] [scrollbar-color:var(--mb-border-strong)_transparent]">
-        <WorkspaceNavigation
-          context={context}
-          onNavigate={onNavigate}
-        />
+        {branch ? branch.navigation(onNavigate) : context && <WorkspaceNavigation context={context} onNavigate={onNavigate} />}
       </div>
 
       <div className="shrink-0 border-t border-line px-3 py-3">
@@ -88,6 +88,7 @@ function SidebarContent({
 
 export default function WorkspaceSidebar({
   context,
+  branch,
   lockAction,
   logoutAction,
   mobileOpen,
@@ -187,6 +188,7 @@ export default function WorkspaceSidebar({
       <aside className={`${sidebarTheme} sticky top-0 hidden h-dvh w-64 shrink-0 self-start flex-col border-e border-line bg-surface text-content lg:flex`}>
         <SidebarContent
           context={context}
+          branch={branch}
           lockAction={lockAction}
           logoutAction={logoutAction}
         />
@@ -231,6 +233,7 @@ export default function WorkspaceSidebar({
 
             <SidebarContent
               context={context}
+              branch={branch}
               lockAction={lockAction}
               logoutAction={logoutAction}
               onNavigate={onClose}

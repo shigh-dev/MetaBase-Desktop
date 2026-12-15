@@ -18,7 +18,8 @@ type WorkspaceLanguage = 'fa' | 'ps' | 'en'
 interface WorkspaceShellProps {
   language: WorkspaceLanguage
   username: string
-  context: WorkspaceContextResult
+  context?: WorkspaceContextResult
+  branch?: { label: string; navigation: (onNavigate?: () => void) => ReactNode; preferences: ReactNode; closeLabel: string }
   lockAction: ReactNode
   logoutAction: ReactNode
   onSettingsError: () => void
@@ -29,6 +30,7 @@ export default function WorkspaceShell({
   language,
   username,
   context,
+  branch,
   lockAction,
   logoutAction,
   onSettingsError,
@@ -52,6 +54,7 @@ export default function WorkspaceShell({
     >
       <WorkspaceSidebar
         context={context}
+        branch={branch}
         lockAction={lockAction}
         logoutAction={logoutAction}
         mobileOpen={mobileNavigationOpen}
@@ -62,6 +65,7 @@ export default function WorkspaceShell({
         <WorkspaceHeader
           username={username}
           context={context}
+          branch={branch}
           lockAction={lockAction}
           logoutAction={logoutAction}
           onSettingsError={onSettingsError}

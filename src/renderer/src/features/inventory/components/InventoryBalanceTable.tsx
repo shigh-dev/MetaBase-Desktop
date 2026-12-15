@@ -1,0 +1,14 @@
+// src/renderer/src/features/inventory/components/InventoryBalanceTable.tsx
+import { useTranslation } from 'react-i18next'
+import { inventoryFormatScaled, inventoryUiButton } from '../hooks/useInventoryResources'
+export interface BalancePresentation {
+ readonly id:string; readonly productId:string; readonly productName?:string|null; readonly warehouseName?:string|null; readonly identityLabel?:string
+ readonly status:string; readonly quantityScale:number; readonly onHandQuantityScaled:string|null; readonly reservedQuantityScaled:string|null; readonly availableQuantityScaled:string|null; readonly sourceMovementCount?:string|null
+}
+export default function InventoryBalanceTable<T extends BalancePresentation>({items,loading,error,onSelect,warehouseLabel}:{items:readonly T[];loading:boolean;error:string|null;onSelect?:(row:T)=>void;warehouseLabel?:string}):React.JSX.Element {
+ const {t}=useTranslation('inventory')
+ return <div className="overflow-x-auto rounded-xl border border-line"><table className="w-full min-w-[750px] text-sm">
+ <thead className="bg-surface-secondary"><tr><th scope="col" className="p-3 text-start">{t('fields.product')}</th>{warehouseLabel&&<th scope="col" className="p-3 text-start">{warehouseLabel}</th>}<th scope="col" className="p-3 text-start">{t('fields.status')}</th><th scope="col" className="p-3 text-start">{t('fields.onHand')}</th><th scope="col" className="p-3 text-start">{t('fields.reserved')}</th><th scope="col" className="p-3 text-start">{t('fields.available')}</th><th scope="col" className="p-3 text-start">{t('fields.events')}</th>{onSelect&&<th scope="col" className="p-3"><span className="sr-only">{t('actions.view')}</span></th>}</tr></thead>
+ <tbody className="divide-y divide-line">{items.map(row=><tr key={row.id} className="hover:bg-surface-secondary"><td className="p-3 text-start"><bdi>{row.productName??row.productId}</bdi>{row.identityLabel&&<bdi className="block break-all text-xs text-content-muted">{row.identityLabel}</bdi>}</td>{warehouseLabel&&<td className="p-3 text-start"><bdi>{row.warehouseName??'—'}</bdi></td>}<td className="p-3 text-start">{t(`balanceStatuses.${row.status}`,{defaultValue:row.status})}</td><td className="p-3 text-start" dir="ltr">{inventoryFormatScaled(row.onHandQuantityScaled,row.quantityScale)}</td><td className="p-3 text-start" dir="ltr">{inventoryFormatScaled(row.reservedQuantityScaled,row.quantityScale)}</td><td className="p-3 text-start" dir="ltr">{inventoryFormatScaled(row.availableQuantityScaled,row.quantityScale)}</td><td className="p-3 text-start" dir="ltr">{row.sourceMovementCount??'—'}</td>{onSelect&&<td className="p-2"><button type="button" className={inventoryUiButton} onClick={()=>onSelect(row)}>{t('actions.view')}</button></td>}</tr>)}
+ {!loading&&!error&&items.length===0&&<tr><td className="p-5 text-center" colSpan={6+Number(!!warehouseLabel)+Number(!!onSelect)}>{t('messages.empty')}</td></tr>}</tbody></table></div>
+}

@@ -1,6 +1,6 @@
 // src/renderer/src/features/purchasing/components/PurchaseInvoiceListPanel.tsx
 import { useState } from 'react'
-import { ArrowRight, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_INVOICE_STATUSES } from '../../../../../shared/contracts/purchase-invoices'
 import type { PurchaseInvoiceListRequest, PurchaseInvoiceStatus, PurchaseInvoiceSummary } from '../../../../../shared/contracts/purchase-invoices'
@@ -8,6 +8,8 @@ import { purchasingApi, purchasingUiButton, purchasingUiCard, purchasingUiContro
 import type { PurchasingPanelProps } from '../hooks/usePurchasingResources'
 import PurchaseResourcePicker from './PurchaseResourcePicker'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
+
+import PurchaseInvoiceListItems from './PurchaseInvoiceListItems'
 
 export interface PurchaseInvoiceListPanelProps extends PurchasingPanelProps {
   readonly onSelect: (invoice: PurchaseInvoiceSummary) => void
@@ -38,14 +40,7 @@ export default function PurchaseInvoiceListPanel({ identityKey, scope, canView,
     {(!scope || !canView) ? <p role="alert">{t('errors.ACCESS_DENIED')}</p> :
       <><PurchasingWorkflowFeedback loading={loading} error={error}/>
       {!loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
-      <ul className="divide-y divide-line">{!loading && !error && items.map(invoice => <li key={invoice.id}>
-        <button type="button" className="w-full flex items-center justify-between gap-3 rounded-lg px-2 py-3 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand" onClick={() => onSelect(invoice)}>
-          <span className="min-w-0 text-sm"><bdi className="font-semibold">{invoice.invoiceCode}</bdi>
-            <span className="block truncate text-content-secondary">{invoice.supplierName} · <bdi>{invoice.invoiceDate.slice(0,10)}</bdi></span>
-            <span className="block text-xs">{t(`invoiceStatuses.${invoice.status}`)} · {invoice.expectedLineCount} {t('fields.lines')}</span></span>
-          <ArrowRight size={18} aria-hidden className="shrink-0 rtl:rotate-180"/>
-        </button>
-      </li>)}</ul>
+      {!loading&&!error&&<PurchaseInvoiceListItems items={items} onSelect={onSelect}/> }
       <nav className="flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
         <button className={purchasingUiButton} type="button" disabled={loading || page <= 1} onClick={() => setPage((n) => n - 1)}>
           {t('pagination.previous')}</button>

@@ -29,4 +29,12 @@ async function bootstrap(): Promise<void> {
 
 void bootstrap().catch((error: unknown) => {
   console.error('[MetaBase] Frontend initialization failed:', error)
+  const root = document.getElementById('root')
+  if (root) {
+    const message = document.createElement('p')
+    message.setAttribute('role', 'alert')
+    message.className = 'm-6 rounded-xl border border-line bg-surface p-4 text-sm text-content'
+    message.textContent = 'MetaBase: Startup failed. Reopen the window. / راه‌اندازی ناموفق بود؛ پنجره را دوباره باز کنید. / پیل ناکام سو؛ کړکۍ بیا خلاصه کړئ.'
+    root.replaceChildren(message)
+  }
 })

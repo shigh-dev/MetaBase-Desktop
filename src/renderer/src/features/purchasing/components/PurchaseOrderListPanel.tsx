@@ -1,12 +1,14 @@
 // src/renderer/src/features/purchasing/components/PurchaseOrderListPanel.tsx
 import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, RefreshCw, Search } from 'lucide-react'
+import { ChevronLeft, Plus, RefreshCw, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_ORDER_STATUSES } from '../../../../../shared/contracts/purchase-orders'
 import type { PurchaseOrderListRequest, PurchaseOrderStatus, PurchaseOrderSummary } from '../../../../../shared/contracts/purchase-orders'
 import { purchasingApi, purchasingUiButton, purchasingUiCard, purchasingUiControl, usePurchasingPage } from '../hooks/usePurchasingResources'
 import type { PurchasingPanelProps } from '../hooks/usePurchasingResources'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
+
+import PurchaseOrderTable from './PurchaseOrderTable'
 
 export interface PurchaseOrderListPanelProps extends PurchasingPanelProps {
   readonly onSelect: (order: PurchaseOrderSummary) => void
@@ -50,17 +52,7 @@ export default function PurchaseOrderListPanel({ identityKey, scope, canView, ca
     {!canView || !scope ? <p role="alert">{t('errors.ACCESS_DENIED')}</p> :
       <><PurchasingWorkflowFeedback loading={loading} error={error}/>
       {!loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
-      <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
-        <thead className="bg-surface-secondary"><tr>{[t('fields.orderCode'), ({fa:'فروشنده',ps:'پلورونکی',en:'Supplier'}[lang]), t('fields.status'), t('fields.lines'), ({fa:'تاریخ سفارش',ps:'د فرمایش نېټه',en:'Order date'}[lang])].map((label,index)=><th key={index} className="p-3 text-start font-medium">{label}</th>)}<th className="p-3"><span className="sr-only">{t('actions.view')}</span></th></tr></thead>
-        <tbody>{items.map(order => <tr key={order.id} className={`border-t border-line ${blocked ? '' : 'cursor-pointer hover:bg-surface-secondary'}`} onClick={() => { if (!blocked) onSelect(order) }}>
-          <td className="p-3"><bdi className="font-semibold">{order.orderCode}</bdi></td>
-          <td className="p-3">{order.supplierName ?? '—'}<p className="text-xs text-content-secondary">{order.warehouseName ?? '—'}</p></td>
-          <td className="p-3"><span className="rounded-lg bg-surface-secondary px-2 py-1">{t(`orderStatuses.${order.status}`)}</span></td>
-          <td className="p-3 tabular-nums">{order.expectedLineCount}</td>
-          <td className="p-3"><bdi>{new Date(order.orderDate).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ps' ? 'ps-AF' : 'fa-AF')}</bdi></td>
-          <td className="p-3"><button type="button" className={purchasingUiButton} disabled={blocked} onClick={e=>{e.stopPropagation();onSelect(order)}} aria-label={t('actions.view') + ' ' + order.orderCode}><ChevronRight className="rtl:rotate-180" size={16} aria-hidden="true"/></button></td>
-        </tr>)}</tbody>
-      </table></div>
+      <PurchaseOrderTable items={items} blocked={blocked} onSelect={onSelect}/>
       <nav className="flex items-center justify-between gap-3" aria-label={t('pagination.label')}>
         <button type="button" className={purchasingUiButton} disabled={blocked || page <= 1}
           onClick={() => setPage((n) => n - 1)}><span className="inline-flex items-center gap-2"><ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true"/>{t('pagination.previous')}</span></button>

@@ -6,5 +6,5 @@ export function deviceAlias(peerId:string):string {
   return (digest.readBigUInt64BE(0)%1_000_000_000_000n).toString().padStart(12,'0')
 }
 // Role is LOCAL relative to this peer; no relationship can change local tenant roles.
-export const canReadPeer=(peer:TrustedPeerView|undefined):boolean=>peer?.role==='owner'
-export const canShareWith=(peer:TrustedPeerView|undefined):boolean=>peer?.role==='branch'
+export const canReadPeer=(peer:TrustedPeerView|undefined):boolean=>peer?.role==='owner'&&!!peer.requestId
+export const canShareWith=(peer:TrustedPeerView|undefined):boolean=>peer?.role==='branch'&&!!peer.requestId

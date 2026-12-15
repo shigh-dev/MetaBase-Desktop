@@ -1,5 +1,6 @@
 // src/shared/contracts/connect/connect.protocol.ts
-export const CONNECT_PROTOCOL = '/metabase/connect/control/2.0.0'
+export const CONNECT_PROTOCOL = '/metabase/connect/control/4.0.0'
+export const CONNECT_READ_PROTOCOL = '/metabase/connect/read/4.0.0'
 export const CONNECT_VERSION = 1 as const
 export const CONNECT_MAX_FRAME = 96 * 1024
 export const CONNECT_TIMEOUT_MS = 15_000

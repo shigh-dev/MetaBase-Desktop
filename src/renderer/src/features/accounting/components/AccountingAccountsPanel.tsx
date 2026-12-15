@@ -1,5 +1,6 @@
 // src\renderer\src\features\accounting\components\AccountingAccountsPanel.tsx
 import { useEffect, useState } from 'react'
+import AccountingAccountIdentity from './AccountingAccountIdentity'
 import { useTranslation } from 'react-i18next'
 import { ACCOUNTING_TYPES, ACCOUNTING_BALANCES } from
   '../../../../../shared/contracts/accounting/accounting-common'
@@ -75,7 +76,7 @@ export default function AccountingAccountsPanel({ scope, permitted, revision, re
     {!canView ? <p>{t('permission')}</p> : <ul className="space-y-2 text-sm">
       {items.map(item => <li key={item.id} className="rounded-xl border border-line p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span><strong>{item.code}</strong> · {item.name} · {item.status}</span>
+          <AccountingAccountIdentity code={item.code} name={item.name} status={item.status}/>
           {canManage && (item.status === 'DRAFT' || item.status === 'ACTIVE') &&
             <button className={button} type="button" disabled={busy}
               onClick={() => void transition(item)}>{t(item.status === 'DRAFT' ? 'activate' : 'deactivate')}</button>}

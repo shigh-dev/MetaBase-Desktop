@@ -8,6 +8,7 @@ import { PRESET_UNITS, PRESET_UNIT_GROUPS } from '../../../../../shared/contract
 import type { PresetLanguage, PresetUnit } from '../../../../../shared/contracts/product-presets'
 
 import CatalogTable from './CatalogTable'
+import { UnitName, UnitCode } from './UnitPresentation'
 import type { CatalogTableColumn } from './CatalogTable'
 
 interface UnitManagerProps {
@@ -68,17 +69,12 @@ export default function UnitManager({ pageSize }: UnitManagerProps): React.JSX.E
     {
       key: 'name',
       title: t('name'),
-      render: (unit) => (
-        <div className="min-w-36">
-          <p className="font-semibold">{unit.names[language]}</p>
-          <p className="mt-1 text-xs text-content-muted" dir="ltr">{unit.symbol}</p>
-        </div>
-      )
+      render: (unit) => <UnitName name={unit.names[language]} symbol={unit.symbol}/>
     },
     {
       key: 'code',
       title: t('code'),
-      render: (unit) => <code dir="ltr" className="text-xs">{unit.code}</code>
+      render: (unit) => <UnitCode code={unit.code}/>
     },
     {
       key: 'dimension',

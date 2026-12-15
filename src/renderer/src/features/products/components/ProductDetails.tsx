@@ -17,10 +17,12 @@ import type {
   ProductRecord
 } from '../../../../../shared/contracts/products'
 
-import { productUnitLabel } from '../product-presentation'
+import { productUnitLabel, type ProductUnitPresentation } from '../product-presentation'
+
+export type ProductDetailsRecord = Pick<ProductRecord,'name'|'code'|'kind'|'status'|'trackInventory'|'isSellable'|'isPurchasable'|'hasVariants'> & ProductUnitPresentation & {category:{name:string}|null;variantCount?:number} & Partial<Pick<ProductRecord,'shortName'|'description'|'internalNotes'|'manufacturerName'|'manufacturerProductCode'|'modelName'|'countryOfOriginCode'|'trackLots'|'trackSerialNumbers'|'requiresExpiryDate'|'isReturnable'>>
 
 export interface ProductDetailsProps {
-  product: ProductRecord
+  product: ProductDetailsRecord
   className?: string
 }
 
@@ -109,7 +111,7 @@ export default function ProductDetails({
 
           {product.hasVariants && (
             <Field label={t('sections.variants')}>
-              {product.variantCount}
+              {product.variantCount ?? '—'}
             </Field>
           )}
         </dl>
@@ -128,7 +130,7 @@ export default function ProductDetails({
       </section>
 
       <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {capabilities.map(({ key, icon: Icon }) => (
+        {capabilities.filter(({key}) => typeof product[key] === 'boolean').map(({ key, icon: Icon }) => (
           <div
             key={key}
             className="flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3"

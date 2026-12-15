@@ -17,15 +17,17 @@ import type {
   ProductRecord
 } from '../../../../../shared/contracts/products'
 
-import { productUnitLabel } from '../product-presentation'
+import { productUnitLabel, type ProductUnitPresentation } from '../product-presentation'
 import type { ProductStockRow } from '../../../../../shared/contracts/products'
 import { inventoryFormatScaled } from '../../inventory/hooks/useInventoryResources'
 
-export interface ProductTableProps {
+export type ProductTableRow = Pick<ProductRecord,'id'|'name'|'code'|'trackInventory'> & {status:string;category:{name:string}|null;isSystemProtected?:boolean} & ProductUnitPresentation
+
+export interface ProductTableProps<T extends ProductTableRow = ProductRecord> {
   title?: string
   stock?: readonly ProductStockRow[]
   stockLoading?: boolean
-  items: readonly ProductRecord[]
+  items: readonly T[]
   loading: boolean
   error: string | null
   page: number
@@ -33,11 +35,11 @@ export interface ProductTableProps {
   total: number
   onPageChange: (page: number) => void
   onRetry: () => void
-  onOpen: (product: ProductRecord) => void
-  onEdit?: (product: ProductRecord) => void
-  onDelete?: (product: ProductRecord) => void
+  onOpen: (product: T) => void
+  onEdit?: (product: T) => void
+  onDelete?: (product: T) => void
   deleting?: boolean
-  onSelect?: (product: ProductRecord) => void
+  onSelect?: (product: T) => void
   canEdit?: boolean
   selectedProductId?: string | null
   className?: string
@@ -48,7 +50,7 @@ const actionClass =
 
 const cellClass = 'px-3 py-2 align-middle'
 
-export default function ProductTable({
+export default function ProductTable<T extends ProductTableRow>({
   title,
   stock,
   stockLoading = false,
@@ -68,7 +70,7 @@ export default function ProductTable({
   canEdit = false,
   selectedProductId = null,
   className = ''
-}: ProductTableProps): React.JSX.Element {
+}: ProductTableProps<T>): React.JSX.Element {
   const { t, i18n } = useTranslation('products')
 
   const rtl = !i18n.language.startsWith('en')

@@ -15,7 +15,7 @@ import {
 
 import type { RpcAccess, RpcErrorCode, RpcResponse } from '../../../shared/contracts/rpc'
 
-import { assertTrustedIpcSender, registerProtectedIpcHandler } from '../../security/ipc-guard'
+import { assertTrustedIpcSender, isBranchIpcSender, registerProtectedIpcHandler } from '../../security/ipc-guard'
 import { BUSINESS_EVENT_CHANNEL } from '../../../shared/contracts/business-events/business-events'
 import { discoverBusinessEventRegistry } from '../events/business-event-registry'
 import type { BusinessEventRegistry } from '../events/business-event-registry'
@@ -294,6 +294,16 @@ export class RpcRouter {
       }
 
       if (isRecoveryPending()) return failure(requestId, 'BUSY')
+      assertTrustedIpcSender(event, RPC_CHANNEL)
+
+      // Never dispatch branch requests to the local database operation registry.
+      if (isBranchIpcSender(event.sender)) {
+        const { dispatchBranchWorkspace } = await import('../../modules/connect/connect.workspace-rpc')
+        const data = await dispatchBranchWorkspace(event.sender, raw.method, raw.payload)
+        const response: RpcResponse = { version: RPC_PROTOCOL_VERSION, requestId: raw.requestId, ok: true, data }
+        if (!isRpcResponse(response)) throw new RpcFault('INTERNAL_ERROR')
+        return response
+      }
 
       const operation = this.operations.get(raw.method)
 

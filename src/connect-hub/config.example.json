@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "publicAddress": "/ip4/203.0.113.10/tcp/47835",
+  "listenPort": 47835,
+  "allowPeers": [],
+  "enrollment": true
+}

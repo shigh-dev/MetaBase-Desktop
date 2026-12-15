@@ -1,5 +1,5 @@
 appId: af.metabase.app
-productName: metabase-desktop
+productName: MetaBase
 
 directories:
   buildResources: build
@@ -21,7 +21,7 @@ asarUnpack:
   - "**/node_modules/pdf-to-printer/**"
 
 win:
-  executableName: metabase-desktop
+  executableName: MetaBase
   icon: resources/icon.png
 
 nsis:

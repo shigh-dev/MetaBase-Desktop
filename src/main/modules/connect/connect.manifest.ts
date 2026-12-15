@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { CONNECT_PAGE_BYTES, CONNECT_PAGE_ROWS, isCursor, type ConnectRow } from '../../../shared/contracts/connect/connect.read'
 import type { ConnectDataset } from '../../../shared/contracts/connect/connect.datasets'
 import { datasetSpec } from './connect.datasets'
+export function rowHash(dataset:ConnectDataset,row:ConnectRow):string{return createHash('sha256').update(JSON.stringify(['metabase-row-v1',dataset,row])).digest('hex')}
 export function pageHash(dataset:ConnectDataset,index:number,bytes:Uint8Array):string{return createHash('sha256').update(JSON.stringify(['metabase-page-v1',dataset,index])).update(bytes).digest('hex')}
 export function encodeRows(rows:ConnectRow[]):Buffer {const bytes=Buffer.from(JSON.stringify(rows));if(bytes.length>CONNECT_PAGE_BYTES)throw new Error('CONNECT_PAGE_LIMIT');return bytes}
 export function decodeRows(dataset:ConnectDataset,bytes:Buffer):ConnectRow[]{

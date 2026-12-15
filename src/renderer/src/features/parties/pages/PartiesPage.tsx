@@ -15,7 +15,6 @@ import {
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
-  Eye,
   Pencil,
   Plus,
   RefreshCw,
@@ -57,6 +56,7 @@ import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
 
 import PartyForm from '../components/PartyForm'
+import PartyListTable, { PartyRoleLabels, PartyStatusLabel } from '../components/PartyListTable'
 
 import { ensurePartiesTranslations } from '../routes'
 
@@ -121,22 +121,6 @@ const transitions: Record<PartyStatus, readonly PartyOperationalStatus[]> = {
   ARCHIVED: []
 }
 
-const statusStyles: Record<PartyStatus, string> = {
-  ACTIVE: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-
-  DRAFT: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-
-  ON_HOLD: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-
-  BLOCKED: 'bg-red-500/10 text-red-700 dark:text-red-300',
-
-  INACTIVE: 'bg-surface-secondary text-content-secondary',
-
-  MERGED: 'bg-surface-secondary text-content-secondary',
-
-  ARCHIVED: 'bg-surface-secondary text-content-muted'
-}
-
 class PartyPanelBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   state = { failed: false }
 
@@ -164,41 +148,6 @@ function validPartyRecord(record: PartyRecord, tenantId: string, expectedId?: st
 interface ContentProps {
   readonly identityKey: string
   readonly workspace: WorkspaceContextResult
-}
-
-function PartyStatusLabel({ party }: { party: PartyRecord }): React.JSX.Element {
-  const { t } = useTranslation('parties')
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[party.status]}`}
-    >
-      <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-
-      {t(`statuses.${party.status}`)}
-    </span>
-  )
-}
-
-function PartyRoleLabels({ party }: { party: PartyRecord }): React.JSX.Element {
-  const { t } = useTranslation('parties')
-
-  const roles = party.activeRoles ?? []
-
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {roles.map((role) => (
-        <span
-          key={role}
-          className="rounded-md bg-surface-secondary px-2 py-1 text-xs font-medium text-content"
-        >
-          {t(`roles.types.${role}`)}
-        </span>
-      ))}
-
-      {roles.length === 0 && <span className="text-content-muted">—</span>}
-    </div>
-  )
 }
 
 function PartyOverview({ party, canViewSensitive }: { party: PartyRecord; canViewSensitive: boolean }): React.JSX.Element {
@@ -1260,102 +1209,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </div>
             )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-sm">
-                <thead className="border-b border-line bg-surface-secondary">
-                  <tr>
-                    {[
-                      'fields.displayName',
-                      'roles.fields.roleType',
-                      'fields.contact',
-                      'fields.status',
-                      'sections.actions'
-                    ].map((key) => (
-                      <th
-                        key={key}
-                        scope="col"
-                        className="whitespace-nowrap px-4 py-3 text-start text-xs font-semibold text-content-secondary"
-                      >
-                        {t(key)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y divide-line">
-                  {visibleItems.map((party) => {
-                    const Icon = party.type === 'ORGANIZATION' ? Building2 : UserRound
-
-                    return (
-                      <tr key={party.id} className="cursor-pointer hover:bg-surface-secondary/60" onClick={(event) => {
-                        if (!(event.target instanceof Element) || event.target.closest('button,a,input,select,textarea')) return
-                        void openDetails(party.id)
-                      }}>
-                        <td className="min-w-48 px-3 py-2.5">
-                          <div className="flex items-center gap-3">
-                            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
-                              <Icon size={17} aria-hidden="true" />
-                            </div>
-
-                            <div className="min-w-0">
-                              <button
-                                type="button"
-                                onClick={() => void openDetails(party.id)}
-                                className="break-words text-start font-semibold text-content hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
-                              >
-                                {party.displayName}
-                              </button>
-
-                              <div className="mt-1 text-xs text-content-secondary">
-                                <bdi>{party.code}</bdi>
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-3 py-2.5">
-                          <PartyRoleLabels party={party} />
-                        </td>
-
-                        <td className="whitespace-nowrap px-3 py-2.5 text-xs text-content-secondary">
-                          <bdi>{party.primaryPhone ?? '—'}</bdi>
-                        </td>
-
-                        <td className="px-3 py-2.5">
-                          <PartyStatusLabel party={party} />
-                        </td>
-
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              className={iconButton}
-                              title={t('actions.view')}
-                              aria-label={`${t('actions.view')}: ${party.displayName}`}
-                              onClick={() => void openDetails(party.id)}
-                            >
-                              <Eye size={16} />
-                            </button>
-
-                            {isEditable(party) && (
-                              <button
-                                type="button"
-                                className={iconButton}
-                                title={t('actions.edit')}
-                                aria-label={`${t('actions.edit')}: ${party.displayName}`}
-                                onClick={() => void openDetails(party.id, true)}
-                              >
-                                <Pencil size={16} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <PartyListTable items={visibleItems} onOpen={party=>{void openDetails(party.id)}} canEdit={isEditable} onEdit={party=>{void openDetails(party.id,true)}}/>
 
             {list.loading && visibleItems.length === 0 && (
               <div

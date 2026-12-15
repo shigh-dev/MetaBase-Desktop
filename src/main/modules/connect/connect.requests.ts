@@ -27,6 +27,10 @@ export class ConnectRequests {
   isApproving(id:string,request:string):boolean{const e=this.incoming.get(id);return e?.value.requestId===request&&e.approving===true}
   reject(id:string,request:string):boolean{this.purge();if(this.getIncoming(id)?.requestId!==request||this.isApproving(id,request))return false;this.incoming.delete(id);this.closed.set(this.key(id,request),performance.now()+CONNECT_INVITE_MS);return true}
   cancelRemote(id:string,request:string):boolean{this.purge();if(this.isApproving(id,request))return false;if(this.getIncoming(id)?.requestId===request)this.reject(id,request);else if(this.closed.size<256)this.closed.set(this.key(id,request),performance.now()+CONNECT_INVITE_MS);else return false;return true}
+  clearRequest(id:string,request:string){
+    if(this.getIncoming(id)?.requestId===request){this.incoming.delete(id);this.closed.set(this.key(id,request),performance.now()+CONNECT_INVITE_MS)}
+    if(this.getOutgoing(id)?.requestId===request)this.outgoing.delete(id)
+  }
   clearPeer(id:string){const incoming=this.getIncoming(id);if(incoming?.requestId)this.reject(id,incoming.requestId);this.outgoing.delete(id)}
   clear(){this.incoming.clear();this.outgoing.clear();this.closed.clear()}
 }

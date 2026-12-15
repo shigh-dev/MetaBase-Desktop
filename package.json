@@ -1,7 +1,7 @@
 {
   "name": "metabase",
   "version": "1.0.0",
-  "description": "An Electron application with React and TypeScript",
+  "description": "A secure business management and accounting platform. From S Platforms.",
   "main": "./out/main/index.js",
   "author": "metabase.af",
   "homepage": "https://electron-vite.org",
@@ -24,11 +24,14 @@
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
+    "@libp2p/circuit-relay-v2": "4.2.19",
     "@libp2p/crypto": "5.2.1",
+    "@libp2p/dcutr": "3.0.34",
     "@libp2p/identify": "4.1.21",
     "@libp2p/noise": "17.0.12",
     "@libp2p/peer-id": "6.0.19",
     "@libp2p/tcp": "11.0.34",
+    "@libp2p/websockets": "10.1.25",
     "@libp2p/yamux": "8.0.12",
     "@multiformats/multiaddr": "13.0.3",
     "@prisma/adapter-better-sqlite3": "7.10.1",

@@ -8,6 +8,9 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 import { printParent } from '../printing/printing.printer.service'
 import { safeDirectory } from '../backup/backup.local-paths'
 import type { ConnectExportRequest,ConnectExportResult } from '../../../shared/contracts/connect/connect.export'
+import type { ConnectCachePage } from '../../../shared/contracts/connect/connect.sync'
+import { BRANCH_BUSINESS_VIEWS, type BranchBusinessExportRequest } from '../../../shared/contracts/connect/connect.business'
+import { queryBranchBusiness } from './connect.business-query'
 import type { ConnectCache } from './connect.cache'
 import { buildConnectCsv } from './connect.csv'
 import { buildConnectPdf } from './connect.report'
@@ -16,6 +19,21 @@ export async function exportConnectPage(ctx:RpcContext,cache:ConnectCache,label:
  const verify=()=>{const info=cache.info();if(!info||info.capturedAt!==q.capturedAt||info.receivedAt!==q.receivedAt||!info.datasets.includes(q.dataset))throw new RpcFault('CONFLICT')}
  await authorize();verify();const page=cache.read(q.dataset,q.index)
  if(q.columns.some(c=>!page.columns.includes(c)))throw new RpcFault('INVALID_REQUEST')
+ return savePage(ctx,page,q,label,authorize,verify)
+}
+// Recompute the selected business page in Main; renderer never supplies content or a file path.
+export async function exportBranchBusiness(ctx:RpcContext,cache:ConnectCache,label:string,peerId:string,request:BranchBusinessExportRequest,authorize:()=>Promise<void>):Promise<ConnectExportResult>{
+ const {info,revision}=cache.workspaceSnapshot()
+ if(!info||revision!==request.query.revision)throw new RpcFault('CONFLICT')
+ const verify=()=>{const current=cache.workspaceSnapshot();if(current.revision!==revision||!current.info||Date.now()>=info.expiresAt)throw new RpcFault('CONFLICT')}
+ const result=await queryBranchBusiness(cache,request.query,authorize)
+ const spec=BRANCH_BUSINESS_VIEWS[request.query.view]
+ const columns=[...spec.fields]
+ const page:ConnectCachePage={dataset:spec.dataset,columns,rows:result.items.map(row=>row.values),capturedAt:info.capturedAt,nextIndex:null}
+ const q:ConnectExportRequest={peerId,dataset:spec.dataset,index:request.query.page-1,capturedAt:info.capturedAt,receivedAt:info.receivedAt,format:request.format,locale:request.locale,columns}
+ await authorize();verify();return savePage(ctx,page,q,label,authorize,verify)
+}
+async function savePage(ctx:RpcContext,page:ConnectCachePage,q:ConnectExportRequest,label:string,authorize:()=>Promise<void>,verify:()=>void):Promise<ConnectExportResult>{
  const selected=await dialog.showSaveDialog(printParent(ctx),{defaultPath:`MetaBase-${q.dataset}-${q.index+1}.${q.format}`,filters:[{name:q.format.toUpperCase(),extensions:[q.format]}]})
  if(selected.canceled||!selected.filePath)return {status:'cancelled'}
  const file=selected.filePath;if(!file.toLowerCase().endsWith('.'+q.format))throw new RpcFault('INVALID_REQUEST')

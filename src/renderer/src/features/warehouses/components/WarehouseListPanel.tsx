@@ -1,9 +1,11 @@
 // src/renderer/src/features/warehouses/components/WarehouseListPanel.tsx
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, LockKeyhole, Pencil, Plus, RefreshCw, Search, Star, Trash2, Warehouse, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Pencil, Plus, RefreshCw, Search, Trash2, Warehouse, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { WarehouseListRequest, WarehouseRecord } from '../../../../../shared/contracts/warehouses'
 import { useWarehouses } from '../hooks/useWarehouseCore'
+
+import WarehouseListIdentity from './WarehouseListIdentity'
 
 export interface WarehouseBranchScope {
   readonly legalEntityId: string
@@ -110,15 +112,7 @@ function Content({
               <li key={row.id} className={`flex min-w-0 items-center gap-1 px-2 py-1.5 ${selectedId === row.id ? 'bg-brand-soft/60' : 'hover:bg-surface-secondary/60'}`}>
                 <button type="button" disabled={blocked} aria-pressed={selectedId === row.id} onClick={() => onSelect(row)}
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-start focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-default">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-content-secondary"><Warehouse size={19} aria-hidden="true" /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-semibold" title={row.name}>{row.name}</span>
-                      {row.isDefault && <span title={t('ui.defaultWarehouse')}><Star size={14} className="shrink-0 text-brand" aria-label={t('ui.defaultWarehouse')} /></span>}
-                      {row.isSystemProtected && <span title={t('ui.protected')}><LockKeyhole size={14} className="shrink-0 text-content-muted" aria-label={t('ui.protected')} /></span>}
-                    </span>
-                    <bdi className="block truncate text-xs text-content-muted">{row.code}</bdi>
-                  </span>
+                  <WarehouseListIdentity row={row}/>
                 </button>
                 <div className="flex shrink-0 items-center gap-0.5">
                   {canManage && !row.isSystemProtected && ['DRAFT', 'ACTIVE', 'PAUSED'].includes(row.status) && (

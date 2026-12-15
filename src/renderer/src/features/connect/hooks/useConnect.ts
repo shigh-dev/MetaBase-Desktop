@@ -6,7 +6,7 @@ import type { ConnectStatus } from '../../../../../shared/contracts/connect/conn
 import type { ConnectSyncStatus } from '../../../../../shared/contracts/connect/connect.sync'
 import { driveConnectSync,type ConnectInvoke } from './syncDriver'
 export const connectInvoke:ConnectInvoke=(method,payload)=>window.api.rpc.invoke(method,payload)
-type Message='saved'|'reachable'|'notReachable'|'pending'|'denied'|'complete'|'cancelled'|'copied'|'connected'|'approved'|'requestCancelled'
+type Message='saved'|'reachable'|'notReachable'|'pending'|'denied'|'complete'|'cancelled'|'copied'|'connected'|'approved'|'requestCancelled'|'revokedLocal'|'revocationPending'|'revocationComplete'
 type AuthRequest={label:string;work:(password:string)=>void|Promise<void>}
 const sessionError=(code:string)=>['ACCESS_DENIED','AUTH_REQUIRED','LOCK_REQUIRED','SESSION_EXPIRED','SETUP_REQUIRED'].includes(code)
 const codeOf=(error:unknown)=>error instanceof Error?error.message:'UNAVAILABLE'
@@ -47,7 +47,7 @@ export function useConnect(){
     const tick=async()=>{
       if(disposed||!active.current||operation.current||polling.current||document.hidden)return
       polling.current=true;const generation=revision.current
-      try{const v=await connectInvoke<unknown>(M.STATUS,{});if(!disposed&&active.current&&generation===revision.current){if(!isConnectStatus(v))throw new Error('CONNECT_STATUS_INVALID');setStatus(v);if(v.pairOutcome)setMessage(old=>old==='pending'?null:old)}}
+      try{const v=await connectInvoke<unknown>(M.STATUS,{});if(!disposed&&active.current&&generation===revision.current){if(!isConnectStatus(v))throw new Error('CONNECT_STATUS_INVALID');setStatus(v);setMessage(old=>v.pairOutcome&&old==='pending'?null:old==='revocationPending'&&v.pendingRevocations===0?'revocationComplete':old)}}
       catch(e){if(!disposed&&active.current&&generation===revision.current&&codeOf(e)!=='BUSY')report(e)}
       finally{polling.current=false}
     }
@@ -61,12 +61,13 @@ export function useConnect(){
     let accepted=false
     const ok=await run(async signal=>{
       try{
-        const value=await connectInvoke<{state?:string}>(method,password===undefined?payload:{...payload,password})
+        const value=await connectInvoke<{state?:string;remotePending?:boolean;remoteConfirmed?:boolean}>(method,password===undefined?payload:{...payload,password})
         signal.throwIfAborted();accepted=value.state!=='denied'
         if(method===M.PROBE){setMessage(value.state==='trusted'?'reachable':'notReachable');if(value.state==='denied')setViewEpoch(x=>x+1)}
         if(method===M.PAIR||method===M.CONFIRM){if(value.state==='pending')setMessage('pending');if(value.state==='denied')setMessage('denied');if(value.state==='trusted')setMessage('connected')}
         if(method===M.INVITE)setMessage('copied')
         if(method===M.APPROVE)setMessage('approved')
+        if(method===M.REVOKE)setMessage(value.remotePending?'revocationPending':value.remoteConfirmed?'revocationComplete':'revokedLocal')
         if(method===M.CANCEL_PAIR)setMessage(value.state==='trusted'?'connected':'requestCancelled')
       }catch(e){if(!signal.aborted&&!sessionError(codeOf(e)))await refresh(signal).catch(()=>undefined);throw e}
       await refresh(signal)
