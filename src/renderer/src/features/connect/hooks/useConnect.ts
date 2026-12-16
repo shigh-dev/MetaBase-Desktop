@@ -51,8 +51,9 @@ export function useConnect(){
       catch(e){if(!disposed&&active.current&&generation===revision.current&&codeOf(e)!=='BUSY')report(e)}
       finally{polling.current=false}
     }
-    const id=window.setInterval(()=>void tick(),3000)
-    return()=>{disposed=true;clearInterval(id)}
+    const id=window.setInterval(()=>void tick(),3000),visible=()=>{if(!document.hidden)void tick()}
+    document.addEventListener('visibilitychange',visible)
+    return()=>{disposed=true;clearInterval(id);document.removeEventListener('visibilitychange',visible)}
   },[status?.running,report])
   const requestAuth=(label:string,work:AuthRequest['work'])=>{if(!active.current||operation.current||authRef.current)return;const next={label,work};authRef.current=next;setAuth(next)}
   const closeAuth=()=>{authRef.current=null;setAuth(null)}

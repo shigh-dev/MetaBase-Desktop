@@ -7,13 +7,13 @@ import { getDatabasePath } from '../../database/paths'
 import { openBackupDb,type BackupDb } from '../backup/backup.sqlite'
 import { checkBackupSpace } from '../backup/backup.local-paths'
 import { datasetSpec,datasetScope } from './connect.datasets'
-import { CONNECT_PAGE_BYTES,CONNECT_PAGE_ROWS,type ConnectReadRequest,type ConnectReadReply,type ConnectRow } from '../../../shared/contracts/connect/connect.read'
+import { CONNECT_PAGE_BYTES,CONNECT_PAGE_ROWS,type ConnectReadRequest,type ConnectReadReply,type ConnectRow,type ConnectPageReply,type ConnectDeltaReply,type ConnectDeltaSelection } from '../../../shared/contracts/connect/connect.read'
 import type { ConnectDataset } from '../../../shared/contracts/connect/connect.datasets'
 import { encodeRows,pageHash,decodeRows,rowHash } from './connect.manifest'
-const IDLE=90_000,MAX_AGE=60*60_000
+const IDLE=5*60_000, BACKUP_TIMEOUT=55_000
 const q=(v:string)=>'"'+v.replaceAll('"','""')+'"'
 function scalar(v:unknown):string|null {if(v===null)return null;if(typeof v==='string'||typeof v==='bigint')return String(v);if(typeof v==='number'&&Number.isFinite(v))return String(v);throw new Error('CONNECT_DATA_TYPE')}
-interface Snapshot {peerId:string;relationshipId:string;token:string;datasets:ConnectDataset[];db:BackupDb;dir:string;capturedAt:number;started:number;used:number;pending?:{dataset:ConnectDataset;index:number;hash:string;rows:ConnectRow[]}}
+interface Snapshot {peerId:string;relationshipId:string;token:string;datasets:ConnectDataset[];db:BackupDb;dir:string;capturedAt:number;used:number;pending:Map<number,{dataset:ConnectDataset;hash:string;rows:ConnectRow[]}>;batchStart:number}
 export class ConnectSnapshots {
  private current:Snapshot|null=null
  private preparing:Promise<Snapshot>|null=null
@@ -30,11 +30,18 @@ export class ConnectSnapshots {
   await this.handling?.catch(()=>undefined)
   if(this.current===s)await this.closeCurrent()
  }
- private schedule(s:Snapshot):void {if(this.timer)clearTimeout(this.timer);this.timer=setTimeout(()=>{if(this.current===s)void this.closeCurrent().catch(()=>undefined)},Math.max(1,Math.min(IDLE,MAX_AGE-(performance.now()-s.started))));this.timer.unref()}
+ private schedule(s:Snapshot):void {
+  if(this.timer)clearTimeout(this.timer)
+  this.timer=setTimeout(()=>{
+   if(this.current!==s)return
+   if(this.handling){this.schedule(s);return}
+   void this.closeCurrent().catch(()=>undefined)
+  },IDLE);this.timer.unref()
+ }
  private async create(peerId:string,relationshipId:string,datasets:ConnectDataset[],authorize:()=>Promise<void>):Promise<Snapshot>{
  const generation=this.generation,started=performance.now();const sourcePath=getDatabasePath();await checkBackupSpace(sourcePath,this.root,this.root);await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED')
  const dir=await mkdtemp(join(this.root,'snapshot-'));const path=join(dir,'local.db');let source:BackupDb|undefined;let snapshot:BackupDb|undefined
- try{source=openBackupDb(sourcePath,true);source.pragma('busy_timeout = 1000');await source.backup(path,{progress:()=>{if(generation!==this.generation||performance.now()-started>12_000)throw new Error('CONNECT_SNAPSHOT_TIMEOUT');return 256}});source.close();source=undefined;await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED');snapshot=openBackupDb(path,true);snapshot.pragma('busy_timeout = 1000');const s={peerId,relationshipId,token:randomBytes(16).toString('hex'),datasets:[...datasets],db:snapshot,dir,capturedAt:Date.now(),started,used:performance.now()};this.current=s;this.schedule(s);return s
+ try{source=openBackupDb(sourcePath,true);source.pragma('busy_timeout = 1000');await source.backup(path,{progress:()=>{if(generation!==this.generation||performance.now()-started>BACKUP_TIMEOUT)throw new Error('CONNECT_SNAPSHOT_TIMEOUT');return 2048}});source.close();source=undefined;await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED');snapshot=openBackupDb(path,true);snapshot.pragma('busy_timeout = 1000');const s={peerId,relationshipId,token:randomBytes(16).toString('hex'),datasets:[...datasets],db:snapshot,dir,capturedAt:Date.now(),used:performance.now(),pending:new Map<number,{dataset:ConnectDataset;hash:string;rows:ConnectRow[]}>(),batchStart:0};this.current=s;this.schedule(s);return s
  }catch(e){source?.close();snapshot?.close();await rm(dir,{recursive:true,force:true});throw e}
  }
  async handle(peerId:string,relationshipId:string,request:ConnectReadRequest,datasets:ConnectDataset[],authorize:()=>Promise<void>):Promise<ConnectReadReply>{
@@ -51,26 +58,50 @@ export class ConnectSnapshots {
   await this.closeCurrent();const pending=this.create(peerId,relationshipId,datasets,authorize);this.preparing=pending
   try{const s=await pending;return {version:1,state:'read-open',snapshot:s.token,datasets:[...s.datasets],capturedAt:s.capturedAt}}finally{if(this.preparing===pending)this.preparing=null}
  }
- const s=this.current;if(!s||s.peerId!==peerId||s.relationshipId!==relationshipId||s.token!==request.snapshot||performance.now()-s.started>=MAX_AGE||performance.now()-s.used>=IDLE||s.datasets.length!==datasets.length||s.datasets.some(d=>!datasets.includes(d)))throw new Error('CONNECT_SNAPSHOT_INVALID')
+ const s=this.current;if(!s||s.peerId!==peerId||s.relationshipId!==relationshipId||s.token!==request.snapshot||performance.now()-s.used>=IDLE||s.datasets.length!==datasets.length||s.datasets.some(d=>!datasets.includes(d)))throw new Error('CONNECT_SNAPSHOT_INVALID')
  if(request.kind==='read-close'){await this.closeCurrent();await authorize();return {version:1,state:'read-closed'}}
  if(!datasets.includes(request.dataset))throw new Error('CONNECT_ACCESS_DENIED')
- if(request.kind==='read-delta'){
-  const pending=s.pending
-  if(!pending||pending.dataset!==request.dataset||pending.index!==request.index||pending.hash!==request.hash||request.missing.some(i=>i>=pending.rows.length))throw new Error('CONNECT_SYNC_INVALID')
-  const bytes=encodeRows(request.missing.map(i=>pending.rows[i]));await authorize();if(this.current!==s)throw new Error('CONNECT_SNAPSHOT_INVALID');s.used=performance.now();this.schedule(s)
-  return {version:1,state:'read-delta',dataset:request.dataset,index:request.index,hash:request.hash,payload:bytes.toString('base64')}
+ // The active snapshot has no total-duration deadline. Idle sessions still expire.
+ s.used=performance.now();this.schedule(s)
+ if(request.kind==='read-delta'||request.kind==='read-delta-batch'){
+  if(request.kind==='read-delta-batch'&&request.index!==s.batchStart)throw new Error('CONNECT_SYNC_INVALID')
+  const selections=request.kind==='read-delta'?[request]:request.selections
+  const pages:ConnectDeltaReply[]=selections.map(selection=>this.delta(s,request.dataset,selection))
+  await authorize();if(this.current!==s)throw new Error('CONNECT_SNAPSHOT_INVALID');s.used=performance.now();this.schedule(s)
+  return request.kind==='read-delta'?pages[0]:{version:1,state:'read-delta-batch',dataset:request.dataset,index:request.index,pages}
  }
- s.pending=undefined
+ s.pending.clear();s.batchStart=request.index
  const spec=datasetSpec(request.dataset);const sql=`SELECT ${spec.columns.map(q).join(',')} FROM ${q(spec.table)} WHERE ${datasetScope(spec)} AND id COLLATE BINARY > ? ORDER BY id COLLATE BINARY LIMIT ?`
- const rows:ConnectRow[]=[];let size=2;let more=false
- for(const item of s.db.prepare(sql).safeIntegers(true).raw(true).iterate(this.tenantId,request.after,CONNECT_PAGE_ROWS+1) as Iterable<unknown[]>){const row=item.map(scalar);const bytes=Buffer.byteLength(JSON.stringify(row))+(rows.length?1:0);if(rows.length>=CONNECT_PAGE_ROWS||size+bytes>CONNECT_PAGE_BYTES){if(!rows.length)throw new Error('CONNECT_ROW_LIMIT');more=true;break}rows.push(row);size+=bytes}
- const bytes=encodeRows(rows);decodeRows(request.dataset,bytes);const hash=pageHash(request.dataset,request.index,bytes);const next=more?rows[rows.length-1][0]:null
- if(more&&!next)throw new Error('CONNECT_CURSOR_INVALID')
- await authorize();if(this.current!==s)throw new Error('CONNECT_SNAPSHOT_INVALID');s.used=performance.now();this.schedule(s)
- if(request.kind==='read-index'){
-  if(request.known!==hash)s.pending={dataset:request.dataset,index:request.index,hash,rows}
-  return {version:1,state:'read-index',dataset:request.dataset,index:request.index,hash,next,hashes:request.known===hash?null:rows.map(row=>rowHash(request.dataset,row))}
+ const statement=s.db.prepare(sql).safeIntegers(true).raw(true)
+ const known=request.kind==='read-batch'?request.known:[request.known]
+ const mode=request.kind==='read-batch'?request.mode:request.kind==='read-index'?'index':'page'
+ const pages:ConnectPageReply[]=[]
+ let after=request.after
+ for(let i=0;i<known.length;i++){
+  // Yield between bounded groups, keeping session/revocation checks responsive.
+  if(i>0&&i%4===0){await new Promise<void>(resolve=>setImmediate(resolve));await authorize()}
+  const index=request.index+i,rows:ConnectRow[]=[];let size=2,more=false
+  for(const item of statement.iterate(this.tenantId,after,CONNECT_PAGE_ROWS+1) as Iterable<unknown[]>){
+   const row=item.map(scalar),length=Buffer.byteLength(JSON.stringify(row))+(rows.length?1:0)
+   if(rows.length>=CONNECT_PAGE_ROWS||size+length>CONNECT_PAGE_BYTES){if(!rows.length)throw new Error('CONNECT_ROW_LIMIT');more=true;break}
+   rows.push(row);size+=length
+  }
+  const bytes=encodeRows(rows);decodeRows(request.dataset,bytes);const hash=pageHash(request.dataset,index,bytes),next=more?rows[rows.length-1][0]:null
+  if(more&&!next)throw new Error('CONNECT_CURSOR_INVALID')
+  if(mode==='index'){
+   if(known[i]!==hash)s.pending.set(index,{dataset:request.dataset,hash,rows})
+   pages.push({version:1,state:'read-index',dataset:request.dataset,index,hash,next,hashes:known[i]===hash?null:rows.map(row=>rowHash(request.dataset,row))})
+  }else pages.push({version:1,state:'read-page',dataset:request.dataset,index,hash,next,payload:known[i]===hash?null:bytes.toString('base64')})
+  if(next===null)break
+  after=next
  }
- return {version:1,state:'read-page',dataset:request.dataset,index:request.index,hash,next,payload:request.known===hash?null:bytes.toString('base64')}
+ await authorize();if(this.current!==s)throw new Error('CONNECT_SNAPSHOT_INVALID');s.used=performance.now();this.schedule(s)
+ return request.kind==='read-batch'?{version:1,state:'read-batch',dataset:request.dataset,index:request.index,pages}:pages[0]
+ }
+ private delta(s:Snapshot,dataset:ConnectDataset,selection:ConnectDeltaSelection):ConnectDeltaReply{
+  const pending=s.pending.get(selection.index)
+  if(!pending||pending.dataset!==dataset||pending.hash!==selection.hash||selection.missing.some(i=>i>=pending.rows.length))throw new Error('CONNECT_SYNC_INVALID')
+  const bytes=encodeRows(selection.missing.map(i=>pending.rows[i]))
+  return {version:1,state:'read-delta',dataset,index:selection.index,hash:selection.hash,payload:bytes.toString('base64')}
  }
 }

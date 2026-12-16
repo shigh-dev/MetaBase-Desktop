@@ -35,4 +35,3 @@ export interface PendingPeerView extends ConnectEndpoint {
   readonly shortId?: string
   readonly requestId?: string
 }
-export const CONNECT_PORT = 47833

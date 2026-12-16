@@ -6,13 +6,14 @@ import { safeDirectory } from '../backup/backup.local-paths'
 import { openBackupDb,type BackupDb } from '../backup/backup.sqlite'
 import { cacheKey,sealCache,openCache } from './connect.cache-crypto'
 import { pageHash,decodeRows,rowHash } from './connect.manifest'
-import type { ConnectRow } from '../../../shared/contracts/connect/connect.read'
+import { CONNECT_BATCH_PAGES,type ConnectRow } from '../../../shared/contracts/connect/connect.read'
 import { datasetSpec } from './connect.datasets'
 import { isConnectDatasetList,type ConnectDataset } from '../../../shared/contracts/connect/connect.datasets'
 import { CONNECT_CACHE_MS,type ConnectCacheInfo,type ConnectCachePage } from '../../../shared/contracts/connect/connect.sync'
 import { connectRecord,exactKeys } from '../../../shared/contracts/connect/connect.protocol'
 import { isDigest,isSnapshot } from '../../../shared/contracts/connect/connect.read'
 interface Page {hash:string;body:Buffer}
+interface StagePage {index:number;hash:string;bytes:Buffer|null}
 interface StoredInfo extends ConnectCacheInfo {generation:string;counts:Partial<Record<ConnectDataset,number>>}
 export class ConnectCache {
  private stageGeneration:string|null=null
@@ -33,7 +34,14 @@ export class ConnectCache {
  info():ConnectCacheInfo|null{const v=this.storedInfo();return v&&{capturedAt:v.capturedAt,receivedAt:v.receivedAt,expiresAt:v.expiresAt,datasets:[...v.datasets]}}
  workspaceSnapshot():{info:ConnectCacheInfo|null;revision:string|null}{const v=this.storedInfo();return v?{info:{capturedAt:v.capturedAt,receivedAt:v.receivedAt,expiresAt:v.expiresAt,datasets:[...v.datasets]},revision:v.generation}:{info:null,revision:null}}
  private get(dataset:ConnectDataset,index:number):Page|undefined{return this.db.prepare('SELECT hash,body FROM page_live WHERE dataset=? AND idx=?').get(dataset,index) as Page|undefined}
- known(dataset:ConnectDataset,index:number):string|null{if(!this.storedInfo())return null;const p=this.get(dataset,index);return p&&isDigest(p.hash)?p.hash:null}
+ knownBatch(dataset:ConnectDataset,index:number):(string|null)[]{
+  const known:(string|null)[]=Array(CONNECT_BATCH_PAGES).fill(null),meta=this.storedInfo()
+  if(!meta?.datasets.includes(dataset))return known
+  // Fetch only hashes, never read encrypted page bodies just to build a manifest.
+  const entries=this.db.prepare('SELECT idx,hash FROM page_live WHERE dataset=? AND idx>=? AND idx<?').all(dataset,index,index+CONNECT_BATCH_PAGES) as {idx:number;hash:string}[]
+  for(const entry of entries){if(!isDigest(entry.hash))throw new Error('CONNECT_CACHE_INVALID');known[entry.idx-index]=entry.hash}
+  return known
+ }
  private verify(dataset:ConnectDataset,index:number,p:Page,generation:string):Buffer{if(!isDigest(p.hash))throw new Error('CONNECT_CACHE_INVALID');const plain=openCache(this.key,this.aad(dataset,index,p.hash,generation),p.body);if(pageHash(dataset,index,plain)!==p.hash)throw new Error('CONNECT_CACHE_INVALID');decodeRows(dataset,plain);return plain}
  hasDataset(dataset:ConnectDataset):boolean{return this.storedInfo()?.datasets.includes(dataset)??false}
  async lookupRows(dataset:ConnectDataset,hashes:readonly string[],authorize:()=>Promise<void>):Promise<(ConnectRow|null)[]>{
@@ -43,11 +51,15 @@ export class ConnectCache {
    this.indexed=null;this.indexGeneration=null;this.db.exec('DELETE FROM connect_row_index')
    const insert=this.db.prepare('INSERT INTO connect_row_index(hash,idx,row_pos) VALUES(?,?,?)')
    const count=meta.counts[dataset]??0
-   for(let i=0;i<count;i++){
-    if(i%16===0){await new Promise<void>(resolve=>setImmediate(resolve));await authorize()}
-    const page=this.get(dataset,i);if(!page)throw new Error('CONNECT_CACHE_INVALID')
-    const rows=decodeRows(dataset,this.verify(dataset,i,page,meta.generation))
-    this.db.transaction(()=>{rows.forEach((row,offset)=>insert.run(rowHash(dataset,row),i,offset))})()
+   for(let start=0;start<count;start+=CONNECT_BATCH_PAGES){
+    await new Promise<void>(resolve=>setImmediate(resolve));await authorize()
+    this.db.transaction(()=>{
+     for(let i=start;i<Math.min(count,start+CONNECT_BATCH_PAGES);i++){
+      const page=this.get(dataset,i);if(!page)throw new Error('CONNECT_CACHE_INVALID')
+      const rows=decodeRows(dataset,this.verify(dataset,i,page,meta.generation))
+      rows.forEach((row,offset)=>insert.run(rowHash(dataset,row),i,offset))
+     }
+    })()
    }
    this.indexed=dataset;this.indexGeneration=meta.generation
   }
@@ -63,26 +75,40 @@ export class ConnectCache {
   const deferred=this.deferred;if(!deferred)return
   const generation=this.deferredGeneration
   this.deferred=null;this.deferredGeneration=null
-  let pages=0
-  for(const [dataset,count] of deferred)for(let i=0;i<count;i++){
-   if(pages++%16===0){await new Promise<void>(resolve=>setImmediate(resolve));await authorize()}
-   const meta=this.storedInfo(),old=this.get(dataset,i)
-   if(!meta||meta.generation!==generation||!old)throw new Error('CONNECT_CACHE_INVALID')
-   this.stage(dataset,i,old.hash,null)
+  for(const [dataset,count] of deferred)for(let start=0;start<count;start+=CONNECT_BATCH_PAGES){
+   await new Promise<void>(resolve=>setImmediate(resolve));await authorize()
+   const meta=this.storedInfo()
+   if(!meta||meta.generation!==generation)throw new Error('CONNECT_CACHE_INVALID')
+   // One durable SQLite commit per group instead of one fsync per page.
+   this.db.transaction(()=>{
+    for(let i=start;i<Math.min(count,start+CONNECT_BATCH_PAGES);i++){
+     const old=this.get(dataset,i);if(!old)throw new Error('CONNECT_CACHE_INVALID')
+     this.stage(dataset,i,old.hash,null)
+    }
+   })()
   }
  }
- // The wire hash and authenticated old page must agree before deferring any write.
- async stageSync(dataset:ConnectDataset,index:number,hash:string,bytes:Buffer|null,authorize:()=>Promise<void>):Promise<Buffer>{
-  if(!this.stageGeneration)throw new Error('CONNECT_STAGE_INVALID')
-  if(this.deferred&&bytes===null){
-   const meta=this.storedInfo(),old=this.get(dataset,index)
-   if(!meta||!old||old.hash!==hash||!meta.datasets.includes(dataset)||index>=(meta.counts[dataset]??0)||index!==(this.deferred.get(dataset)??0)||(this.deferredGeneration!==null&&this.deferredGeneration!==meta.generation))throw new Error('CONNECT_CACHE_INVALID')
-   const plain=this.verify(dataset,index,old,meta.generation)
-   this.deferredGeneration=meta.generation;this.deferred.set(dataset,index+1)
-   return plain
+ // Validate every old page before deferring writes; never publish partial data.
+ async stageBatch(dataset:ConnectDataset,pages:readonly StagePage[],authorize:()=>Promise<void>):Promise<Buffer[]>{
+  if(!this.stageGeneration||!pages.length||pages.length>CONNECT_BATCH_PAGES)throw new Error('CONNECT_STAGE_INVALID')
+  await authorize()
+  const result:Buffer[]=[]
+  let offset=0
+  if(this.deferred){
+   const meta=this.storedInfo()
+   while(offset<pages.length&&pages[offset].bytes===null){
+    const {index,hash}=pages[offset],old=this.get(dataset,index)
+    if(!meta||!old||old.hash!==hash||!meta.datasets.includes(dataset)||index>=(meta.counts[dataset]??0)||index!==(this.deferred.get(dataset)??0)||(this.deferredGeneration!==null&&this.deferredGeneration!==meta.generation))throw new Error('CONNECT_CACHE_INVALID')
+    result.push(this.verify(dataset,index,old,meta.generation))
+    this.deferredGeneration=meta.generation;this.deferred.set(dataset,index+1);offset++
+   }
   }
-  await this.materializeDeferred(authorize);await authorize()
-  return this.stage(dataset,index,hash,bytes)
+  if(offset<pages.length){
+   await this.materializeDeferred(authorize);await authorize()
+   result.push(...this.db.transaction(()=>pages.slice(offset).map(p=>this.stage(dataset,p.index,p.hash,p.bytes)))())
+  }
+  await authorize()
+  return result
  }
  async finishSync(capturedAt:number,datasets:ConnectDataset[],counts:Partial<Record<ConnectDataset,number>>,authorize:()=>Promise<void>):Promise<void>{
   await authorize()

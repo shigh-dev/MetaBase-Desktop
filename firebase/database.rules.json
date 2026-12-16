@@ -1,0 +1,106 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "metabaseConnect": {
+      "v1": {
+        "identities": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists()",
+            ".validate": "newData.hasChildren(['peerId','code'])",
+            "peerId": {
+              ".validate": "newData.isString() && newData.val().matches(/^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/)"
+            },
+            "code": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9]{12}$/)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "codes": {
+          "$code": {
+            ".read": "auth != null && root.child('metabaseConnect/v1/identities/' + auth.uid).exists()",
+            ".write": "auth != null && root.child('metabaseConnect/v1/identities/' + auth.uid).exists() && newData.exists() && newData.child('uid').val() === auth.uid && root.child('metabaseConnect/v1/identities/' + auth.uid + '/code').val() === $code && root.child('metabaseConnect/v1/identities/' + auth.uid + '/peerId').val() === newData.child('peerId').val() && (!data.exists() || data.child('uid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['v','uid','code','peerId','epoch','key','signature','seen'])",
+            "v": {
+              ".validate": "newData.val() === 1"
+            },
+            "uid": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/)"
+            },
+            "code": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9]{12}$/) && newData.val() === $code"
+            },
+            "peerId": {
+              ".validate": "newData.isString() && newData.val().matches(/^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/)"
+            },
+            "epoch": {
+              ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+            },
+            "key": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{43}$/)"
+            },
+            "signature": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{86}$/)"
+            },
+            "seen": {
+              ".validate": "newData.isNumber() && (newData.val() === 0 || (newData.val() <= now && newData.val() >= now - 10000))"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "slots": {
+          "$target": {
+            ".read": "auth != null && root.child('metabaseConnect/v1/identities/' + auth.uid).exists() && (auth.uid === $target || !data.exists() || data.child('from').val() === auth.uid)",
+            ".write": "auth != null && root.child('metabaseConnect/v1/identities/' + auth.uid).exists() && root.child('metabaseConnect/v1/identities/' + $target).exists() && ((!data.exists() && newData.exists() && auth.uid !== $target && newData.child('from').val() === auth.uid && root.child('metabaseConnect/v1/identities/' + auth.uid + '/code').val() === newData.child('code').val() && root.child('metabaseConnect/v1/codes/' + newData.child('code').val() + '/uid').val() === auth.uid && !newData.child('reply').exists()) || (data.exists() && !newData.exists() && (auth.uid === $target || data.child('from').val() === auth.uid)) || (data.exists() && newData.exists() && auth.uid === $target && !data.child('reply').exists() && newData.child('reply').exists() && data.child('created').val() + 90000 > now && newData.child('from').val() === data.child('from').val() && newData.child('code').val() === data.child('code').val() && newData.child('id').val() === data.child('id').val() && newData.child('created').val() === data.child('created').val() && newData.child('request').val() === data.child('request').val()))",
+            ".validate": "newData.hasChildren(['from','code','id','created','request'])",
+            "from": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/)"
+            },
+            "code": {
+              ".validate": "newData.isString() && newData.val().matches(/^[0-9]{12}$/)"
+            },
+            "id": {
+              ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+            },
+            "created": {
+              ".validate": "newData.isNumber() && ((data.exists() && newData.val() === data.val()) || (newData.val() <= now && newData.val() >= now - 10000))"
+            },
+            "request": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 145000"
+            },
+            "reply": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 145000) || (newData.hasChildren(['id','from','created','request','packet']) && newData.child('id').val() === newData.parent().child('id').val() && newData.child('from').val() === newData.parent().child('from').val() && newData.child('created').val() === newData.parent().child('created').val() && newData.child('request').val() === newData.parent().child('request').val())",
+              "id": {
+                ".validate": "newData.val() === newData.parent().parent().child('id').val()"
+              },
+              "from": {
+                ".validate": "newData.val() === newData.parent().parent().child('from').val()"
+              },
+              "created": {
+                ".validate": "newData.val() === newData.parent().parent().child('created').val()"
+              },
+              "request": {
+                ".validate": "newData.val() === newData.parent().parent().child('request').val()"
+              },
+              "packet": {
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1800000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

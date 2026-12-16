@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { getSecurityDirectory } from '../../database/paths'
 import { safeDirectory } from '../backup/backup.local-paths'
 import type { ConnectBinding } from './connect.identity'
-export async function connectPaths(binding: ConnectBinding): Promise<{ identity: string; trust: string }> {
+export async function connectPaths(binding: ConnectBinding): Promise<{ identity: string; trust: string; cloudCredential:string }> {
   // Keep Connect metadata outside the active/retired vault: restore cannot revive a revoked trust file.
   const security = await safeDirectory(getSecurityDirectory())
   const parent = await safeDirectory(dirname(security))
@@ -16,5 +16,5 @@ export async function connectPaths(binding: ConnectBinding): Promise<{ identity:
     await mkdir(path, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e })
     await safeDirectory(path)
   }
-  return { identity: join(directory, 'identity.dat'), trust: join(directory, 'trust.dat') }
+  return { identity: join(directory, 'identity.dat'), trust: join(directory, 'trust.dat'), cloudCredential:join(directory,'cloud-auth.dat') }
 }

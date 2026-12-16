@@ -5,16 +5,15 @@ import type { ConnectSyncStatus } from '../../../../../shared/contracts/connect/
 export type ConnectInvoke=<T>(method:string,payload:unknown)=>Promise<T>
 // No overlapping RPCs. Cancel after any in-flight call settles; never loop after failure or unmount.
 export async function driveConnectSync(invoke:ConnectInvoke,peerId:string,signal:AbortSignal,progress:(status:ConnectSyncStatus)=>void):Promise<void>{
- let started=false,complete=false;const deadline=performance.now()+55*60*1000
+ let started=false,complete=false
  try{
   signal.throwIfAborted();const first=await invoke<unknown>(M.SYNC_BEGIN,{peerId});started=true
   if(!isConnectSyncStatus(first)||first.peerId!==peerId||first.state!=='syncing')throw new Error('CONNECT_SYNC_INVALID')
   signal.throwIfAborted();progress(first)
-  while(performance.now()<deadline){
+  for(;;){
    signal.throwIfAborted();const next=await invoke<unknown>(M.SYNC_STEP,{peerId});signal.throwIfAborted()
    if(!isConnectSyncStatus(next)||next.peerId!==peerId||next.state==='idle')throw new Error('CONNECT_SYNC_INVALID')
    progress(next);if(next.state==='complete'){complete=true;return}
   }
-  throw new Error('CONNECT_SYNC_DEADLINE')
  }finally{if(started&&!complete)await invoke(M.SYNC_CANCEL,{}).catch(()=>undefined)}
 }

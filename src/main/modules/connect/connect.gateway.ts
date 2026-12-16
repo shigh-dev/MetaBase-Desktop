@@ -50,7 +50,7 @@ export async function handleConnectControl(peerId:string,request:ConnectRequest,
     const challenge=pairing.challenges.issue(peerId,request.requestId)
     return challenge?{version:1,state:'challenge',requestId:request.requestId,challenge}:{version:1,state:'denied',reason:'busy'}
   }
-  if(request.endpoint.peerId!==peerId)return {version:1,state:'denied',reason:'endpoint'}
+  if(request.endpoint.peerId!==peerId||request.endpoint.addresses.length!==0)return {version:1,state:'denied',reason:'endpoint'}
   let endpoint:ReturnType<typeof normalizeEndpoint>
   try{endpoint=normalizeEndpoint(request.endpoint)}catch{return {version:1,state:'denied',reason:'endpoint',label}}
   if(!pairing.challenges.consume(peerId,request.requestId,request.challenge))return {version:1,state:'denied',reason:'challenge',label}

@@ -1,23 +1,11 @@
 // src/shared/contracts/connect/connect.pairing.ts
-import { connectRecord, exactKeys, isConnectPeerId, isConnectLabel, CONNECT_VERSION } from './connect.protocol'
+import { connectRecord, exactKeys, isConnectPeerId, isConnectLabel } from './connect.protocol'
 import { isConnectReadRequest,isConnectReadReply,type ConnectReadRequest,type ConnectReadReply } from './connect.read'
 import { isConnectDeviceId,isConnectRequestId } from './connect.device-id'
 import { isConnectLifecycleRequest,isConnectLifecycleReply,type ConnectLifecycleRequest,type ConnectLifecycleReply } from './connect.lifecycle'
 import type { ConnectEndpoint } from './connect.transport'
-export interface ConnectInvitation extends ConnectEndpoint {
-  readonly version: typeof CONNECT_VERSION
-  readonly label?: string
-  readonly secret: string
-  readonly expiresAt: number
-}
-export function isInviteSecret(v: unknown): v is string {
-  return typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v)
-}
 export function isConnectEndpoint(v: unknown): v is ConnectEndpoint {
   return connectRecord(v) && isConnectPeerId(v.peerId) && Array.isArray(v.addresses) && v.addresses.length <= 16 && v.addresses.every(a => typeof a === 'string' && a.length <= 256)
-}
-export function isConnectInvitation(v: unknown): v is ConnectInvitation {
-  return connectRecord(v) && (exactKeys(v, ['version','peerId','addresses','secret','expiresAt']) || (exactKeys(v, ['version','peerId','addresses','secret','expiresAt','label']) && isConnectLabel(v.label))) && v.version === CONNECT_VERSION && isConnectEndpoint(v) && v.addresses.length > 0 && isInviteSecret(v.secret) && Number.isSafeInteger(v.expiresAt)
 }
 export const PAIR_DENIALS=['challenge','revoked','relationship','busy','endpoint','rate','expired'] as const
 export type PairDenial=typeof PAIR_DENIALS[number]

@@ -1,5 +1,5 @@
 // src/main/modules/connect/connect.runtime.ts
-import { dirname,join } from 'node:path'
+import { dirname } from 'node:path'
 import { assertConsentPolicy,consentDatasets } from './connect.consent'
 import type { PairDenial } from '../../../shared/contracts/connect/connect.pairing'
 import { CONNECT_CONSENT_POLICY } from '../../../shared/contracts/connect/connect.consent'
@@ -15,15 +15,11 @@ import { isRecoveryPending } from '../backup/recovery/recovery.gate'
 import type { ConnectStatus,ConnectPeerHealth,TrustedPeerView } from '../../../shared/contracts/connect/connect.transport'
 import { connectPaths } from './connect.paths'
 import { loadConnectSeed,loadExistingConnectSeed } from './connect.identity'
-import { createConnectTransport } from './connect.libp2p'
+import { createCloudTransport } from './cloud/transport'
+import { cloudPeerId } from './cloud/identity'
 import type { ConnectTransport } from './connect.transport'
 import { ConnectStore } from './connect.store'
 import { ConnectPairing } from './connect.pairing'
-import { startHostedHub } from './connect.hub-host'
-import { loadConnectNetworkConfig } from './connect.network-config'
-import { configureNetwork,networkAdminView,listHostedDevices,decideHostedDevice } from './connect.network-manager'
-import type { HubService } from '../../../connect-hub/service'
-import type { NetworkSetup,HubDecision,NetworkCopy } from '../../../shared/contracts/connect/connect.network-control'
 import { assertConnectSession } from './connect.auth'
 import { bindConnectSession, matchesConnectSession, type ConnectSession } from './connect.session'
 import { handleConnectControl } from './connect.gateway'
@@ -49,8 +45,6 @@ interface Active {
   retryCursor:number
   pairOutcome?:'trusted'|'denied'|'expired'
   pairReason?:PairDenial
-  hub?:HubService
-  hostError:boolean
 }
 class ConnectRuntime {
   private active:Active|null=null
@@ -101,35 +95,33 @@ class ConnectRuntime {
     },state.pairing.pendingOutgoing().length?4000:15_000)
     this.timer.unref()
   }
-  async start(senderId:number,actor:AuthenticatedContext,listen:boolean):Promise<ConnectStatus> {
+  async start(senderId:number,actor:AuthenticatedContext):Promise<ConnectStatus> {
     return this.exclusive(async()=>{
       if(this.active)throw new RpcFault('CONFLICT')
-      if(!listen)throw new RpcFault('INVALID_PAYLOAD')
       const epoch=this.epoch,binding=bindConnectSession(senderId,actor)
       await assertConnectSession(binding)
       const paths=await connectPaths(binding),seed=await loadConnectSeed(paths.identity,binding)
-      let transport:ConnectTransport|undefined,host:HubService|undefined,hostError=false
+      let transport:ConnectTransport|undefined
       let state:Active|undefined
       try {
-        const root=dirname(paths.trust),network=await loadConnectNetworkConfig(join(root,'network.json'))
-        if(network.hostPort!==undefined){try{host=await startHostedHub(root,network)}catch{hostError=true;connectAudit('failed')}}
+        const root=dirname(paths.trust)
         await assertConnectSession(binding)
-        transport=await createConnectTransport(seed,listen,async(peerId,request)=>{
+        transport=await createCloudTransport(seed,paths.cloudCredential,binding,async(peerId,request)=>{
           if(!state)throw new RpcFault('ACCESS_DENIED')
           const current=state
           return handleConnectControl(peerId,request,current.store,current.pairing,()=>this.assertActive(current),current.snapshots,current.transport.endpoint().peerId,current.label,peer=>this.invalidateRelationship(current,peer))
-        },join(dirname(paths.trust),'network.json'))
+        })
         const store=await ConnectStore.open(paths.trust,binding,transport.endpoint().peerId)
         await assertConnectSession(binding)
         if(this.epoch!==epoch || isRecoveryPending())throw new RpcFault('BUSY')
         await ConnectSnapshots.cleanAbandoned(root)
         if(this.epoch!==epoch||isRecoveryPending())throw new RpcFault('BUSY')
-        state={binding,transport,store,pairing:new ConnectPairing(),snapshots:new ConnectSnapshots(root,binding.tenantId),sync:new ConnectSync(root,binding.userId,transport),label:connectLabel(binding),health:new Map(),retryCursor:0,hub:host,hostError};this.active=state
+        state={binding,transport,store,pairing:new ConnectPairing(),snapshots:new ConnectSnapshots(root,binding.tenantId),sync:new ConnectSync(root,binding.userId,transport),label:connectLabel(binding),health:new Map(),retryCursor:0};this.active=state
         this.schedule(state);connectAudit('started');return this.view(state)
-      }catch(error){await Promise.allSettled([transport?.stop(),host?.stop()]).then(results=>{if(results.some(x=>x.status==='rejected'))this.shutdownFault=true});throw error}finally{seed.fill(0)}
+      }catch(error){await Promise.allSettled([transport?.stop()]).then(results=>{if(results.some(x=>x.status==='rejected'))this.shutdownFault=true});throw error}finally{seed.fill(0)}
     })
   }
-  private view(state:Active):ConnectStatus {if(state.pairing.consumeExpired())state.pairOutcome='expired';return {running:true,network:state.transport.network?.(),shortId:deviceAlias(state.transport.endpoint().peerId),endpoint:state.transport.endpoint(),peers:state.store.list(),pending:state.pairing.pending(),outgoing:state.pairing.pendingOutgoing(),label:state.label,health:[...state.health.values()].map(h=>({...h})),pendingRevocations:state.store.pendingRevocations().length,...(state.pairOutcome?{pairOutcome:state.pairOutcome}:{}) ,...(state.pairReason?{pairReason:state.pairReason}:{})}}
+  private view(state:Active):ConnectStatus {if(state.pairing.consumeExpired())state.pairOutcome='expired';return {running:true,network:state.transport.network(),shortId:deviceAlias(state.transport.endpoint().peerId),endpoint:state.transport.endpoint(),peers:state.store.list(),pending:state.pairing.pending(),outgoing:state.pairing.pendingOutgoing(),label:state.label,health:[...state.health.values()].map(h=>({...h})),pendingRevocations:state.store.pendingRevocations().length,...(state.pairOutcome?{pairOutcome:state.pairOutcome}:{}) ,...(state.pairReason?{pairReason:state.pairReason}:{})}}
   async status(senderId:number,actor:AuthenticatedContext):Promise<ConnectStatus> {
     if(this.active)return this.view(this.current(senderId,actor))
     const binding=bindConnectSession(senderId,actor),epoch=this.epoch
@@ -144,8 +136,7 @@ class ConnectRuntime {
     const history=await ConnectStore.history(paths.trust,binding),seed=await loadExistingConnectSeed(paths.identity,binding)
     if(!seed){if(history.length)throw new Error('CONNECT_IDENTITY_INVALID');return {peers:[]}}
     try{
-      const [{generateKeyPairFromSeed},{peerIdFromPrivateKey}]=await Promise.all([import('@libp2p/crypto/keys'),import('@libp2p/peer-id')])
-      const key=await generateKeyPairFromSeed('Ed25519',seed),self=peerIdFromPrivateKey(key).toString()
+      const self=cloudPeerId(seed)
       return {shortId:deviceAlias(self),peers:(await ConnectStore.open(paths.trust,binding,self)).list()}
     }finally{seed.fill(0)}
   }
@@ -164,12 +155,11 @@ class ConnectRuntime {
     const closing=Promise.resolve().then(async()=>{
       const closed=Promise.resolve().then(()=>state?.transport.stop())
       const snapshots=Promise.resolve().then(()=>state?.snapshots.stop())
-      const host=Promise.resolve().then(()=>state?.hub?.stop())
-      const results=await Promise.allSettled([closed,pending,watchdog,snapshots,host])
+      const results=await Promise.allSettled([closed,pending,watchdog,snapshots])
       await state?.sync.cancel(false)
       if(state)await this.cleanRevoked(state).catch(()=>connectAudit('failed'))
       if(state)connectAudit('stopped')
-      for(const i of [0,3,4]){const result=results[i];if(result.status==='rejected'){this.shutdownFault=true;throw result.reason}}
+      for(const i of [0,3]){const result=results[i];if(result.status==='rejected'){this.shutdownFault=true;throw result.reason}}
     })
     this.stopping=closing
     void closing.then(()=>{if(this.stopping===closing)this.stopping=null},()=>{if(this.stopping===closing)this.stopping=null})
@@ -178,34 +168,6 @@ class ConnectRuntime {
   private perform<T>(senderId:number,actor:AuthenticatedContext,work:(s:Active)=>Promise<T>):Promise<T>{
     return this.exclusive(async()=>{const state=this.current(senderId,actor);await this.assertActive(state);const result=await work(state);await this.assertActive(state);return result})
   }
-  private async networkScope(senderId:number,actor:AuthenticatedContext){
-    if(this.active)this.current(senderId,actor)
-    const binding=bindConnectSession(senderId,actor);await assertConnectSession(binding)
-    const paths=await connectPaths(binding);await assertConnectSession(binding)
-    if(this.active)this.current(senderId,actor)
-    return {binding,paths,root:dirname(paths.trust)}
-  }
-  private async publicIdentity(paths:{identity:string;trust:string},binding:ConnectSession,create=false):Promise<string|null>{
-    let seed=await loadExistingConnectSeed(paths.identity,binding)
-    if(!seed&&create){if((await ConnectStore.history(paths.trust,binding)).length)throw new Error('CONNECT_IDENTITY_INVALID');seed=await loadConnectSeed(paths.identity,binding)}
-    if(!seed)return null
-    try{const [{generateKeyPairFromSeed},{peerIdFromPrivateKey}]=await Promise.all([import('@libp2p/crypto/keys'),import('@libp2p/peer-id')]);return peerIdFromPrivateKey(await generateKeyPairFromSeed('Ed25519',seed)).toString()}finally{seed.fill(0)}
-  }
-  async networkStatus(senderId:number,actor:AuthenticatedContext){
-    const {binding,paths,root}=await this.networkScope(senderId,actor),state=this.active
-    const self=state?.transport.endpoint().peerId??await this.publicIdentity(paths,binding)
-    const result=await networkAdminView(root,self,!!state?.hub,state?.hostError??false);await assertConnectSession(binding);if(this.active!==state)throw new RpcFault('BUSY');return result
-  }
-  networkConfigure(senderId:number,actor:AuthenticatedContext,q:NetworkSetup){return this.exclusive(async()=>{
-    if(this.active)throw new RpcFault('CONFLICT')
-    const {binding,paths,root}=await this.networkScope(senderId,actor),epoch=this.epoch
-    const authorize=async()=>{await assertConnectSession(binding);if(this.epoch!==epoch||this.active||this.stopping||isRecoveryPending())throw new RpcFault('BUSY')}
-    const self=q.mode==='host'?await this.publicIdentity(paths,binding,true):'';if(q.mode==='host'&&!self)throw new RpcFault('UNAVAILABLE')
-    await configureNetwork(root,q,self??'',authorize);await authorize();return {saved:true}
-  })}
-  async networkDevices(senderId:number,actor:AuthenticatedContext,offset:number){const {binding,root}=await this.networkScope(senderId,actor);const result=await listHostedDevices(root,offset);await assertConnectSession(binding);return result}
-  networkDecide(senderId:number,actor:AuthenticatedContext,q:HubDecision){return this.exclusive(async()=>{const {binding,root}=await this.networkScope(senderId,actor),epoch=this.epoch;const authorize=async()=>{await assertConnectSession(binding);if(this.epoch!==epoch||isRecoveryPending())throw new RpcFault('BUSY')};await decideHostedDevice(root,q,authorize);await authorize();return {saved:true}})}
-  async networkCopy(senderId:number,actor:AuthenticatedContext,q:NetworkCopy){const view=await this.networkStatus(senderId,actor),value=q.value==='hub'?view.hubAddress:view.localPeerId;if(!value)throw new RpcFault('CONFLICT');clipboard.writeText(value);return {copied:true}}
   async invite(senderId:number,actor:AuthenticatedContext):Promise<{copied:true}>{
     const status=await this.status(senderId,actor);if(!status.shortId)throw new Error('CONNECT_NO_ADDRESS')
     try{clipboard.writeText(status.shortId)}catch{throw new Error('CONNECT_CLIPBOARD_FAILED')}return {copied:true}

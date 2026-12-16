@@ -6,17 +6,11 @@ import { isConnectExportRequest } from '../../../shared/contracts/connect/connec
 import { connectActor,connectStatusActor } from './connect.access'
 import { connectRuntime as runtime } from './connect.runtime'
 import { connectFault } from './connect.errors'
-import { CONNECT_NETWORK_METHODS as N,isNetworkSetup,isHubListQuery,isHubDecision,isNetworkCopy } from '../../../shared/contracts/connect/connect.network-control'
 import { openBranchWorkspace } from './connect.window'
 async function controlled<T>(fn:()=>Promise<T>):Promise<T>{try{return await fn()}catch(error){throw connectFault(error)}}
 export default defineBackendModule({id:'connect',operations:[
-  defineRpcOperation({method:N.STATUS,access:'session',policy,validate:isConnectEmpty,handle:ctx=>controlled(async()=>runtime.networkStatus(ctx.senderId,await connectStatusActor(ctx)))}),
-  defineRpcOperation({method:N.CONFIGURE,access:'session',policy,validate:isNetworkSetup,handle:(ctx,q)=>controlled(async()=>runtime.networkConfigure(ctx.senderId,await connectActor(ctx,q.password),q))}),
-  defineRpcOperation({method:N.DEVICES,access:'session',policy,validate:isHubListQuery,handle:(ctx,q)=>controlled(async()=>runtime.networkDevices(ctx.senderId,await connectStatusActor(ctx),q.offset))}),
-  defineRpcOperation({method:N.DECIDE,access:'session',policy,validate:isHubDecision,handle:(ctx,q)=>controlled(async()=>runtime.networkDecide(ctx.senderId,await connectActor(ctx,q.password),q))}),
-  defineRpcOperation({method:N.COPY,access:'session',policy,validate:isNetworkCopy,handle:(ctx,q)=>controlled(async()=>runtime.networkCopy(ctx.senderId,await connectActor(ctx),q))}),
   defineRpcOperation({method:M.STATUS,access:'session',policy,validate:isConnectEmpty,handle:ctx=>controlled(async()=>runtime.status(ctx.senderId,await connectStatusActor(ctx)))}),
-  defineRpcOperation({method:M.START,access:'session',policy,validate:isConnectStart,handle:(ctx,q)=>controlled(async()=>runtime.start(ctx.senderId,await connectActor(ctx,q.password),q.listen))}),
+  defineRpcOperation({method:M.START,access:'session',policy,validate:isConnectStart,handle:(ctx,q)=>controlled(async()=>runtime.start(ctx.senderId,await connectActor(ctx,q.password)))}),
   defineRpcOperation({method:M.STOP,access:'session',policy,validate:isConnectPassword,handle:(ctx,q)=>controlled(async()=>{await runtime.stopOwner(ctx.senderId,await connectActor(ctx,q.password));return {stopped:true}})}),
   defineRpcOperation({method:M.INVITE,access:'session',policy,validate:isConnectEmpty,handle:ctx=>controlled(async()=>runtime.invite(ctx.senderId,await connectActor(ctx)))}),
   defineRpcOperation({method:M.PAIR,access:'session',policy,validate:isConnectPair,handle:(ctx,q)=>controlled(async()=>runtime.pair(ctx.senderId,await connectActor(ctx),q.deviceId))}),

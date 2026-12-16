@@ -27,3 +27,11 @@ export function parseRevocations(raw: unknown, pending: unknown, self: string) {
   }
   return {revoked,outbox}
 }
+
+// The legacy address array remains readable for a one-time protected-store migration.
+export function hasLegacyRoutes(raw:unknown):boolean {
+  if(!connectRecord(raw))return false
+  const routed=(value:unknown)=>connectRecord(value)&&Array.isArray(value.addresses)&&value.addresses.length>0
+  return (Array.isArray(raw.peers)&&raw.peers.some(routed))||
+    (Array.isArray(raw.outbox)&&raw.outbox.some(item=>connectRecord(item)&&routed(item.endpoint)))
+}

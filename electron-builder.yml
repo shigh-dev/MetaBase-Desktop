@@ -17,6 +17,8 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 
 asarUnpack:
+  - "**/*.node"
+  - "**/*.bare"
   - resources/**
   - "**/node_modules/pdf-to-printer/**"
 

@@ -10,8 +10,8 @@ export function isConnectEmpty(v: unknown): v is Record<string,never> { return c
 export interface ConnectPassword { password: string }
 function password(v: unknown): v is string { return typeof v === 'string' && v.length > 0 && v.length <= 1024 }
 export function isConnectPassword(v: unknown): v is ConnectPassword { return connectRecord(v) && exactKeys(v,['password']) && password(v.password) }
-export interface ConnectStart extends ConnectPassword { listen: boolean }
-export function isConnectStart(v: unknown): v is ConnectStart { return connectRecord(v) && exactKeys(v,['password','listen']) && password(v.password) && typeof v.listen === 'boolean' }
+export type ConnectStart = ConnectPassword
+export function isConnectStart(v: unknown): v is ConnectStart { return isConnectPassword(v) }
 export interface ConnectPair { deviceId:string }
 export function isConnectPair(v: unknown): v is ConnectPair { return connectRecord(v) && exactKeys(v,['deviceId']) && isConnectDeviceId(v.deviceId) }
 export interface ConnectPeerRequest { peerId: string }

@@ -8,7 +8,7 @@ import { isConnectRelationshipRole,isConnectRequestId } from '../../../shared/co
 import { CONNECT_CONSENT_POLICY,isConnectConsentPolicy } from '../../../shared/contracts/connect/connect.consent'
 import { deviceAlias } from './connect.relationship'
 import { normalizeEndpoint } from './connect.discovery'
-import { parseRevocations,relationshipKey,MAX_REVOKED_RELATIONSHIPS,MAX_PENDING_REVOCATIONS,type RevokedRelationship,type PendingRevocation } from './connect.store-schema'
+import { parseRevocations,hasLegacyRoutes,relationshipKey,MAX_REVOKED_RELATIONSHIPS,MAX_PENDING_REVOCATIONS,type RevokedRelationship,type PendingRevocation } from './connect.store-schema'
 export class ConnectStore {
   private peers = new Map<string,TrustedPeerView>()
   private revoked = new Map<string,RevokedRelationship>()
@@ -16,7 +16,10 @@ export class ConnectStore {
   private writing:Promise<unknown>=Promise.resolve()
   private constructor(private readonly path: string, private readonly binding: ConnectBinding, private readonly self: string) {}
   static async open(path: string, binding: ConnectBinding, self: string): Promise<ConnectStore> {
-    return this.parse(path,binding,self,await readProtectedJson(path))
+    const raw=await readProtectedJson(path),store=this.parse(path,binding,self,raw)
+    // Persist only normalized, non-dialable endpoints; keep trust IDs and revocation tombstones.
+    if(hasLegacyRoutes(raw))await store.commit(store.peers)
+    return store
   }
   static async history(path:string,binding:ConnectBinding):Promise<TrustedPeerView[]> {
     const raw=await readProtectedJson(path)
