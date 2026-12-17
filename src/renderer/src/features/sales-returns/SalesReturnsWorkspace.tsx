@@ -35,9 +35,9 @@ import WorkspaceLayout from '../workspace/WorkspaceLayout'
 import { SALES_RETURN_UI_PERMISSIONS as P } from './navigation'
 import { ensureSalesReturnTranslations } from './routes'
 
-const card = 'space-y-3 rounded-2xl border border-line bg-surface p-4'
-const button = 'min-h-10 rounded-xl border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
-const control = 'mt-1 min-h-10 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const card = 'mb-panel min-w-0 space-y-3 rounded-app-lg border border-line bg-surface p-3'
+const button = 'min-h-10 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
+const control = 'mt-1 min-h-10 w-full rounded-app-md border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const invoke = <T,>(method: string, request: unknown): Promise<T> =>
   window.api.rpc.invoke<T>(method, request)
 
@@ -315,9 +315,9 @@ function ReturnBranch({ branch, context }: {
     defaultValue: t('error')
   })
 
-  return <div className="space-y-5 pb-8">
+  return <div className="space-y-3 pb-5">
     {!access ? <p role="alert">{t('permission')}</p> : <>
-      {error && <p role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-red-600">
+      {error && <p role="alert" className="rounded-app-md border border-danger/40 p-3 text-sm text-danger">
         {errorMessage(error)}
       </p>}
       {mustRefresh && <div role="alert" className={card}>
@@ -336,21 +336,21 @@ function ReturnBranch({ branch, context }: {
         <button type="button" className={button} disabled={busy || !canPost}
           onClick={() => void postReturn()}>{t('retryPosting')}</button>
       </div>}
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <section className={card}>
-          <header className="flex items-center justify-between gap-3">
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2">
             <h2 className="font-semibold">{t('list')}</h2>
             <button type="button" className={button} disabled={busy}
               onClick={refresh}>{t('reload')}</button>
           </header>
           {listLoading ? <p role="status" className="text-sm">{t('busy')}</p> :
-            list.error ? <p role="alert" className="text-sm text-red-600">
+            list.error ? <p role="alert" className="text-sm text-danger">
               {errorMessage(list.error)}
             </p> : !items.length ? <p className="text-sm text-content-secondary">
               {t('empty')}
             </p> : <div className="space-y-2">
               {items.map(item => <button type="button" key={item.id}
-                className={`${button} block w-full text-start`}
+                className={`${button} block w-full text-start transition-colors focus-visible:outline-offset-2`}
                 aria-pressed={selectedId === item.id} disabled={busy || !!retry}
                 onClick={() => selectReturn(item.id)}>
                 <span className="font-semibold">{item.returnCode}</span>
@@ -391,7 +391,7 @@ function ReturnBranch({ branch, context }: {
           {t('loadingDetail')}
         </p>}
         {selectedId && detailState.key === detailKey && detailState.error &&
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {errorMessage(detailState.error)}
           </p>}
         {detail && <section className={`${card} xl:col-span-2`}>
@@ -409,7 +409,7 @@ function ReturnBranch({ branch, context }: {
             {detail.totalAmountMinor} {detail.currencyCode} · {t('minorUnits')}
           </bdi></p>
           <div className="grid gap-3 md:grid-cols-2">
-            {detail.lines.map(line => <div key={line.id} className="space-y-2 rounded-xl border border-line p-3">
+            {detail.lines.map(line => <div key={line.id} className="space-y-2 rounded-app-md border border-line p-3">
               <p className="font-medium">{line.productName}</p>
               <p className="text-sm">{t('quantity')}: <bdi dir="ltr">
                 {formatSalesScaled(line.returnedQuantityScaled, line.quantityScale)} {line.unitName}
@@ -453,7 +453,7 @@ function ReturnBranch({ branch, context }: {
                 onClick={inspectRefund}>{t('refundReadiness')}</button>}
           </div>
           {credit && credit.salesReturnId === detail.id && credit.version === detail.version &&
-            <div role="status" className="space-y-3 rounded-xl border border-line p-3">
+            <div role="status" className="space-y-3 rounded-app-md border border-line p-3">
               <h3 className="font-semibold">{t('creditPreview')}</h3>
               <p className="text-xs text-content-secondary">{t('creditPreviewOnly')}</p>
               {([
@@ -476,14 +476,14 @@ function ReturnBranch({ branch, context }: {
               </div>}
             </div>}
           {stock && stock.salesReturnId === detail.id && stock.version === detail.version &&
-            <div role="status" className="space-y-2 rounded-xl border border-line p-3">
+            <div role="status" className="space-y-2 rounded-app-md border border-line p-3">
               <h3 className="font-semibold">{t('stockPreview')}</h3>
               <p className="text-sm">{t('count')}: {stock.postedLineCount} / {stock.expectedLineCount}</p>
               {blockers(stock.blockers)}
               <p className="text-xs text-content-secondary">{t('noStock')}</p>
             </div>}
           {readiness && readiness.salesReturnId === detail.id && readiness.version === detail.version &&
-            <div role="status" className="space-y-2 rounded-xl border border-line p-3">
+            <div role="status" className="space-y-2 rounded-app-md border border-line p-3">
               <h3 className="font-semibold">{t('refundReadiness')}</h3>
               <p className="text-sm">{t('receipts')}: <bdi dir="ltr">
                 {readiness.availableOriginalReceiptMinor} {readiness.currencyCode} · {t('minorUnits')}
@@ -514,10 +514,10 @@ export default function SalesReturnsWorkspace(): React.JSX.Element | null {
     const branches = workspace.branches.filter(branch => permitted(workspace, branch, P.VIEW))
     const branch = branches.find(item => item.id === branchId) ??
       branches.find(item => item.id === workspace.activeBranchId) ?? branches[0] ?? null
-    return <main className="mx-auto max-w-[1600px] space-y-5 pb-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    return <main className="mx-auto max-w-[1600px] space-y-3 pb-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{t('title')}</h1>
+          <h1 className="tracking-tight text-xl font-semibold">{t('title')}</h1>
           <p className="text-content-secondary">{t('subtitle')}</p>
         </div>
         {branch && <label className="text-sm">{t('branch')}

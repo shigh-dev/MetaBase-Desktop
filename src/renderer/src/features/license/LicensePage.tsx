@@ -247,8 +247,8 @@ export default function LicensePage(): React.JSX.Element {
   }
 
   return (
-    <div className="min-h-dvh bg-app font-app text-content">
-      <div className="mx-auto flex min-h-dvh max-w-5xl flex-col px-5 py-6 sm:px-8 lg:px-12">
+    <div className="mb-auth-shell min-h-dvh bg-app font-app text-content">
+      <div className="mx-auto flex min-h-dvh max-w-5xl flex-col px-5 py-4 sm:px-8 lg:px-12">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <BrandLogo size="md" decorative />
@@ -268,7 +268,7 @@ export default function LicensePage(): React.JSX.Element {
           </div>
 
           <div className="flex items-center gap-2">
-            <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3">
+            <label className="flex h-10 items-center gap-2 rounded-app-md border border-line bg-surface px-3">
               <Languages
                 size={16}
                 aria-hidden="true"
@@ -296,7 +296,7 @@ export default function LicensePage(): React.JSX.Element {
               </select>
             </label>
 
-            <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3">
+            <label className="flex h-10 items-center gap-2 rounded-app-md border border-line bg-surface px-3">
               {mode === 'dark' ? (
                 <Moon
                   size={16}
@@ -355,10 +355,10 @@ export default function LicensePage(): React.JSX.Element {
           </div>
         </header>
 
-        <main className="flex flex-1 items-center justify-center py-10">
-          <div className="w-full max-w-xl">
-            <div className="mb-8 text-center">
-              <div className="mx-auto mb-5 flex size-16 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+        <main className="flex flex-1 items-center justify-center py-6">
+          <div className="w-full max-w-[540px]">
+            <div className="mb-3 text-center">
+              <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-app-lg bg-brand-soft text-brand">
                 <KeyRound
                   size={29}
                   strokeWidth={1.7}
@@ -366,7 +366,7 @@ export default function LicensePage(): React.JSX.Element {
                 />
               </div>
 
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+              <h1 className="text-2xl font-bold tracking-tight sm:text-2xl">
                 {text(
                   'hero.title',
                   'Activate MetaBase'
@@ -381,14 +381,14 @@ export default function LicensePage(): React.JSX.Element {
               </p>
             </div>
 
-            <section className="rounded-3xl border border-line bg-surface p-6 shadow-app-md sm:p-9">
+            <section className="mb-panel rounded-app-xl border border-line bg-surface p-4 shadow-app-md sm:p-9">
               {view === 'unknown' ? (
                 <div
-                  className="min-h-55"
+                  className="min-h-36"
                   aria-hidden="true"
                 />
               ) : view === 'blocked' ? (
-                <div className="flex min-h-55 flex-col items-center justify-center gap-5 text-center">
+                <div className="flex min-h-36 flex-col items-center justify-center gap-3 text-center">
                   <LockKeyhole
                     size={30}
                     className="text-danger"
@@ -414,7 +414,7 @@ export default function LicensePage(): React.JSX.Element {
                     onClick={() => {
                       void checkStatus()
                     }}
-                    className="rounded-xl border border-line px-5 py-2.5 text-sm hover:bg-surface-secondary"
+                    className="rounded-app-md border border-line px-5 py-2.5 text-sm hover:bg-surface-secondary"
                   >
                     {text(
                       'actions.retry',
@@ -428,8 +428,8 @@ export default function LicensePage(): React.JSX.Element {
                     void submit(event)
                   }}
                 >
-                  <div className="mb-5 flex items-center gap-3">
-                    <div className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <div className="mb-3 flex items-center gap-3">
+                    <div className="flex size-10 items-center justify-center rounded-app-md bg-brand-soft text-brand">
                       <KeyRound
                         size={19}
                         aria-hidden="true"
@@ -474,7 +474,7 @@ export default function LicensePage(): React.JSX.Element {
                     )}
                     placeholder="MB1.••••••••.••••••••"
                     disabled={submitting}
-                    className="w-full resize-y rounded-xl border border-line bg-field px-4 py-3 font-mono text-xs leading-6 text-content outline-none placeholder:text-content-muted focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:opacity-60"
+                    className="w-full resize-y rounded-app-md border border-line bg-field px-4 py-3 font-mono text-xs leading-6 text-content outline-none placeholder:text-content-muted focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:opacity-60"
                   />
 
                   {status !== 'REQUIRED' && (
@@ -513,7 +513,7 @@ export default function LicensePage(): React.JSX.Element {
                           licenseKey.trim()
                       })
                     }
-                    className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-4 flex min-h-10 w-full items-center justify-center gap-2 rounded-app-md bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <CheckCircle2
                       size={18}
@@ -530,7 +530,7 @@ export default function LicensePage(): React.JSX.Element {
             </section>
 
             {view === 'activation' && requestText && (
-              <details className="mt-5 rounded-2xl border border-line bg-surface px-5 py-4">
+              <details className="mb-panel mt-5 rounded-app-lg border border-line bg-surface px-5 py-3">
                 <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-content">
                   <Monitor
                     size={17}
@@ -561,7 +561,7 @@ export default function LicensePage(): React.JSX.Element {
                     'request.title',
                     'Device activation request'
                   )}
-                  className="mt-3 w-full resize-y rounded-xl border border-line bg-surface-secondary p-3 font-mono text-[11px] leading-5 text-content"
+                  className="mt-3 w-full resize-y rounded-app-md border border-line bg-surface-secondary p-3 font-mono text-[11px] leading-5 text-content"
                 />
 
                 <code
@@ -575,7 +575,7 @@ export default function LicensePage(): React.JSX.Element {
           </div>
         </main>
 
-        <footer className="border-t border-line py-4 text-center text-xs text-content-muted">
+        <footer className="border-t border-line py-3 text-center text-xs text-content-muted">
           MetaBase
         </footer>
       </div>

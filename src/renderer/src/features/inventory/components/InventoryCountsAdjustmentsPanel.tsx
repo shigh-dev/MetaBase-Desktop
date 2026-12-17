@@ -301,7 +301,7 @@ function OwnerContent({
   if (readError === 'errors.ACCESS_DENIED') return null
 
   return (
-    <section className="space-y-3 rounded-xl border border-line p-4">
+    <section className="space-y-3 rounded-app-md border border-line p-4">
       {loading && (
         <p role="status" className="text-sm">
           {t('messages.loading')}
@@ -374,7 +374,7 @@ function OwnerContent({
             </>
           )}
 
-          <details className="rounded-lg border border-line p-3">
+          <details className="rounded-app-sm border border-line p-3">
             <summary className="cursor-pointer text-sm">
               {text.settings}
             </summary>
@@ -527,7 +527,7 @@ function Content({
 
   return (
     <section
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-busy={data.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -650,15 +650,15 @@ function Content({
             </p>
           )}
 
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead className="bg-surface-secondary">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+            <table className="text-[13px] text-start w-full min-w-[560px]">
+              <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   {['code', 'type', 'status', 'lines', 'actions'].map((v) => (
                     <th
                       key={v}
                       scope="col"
-                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                      className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                     >
                       {t(`fields.${v}`)}
                     </th>
@@ -666,23 +666,23 @@ function Content({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-line">
+              <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {tab === 'counts'
                   ? counts.items.map((row) => (
                       <tr key={row.id}>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <bdi>{row.countCode}</bdi>
                         </td>
-                        <td className="p-3">{t(`countTypes.${row.type}`)}</td>
-                        <td className="p-3">
+                        <td className="px-3 py-2">{t(`countTypes.${row.type}`)}</td>
+                        <td className="px-3 py-2">
                           {t(`countStatuses.${row.status}`)}
                         </td>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <bdi>
                             {row.countedLineCount}/{row.expectedLineCount}
                           </bdi>
                         </td>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <button
                             type="button"
                             className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
@@ -701,22 +701,22 @@ function Content({
                     ))
                   : adjustments.items.map((row) => (
                       <tr key={row.id}>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <bdi>{row.adjustmentCode}</bdi>
                         </td>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           {t(`adjustmentReasons.${row.reason}`)}
                         </td>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           {t(`adjustmentStatuses.${row.status}`)}
                         </td>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <bdi>
                             {row.postedMovementCount}/
                             {row.expectedMovementCount}
                           </bdi>
                         </td>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           {onAdjustmentSelect && (
                             <button
                               type="button"
@@ -739,7 +739,7 @@ function Content({
                   <tr>
                     <td
                       colSpan={5}
-                      className="p-6 text-center text-sm text-content-secondary"
+                      className="px-3 py-2 text-center text-sm text-content-secondary"
                     >
                       {t('messages.empty')}
                     </td>

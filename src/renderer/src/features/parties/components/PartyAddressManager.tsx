@@ -409,12 +409,12 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
                 {t('addresses.fields.isPrimary')}
               </label>
 
-              <details className="rounded-lg border border-line p-3">
+              <details className="rounded-app-sm border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold text-content">
                   {advancedLabel}
                 </summary>
 
-                <div className="mt-4 space-y-4">
+                <div className="mt-3 space-y-3">
                   <div className="grid gap-3 sm:grid-cols-2">
                     {field('label')}
                     {field('contactPhone')}
@@ -483,7 +483,7 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
         return (
           <article key={row.id} className={partyRowClass}>
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
                 <MapPin size={19} aria-hidden="true" />
               </div>
 
@@ -540,7 +540,7 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
                 </button>
 
                 {transitions[row.status].length > 0 && (
-                  <details className="rounded-lg border border-line">
+                  <details className="rounded-app-sm border border-line">
                     <summary className="flex min-h-10 cursor-pointer items-center gap-2 px-3 text-xs font-medium text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">{t('actions.changeStatus')}</summary>
                     <div className="flex flex-wrap gap-1.5 border-t border-line p-2">
                       {transitions[row.status].map((next) => (

@@ -30,7 +30,7 @@ export default function InventoryBalancesPanel({ identityKey, scope, canView, re
     (row, q) => row.legalEntityId === q.legalEntityId && row.branchId === q.branchId &&
       row.warehouseId === q.warehouseId && (!q.productId || row.productId === q.productId), revision)
   const pages = Math.max(1, Math.ceil(state.total / 25))
-  return <section className="space-y-4 rounded-2xl border border-line bg-surface p-4" aria-label={t('sections.balances')}>
+  return <section className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4" aria-label={t('sections.balances')}>
     <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{t('sections.balances')}</h2>
       <button type="button" className={inventoryUiButton} disabled={state.loading || !canView || !scope} onClick={state.refresh}>{t('actions.refresh')}</button></header>
     {!scope ? <p role="status">{t('messages.selectWarehouse')}</p> : !canView ? <p role="alert">{t('errors.ACCESS_DENIED')}</p> : <>

@@ -75,16 +75,16 @@ const PartyCreditTermManager = lazy(() => import('../components/PartyCreditTermM
 const PartyLifecycleManager = lazy(() => import('../components/PartyLifecycleManager'))
 
 const inputClass =
-  'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full min-w-0 rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const buttonClass =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const iconButton =
-  'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex size-9 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 type Editor =
   { readonly mode: 'create' } | { readonly mode: 'edit'; readonly party: PartyRecord } | null
@@ -225,8 +225,8 @@ function PartyOverview({ party, canViewSensitive }: { party: PartyRecord; canVie
   ].filter((field) => typeof field.value === 'string' && Boolean(field.value.trim()))
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-2xl border border-line bg-surface p-5">
+    <div className="space-y-3">
+      <section className="mb-panel rounded-app-lg border border-line bg-surface p-4">
         <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
           <div>
             <dt className="mb-2 text-xs text-content-secondary">{t('fields.displayName')}</dt>
@@ -274,12 +274,12 @@ function PartyOverview({ party, canViewSensitive }: { party: PartyRecord; canVie
         </dl>
 
         {party.description && (
-          <div className="mt-5 border-t border-line pt-4">
+          <div className="mt-3 border-t border-line pt-3">
             <h3 className="mb-2 text-xs font-semibold text-content-secondary">
               {t('fields.description')}
             </h3>
 
-            <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content">
+            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-content">
               {party.description}
             </p>
           </div>
@@ -287,12 +287,12 @@ function PartyOverview({ party, canViewSensitive }: { party: PartyRecord; canVie
       </section>
 
       {fields.length > 0 && (
-        <details className="rounded-xl border border-line bg-surface">
+        <details className="rounded-app-md border border-line bg-surface">
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-content">
             {t('sections.details')}
           </summary>
 
-          <dl className="grid gap-5 border-t border-line p-4 sm:grid-cols-2">
+          <dl className="grid gap-3 border-t border-line p-4 sm:grid-cols-2">
             {fields.map((field) => (
               <div key={field.key} className="min-w-0">
                 <dt className="mb-2 text-xs text-content-secondary">{t(field.key)}</dt>
@@ -808,10 +808,10 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
   }
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
             {detailMode ? (
               selected?.type === 'ORGANIZATION' ? (
                 <Building2 size={22} />
@@ -895,7 +895,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
       <div
         role="status"
         aria-live="polite"
-        className="empty:hidden text-xs font-medium text-emerald-600 dark:text-emerald-300"
+        className="empty:hidden text-xs font-medium text-success dark:text-emerald-300"
       >
         {notice ? t(notice) : ''}
       </div>
@@ -903,18 +903,18 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
       {mutation.error && (
         <p
           role="alert"
-          className="rounded-xl border border-line bg-surface p-3 text-sm text-danger"
+          className="rounded-app-md border border-line bg-surface p-3 text-sm text-danger"
         >
           {t(mutation.error)}
         </p>
       )}
 
       {detailMode ? (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {detailError && (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-3 text-sm text-danger"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-app-md border border-line bg-surface p-3 text-sm text-danger"
             >
               <span>{t(detailError)}</span>
 
@@ -933,7 +933,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
 
           {editor ? (
             <section
-              className="rounded-2xl border border-line bg-surface p-5 sm:p-6"
+              className="mb-panel rounded-app-lg border border-line bg-surface p-4 sm:p-4"
               aria-label={t('sections.editor')}
             >
               <PartyForm
@@ -956,7 +956,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
             <>
               <nav
                 aria-label={t('sections.details')}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-2"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-app-md border border-line bg-surface p-2"
               >
                 <div className="flex flex-wrap gap-1">
                   {[...mainSections, ...(advanced ? advancedSections : [])].map((item) => {
@@ -967,7 +967,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                       type="button"
                       aria-pressed={section === item}
                       onClick={() => selectSection(item)}
-                      className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
+                      className={`inline-flex min-h-9 items-center gap-2 rounded-app-sm px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
                         section === item
                           ? 'bg-brand-soft text-brand'
                           : 'text-content-secondary hover:bg-surface-secondary'
@@ -998,15 +998,15 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </nav>
 
               <div className="min-w-0" aria-busy={inspecting}>
-                <PartyPanelBoundary key={`${selected.id}:${section}`} fallback={<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4 text-sm text-danger"><span>{t('errors.INTERNAL_ERROR')}</span><button type="button" className={buttonClass} onClick={backToList}>{t('sections.list')}</button></div>}>
-                  <Suspense fallback={<div role="status" className="rounded-xl border border-line bg-surface p-4 text-sm text-content-secondary">{t('messages.loading')}</div>}>
+                <PartyPanelBoundary key={`${selected.id}:${section}`} fallback={<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-app-md border border-line bg-surface p-4 text-sm text-danger"><span>{t('errors.INTERNAL_ERROR')}</span><button type="button" className={buttonClass} onClick={backToList}>{t('sections.list')}</button></div>}>
+                  <Suspense fallback={<div role="status" className="rounded-app-md border border-line bg-surface p-4 text-sm text-content-secondary">{t('messages.loading')}</div>}>
                     {renderSection(selected)}
                   </Suspense>
                 </PartyPanelBoundary>
               </div>
 
               {section === 'details' && canSetSelectedStatus && (
-                <section className="rounded-xl border border-line bg-surface p-4">
+                <section className="mb-panel rounded-app-md border border-line bg-surface p-4">
                   <div className="flex flex-wrap items-end gap-3">
                     <label className="block min-w-48 flex-1 sm:max-w-xs">
                       <span className="mb-2 block text-xs font-semibold text-content-secondary">
@@ -1050,7 +1050,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
           ) : inspecting ? (
             <div
               role="status"
-              className="flex min-h-48 items-center justify-center gap-3 rounded-xl border border-line bg-surface text-sm text-content-secondary"
+              className="flex min-h-48 items-center justify-center gap-3 rounded-app-md border border-line bg-surface text-sm text-content-secondary"
             >
               <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
 
@@ -1061,13 +1061,13 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
       ) : (
         <>
           <section
-            className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
+            className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3"
             aria-label={t('sections.filters')}
           >
             <div
               role="group"
               aria-label={t('roles.fields.roleType')}
-              className="flex flex-wrap gap-1.5"
+              className="flex flex-wrap gap-1.5 border-b border-line pb-2"
             >
               {(['ALL', ...PARTY_ROLE_TYPES] as const).map((role) => (
                 <button
@@ -1081,7 +1081,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                       role: role as PartyRoleType | 'ALL'
                     }))
                   }
-                  className={`min-h-10 rounded-lg px-4 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
+                  className={`min-h-9 rounded-app-sm px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
                     (list.query.role ?? 'ALL') === role
                       ? 'bg-brand-soft text-brand'
                       : 'text-content-secondary hover:bg-surface-secondary'
@@ -1184,9 +1184,9 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
           <section
             aria-label={t('sections.list')}
             aria-busy={list.loading || list.refreshing}
-            className="overflow-hidden rounded-2xl border border-line bg-surface"
+            className="mb-panel overflow-hidden rounded-app-lg border border-line bg-surface"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
               <h2 className="text-sm font-semibold text-content">{t('sections.list')}</h2>
 
               <span className="text-xs text-content-secondary">
@@ -1199,7 +1199,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
             {listError && (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 text-sm text-danger"
+                className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-2.5 text-sm text-danger"
               >
                 <span>{t(listError)}</span>
 
@@ -1214,7 +1214,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
             {list.loading && visibleItems.length === 0 && (
               <div
                 role="status"
-                className="flex min-h-40 items-center justify-center gap-3 p-6 text-sm text-content-secondary"
+                className="flex min-h-40 items-center justify-center gap-3 p-4 text-sm text-content-secondary"
               >
                 <span className="size-2 rounded-full bg-brand" aria-hidden="true" />
 
@@ -1223,7 +1223,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
             )}
 
             {!list.loading && !listError && visibleItems.length === 0 && (
-              <div className="flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-center">
+              <div className="flex min-h-40 flex-col items-center justify-center gap-3 p-4 text-center">
                 <Users size={28} className="text-content-muted" aria-hidden="true" />
 
                 <p className="text-sm text-content-secondary">{t('messages.empty')}</p>
@@ -1237,7 +1237,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </div>
             )}
 
-            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 py-2.5">
               <span className="text-xs text-content-secondary">
                 {t('pagination.page', {
                   page: list.query.page,

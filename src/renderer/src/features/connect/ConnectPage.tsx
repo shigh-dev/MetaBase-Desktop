@@ -4,6 +4,7 @@ import { CONNECT_METHODS as M } from '../../../../shared/contracts/connect/conne
 import { connectInvoke } from './hooks/useConnect'
 import { Network,AlertCircle,CheckCircle2,LoaderCircle,ArrowLeft } from 'lucide-react'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
+import { UiPageHeader } from '@renderer/components/ui/UiPageHeader'
 import { useConnect } from './hooks/useConnect'
 import { useConnectText,connectErrorText,pairDenialText } from './hooks/useConnectText'
 import { actionClass } from './connect.ui'
@@ -17,7 +18,7 @@ function Content(){
   const {t,locale}=useConnectText(),c=useConnect(),[selected,setSelected]=useState<string|null>(null)
   const peer=c.status?.peers.find(p=>p.peerId===selected)
   const remoteDenied=c.status?.health?.some(h=>h.peerId===selected&&h.state==='denied')===true
-  return <div className="space-y-4 text-content"><header className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><Network className="size-6"/><h1 className="text-xl font-semibold">{t.title}</h1></div>{c.busy&&<span role="status" className="flex items-center gap-1.5 text-xs text-content-secondary"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none"/>{t.busy}</span>}</header>
+  return <div className="space-y-3 text-content"><UiPageHeader title={t.title} icon={<Network size={20}/>} actions={c.busy&&<span role="status" className="flex items-center gap-1.5 text-xs text-content-secondary"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none"/>{t.busy}</span>}/>
   {c.error&&<p role="alert" className="flex items-center gap-2 rounded-lg border border-line p-3 text-sm text-danger"><AlertCircle className="size-4 shrink-0"/><span>{connectErrorText(t,c.error)}{c.error.startsWith('CONNECT_')&&<> <bdi className="font-mono text-xs">({c.error})</bdi></>}</span></p>}
   {!c.message&&!c.error&&c.status?.pairOutcome&&<p role="status" className="text-sm text-content-secondary">{c.status.pairOutcome==='trusted'?t.connected:c.status.pairOutcome==='expired'?t.errExpired:pairDenialText(t,c.status.pairReason)}</p>}
   {c.message&&<p role="status" className="flex items-center gap-2 text-sm">{c.message==='denied'||c.message==='notReachable'?<AlertCircle className="size-4 shrink-0 text-danger"/>:<CheckCircle2 className="size-4 shrink-0"/>}{c.message==='denied'?pairDenialText(t,c.status?.pairReason):t[c.message]}</p>}

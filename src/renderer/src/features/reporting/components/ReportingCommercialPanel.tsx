@@ -37,17 +37,17 @@ export default function ReportingCommercialPanel({ scope, period, permitted }: R
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="font-semibold">{t('commercial')}</h2>
-    {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+    {error && <p role="alert" className="break-all text-danger">{error}</p>}
     <div className="flex flex-wrap gap-2">
       {canSales && <button disabled={busy} type="button" onClick={() => void load('sales')}
-        className="rounded-xl border border-line px-3 py-2 text-sm">{t('loadSales')}</button>}
+        className="rounded-app-md border border-line px-3 py-2 text-sm">{t('loadSales')}</button>}
       {canPurchases && <button disabled={busy} type="button" onClick={() => void load('purchases')}
-        className="rounded-xl border border-line px-3 py-2 text-sm">{t('loadPurchases')}</button>}
+        className="rounded-app-md border border-line px-3 py-2 text-sm">{t('loadPurchases')}</button>}
     </div>
     {!canSales && !canPurchases && <p>{t('permissionDenied')}</p>}
-    {sales && <div className="rounded-xl border border-line p-3 text-sm space-y-1">
+    {sales && <div className="rounded-app-md border border-line p-3 text-sm space-y-1">
       <h3 className="font-medium">{t('sales')}</h3>
       <p>{t('total')}: {sales.invoicesTotal} · {t('draft')}: {sales.invoicesDraft} · {t('posted')}: {sales.invoicesPosted}</p>
       <p>{t('pending')}: {sales.invoicesPendingApproval} · {t('approved')}: {sales.invoicesApproved}</p>
@@ -55,7 +55,7 @@ export default function ReportingCommercialPanel({ scope, period, permitted }: R
       <p>{t('missingEvidence')}: {sales.postedMissingBasicEvidence}</p>
       <p className="break-all text-content-secondary">{sales.warnings.join(' · ')}</p>
     </div>}
-    {purchases && <div className="rounded-xl border border-line p-3 text-sm space-y-1">
+    {purchases && <div className="rounded-app-md border border-line p-3 text-sm space-y-1">
       <h3 className="font-medium">{t('purchases')}</h3>
       <p>{t('total')}: {purchases.invoicesTotal} · {t('draft')}: {purchases.invoicesDraft} · {t('posted')}: {purchases.invoicesPosted}</p>
       <p>{t('pending')}: {purchases.invoicesPendingApproval} · {t('approved')}: {purchases.invoicesApproved}</p>

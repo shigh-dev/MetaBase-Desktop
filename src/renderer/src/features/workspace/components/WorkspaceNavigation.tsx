@@ -94,10 +94,10 @@ export default function WorkspaceNavigation({
   }, [activeFeature?.feature.id])
 
   const baseLink =
-    'relative flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none'
+    'mb-nav-item relative flex min-h-9 min-w-0 items-center gap-2 rounded-app-md border px-2 py-1.5 text-[13px] font-medium leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none'
 
   const activeLink =
-    'border-line bg-brand-soft font-semibold text-content before:absolute before:inset-y-2 before:start-0 before:w-0.5 before:rounded-full before:bg-brand'
+    'border-transparent bg-brand-soft font-semibold text-brand before:absolute before:inset-y-2 before:start-0 before:w-0.5 before:rounded-full before:bg-brand'
 
   const inactiveLink =
     'border-transparent text-content-secondary hover:bg-surface-secondary hover:text-content'
@@ -115,7 +115,7 @@ export default function WorkspaceNavigation({
   const navigationLabel = language === 'fa' ? 'منوی اصلی' : language === 'ps' ? 'اصلي مېنو' : 'Main navigation'
 
   return (
-    <nav aria-label={navigationLabel} className="flex flex-col gap-1">
+    <nav aria-label={navigationLabel} className="flex flex-col gap-0.5">
       <p aria-hidden="true" className="px-2.5 pb-2 text-[11px] font-semibold leading-4 text-content-muted">
         {navigationLabel}
       </p>
@@ -130,8 +130,8 @@ export default function WorkspaceNavigation({
               onClick={showTaxUnavailableToast}
               className={`${baseLink} w-full cursor-pointer text-start border-transparent text-content-muted hover:bg-surface-secondary`}
             >
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
-                <Icon size={19} strokeWidth={1.8} />
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
+                <Icon size={18} strokeWidth={1.8} />
               </span>
               <span className="min-w-0 flex-1 break-words">
                 {navigationText(feature.label, language)}
@@ -160,8 +160,8 @@ export default function WorkspaceNavigation({
                 }`
               }
             >
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
-                <Icon size={19} strokeWidth={1.8} />
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
+                <Icon size={18} strokeWidth={1.8} />
               </span>
 
               <span className="min-w-0 flex-1 break-words">
@@ -199,8 +199,8 @@ export default function WorkspaceNavigation({
                   : inactiveLink
               }`}
             >
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
-                <Icon size={19} strokeWidth={1.8} />
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-md" aria-hidden="true">
+                <Icon size={18} strokeWidth={1.8} />
               </span>
 
               <span className="min-w-0 flex-1 break-words">
@@ -255,12 +255,10 @@ export default function WorkspaceNavigation({
         )
       })}
       {access && (
-        <section className="mt-4 space-y-2 border-t border-line pt-4" aria-label={unavailableLabel}>
+        <section className="mt-3 border-t border-line pt-2" aria-label={unavailableLabel}>
           {unavailableFeatures.length > 0 && (
             <>
-              <h2 className="px-2.5 text-[11px] font-semibold leading-4 text-content-muted">
-                {unavailableLabel} ({unavailableFeatures.length})
-              </h2>
+              <details className="space-y-2"><summary className="cursor-pointer rounded-app-md px-2 py-2 text-xs font-medium text-content-muted hover:bg-surface-hover">{unavailableLabel} ({unavailableFeatures.length})</summary>
               {unavailableFeatures.map(({ feature, items }) => {
                 const Icon = feature.icon
                 return (
@@ -281,6 +279,7 @@ export default function WorkspaceNavigation({
                   </div>
                 )
               })}
+              </details>
             </>
           )}
         </section>

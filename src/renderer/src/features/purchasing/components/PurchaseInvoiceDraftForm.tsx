@@ -97,27 +97,27 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
     } catch { return } finally { busy.current = false }
   }
   if (!allowed) return <p role="alert">{t('errors.receiptNotEligible')}</p>
-  return <form onSubmit={(e) => void save(e)} className={`${purchasingUiCard} space-y-4`}>
+  return <form onSubmit={(e) => void save(e)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
     <h2 className="text-lg font-bold">{t('forms.createInvoice')}</h2>
     <p className="text-sm">{t('fields.goodsReceipt')}: {receipt.receiptCode}</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm">{t('fields.supplierInvoiceNumber')}
-        <input className={purchasingUiControl} maxLength={120} disabled={!canManage || mutation.saving || setupBusy || !!submitted}
+        <input className={`${purchasingUiControl} rounded-app-md!`} maxLength={120} disabled={!canManage || mutation.saving || setupBusy || !!submitted}
           value={supplierInvoiceNumber} onChange={(e) => setSupplierInvoiceNumber(e.target.value)}/></label>
       <label className="text-sm">{dateLabel}
-        <input className={purchasingUiControl} type="date" disabled={!canManage || mutation.saving || setupBusy || !!submitted}
+        <input className={`${purchasingUiControl} rounded-app-md!`} type="date" disabled={!canManage || mutation.saving || setupBusy || !!submitted}
           value={supplierInvoiceDate} onChange={e => setSupplierInvoiceDate(e.target.value)}/></label>
       <label className="text-sm sm:col-span-2">{t('fields.description')}
-        <textarea className={purchasingUiControl} maxLength={1000} rows={2} disabled={!canManage || mutation.saving || setupBusy || !!submitted}
+        <textarea className={`${purchasingUiControl} rounded-app-md!`} maxLength={1000} rows={2} disabled={!canManage || mutation.saving || setupBusy || !!submitted}
           value={description} onChange={(e) => setDescription(e.target.value)}/></label>
     </div>
     <div className="space-y-2 border-t border-line pt-3">
-      <label className="block text-sm">{labels.discount}<input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={12}
+      <label className="block text-sm">{labels.discount}<input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={12}
         value={discount} disabled={!canManage || mutation.saving || setupBusy || !!submitted} onChange={e => { setDiscount(e.target.value); setPreview(null) }}/></label>
       <p className="text-xs text-content-secondary">{labels.domestic}</p>
-      <button type="button" className={purchasingUiButton} disabled={!canManage || mutation.saving || setupBusy || !!submitted || basisPoints === null}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!canManage || mutation.saving || setupBusy || !!submitted || basisPoints === null}
         onClick={() => void calculate()}><Calculator size={16} aria-hidden className="inline me-2"/>{labels.preview}</button>
-      {current && <div className="space-y-2 text-sm">{current.currencies.map(row => <div key={row.currencyCode} className="rounded-lg border border-line p-3">
+      {current && <div className="space-y-2 text-sm">{current.currencies.map(row => <div key={row.currencyCode} className="rounded-app-sm border border-line p-3">
         <bdi className="font-semibold">{row.currencyCode}</bdi>
         {[[labels.gross,row.grossMinor],[labels.discount,row.discountMinor],[labels.tax,row.taxMinor],[labels.withholding,row.withholdingMinor],[labels.total,row.totalMinor]].map(([label,amount]) =>
           <p key={label} className="flex justify-between gap-2"><span>{label}</span><bdi>{formatPurchaseScaled(amount,row.minorUnits)}</bdi></p>)}
@@ -127,7 +127,7 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
     {canManage && !submitted && <PurchaseAccountingSetupPanel key={`${scope.legalEntityId}:${scope.branchId}:${receipt.id}`} scope={scope}
       goodsReceiptId={receipt.id} disabled={mutation.saving} onBusyChange={setSetupBusy} onApplied={() => { setPreview(null); setPreviewKey('') }}/>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
-    <div className="flex gap-2"><button className={purchasingUiButton} type="submit" disabled={!canManage || mutation.saving || setupBusy || (!submitted && !current?.canCreate)}>
-      <Save size={16} aria-hidden className="inline me-2"/>{submitted ? labels.retry : t('actions.createInvoice')}</button><button className={purchasingUiButton} type="button" disabled={mutation.saving || setupBusy || !!submitted} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button></div>
+    <div className="flex gap-2"><button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="submit" disabled={!canManage || mutation.saving || setupBusy || (!submitted && !current?.canCreate)}>
+      <Save size={16} aria-hidden className="inline me-2"/>{submitted ? labels.retry : t('actions.createInvoice')}</button><button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={mutation.saving || setupBusy || !!submitted} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button></div>
   </form>
 }

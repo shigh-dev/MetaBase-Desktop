@@ -44,7 +44,7 @@ export default function GoodsReceiptPostingForm({ scope, receipt, canPost, onSav
       onSaved(result)
     } catch { return } finally { busy.current = false }
   }
-  return <section className={`${purchasingUiCard} space-y-4`} aria-label={t('forms.postReceipt')}>
+  return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('forms.postReceipt')}>
     <h2 className="text-lg font-bold">{t('forms.postReceipt')}</h2>
     <p><bdi>{receipt.receiptCode}</bdi> · {t(`receiptStatuses.${receipt.status}`)} · {receipt.lines.length} {t('fields.lines')}</p>
     <p className="text-sm text-content-secondary">{t('messages.externalReceiptApprovalRequired')}</p>
@@ -53,9 +53,9 @@ export default function GoodsReceiptPostingForm({ scope, receipt, canPost, onSav
       disabled={!allowed || !canPost || mutation.saving} onChange={(e) => setConfirmed(e.target.checked)}/>
       {t('messages.confirmStockPosting')}</label>
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
-    <div className="flex flex-wrap gap-2"><button type="button" className={purchasingUiButton}
+    <div className="flex flex-wrap gap-2"><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`}
       disabled={!allowed || !canPost || !confirmed || mutation.saving} onClick={() => void post()}>
       <PackageCheck size={16} aria-hidden className="inline me-2"/>{t('actions.postReceipt')}</button>
-      <button type="button" className={purchasingUiButton} disabled={mutation.saving} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button></div>
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button></div>
   </section>
 }

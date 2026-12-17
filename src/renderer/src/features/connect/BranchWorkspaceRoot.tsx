@@ -79,11 +79,11 @@ export default function BranchWorkspaceRoot(): React.JSX.Element {
   const closeAction = <button className={actionClass} type="button" onClick={close} title={t.closeWorkspace} aria-label={t.closeWorkspace}><X className="size-4"/></button>
   const info = view?.info
   return <WorkspaceShell language={locale} username="" branch={{label:view?.label??t.branchRole,navigation,closeLabel:t.closeWorkspace,preferences:<WorkspacePreferenceControls onError={()=>setError('UNAVAILABLE')} ready={!!view} saving={saving} updatePreferences={updatePreferences}/>}} lockAction={null} logoutAction={closeAction} onSettingsError={()=>setError('UNAVAILABLE')}>
-    <div className="space-y-4">
+    <div className="space-y-3">
       <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs text-content-secondary">{t.branchRole} · {t.readOnlyWorkspace}</p><h1 className="text-xl font-semibold" dir="auto">{view?.label??t.branchOverview}</h1>{view&&<bdi className="text-xs text-content-muted">{formatConnectDeviceId(view.deviceId)}</bdi>}</div><button type="button" className={actionClass} disabled={busy} onClick={()=>void refresh()}><RefreshCw className="size-4"/>{t.refresh}</button></header>
       {error&&<p role="alert" className="rounded-lg border border-line p-3 text-sm text-danger">{connectErrorText(t,error)}</p>}
       {info&&<p className="rounded-lg border border-line bg-surface p-3 text-xs text-content-secondary">{t.cached} · {t.captured}: <bdi>{new Date(info.capturedAt).toLocaleString()}</bdi></p>}
-      {(section==='overview'||section==='/reports')&&<section className={panelClass}><h2 className="font-semibold">{t.branchOverview}</h2><p className="text-sm text-content-secondary">{t.businessLimited}</p>{!info&&<p className="text-sm text-content-secondary">{t.noCache}</p>}</section>}
+      {(section==='overview'||section==='/reports')&&<section className={`${panelClass} mb-panel mb-connect-panel`}><h2 className="font-semibold">{t.branchOverview}</h2><p className="text-sm text-content-secondary">{t.businessLimited}</p>{!info&&<p className="text-sm text-content-secondary">{t.noCache}</p>}</section>}
       {(section==='overview'||section==='/reports')&&info&&view?.revision&&<BranchSummaryPanel key={view.revision} revision={view.revision} expiresAt={info.expiresAt}/>}
       {isBranchBusinessView(section)&&selected&&(info&&view?.revision?<BranchBusinessPage key={section+':'+view.revision} view={section} revision={view.revision} expiresAt={info.expiresAt} title={selected.label[locale]}/>:<p className="text-sm text-content-secondary">{t.noCache}</p>)}
     </div>

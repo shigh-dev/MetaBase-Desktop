@@ -75,9 +75,9 @@ export default function ProductDetails({
   )
 
   return (
-    <div className={`space-y-4 ${className}`}>
-      {product.status !== 'ACTIVE' && <p role="note" className="rounded-xl border border-line bg-surface p-3 text-sm text-content-secondary">{t('messages.legacyUnavailable')}</p>}
-      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+    <div className={`space-y-3 ${className}`}>
+      {product.status !== 'ACTIVE' && <p role="note" className="rounded-app-md border border-line bg-surface p-3 text-sm text-content-secondary">{t('messages.legacyUnavailable')}</p>}
+      <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 sm:p-4">
         <h2 className="mb-5 text-base font-semibold text-content">
           {t('productInformation')}
         </h2>
@@ -117,12 +117,12 @@ export default function ProductDetails({
         </dl>
 
         {product.description && (
-          <div className="mt-5 border-t border-line pt-4">
+          <div className="mt-3 border-t border-line pt-3">
             <h3 className="mb-2 text-xs font-semibold text-content-secondary">
               {t('fields.description')}
             </h3>
 
-            <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content">
+            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-content">
               {product.description}
             </p>
           </div>
@@ -133,7 +133,7 @@ export default function ProductDetails({
         {capabilities.filter(({key}) => typeof product[key] === 'boolean').map(({ key, icon: Icon }) => (
           <div
             key={key}
-            className="flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3"
+            className="flex min-h-14 items-center gap-3 rounded-app-md border border-line bg-surface px-4 py-3"
           >
             <Icon
               size={18}
@@ -164,12 +164,12 @@ export default function ProductDetails({
       </section>
 
       {additional && (
-        <details className="rounded-xl border border-line bg-surface p-4">
+        <details className="rounded-app-md border border-line bg-surface p-4">
           <summary className="cursor-pointer text-sm font-semibold text-content">
             {t('simpleForm.advanced')}
           </summary>
 
-          <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
             {product.shortName && (
               <Field label={t('fields.shortName')}>
                 {product.shortName}
@@ -207,12 +207,12 @@ export default function ProductDetails({
           </dl>
 
           {product.internalNotes && (
-            <div className="mt-4 border-t border-line pt-4">
+            <div className="mt-3 border-t border-line pt-3">
               <h3 className="mb-2 text-xs font-semibold text-content-secondary">
                 {t('fields.internalNotes')}
               </h3>
 
-              <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content">
+              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-content">
                 {product.internalNotes}
               </p>
             </div>

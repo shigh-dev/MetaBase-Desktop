@@ -88,10 +88,10 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
       submittingKey.current = null
     }
   }
-  return <section className={`${salesUiCard} space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <div className="flex items-center justify-between gap-2">
       <h4 className="font-semibold">{t('sections.readiness', {defaultValue: 'Invoice readiness'})}</h4>
-      <button className={salesUiButton} type="button" disabled={saving} onClick={() => {setFailure(null); setConfirmed(false); setRevision((v) => v + 1)}}>
+      <button className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={saving} onClick={() => {setFailure(null); setConfirmed(false); setRevision((v) => v + 1)}}>
         {t('actions.refresh')}</button>
     </div>
     <SalesOrderWorkflowFeedback loading={state.key !== key || state.loading}
@@ -101,7 +101,7 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
       <p>{tr('پیش از تلاش دوباره، وضعیت فاکتور را تازه‌سازی کنید. ممکن است عملیات قبلی ثبت شده باشد.',
         'له بیا هڅې مخکې د بل حالت تازه کړئ. ښايي مخکینی عملیات ثبت شوي وي.',
         'Refresh the invoice status before trying again; the previous operation may have completed.')}</p>
-      <button type="button" className={salesUiButton} onClick={() => {
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => {
         setCopyFailed(false)
         void navigator.clipboard.writeText(failure).catch(() => setCopyFailed(true))
       }}>{tr('کپی کد خطا', 'د تېروتنې کوډ کاپي کړئ', 'Copy error code')}</button>
@@ -110,7 +110,7 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
     {report && !failure && <>
       <p>{t('fields.taxState')}: {report.invoiceTaxFinalized ? tr('نهایی','وروستی','Final') : t('messages.invoiceTaxPending')}</p>
       {report.currencies.map((currency) => <div key={currency.currencyCode}
-        className="rounded-xl border border-line p-3 text-sm">
+        className="rounded-app-md border border-line p-3 text-sm">
         <strong>{currency.currencyCode}</strong>
         <p>{t('fields.totalMinor')}: {currency.totalAmountMinor}</p>
         <p>{t('fields.receivableAccount')}: {t(currency.receivableAccountReady ? 'common.yes' : 'common.no')}</p>
@@ -122,12 +122,12 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
       {report.canApproveLocal && <div className="space-y-2">
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={saving}
           onChange={e => setConfirmed(e.target.checked)}/>{tr('مبلغ فاکتور و مسئولیت اعتبار مشتری را تأیید می‌کنم.','د بل اندازه او د پېرودونکي اعتبار منم.','I confirm the invoice amount and accept responsibility for customer credit.')}</label>
-        <button type="button" className={salesUiButton} disabled={!confirmed || saving} onClick={() => void submit(false)}>{tr('تأیید فاکتور','بل تایید کړئ','Approve invoice')}</button>
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed || saving} onClick={() => void submit(false)}>{tr('تأیید فاکتور','بل تایید کړئ','Approve invoice')}</button>
       </div>}
       {report.canPostNow && <div className="space-y-2">
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={saving}
           onChange={e => setConfirmed(e.target.checked)}/>{tr('ثبت نهایی درآمد، بدهی مشتری و بهای تمام‌شده را تأیید می‌کنم.','د عاید، د پېرودونکي پور او لګښت وروستی ثبت منم.','I confirm final posting of revenue, customer debt and cost of goods.')}</label>
-        <button type="button" className={salesUiButton} disabled={!confirmed || saving} onClick={() => void submit(true)}>{tr('ثبت مالی فاکتور','د بل مالي ثبت','Post invoice')}</button>
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed || saving} onClick={() => void submit(true)}>{tr('ثبت مالی فاکتور','د بل مالي ثبت','Post invoice')}</button>
       </div>}
       {report.financialPostingPerformed && <p role="status">{tr('سند مالی ثبت شد','مالي سند ثبت شو','Journal posted')}: {report.journalCode}</p>}
       {report.status !== 'POSTED' && <p className="text-xs text-content-secondary">{tr('تأیید فاکتور به معنی ثبت مالی نیست.','د بل تایید مالي ثبت نه دی.','Approval is not financial posting.')}</p>}

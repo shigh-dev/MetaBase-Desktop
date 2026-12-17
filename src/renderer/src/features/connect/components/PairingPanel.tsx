@@ -12,7 +12,7 @@ export default function PairingPanel({c,t}:{c:ConnectController;t:ConnectText}){
  const running=c.status?.running===true&&c.status.network?.mode==='ready',valid=isConnectDeviceId(id),self=id===c.status?.shortId,waiting=(c.status?.outgoing.length??0)>0
  const submit=async()=>{if(!valid||self){setInvalid(true);return}if(await c.action(M.PAIR,{deviceId:id}))setId('')}
  const groups=[{name:t.incoming,peers:c.status?.pending??[],incoming:true},{name:t.outgoing,peers:c.status?.outgoing??[],incoming:false}]
- return <section className={panelClass}><h2 className="font-semibold">{t.pair}</h2>
+ return <section className={`${panelClass} mb-panel mb-connect-panel`}><h2 className="font-semibold">{t.pair}</h2>
  <form className="space-y-2" onSubmit={e=>{e.preventDefault();void submit()}}>
  <label className="block text-xs text-content-secondary" htmlFor="connect-target-id">{t.targetId}</label>
  <input id="connect-target-id" aria-invalid={invalid||self} placeholder="000 000 000 000" dir="ltr" inputMode="numeric" autoComplete="off" spellCheck={false} className={`${inputClass} font-mono tracking-widest`} value={id.replace(/(\d{3})(?=\d)/g,'$1 ')} disabled={!running||c.busy||waiting} onChange={e=>{setInvalid(false);setId(e.target.value.replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-0x06f0)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x0660)).replace(/\s/g,'').slice(0,12))}}/>

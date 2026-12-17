@@ -86,18 +86,18 @@ export default function PurchaseReturnLifecyclePanel({ scope, record, canManage,
     } catch { return } finally { busy.current = false; onBusyChange?.(false) }
   }
   if (!sameScope || (!actions.some(item => item.enabled) && !(canConfirmLocal && record.status === 'DRAFT') && !(canPost && record.status === 'APPROVED'))) return <></>
-  return <section className={`${purchaseReturnUiCard} space-y-3`}>
+  return <section className={`${purchaseReturnUiCard} mb-panel p-3!  space-y-3`}>
     <h3 className="font-semibold">{t('sections.lifecycle', { defaultValue: 'Return workflow' })}</h3>
     <p className="text-xs text-content-secondary">{canConfirmLocal ? localText.confirm : t('messages.approvalRequired', {
       defaultValue: 'Approval and stock posting require verified server-side permissions and an applied online approval.'
     })}</p>
     <fieldset disabled={disabled || mutation.saving} className="space-y-3">
-    {canManage && record.status === 'DRAFT' && <details className="rounded-lg border border-line p-2"><summary className="cursor-pointer text-sm"><XCircle size={16} aria-hidden className="inline me-2"/>{t('actions.CANCEL_DRAFT')}</summary><label className="block max-w-sm text-sm">
+    {canManage && record.status === 'DRAFT' && <details className="rounded-app-sm border border-line p-2"><summary className="cursor-pointer text-sm"><XCircle size={16} aria-hidden className="inline me-2"/>{t('actions.CANCEL_DRAFT')}</summary><label className="block max-w-sm text-sm">
       {t('fields.cancellationReason', { defaultValue: 'Cancellation reason code' })}
-      <input className={purchaseReturnUiControl} dir="ltr" maxLength={64} value={reasonCode}
-        onChange={(event) => setReasonCode(event.target.value.toUpperCase())}/></label><button type="button" className={purchaseReturnUiButton} disabled={!reasonCode.trim()} onClick={() => void submit('CANCEL_DRAFT')}>{t('actions.CANCEL_DRAFT')}</button></details>}
+      <input className={`${purchaseReturnUiControl} rounded-app-md!`} dir="ltr" maxLength={64} value={reasonCode}
+        onChange={(event) => setReasonCode(event.target.value.toUpperCase())}/></label><button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!reasonCode.trim()} onClick={() => void submit('CANCEL_DRAFT')}>{t('actions.CANCEL_DRAFT')}</button></details>}
     <div className="flex flex-wrap gap-2">{actions.filter((item) => item.enabled && item.value !== 'CANCEL_DRAFT').map((item) =>
-      <button key={item.value} type="button" className={purchaseReturnUiButton}
+      <button key={item.value} type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`}
         disabled={mutation.saving || !sameScope}
         onClick={() => void submit(item.value)}>
         {t(`actions.${item.value}`, { defaultValue: item.value.replaceAll('_', ' ') })}
@@ -105,7 +105,7 @@ export default function PurchaseReturnLifecyclePanel({ scope, record, canManage,
     {canConfirmLocal && record.status === 'DRAFT' && <div className="space-y-2">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={localConfirmed}
         onChange={(event) => setLocalConfirmed(event.target.checked)}/>{localText.confirm}</label>
-      <button type="button" className={purchaseReturnUiButton} disabled={!localConfirmed || mutation.saving || !sameScope}
+      <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!localConfirmed || mutation.saving || !sameScope}
         onClick={() => void submit('CONFIRM_LOCAL')}><PackageMinus size={16} aria-hidden className="inline me-2"/>{localText.action}</button>
     </div>}
     {canPost && record.status === 'APPROVED' && <div className="space-y-2">
@@ -114,7 +114,7 @@ export default function PurchaseReturnLifecyclePanel({ scope, record, canManage,
         {t('messages.confirmStockIssue', {
           defaultValue: 'I confirm that this operation issues returned goods from stock.'
         })}</label>
-      <button type="button" className={purchaseReturnUiButton}
+      <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`}
         disabled={!confirmed || mutation.saving || !sameScope} onClick={() => void post()}>
         <Check size={16} aria-hidden className="inline me-2"/>{t('actions.post')}</button>
     </div>}

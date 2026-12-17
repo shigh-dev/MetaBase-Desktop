@@ -9,7 +9,7 @@ import type { PostedLedgerListResult, PostedLedgerGetResult } from
 import type { AccountingPanelProps } from '../AccountingWorkspace'
 const invoke = <T,>(method: string, input: unknown): Promise<T> =>
   window.api.rpc.invoke<T>(method, input)
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 export default function AccountingPostedLedgerPanel({ scope, permitted, revision }:
   AccountingPanelProps): React.JSX.Element {
   const { t } = useTranslation('accounting')
@@ -53,11 +53,11 @@ export default function AccountingPostedLedgerPanel({ scope, permitted, revision
       <h3 className="font-semibold">{t('postedLedgerTitle')}</h3></div>
     <p className="text-xs text-content-secondary">{t('postedLedgerHint')}</p>
     <p className="text-xs text-content-secondary">{t('amountsInMinorUnits')}</p>
-    {error && <p role="alert" className="text-sm text-red-600 break-all">{error}</p>}
+    {error && <p role="alert" className="text-sm text-danger break-all">{error}</p>}
     {loading && <p role="status" className="flex items-center gap-2 text-sm"><LoaderCircle size={16} className="animate-spin" />{t('loadingLedger')}</p>}
     <ul className="space-y-2">
       {data?.items.map(item => <li key={item.id}>
-        <button type="button" className="w-full rounded-xl border border-line p-3 text-start hover:bg-surface-secondary"
+        <button type="button" className="w-full rounded-app-md border border-line p-3 text-start hover:bg-surface-secondary"
           onClick={() => { setSelected(value => value === item.id ? null : item.id); setLinePage(1) }}>
           <span className="flex items-center justify-between gap-2">
             <strong className="truncate text-sm">{item.entryCode}</strong>
@@ -79,15 +79,15 @@ export default function AccountingPostedLedgerPanel({ scope, permitted, revision
         onClick={() => { if (data.nextCursorId) { setPages(s => [...s, data.nextCursorId!]); setSelected(null) } }}>
         {t('next')} <ChevronRight size={16} className="inline" /></button>
     </nav>}
-    {selected && <div className="space-y-3 rounded-xl border border-line p-3">
+    {selected && <div className="space-y-3 rounded-app-md border border-line p-3">
       <h4 className="text-sm font-medium flex items-center gap-2"><Search size={16} aria-hidden="true" />{t('journalLines')}</h4>
       {detailLoading && <p role="status">{t('loadingLedger')}</p>}
       {!detailLoading && !detail && <p>{t('empty')}</p>}
       {detail && <>
         <p className="text-xs text-content-secondary">{detail.entry.entryCode} · {detail.entry.status} · {detail.entry.sourceDocumentNumber ?? '—'}</p>
-        <div className="overflow-x-auto"><table className="min-w-full text-sm">
-          <thead><tr><th className="p-2 text-start">{t('code')}</th><th className="p-2 text-start">{t('name')}</th>
-            <th className="p-2 text-end">{t('debitLabel')}</th><th className="p-2 text-end">{t('creditLabel')}</th></tr></thead>
+        <div className="overflow-x-auto"><table className="text-start min-w-full text-[13px]">
+          <thead><tr><th className="font-semibold text-xs p-2 text-start">{t('code')}</th><th className="font-semibold text-xs p-2 text-start">{t('name')}</th>
+            <th className="font-semibold text-xs p-2 text-end">{t('debitLabel')}</th><th className="font-semibold text-xs p-2 text-end">{t('creditLabel')}</th></tr></thead>
           <tbody>{detail.lines.map(line => <tr key={line.id} className="border-t border-line">
             <td className="p-2">{line.accountCode}</td><td className="p-2">{line.accountName ?? '—'}</td>
             <td className="p-2 text-end tabular-nums">{line.baseDebitMinor}</td>

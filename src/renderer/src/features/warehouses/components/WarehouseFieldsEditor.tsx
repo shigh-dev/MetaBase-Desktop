@@ -31,7 +31,7 @@ export interface WarehouseFieldsEditorProps<T> {
   readonly title: string
 }
 
-const inputClass = 'min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const inputClass = 'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 py-2 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const optionalText = (value: unknown): string => value === null || value === undefined ? '' : String(value)
 const showValue = (value: unknown, field: WarehouseFieldSpec): string => {
   if (field.type === 'json') return value === null || value === undefined ? '' : JSON.stringify(value, null, 2)
@@ -113,19 +113,19 @@ export default function WarehouseFieldsEditor<T>({
     }
   }
   const groups = ['general', 'operations', 'capacity', 'contact', 'advanced'] as const
-  return <form onSubmit={(event) => void submit(event)} className="space-y-5" aria-label={title}>
+  return <form onSubmit={(event) => void submit(event)} className="space-y-3" aria-label={title}>
     <h2 className="text-lg font-bold text-content">{title}</h2>
     {code !== undefined && <p className="text-xs text-content-secondary">{t('fields.code')}: <code dir="ltr">{code}</code></p>}
     {groups.map((group) => {
       const current = fields.filter((field) => (field.group ?? 'general') === group)
       if (current.length === 0) return null
-      return <fieldset key={group} className="rounded-xl border border-line p-4">
+      return <fieldset key={group} className="rounded-app-md border border-line p-4">
         <legend className="px-2 text-sm font-semibold text-content">{t(`groups.${group}`)}</legend>
-        <div className="grid gap-4 md:grid-cols-2">{current.map((field) => {
+        <div className="grid gap-3 md:grid-cols-2">{current.map((field) => {
           const disabled = locked || (field.sensitive === true && !canManageSensitive)
           const value = values[field.key] ?? (field.type === 'checkbox' ? false : '')
           const label = t(`fields.${field.key}`)
-          if (field.type === 'checkbox') return <label key={field.key} className="flex min-h-11 items-center gap-3 rounded-xl border border-line p-3 text-sm">
+          if (field.type === 'checkbox') return <label key={field.key} className="flex min-h-10 items-center gap-3 rounded-app-md border border-line p-3 text-sm">
             <input type="checkbox" checked={value === true} disabled={disabled}
               onChange={(e) => change(field.key, e.target.checked)} className="size-4 accent-brand"/>{label}
           </label>
@@ -146,10 +146,10 @@ export default function WarehouseFieldsEditor<T>({
         })}</div>
       </fieldset>
     })}
-    {(localError || mutation.error) && <p role="alert" className="rounded-xl border border-line p-3 text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.UNKNOWN')}</p>}
+    {(localError || mutation.error) && <p role="alert" className="rounded-app-md border border-line p-3 text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.UNKNOWN')}</p>}
     <div className="flex justify-end gap-3">
-      <button type="button" onClick={onCancel} disabled={mutation.saving} className="min-h-11 rounded-xl border border-line px-5 text-sm">{t('actions.cancel')}</button>
-      <button type="submit" disabled={locked} className="min-h-11 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50">{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
+      <button type="button" onClick={onCancel} disabled={mutation.saving} className="min-h-10 rounded-app-md border border-line px-4 text-sm">{t('actions.cancel')}</button>
+      <button type="submit" disabled={locked} className="min-h-10 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50">{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
     </div>
   </form>
 }

@@ -90,14 +90,14 @@ export default function CatalogTable<T>({
     <section
       aria-label={title}
       aria-busy={loading}
-      className="overflow-hidden rounded-2xl border border-line bg-surface"
+      className="mb-panel overflow-hidden rounded-app-lg border border-line bg-surface"
     >
       {error ? (
         <div
           role="alert"
-          className="flex flex-col items-center justify-center gap-4 px-6 py-14 text-center"
+          className="flex flex-col items-center justify-center gap-3 px-4 py-9 text-center"
         >
-          <p className="max-w-md text-sm leading-7 text-danger">
+          <p className="max-w-md text-sm leading-6 text-danger">
             {t(error, {
               defaultValue: t('loadingError')
             })}
@@ -106,7 +106,7 @@ export default function CatalogTable<T>({
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line px-4 text-xs font-semibold text-content transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
+            className="inline-flex min-h-10 items-center gap-2 rounded-app-md border border-line px-4 text-xs font-semibold text-content transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
           >
             <RefreshCw
               size={15}
@@ -120,17 +120,17 @@ export default function CatalogTable<T>({
         <div
           role="status"
           aria-live="polite"
-          className="px-6 py-14 text-center text-sm text-content-secondary"
+          className="px-4 py-9 text-center text-sm text-content-secondary"
         >
           <div
-            className="mx-auto mb-4 size-7 animate-spin rounded-full border-2 border-line border-t-brand"
+            className="mx-auto mb-3 size-7 animate-spin rounded-full border-2 border-line border-t-brand"
             aria-hidden="true"
           />
 
           {t('loading')}
         </div>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 px-4 py-9 text-center">
           <p className="text-sm font-semibold text-content">
             {emptyTitle ?? t('empty')}
           </p>
@@ -141,18 +141,18 @@ export default function CatalogTable<T>({
         </div>
       ) : (
         <div className="w-full overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-start text-sm">
+          <table className="text-[13px] w-full min-w-[640px] border-collapse text-start">
             <caption className="sr-only">
               {title}
             </caption>
 
-            <thead className="border-b border-line bg-surface-secondary">
+            <thead className="text-content-secondary border-b border-line bg-surface-secondary">
               <tr>
                 {columns.map((column) => (
                   <th
                     key={column.key}
                     scope="col"
-                    className={`px-4 py-3 text-start text-xs font-semibold text-content-secondary ${
+                    className={`whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary ${
                       column.className ?? ''
                     }`}
                   >
@@ -162,7 +162,7 @@ export default function CatalogTable<T>({
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-line">
+            <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
               {items.map((record) => (
                 <tr
                   key={getRowId(record)}
@@ -176,7 +176,7 @@ export default function CatalogTable<T>({
                   {columns.map((column) => (
                     <td
                       key={column.key}
-                      className={`px-4 py-3 align-middle text-content ${
+                      className={`px-3 py-2 align-middle text-content ${
                         column.className ?? ''
                       }`}
                     >
@@ -191,7 +191,7 @@ export default function CatalogTable<T>({
       )}
 
       {!error && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
           <p className="text-xs text-content-secondary">
             {t('showing', {
               from: firstItem,
@@ -216,7 +216,7 @@ export default function CatalogTable<T>({
               onClick={() =>
                 onPageChange(page - 1)
               }
-              className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content-secondary transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex size-9 items-center justify-center rounded-app-sm border border-line text-content-secondary transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40"
             >
               <PreviousIcon
                 size={17}
@@ -242,7 +242,7 @@ export default function CatalogTable<T>({
               onClick={() =>
                 onPageChange(page + 1)
               }
-              className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content-secondary transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex size-9 items-center justify-center rounded-app-sm border border-line text-content-secondary transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40"
             >
               <NextIcon
                 size={17}

@@ -125,9 +125,9 @@ function Picker({ identityKey, scope, kind, label, value,
   return <div className="space-y-1.5" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }}>
-    <label htmlFor={inputId} className="block text-sm font-medium">{label}{optional ? '' : ' *'}</label>
+    <label htmlFor={inputId} className="block text-xs font-medium">{label}{optional ? '' : ' *'}</label>
     <div className="flex items-center gap-2">
-      <div className={`${purchasingUiControl} flex min-w-0 flex-1 items-center gap-2 px-2`}>
+      <div className={`${purchasingUiControl} rounded-app-md! flex min-w-0 flex-1 items-center gap-2 px-2`}>
         <Search size={17} className="shrink-0 text-content-secondary" aria-hidden="true"/>
         <input id={inputId} type="search" role="combobox" aria-autocomplete="list"
           aria-expanded={open && !disabled} aria-controls={panelId}
@@ -153,18 +153,18 @@ function Picker({ identityKey, scope, kind, label, value,
           }}/>
         <ChevronDown size={16} className="shrink-0 text-content-secondary" aria-hidden="true"/>
       </div>
-      {optional && value && <button type="button" className={purchasingUiButton} disabled={disabled}
+      {optional && value && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled}
         onClick={() => { setCached(null); setSearch(''); setOpen(false); onSelect(null) }}
         aria-label={text.clear} title={text.clear}><X size={16} aria-hidden="true"/></button>}
     </div>
     {!cachedMatch && lookup.error && <p role="alert" className="text-xs text-danger">{t(lookup.error)}</p>}
-    {open && !disabled && <div className="space-y-2 rounded-xl border border-line bg-surface p-2 shadow-sm">
+    {open && !disabled && <div className="space-y-2 rounded-app-md border border-line bg-surface p-2 shadow-sm">
       {state.loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
       {state.error && <p role="alert" className="text-xs text-danger">{t(state.error)}</p>}
       <div id={panelId} role="listbox" aria-label={label} className="max-h-48 overflow-y-auto divide-y divide-line">
         {state.items.map((row, index) => <button type="button" role="option" id={`${panelId}-option-${index}`}
           key={row.id} disabled={blocked} aria-selected={(kind === 'CURRENCY' ? row.code : row.id) === value}
-          className={`flex w-full items-center justify-between gap-2 rounded-lg p-2 text-start text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand ${activeIndex === index && !blocked ? 'bg-surface-secondary' : ''}`}
+          className={`flex w-full items-center justify-between gap-2 rounded-app-sm p-2 text-start text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand ${activeIndex === index && !blocked ? 'bg-surface-secondary' : ''}`}
           onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(row)}>
           <span>{row.name} · <bdi className="text-content-secondary">{row.code}</bdi></span>
           {(kind === 'CURRENCY' ? row.code : row.id) === value && <Check size={16} aria-hidden="true"/>}
@@ -172,14 +172,14 @@ function Picker({ identityKey, scope, kind, label, value,
         {!blocked && !state.items.length && <p className="p-2 text-sm" role="status">{t('messages.noRecords')}</p>}
       </div>
       <div className="flex items-center justify-end gap-2">
-        <button type="button" className={purchasingUiButton} disabled={blocked || query.page <= 1}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked || query.page <= 1}
           onClick={() => { setQuery(old => ({ ...old, page: old.page - 1 })); setActiveIndex(0) }}
           aria-label={t('pagination.previous')}><ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true"/></button>
         <bdi className="text-xs">{query.page}/{pages}</bdi>
-        <button type="button" className={purchasingUiButton} disabled={blocked || query.page >= pages}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked || query.page >= pages}
           onClick={() => { setQuery(old => ({ ...old, page: old.page + 1 })); setActiveIndex(0) }}
           aria-label={t('pagination.next')}><ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true"/></button>
-        {state.error && <button type="button" className={purchasingUiButton} onClick={state.refresh}>{t('actions.refresh')}</button>}
+        {state.error && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={state.refresh}>{t('actions.refresh')}</button>}
       </div>
     </div>}
   </div>

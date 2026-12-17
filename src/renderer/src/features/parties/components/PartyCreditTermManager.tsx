@@ -69,7 +69,7 @@ const transitions: Record<PartyCreditTermStatus, readonly PartyCreditTermStatus[
   ARCHIVED: []
 }
 
-const inputClass = 'min-h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
+const inputClass = 'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
 const pageSize = 10
 const accountPageSize = 25
 
@@ -376,23 +376,23 @@ export default function PartyCreditTermManager({
   const inspected = currentTerms.find((term) => term.id === inspectedId) ?? null
 
   return (
-    <section aria-busy={loading || loadingAccounts || saving} className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4" aria-label={t('sections.creditTerms')}>
+    <section aria-busy={loading || loadingAccounts || saving} className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4" aria-label={t('sections.creditTerms')}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-2">
           <CalendarClock size={19} className="text-brand" aria-hidden="true" />
           <h3 className="font-semibold text-content">{t('sections.creditTerms')}</h3>
         </div>
         {canViewSensitive && <button type="button" disabled={saving || loading || loadingAccounts || editor !== null} onClick={() => { setLoadingAccounts(true); refreshAccounts(); refresh() }}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
+          className="hover:bg-surface-secondary inline-flex min-h-10 items-center gap-2 rounded-app-sm border border-line px-3 text-xs text-content disabled:opacity-50">
           <RefreshCw size={15} aria-hidden="true" />{t('actions.refresh')}
         </button>}
       </div>
-      <p className="rounded-lg bg-surface-secondary p-3 text-xs leading-6 text-content-secondary">{t('creditTerms.messages.guidance')}</p>
+      <p className="rounded-app-sm bg-surface-secondary p-3 text-xs leading-6 text-content-secondary">{t('creditTerms.messages.guidance')}</p>
       {!canViewSensitive ? <p className="text-sm text-content-secondary">{t('creditTerms.messages.restricted')}</p> : <>
-        {accountError && <p role="alert" className="rounded-lg bg-surface-secondary p-3 text-sm text-danger">{t(accountError)}</p>}
-        {error && <p role="alert" className="rounded-lg bg-surface-secondary p-3 text-sm text-danger">{t(error)}</p>}
+        {accountError && <p role="alert" className="rounded-app-sm bg-surface-secondary p-3 text-sm text-danger">{t(accountError)}</p>}
+        {error && <p role="alert" className="rounded-app-sm bg-surface-secondary p-3 text-sm text-danger">{t(error)}</p>}
         {notice && <p role="status" className="mb-3 text-sm text-content">{t(notice)}</p>}
-        <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="min-w-[210px] flex-1 text-xs text-content-secondary">
             {t('creditTerms.fields.account')}
             <select className={`${inputClass} mt-2`} value={selectedAccountId ?? ''} disabled={loadingAccounts || staleAccounts || saving || editor !== null}
@@ -405,17 +405,17 @@ export default function PartyCreditTermManager({
           </label>
           {accountCount > accountPageSize && <div className="flex items-center gap-2">
             <button type="button" disabled={accountPage <= 1 || saving || loadingAccounts || editor !== null} onClick={() => setAccountPage((current) => current - 1)}
-              className="min-h-10 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">{t('actions.previous')}</button>
+              className="min-h-10 rounded-app-sm border border-line px-3 text-xs text-content disabled:opacity-50">{t('actions.previous')}</button>
             <span className="text-xs text-content-secondary">{accountPage} / {accountPages}</span>
             <button type="button" disabled={accountPage >= accountPages || saving || loadingAccounts || editor !== null} onClick={() => setAccountPage((current) => current + 1)}
-              className="min-h-10 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">{t('actions.next')}</button>
+              className="min-h-10 rounded-app-sm border border-line px-3 text-xs text-content disabled:opacity-50">{t('actions.next')}</button>
           </div>}
           {canCreate && !editor && <button type="button" disabled={saving || loadingAccounts || loading || staleTerms} onClick={() => openEditor(null)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-3 text-xs font-semibold text-on-brand disabled:opacity-50">
+            className="inline-flex min-h-10 items-center gap-2 rounded-app-sm bg-brand px-3 text-xs font-semibold text-on-brand disabled:opacity-50">
             <Plus size={15} aria-hidden="true" />{t('creditTerms.actions.add')}
           </button>}
         </div>
-        {editor && selectedAccount && <form onSubmit={(event) => void save(event)} className="mb-5 space-y-4 rounded-xl border border-line bg-surface p-4">
+        {editor && selectedAccount && <form onSubmit={(event) => void save(event)} className="mb-panel mb-5 space-y-3 rounded-app-md border border-line bg-surface p-4">
           <h4 className="font-semibold text-content">{t(editor === 'new' ? 'creditTerms.actions.add' : 'creditTerms.actions.edit')}</h4>
           <fieldset disabled={saving || loading || loadingAccounts || staleTerms || !canWrite} className="space-y-3 disabled:opacity-60">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -471,11 +471,11 @@ export default function PartyCreditTermManager({
           </label>
           </fieldset>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
-            <button type="submit" disabled={saving || !canWrite || loading || loadingAccounts || staleTerms} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50">
+            <button type="submit" disabled={saving || !canWrite || loading || loadingAccounts || staleTerms} className="inline-flex min-h-10 items-center gap-2 rounded-app-sm bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50">
               <Save size={15} aria-hidden="true" />{t(saving ? 'creditTerms.actions.saving' : 'creditTerms.actions.save')}
             </button>
             <button type="button" disabled={saving} onClick={() => setEditor(null)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-4 text-sm text-content disabled:opacity-50"><X size={15} aria-hidden="true" />{t('actions.cancel')}</button>
+              className="hover:bg-surface-secondary inline-flex min-h-10 items-center gap-2 rounded-app-sm border border-line px-4 text-sm text-content disabled:opacity-50"><X size={15} aria-hidden="true" />{t('actions.cancel')}</button>
           </div>
         </form>}
         {selectedAccount && <>
@@ -488,32 +488,32 @@ export default function PartyCreditTermManager({
               </select>
             </label>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-            <table className="w-full min-w-[850px] text-start text-sm">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line bg-surface">
+            <table className="w-full min-w-[850px] text-start text-[13px]">
               <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>
                 {(['termCode', 'dueRule', 'creditLimitMinor', 'effectiveFrom', 'effectiveUntil', 'status'] as const).map((key) =>
-                  <th key={key} scope="col" className="p-3 text-start">{t(`creditTerms.fields.${key}`)}</th>)}
-                <th scope="col" className="p-3 text-start">{t('sections.actions')}</th>
+                  <th key={key} scope="col" className="font-semibold text-xs px-3 py-2 text-start">{t(`creditTerms.fields.${key}`)}</th>)}
+                <th scope="col" className="font-semibold text-xs px-3 py-2 text-start">{t('sections.actions')}</th>
               </tr></thead>
               <tbody className="divide-y divide-line">{currentTerms.map((row) => <tr key={row.id} className="hover:bg-surface-secondary/60">
-                <td className="p-3 text-content"><span dir="ltr" className="font-semibold">{row.termCode}</span>
+                <td className="px-3 py-2 text-content"><span dir="ltr" className="font-semibold">{row.termCode}</span>
                   {row.name && <div className="mt-1 text-xs text-content-secondary">{row.name}</div>}</td>
-                <td className="p-3 text-content-secondary">{t(`creditTerms.dueRules.${row.dueRule}`)}</td>
-                <td className="p-3 text-content-secondary" dir="ltr">{row.creditLimitMinor ?? '—'} {selectedAccount.currencyCode}</td>
-                <td className="p-3 text-content-secondary" dir="ltr">{row.effectiveFrom.slice(0, 10)}</td>
-                <td className="p-3 text-content-secondary" dir="ltr">{row.effectiveUntil?.slice(0, 10) ?? '—'}</td>
-                <td className="p-3 text-content-secondary">{t(`creditTerms.statuses.${row.status}`)}</td>
-                <td className="p-3"><div className="flex flex-wrap gap-1">
+                <td className="px-3 py-2 text-content-secondary">{t(`creditTerms.dueRules.${row.dueRule}`)}</td>
+                <td className="px-3 py-2 text-content-secondary" dir="ltr">{row.creditLimitMinor ?? '—'} {selectedAccount.currencyCode}</td>
+                <td className="px-3 py-2 text-content-secondary" dir="ltr">{row.effectiveFrom.slice(0, 10)}</td>
+                <td className="px-3 py-2 text-content-secondary" dir="ltr">{row.effectiveUntil?.slice(0, 10) ?? '—'}</td>
+                <td className="px-3 py-2 text-content-secondary">{t(`creditTerms.statuses.${row.status}`)}</td>
+                <td className="px-3 py-2"><div className="flex flex-wrap gap-1">
                   <button type="button" onClick={() => setInspectedId((id) => id === row.id ? null : row.id)}
-                    className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content hover:bg-surface-secondary" title={t(inspectedId === row.id ? 'creditTerms.actions.hideDetails' : 'creditTerms.actions.viewDetails')} aria-label={t(inspectedId === row.id ? 'creditTerms.actions.hideDetails' : 'creditTerms.actions.viewDetails')}>
+                    className="inline-flex size-9 items-center justify-center rounded-app-sm border border-line text-content hover:bg-surface-secondary" title={t(inspectedId === row.id ? 'creditTerms.actions.hideDetails' : 'creditTerms.actions.viewDetails')} aria-label={t(inspectedId === row.id ? 'creditTerms.actions.hideDetails' : 'creditTerms.actions.viewDetails')}>
                     {inspectedId === row.id ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
                   </button>
                   {canWrite && !selectedAccount.isSystemProtected && ['DRAFT', 'SUSPENDED'].includes(row.status) &&
                     <button type="button" disabled={saving || loading || loadingAccounts || staleTerms || editor !== null} onClick={() => openEditor(row)}
-                      title={t('creditTerms.actions.edit')} aria-label={t('creditTerms.actions.edit')} className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-content hover:bg-surface-secondary disabled:opacity-50"><Pencil size={15} aria-hidden="true" /></button>}
+                      title={t('creditTerms.actions.edit')} aria-label={t('creditTerms.actions.edit')} className="inline-flex size-9 items-center justify-center rounded-app-sm border border-line text-content hover:bg-surface-secondary disabled:opacity-50"><Pencil size={15} aria-hidden="true" /></button>}
                   {canWrite && transitions[row.status].map((next) => <button key={next} type="button" disabled={saving || loading || loadingAccounts || staleTerms || editor !== null}
                     onClick={() => void changeStatus(row, next)}
-                    className="min-h-9 rounded-lg border border-line px-3 text-xs text-content disabled:opacity-50">
+                    className="min-h-9 rounded-app-sm border border-line px-3 text-xs text-content disabled:opacity-50">
                     {t(`creditTerms.actions.to.${next}`)}
                   </button>)}
                 </div></td>
@@ -521,7 +521,7 @@ export default function PartyCreditTermManager({
             </table>
             {!loading && !staleTerms && !error && currentTerms.length === 0 && <p className="p-4 text-sm text-content-secondary">{t('creditTerms.messages.empty')}</p>}
           </div>
-          {inspected && <section className="mt-3 rounded-xl border border-line bg-surface p-4" aria-label={t('creditTerms.actions.viewDetails')}>
+          {inspected && <section className="mb-panel mt-3 rounded-app-md border border-line bg-surface p-4" aria-label={t('creditTerms.actions.viewDetails')}>
             <h4 className="mb-3 text-sm font-semibold text-content">{inspected.termCode} · {t(`creditTerms.statuses.${inspected.status}`)}</h4>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {([
@@ -541,7 +541,7 @@ export default function PartyCreditTermManager({
                 ['effectiveUntil', inspected.effectiveUntil],
                 ['internalNotes', inspected.internalNotes]
               ] as const).map(([key, value]) => (
-                <div key={key} className="min-w-0 rounded-lg bg-surface-secondary p-3">
+                <div key={key} className="min-w-0 rounded-app-sm bg-surface-secondary p-3">
                   <dt className="text-xs font-semibold text-content-secondary">{t(`creditTerms.fields.${key}`)}</dt>
                   <dd className="mt-1 break-words text-sm text-content" dir={key.endsWith('Minor') || key.startsWith('effective') ? 'ltr' : undefined}>
                     {typeof value === 'boolean' ? t(value ? 'creditTerms.values.yes' : 'creditTerms.values.no') : value ?? '—'}
@@ -555,10 +555,10 @@ export default function PartyCreditTermManager({
             <span>{t('creditTerms.messages.total', { count: staleTerms ? 0 : total })}</span>
             <div className="flex items-center gap-2">
               <button type="button" disabled={page <= 1 || saving || loading || staleTerms || editor !== null} onClick={() => setPage((current) => current - 1)}
-                className="min-h-9 rounded-lg border border-line px-3 disabled:opacity-50">{t('actions.previous')}</button>
+                className="min-h-9 rounded-app-sm border border-line px-3 disabled:opacity-50">{t('actions.previous')}</button>
               <span>{page} / {pages}</span>
               <button type="button" disabled={page >= pages || saving || loading || staleTerms || editor !== null} onClick={() => setPage((current) => current + 1)}
-                className="min-h-9 rounded-lg border border-line px-3 disabled:opacity-50">{t('actions.next')}</button>
+                className="min-h-9 rounded-app-sm border border-line px-3 disabled:opacity-50">{t('actions.next')}</button>
             </div>
           </div>
         </>}

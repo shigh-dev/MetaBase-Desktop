@@ -56,16 +56,16 @@ ensurePricingTranslations()
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 const inputClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const secondaryButton =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const iconButton =
-  'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+  'inline-flex size-9 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 type Editor =
   | { readonly mode: 'new' }
@@ -153,10 +153,10 @@ function ItemEditorDialog({
       ref={dialogRef}
       aria-labelledby="price-item-editor-title"
       onCancel={(event) => event.preventDefault()}
-      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
+      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-app-lg border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
     >
-      <header className="flex items-center gap-3 border-b border-line px-5 py-4 sm:px-6">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-2 sm:px-4">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
           <Tag size={22} aria-hidden="true" />
         </div>
 
@@ -173,7 +173,7 @@ function ItemEditorDialog({
         </div>
       </header>
 
-      <div className="p-5 sm:p-6">
+      <div className="p-4 sm:p-4">
         <PriceListItemForm
           key={
             editor.mode === 'new'
@@ -483,15 +483,15 @@ function ItemsContent({
   const now = Date.now()
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-app-lg bg-brand-soft text-brand">
             <Tag size={24} aria-hidden="true" />
           </div>
 
           <div className="min-w-0">
-            <h1 className="break-words text-2xl font-bold tracking-tight text-content">
+            <h1 className="break-words text-xl font-semibold tracking-tight text-content">
               {priceList.name}
             </h1>
 
@@ -565,12 +565,12 @@ function ItemsContent({
       </div>
 
       {priceList.status !== 'ACTIVE' && (
-        <p className="rounded-xl border border-line bg-surface p-3 text-sm leading-6 text-content-secondary">
+        <p className="rounded-app-md border border-line bg-surface p-3 text-sm leading-6 text-content-secondary">
           {labels.inactive}
         </p>
       )}
 
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
+      <section className="mb-panel flex flex-wrap items-center justify-between gap-3 rounded-app-md border border-line bg-surface p-4">
         <div>
           <p className="text-xs text-content-secondary">{t('fields.itemCount')}</p>
 
@@ -612,7 +612,7 @@ function ItemsContent({
 
       <section
         aria-busy={state.loading || state.refreshing || mutation.saving || parentRefreshing}
-        className="overflow-hidden rounded-2xl border border-line bg-surface"
+        className="mb-panel overflow-hidden rounded-app-lg border border-line bg-surface"
       >
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <h2 className="text-sm font-semibold text-content">{t('sections.items')}</h2>
@@ -643,7 +643,7 @@ function ItemsContent({
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] border-collapse text-sm">
+          <table className="text-start w-full min-w-[680px] border-collapse text-[13px]">
             <caption className="sr-only">{t('sections.items')}</caption>
 
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
@@ -658,7 +658,7 @@ function ItemsContent({
                   <th
                     key={label}
                     scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-start font-semibold"
+                    className="text-xs whitespace-nowrap px-3 py-2 text-start font-semibold"
                   >
                     {label}
                   </th>
@@ -678,9 +678,9 @@ function ItemsContent({
 
                 return (
                   <tr key={row.id} className="hover:bg-surface-secondary/50">
-                    <td className="min-w-48 px-4 py-4 align-top">
+                    <td className="min-w-48 px-3 py-2 align-top">
                       <div className="flex items-start gap-3">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
                           <Package size={19} aria-hidden="true" />
                         </div>
 
@@ -722,11 +722,11 @@ function ItemsContent({
                       </div>
                     </td>
 
-                    <td className="px-4 py-4 align-top text-sm text-content-secondary">
+                    <td className="px-3 py-2 align-top text-sm text-content-secondary">
                       {row.unitName}
                     </td>
 
-                    <td className="px-4 py-4 align-top">
+                    <td className="px-3 py-2 align-top">
                       <bdi className="whitespace-nowrap text-base font-bold tabular-nums text-content">
                         {scaledToDecimal(row.unitPriceScaled, row.unitPriceScale)}{' '}
                         <span className="text-xs font-medium text-content-secondary">
@@ -739,7 +739,7 @@ function ItemsContent({
                       )}
                     </td>
 
-                    <td className="px-4 py-4 align-top">
+                    <td className="px-3 py-2 align-top">
                       <span
                         className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${statusColors[row.status]}`}
                       >
@@ -761,7 +761,7 @@ function ItemsContent({
                       )}
                     </td>
 
-                    <td className="px-4 py-4 align-top">
+                    <td className="px-3 py-2 align-top">
                       <div className="flex flex-wrap items-center gap-2">
                         {editable(row) && (
                           <button
@@ -781,7 +781,7 @@ function ItemsContent({
                             value=""
                             disabled={blocked}
                             aria-label={`${labels.status}: ${row.productName}`}
-                            className="min-h-9 max-w-40 rounded-lg border border-line bg-surface px-2 text-xs text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40"
+                            className="min-h-9 max-w-40 rounded-app-sm border border-line bg-surface px-2 text-xs text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40"
                             onChange={(event) => {
                               const status = event.target.value as PriceListItemStatus
 
@@ -820,7 +820,7 @@ function ItemsContent({
         )}
 
         {!state.loading && !state.error && state.items.length === 0 && (
-          <div className="flex min-h-48 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
+          <div className="flex min-h-48 flex-col items-center justify-center gap-3 px-4 py-6 text-center">
             <Package size={30} className="text-content-muted" aria-hidden="true" />
 
             <p className="text-sm text-content-secondary">
@@ -850,7 +850,7 @@ function ItemsContent({
               page: state.query.page,
               pages
             })}
-            className="flex items-center gap-2"
+            className="rounded-app-lg border border-line bg-surface p-1.5 flex items-center gap-2"
           >
             <button
               type="button"
@@ -1046,7 +1046,7 @@ function PriceListDetailContent({
     return (
       <div
         role="status"
-        className="flex min-h-48 items-center justify-center gap-3 rounded-xl border border-line bg-surface p-6 text-sm text-content-secondary"
+        className="flex min-h-48 items-center justify-center gap-3 rounded-app-md border border-line bg-surface p-4 text-sm text-content-secondary"
       >
         <span className="size-5 rounded-full border-2 border-line border-t-brand" />
 
@@ -1057,7 +1057,7 @@ function PriceListDetailContent({
 
   if (!current.list) {
     return (
-      <section className="space-y-4 rounded-xl border border-line bg-surface p-6">
+      <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-4">
         <p role="alert" className="text-sm text-danger">
           {t(current.error ?? 'errors.notFound')}
         </p>

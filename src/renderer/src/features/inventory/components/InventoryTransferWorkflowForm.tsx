@@ -268,7 +268,7 @@ function SpecialistWorkflow({
   return (
     <form
       onSubmit={(event) => void commit(event)}
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-label={t('forms.transferWorkflow')}
     >
       <h2 className="text-lg font-bold flex flex-wrap items-center gap-2">
@@ -775,7 +775,7 @@ function TransferDetails({
       />
     )
   return (
-    <section className="space-y-4" aria-label={t('forms.transferWorkflow')}>
+    <section className="space-y-3" aria-label={t('forms.transferWorkflow')}>
       <header className="flex flex-wrap justify-between gap-2">
         <div>
           <h2 className="text-lg font-bold flex flex-wrap items-center gap-2">
@@ -802,14 +802,14 @@ function TransferDetails({
         </button>
       </header>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-line p-3">
+        <div className="rounded-app-md border border-line p-3">
           <p className="text-xs text-content-secondary">{text.source}</p>
           <p className="font-semibold">
             {transfer.fromWarehouseName ?? text.unknown}
           </p>
           <p className="text-sm">{transfer.fromBranchName ?? ''}</p>
         </div>
-        <div className="rounded-xl border border-line p-3">
+        <div className="rounded-app-md border border-line p-3">
           <p className="text-xs text-content-secondary">{text.destination}</p>
           <p className="font-semibold">
             {transfer.toWarehouseName ?? text.unknown}
@@ -828,18 +828,18 @@ function TransferDetails({
           [t('fields.shipped'), transfer.shippedLineCount],
           [t('fields.received'), transfer.receivedLineCount]
         ].map(([label, count]) => (
-          <div className="rounded-xl border border-line p-3" key={label}>
+          <div className="rounded-app-md border border-line p-3" key={label}>
             <p className="text-content-secondary">{label}</p>
             <p className="text-lg font-semibold">{count}</p>
           </div>
         ))}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[460px] text-sm">
+        <table className="text-[13px] text-start w-full min-w-[460px]">
           <thead>
             <tr>
               {['product', 'requested', 'shipped', 'received'].map((key) => (
-                <th key={key} className="p-2 text-start">
+                <th key={key} className="whitespace-nowrap font-semibold text-xs p-2 text-start">
                   {t(`fields.${key}`)}
                 </th>
               ))}
@@ -930,7 +930,7 @@ function TransferDetails({
         </div>
       )}
       {receivable && (
-        <div className="space-y-3 rounded-xl border border-line p-3">
+        <div className="space-y-3 rounded-app-md border border-line p-3">
           <p className="text-sm">{text.receiveHelp}</p>
           <InventoryExplicitConfirmation
             checked={confirmed}

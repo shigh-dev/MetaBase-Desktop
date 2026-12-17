@@ -15,8 +15,8 @@ const sourcePermissions: Record<ReportingDraftSource, string> = {
   INVENTORY: 'reporting.inventory.view',
   PAYMENTS: 'reporting.payments.view', GENERAL_LEDGER: 'reporting.accounting.view'
 }
-const control = 'block w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const control = 'block w-full min-w-0 rounded-app-md border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand'
+const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 
 export default function ReportingSavedPanel({ scope, period, permitted }: ReportingPanelProps): React.JSX.Element {
   const { t } = useTranslation('reporting')
@@ -75,7 +75,7 @@ export default function ReportingSavedPanel({ scope, period, permitted }: Report
       setSelected(result)
     })
   }
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="font-semibold">{t('savedReports')}</h2>
     {!canSave || available.length === 0 ? <p>{t('permissionDenied')}</p> : <>
       <p className="text-sm text-content-secondary">{t('draftsOnly')}</p>
@@ -93,16 +93,16 @@ export default function ReportingSavedPanel({ scope, period, permitted }: Report
       </form>
       <button type="button" className={button} onClick={listDrafts} disabled={busy}>
         {t('listDrafts')}</button>
-      {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+      {error && <p role="alert" className="break-all text-danger">{error}</p>}
       {message && <p role="status" className="text-content-secondary">{message}</p>}
       <ul className="space-y-2">{items.map(item =>
-        <li key={item.id} className="rounded-xl border border-line p-3 text-sm">
+        <li key={item.id} className="rounded-app-md border border-line p-3 text-sm">
           <p className="font-medium break-all">{item.name} · {item.dataSource}</p>
           <p className="text-content-secondary">{item.status} · {item.visibility}</p>
           <button type="button" className={button} disabled={busy} onClick={() => inspect(item.id)}>
             {t('inspectOutput')}</button>
         </li>)}</ul>
-      {selected && <div className="rounded-xl border border-line p-3 text-sm space-y-1">
+      {selected && <div className="rounded-app-md border border-line p-3 text-sm space-y-1">
         <h3 className="font-medium">{t('outputReadiness')}</h3>
         <p>{t('snapshots')}: {selected.snapshotRecords} · {t('exports')}: {selected.exportRecords} · {t('schedules')}: {selected.scheduleRecords}</p>
         <p>{t('lastSnapshot')}: {selected.lastSnapshotStatus ?? t('none')} · {selected.lastSnapshotConsistency ?? t('none')}</p>

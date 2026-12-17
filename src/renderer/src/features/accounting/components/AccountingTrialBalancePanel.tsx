@@ -8,7 +8,7 @@ import type { AccountingTrialBalanceResult } from
   '../../../../../shared/contracts/accounting/accounting-trial-balance'
 import type { AccountingPanelProps } from '../AccountingWorkspace'
 const invoke = <T,>(method: string, input: unknown): Promise<T> => window.api.rpc.invoke<T>(method,input)
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 const today = (): string => new Date().toISOString().slice(0,10)
 function nextDayUtc(input: string): string | null {
   const date = new Date(`${input}T00:00:00.000Z`)
@@ -50,7 +50,7 @@ export default function AccountingTrialBalancePanel({ scope, permitted, revision
     <p className="text-xs text-content-secondary">{t('amountsInMinorUnits')}</p>
     <div className="flex flex-wrap items-end gap-2">
       <label className="text-sm">{t('asOfDate')}<input type="date" value={date}
-        className="mt-1 block rounded-xl border border-line bg-surface px-3 py-2"
+        className="mt-1 block rounded-app-md border border-line bg-surface px-3 py-2"
         onChange={event => { setDate(event.target.value); setRequest(null); setData(null); setPage(1) }}/></label>
       <button type="button" className={button+' inline-flex items-center gap-2'} disabled={loading || !date}
         onClick={() => { const asOfExclusive = nextDayUtc(date)
@@ -59,9 +59,9 @@ export default function AccountingTrialBalancePanel({ scope, permitted, revision
         <RefreshCw size={16} aria-hidden="true" />{t('loadTrialBalance')}</button>
     </div>
     {loading && <p role="status" className="flex gap-2 text-sm"><LoaderCircle size={16} className="animate-spin" />{t('loadingLedger')}</p>}
-    {error && <p role="alert" className="break-all text-sm text-red-600">{error}</p>}
+    {error && <p role="alert" className="break-all text-sm text-danger">{error}</p>}
     {data && <>
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-line p-3 text-sm">
+      <div className="grid grid-cols-2 gap-2 rounded-app-md border border-line p-3 text-sm">
         <div><p className="text-xs text-content-secondary">{t('debitLabel')}</p>
           <strong className="break-all tabular-nums">{data.totalDebitMinor} {data.currencyCode}</strong></div>
         <div><p className="text-xs text-content-secondary">{t('creditLabel')}</p>
@@ -70,10 +70,10 @@ export default function AccountingTrialBalancePanel({ scope, permitted, revision
       <p className="text-xs text-content-secondary">{data.balanced?t('totalsMathematicallyBalanced'):t('totalsOutOfBalance')}</p>
       <p className="text-xs text-amber-600">{t('trialNotCertified')}</p>
       {data.warnings.length > 1 && <p className="text-xs text-amber-600 break-all">{data.warnings.join(' · ')}</p>}
-      <div className="overflow-x-auto"><table className="min-w-full text-sm">
-        <thead><tr><th className="text-start p-2">{t('accounts')}</th>
-          <th className="text-end p-2">{t('debitLabel')}</th>
-          <th className="text-end p-2">{t('creditLabel')}</th></tr></thead>
+      <div className="overflow-x-auto"><table className="text-start min-w-full text-[13px]">
+        <thead><tr><th className="font-semibold text-xs text-start p-2">{t('accounts')}</th>
+          <th className="font-semibold text-xs text-end p-2">{t('debitLabel')}</th>
+          <th className="font-semibold text-xs text-end p-2">{t('creditLabel')}</th></tr></thead>
         <tbody>{data.items.map(row => <tr key={row.id} className="border-t border-line">
           <td className="p-2"><strong>{row.code}</strong><span className="block text-xs text-content-secondary">{row.name}</span></td>
           <td className="p-2 text-end tabular-nums">{row.netDebitMinor}</td>

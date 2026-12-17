@@ -60,10 +60,10 @@ function SetupPanel({ scope,onApplied }: SalesAccountingSetupPanelProps): React.
     finally { pending.current = false; if (mounted.current) setBusy(false) }
   }
   const diagnostic = failure ?? report?.blocker ?? null
-  return <section className={`${salesUiCard} space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-semibold">{tr('آماده‌سازی حسابداری فروش','د پلور حسابداري چمتو کول','Sales accounting setup')}</h4>
-      <button type="button" className={salesUiButton} disabled={busy} onClick={() => void execute(false)}>{tr('بررسی تنظیمات','امستنې وګورئ','Preview setup')}</button>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} onClick={() => void execute(false)}>{tr('بررسی تنظیمات','امستنې وګورئ','Preview setup')}</button>
     </div>
     {busy && <p role="status" className="text-sm">{tr('در حال بررسی…','کتنه روانه ده…','Checking…')}</p>}
     {failure && <div role="alert" className="space-y-2 text-sm text-danger">
@@ -73,13 +73,13 @@ function SetupPanel({ scope,onApplied }: SalesAccountingSetupPanelProps): React.
         'The setup outcome is uncertain. Preview current settings before another apply attempt.')}</p>}
     </div>}
     {report?.blocker && <p role="alert" className="text-sm text-danger">{blockers[report.blocker]}</p>}
-    {diagnostic && <div><button type="button" className={salesUiButton} onClick={() => void navigator.clipboard.writeText(diagnostic).then(() => setCopyFailed(false)).catch(() => setCopyFailed(true))}>{tr('کپی خطا','تېروتنه کاپي کړئ','Copy error')}</button>
+    {diagnostic && <div><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => void navigator.clipboard.writeText(diagnostic).then(() => setCopyFailed(false)).catch(() => setCopyFailed(true))}>{tr('کپی خطا','تېروتنه کاپي کړئ','Copy error')}</button>
       {copyFailed && <p role="alert">{tr('کپی ناموفق بود.','کاپي ناکامه شوه.','Copy failed.')}</p>}</div>}
     {report?.status === 'PREVIEW' && !report.blocker && <>
       <p className="text-sm">{tr('حساب موجودی خرید و دوره مالی فعلی حفظ می‌شوند.','د پېرود موجودۍ حساب او مالي دوره ساتل کېږي.','Existing purchase inventory account and fiscal period are preserved.')} ({report.currencyCode})</p>
       <ul className="list-disc ps-5 text-sm">{report.actions.map(action => <li key={action}>{actions[action]}</li>)}</ul>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)}/>{tr('تغییرات حسابداری بالا را تأیید می‌کنم.','پورته حسابداري بدلونونه تاییدوم.','I confirm the accounting changes listed above.')}</label>
-      <button type="button" className={salesUiButton} disabled={busy || !confirmed || !report.fingerprint} onClick={() => void execute(true)}>{tr('اعمال تنظیمات','امستنې پلي کړئ','Apply setup')}</button>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy || !confirmed || !report.fingerprint} onClick={() => void execute(true)}>{tr('اعمال تنظیمات','امستنې پلي کړئ','Apply setup')}</button>
     </>}
     {(report?.status === 'READY' || report?.status === 'APPLIED') && <p role="status" className="text-sm text-emerald-600">{tr('تنظیمات حسابداری آماده است؛ هیچ فاکتور یا پرداختی ثبت نشده است.','حسابداري چمتو ده؛ هېڅ بل یا تادیه نه ده ثبت شوې.','Accounting setup is ready; no invoice or payment was posted.')}</p>}
   </section>

@@ -668,7 +668,7 @@ function AccountsContent(props: Props): React.JSX.Element {
   return (
     <section
       aria-busy={loading || refreshing || saving}
-      className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div>
@@ -714,7 +714,7 @@ function AccountsContent(props: Props): React.JSX.Element {
             {t(error ?? current?.error ?? optionsError ?? 'errors.INTERNAL_ERROR')}
           </p>
         ) : notice ? (
-          <p className="text-emerald-600 dark:text-emerald-300">{t(notice)}</p>
+          <p className="text-success dark:text-emerald-300">{t(notice)}</p>
         ) : null}
       </div>
 
@@ -858,7 +858,7 @@ function AccountsContent(props: Props): React.JSX.Element {
               />
             </PartyField>
 
-            <details className="rounded-lg border border-line bg-surface p-3">
+            <details className="rounded-app-sm border border-line bg-surface p-3">
               <summary className="cursor-pointer text-sm font-semibold text-content">
                 {labels.advanced}
               </summary>
@@ -951,18 +951,18 @@ function AccountsContent(props: Props): React.JSX.Element {
 
       <div className="min-h-36 space-y-2">
         {loading ? (
-          <p role="status" className="py-12 text-center text-sm text-content-secondary">
+          <p role="status" className="py-8 text-center text-sm text-content-secondary">
             {t('accounts.messages.loading')}
           </p>
         ) : rows.length === 0 && !current?.error ? (
-          <p className="py-12 text-center text-sm text-content-secondary">
+          <p className="py-8 text-center text-sm text-content-secondary">
             {t('accounts.messages.empty')}
           </p>
         ) : (
           rows.map((row) => (
             <article key={row.id} className={partyRowClass}>
               <div className="flex min-w-0 flex-1 gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
                   <Landmark size={19} aria-hidden="true" />
                 </div>
 
@@ -1079,7 +1079,7 @@ export default function PartyAccountManager(props: Props): React.JSX.Element {
 
   if (!props.canViewSensitive) {
     return (
-      <p className="rounded-xl border border-line bg-surface p-4 text-sm text-content-secondary">
+      <p className="rounded-app-md border border-line bg-surface p-4 text-sm text-content-secondary">
         {t('accounts.messages.restricted')}
       </p>
     )

@@ -21,7 +21,7 @@ export const taxInput =
   'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 export const taxButton =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 py-2 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 export const taxPrimary =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
@@ -204,7 +204,7 @@ export function TaxCheck({
   onChange: (value: boolean) => void
 }): React.JSX.Element {
   return (
-    <label className="flex items-center gap-3 rounded-lg border border-line p-3 text-sm">
+    <label className="flex items-center gap-3 rounded-app-sm border border-line p-3 text-sm">
       <input
         type="checkbox"
         checked={value}
@@ -544,7 +544,7 @@ export function TaxReferencePicker({
 
       {value !== null ? (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-secondary p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-app-md border border-line bg-surface-secondary p-3">
             <span className="min-w-0 break-words text-sm font-medium">
               {selected?.id === value ? selected.name : selectedName || labels.selected}
             </span>
@@ -586,7 +586,7 @@ export function TaxReferencePicker({
             }}
           />
 
-          <div className="max-h-44 min-h-20 overflow-y-auto rounded-xl border border-line p-2">
+          <div className="max-h-44 min-h-20 overflow-y-auto rounded-app-md border border-line p-2">
             {!current ? (
               <p role="status" className="p-3 text-xs text-content-secondary">
                 {t('table.loading')}
@@ -612,7 +612,7 @@ export function TaxReferencePicker({
                 <button
                   type="button"
                   key={row.id}
-                  className="block w-full rounded-lg px-3 py-2 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
+                  className="block w-full rounded-app-sm px-3 py-2 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
                   onClick={() => {
                     setSelected({
                       id: row.id,
@@ -741,16 +741,16 @@ export function TaxPolicyDialog({
       ref={dialog}
       onCancel={(event) => event.preventDefault()}
       aria-labelledby="tax-policy-title"
-      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
+      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-app-lg border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
     >
-      <header className="border-b border-line p-5">
+      <header className="border-b border-line p-3">
         <h3 id="tax-policy-title" className="text-lg font-semibold">
           {title}
         </h3>
       </header>
 
-      <form onSubmit={(event) => void submit(event)} className="space-y-5 p-5">
-        <fieldset disabled={saving} className="space-y-4 disabled:opacity-70">
+      <form onSubmit={(event) => void submit(event)} className="space-y-3 p-4">
+        <fieldset disabled={saving} className="space-y-3 disabled:opacity-70">
           {children}
         </fieldset>
 
@@ -762,7 +762,7 @@ export function TaxPolicyDialog({
 
         <p className="text-xs leading-6 text-content-secondary">{labels.draftHelp}</p>
 
-        <div className="flex flex-wrap gap-3 border-t border-line pt-4">
+        <div className="flex flex-wrap gap-3 border-t border-line pt-3">
           <button type="submit" disabled={saving} className={taxPrimary}>
             <Save size={16} aria-hidden="true" />
 
@@ -948,7 +948,7 @@ export function TaxPolicyManager<
   }
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold text-content">{title}</h2>
 
@@ -972,13 +972,13 @@ export function TaxPolicyManager<
             {t(error)}
           </p>
         ) : notice ? (
-          <p className="text-emerald-600">{t(notice)}</p>
+          <p className="text-success">{t(notice)}</p>
         ) : null}
       </div>
 
       <fieldset
         disabled={working}
-        className="space-y-3 rounded-xl border border-line bg-surface p-3"
+        className="space-y-3 rounded-app-md border border-line bg-surface p-3"
       >
         <div className="flex flex-wrap items-end gap-3">
           <div className="relative min-w-48 flex-1">
@@ -1043,7 +1043,7 @@ export function TaxPolicyManager<
         </div>
 
         {filter && (
-          <details className="rounded-lg border border-line p-3">
+          <details className="rounded-app-sm border border-line p-3">
             <summary className="cursor-pointer text-xs font-medium">{labels.filters}</summary>
 
             <div className="mt-3">{filter}</div>
@@ -1052,7 +1052,7 @@ export function TaxPolicyManager<
       </fieldset>
 
       <div
-        className="overflow-hidden rounded-2xl border border-line bg-surface"
+        className="overflow-hidden rounded-app-lg border border-line bg-surface"
         aria-busy={list.loading || list.refreshing || busy}
       >
         {list.error && (
@@ -1074,7 +1074,7 @@ export function TaxPolicyManager<
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="text-start w-full min-w-[720px] text-[13px]">
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
               <tr>
                 {[
@@ -1084,7 +1084,7 @@ export function TaxPolicyManager<
                   'fields.effectiveFrom',
                   'table.actions'
                 ].map((key) => (
-                  <th key={key} scope="col" className="p-3 text-start font-semibold">
+                  <th key={key} scope="col" className="text-xs px-3 py-2 text-start font-semibold">
                     {t(key)}
                   </th>
                 ))}
@@ -1094,21 +1094,21 @@ export function TaxPolicyManager<
             <tbody className="divide-y divide-line">
               {list.items.map((row) => (
                 <tr key={row.id} className="align-top hover:bg-surface-secondary/40">
-                  <td className="min-w-40 p-4">
+                  <td className="min-w-40 px-3 py-2">
                     <p className="break-words font-semibold">{row.name}</p>
 
                     <bdi className="mt-1 block text-xs text-content-secondary">{row.code}</bdi>
                   </td>
 
-                  <td className="min-w-40 p-4 text-xs leading-6 text-content-secondary">
+                  <td className="min-w-40 px-3 py-2 text-xs leading-6 text-content-secondary">
                     {describe(row)}
                   </td>
 
-                  <td className="p-4">
+                  <td className="px-3 py-2">
                     <span
                       className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${
                         row.status === 'ACTIVE'
-                          ? 'bg-emerald-500/10 text-emerald-600'
+                          ? 'bg-emerald-500/10 text-success'
                           : 'bg-surface-secondary text-content-secondary'
                       }`}
                     >
@@ -1116,7 +1116,7 @@ export function TaxPolicyManager<
                     </span>
                   </td>
 
-                  <td className="p-4 text-xs text-content-secondary">
+                  <td className="px-3 py-2 text-xs text-content-secondary">
                     <bdi>{new Date(row.effectiveFrom).toLocaleString()}</bdi>
 
                     {row.effectiveUntil && (
@@ -1126,7 +1126,7 @@ export function TaxPolicyManager<
                     )}
                   </td>
 
-                  <td className="p-4">
+                  <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-2">
                       {canManage && canEdit(row) && (
                         <button

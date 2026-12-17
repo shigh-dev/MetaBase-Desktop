@@ -223,8 +223,8 @@ export default function LockPage(): React.JSX.Element {
   }
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-app font-app text-content">
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6 sm:px-10">
+    <div className="mb-auth-shell relative flex min-h-dvh flex-col overflow-hidden bg-app font-app text-content">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4 sm:px-10">
         <div className="flex items-center gap-3">
           <BrandLogo size="md" decorative />
 
@@ -238,7 +238,7 @@ export default function LockPage(): React.JSX.Element {
             type="button"
             onClick={() => void logout()}
             disabled={submitting}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-xs font-medium text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content disabled:opacity-50"
+            className="inline-flex min-h-9 items-center gap-2 rounded-app-md px-3 text-xs font-medium text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content disabled:opacity-50"
           >
             <LogOut size={17} aria-hidden="true" />
             {text('actions.logout', 'Sign out')}
@@ -246,20 +246,20 @@ export default function LockPage(): React.JSX.Element {
         )}
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-5 py-10">
-        <section className="w-full max-w-sm">
+      <main className="flex flex-1 items-center justify-center px-5 py-6">
+        <section className="w-full max-w-[400px] mb-panel p-5">
           {mode === 'checking' ? (
             <div
               className="min-h-96"
               aria-hidden="true"
             />
           ) : mode === 'blocked' ? (
-            <div className="rounded-3xl border border-line bg-surface p-8 text-center shadow-app-md">
-              <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-danger/10 text-danger">
+            <div className="mb-panel rounded-app-xl border border-line bg-surface p-5 text-center shadow-app-md">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-app-lg bg-danger/10 text-danger">
                 <LockKeyhole size={28} aria-hidden="true" />
               </div>
 
-              <h1 className="mt-6 text-lg font-bold">
+              <h1 className="mt-4 text-lg font-bold">
                 {text('errors.blocked', 'Access restricted')}
               </h1>
 
@@ -273,14 +273,14 @@ export default function LockPage(): React.JSX.Element {
               <button
                 type="button"
                 onClick={retry}
-                className="mt-6 min-h-11 rounded-xl border border-line px-5 text-sm font-medium transition-colors hover:bg-surface-secondary"
+                className="mt-4 min-h-10 rounded-app-md border border-line px-5 text-sm font-medium transition-colors hover:bg-surface-secondary"
               >
                 {text('actions.retry', 'Check again')}
               </button>
             </div>
           ) : (
             <div className="text-center">
-              <div className="mx-auto flex size-19 items-center justify-center rounded-3xl border border-line bg-surface shadow-app-sm">
+              <div className="mb-panel mx-auto flex size-14 items-center justify-center rounded-app-xl border border-line bg-surface shadow-app-sm">
                 <UserRound
                   size={32}
                   strokeWidth={1.5}
@@ -289,7 +289,7 @@ export default function LockPage(): React.JSX.Element {
                 />
               </div>
 
-              <h1 className="mt-6 text-xl font-bold">
+              <h1 className="mt-4 text-xl font-bold">
                 {username}
               </h1>
 
@@ -300,7 +300,7 @@ export default function LockPage(): React.JSX.Element {
 
               <form
                 onSubmit={(event) => void unlock(event)}
-                className="mt-8 rounded-3xl border border-line bg-surface p-6 shadow-app-md sm:p-8"
+                className="mb-panel mt-4 rounded-app-xl border border-line bg-surface p-4 shadow-app-md sm:p-5"
               >
                 <label className="block text-start">
                   <span className="mb-2 block text-xs font-semibold text-content-secondary">
@@ -321,7 +321,7 @@ export default function LockPage(): React.JSX.Element {
                       autoFocus
                       required
                       aria-label={text('fields.password', 'Password')}
-                      className="h-12 w-full rounded-xl border border-line bg-field px-4 pe-12 text-sm text-content outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/15"
+                      className="h-12 w-full rounded-app-md border border-line bg-field px-4 pe-12 text-sm text-content outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/15"
                     />
 
                     <button
@@ -363,7 +363,7 @@ export default function LockPage(): React.JSX.Element {
                     submitting ||
                     !isAuthUnlockRequest({ password })
                   }
-                  className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mt-4 flex min-h-10 w-full items-center justify-center gap-2 rounded-app-md bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {text('actions.unlock', 'Unlock')}
                   <ArrowRight
@@ -378,7 +378,7 @@ export default function LockPage(): React.JSX.Element {
         </section>
       </main>
 
-      <footer className="px-6 py-6 text-center text-[11px] text-content-muted">
+      <footer className="px-6 py-4 text-center text-[11px] text-content-muted">
         MetaBase
       </footer>
     </div>

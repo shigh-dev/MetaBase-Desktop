@@ -110,7 +110,7 @@ function Content({
   return (
     <section className="space-y-3" aria-label={t('sections.warehouseDetails')}>
       <header className="flex items-start gap-3">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-secondary text-content-secondary">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-app-md border border-line bg-surface-secondary text-content-secondary">
           <Warehouse size={23} aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
@@ -125,10 +125,10 @@ function Content({
         <p className="flex items-start gap-2 break-words text-sm text-content-secondary"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{warehouse.addressLine1}</span></p>
       )}
       {warehouse.status !== 'ACTIVE' && (
-        <p role="note" className="flex items-start gap-2 rounded-lg bg-warning/10 p-3 text-xs text-warning"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" />{t('ui.legacyUnavailable')}</p>
+        <p role="note" className="flex items-start gap-2 rounded-app-sm bg-warning/10 p-3 text-xs text-warning"><AlertTriangle size={16} className="shrink-0" aria-hidden="true" />{t('ui.legacyUnavailable')}</p>
       )}
       {(warehouse.requireLocationTracking || warehouse.requireBinTracking) && (
-        <p role="note" className="rounded-lg bg-surface-secondary p-3 text-xs text-content-secondary">{t('ui.legacyTracking')}</p>
+        <p role="note" className="rounded-app-sm bg-surface-secondary p-3 text-xs text-content-secondary">{t('ui.legacyTracking')}</p>
       )}
 
       {canCheckIntegrity && (
@@ -140,7 +140,7 @@ function Content({
               type="button"
               disabled={busy}
               onClick={() => void check()}
-              className="min-h-9 rounded-lg border border-line px-3 text-xs hover:bg-surface-hover disabled:opacity-50"
+              className="min-h-9 rounded-app-sm border border-line px-3 text-xs hover:bg-surface-hover disabled:opacity-50"
             >
               {t(busy ? 'messages.checkingIntegrity' : 'actions.checkIntegrity')}
             </button>

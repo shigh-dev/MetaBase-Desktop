@@ -47,10 +47,10 @@ export default function SalesOrderReservationPanel({identityKey, scope,
   if (!canInspect) return <p className="text-sm text-content-secondary">
     {t('messages.stockPermissionRequired', {defaultValue: 'Stock balance and reservation view permissions are required.'})}</p>
   const report = state.key === key ? state.report : null
-  return <section className={`${salesUiCard} space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <div className="flex items-center justify-between gap-2">
       <h3 className="font-semibold">{t('sections.reservations', {defaultValue: 'Reservation readiness'})}</h3>
-      <button type="button" className={salesUiButton} disabled={state.key === key && state.loading}
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={state.key === key && state.loading}
         onClick={() => setRevision((v) => v + 1)}>
         {t('actions.refresh', {defaultValue: 'Refresh'})}</button>
     </div>

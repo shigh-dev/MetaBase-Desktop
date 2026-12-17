@@ -46,9 +46,9 @@ export interface ProductTableProps<T extends ProductTableRow = ProductRecord> {
 }
 
 const actionClass =
-  'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+  'inline-flex size-8 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
-const cellClass = 'px-3 py-2 align-middle'
+const cellClass = 'px-3 py-1.5 align-middle'
 
 export default function ProductTable<T extends ProductTableRow>({
   title,
@@ -103,9 +103,9 @@ export default function ProductTable<T extends ProductTableRow>({
     <section
       aria-label={title ?? t('productList')}
       aria-busy={loading}
-      className={`overflow-hidden rounded-2xl border border-line bg-surface ${className}`}
+      className={`mb-panel overflow-hidden rounded-app-lg border border-line bg-surface ${className}`}
     >
-      <header className="flex items-center justify-between border-b border-line px-4 py-3">
+      <header className="flex items-center justify-between border-b border-line px-4 py-2">
         <h2 className="text-sm font-semibold text-content">
           {title ?? t('productList')}
         </h2>
@@ -120,7 +120,7 @@ export default function ProductTable<T extends ProductTableRow>({
       {error ? (
         <div
           role="alert"
-          className="flex min-h-48 flex-col items-center justify-center gap-3 p-6 text-center"
+          className="flex min-h-48 flex-col items-center justify-center gap-3 p-4 text-center"
         >
           <SearchX
             size={26}
@@ -137,7 +137,7 @@ export default function ProductTable<T extends ProductTableRow>({
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs font-medium"
+            className="hover:bg-surface-secondary inline-flex items-center gap-2 rounded-app-sm border border-line px-3 py-2 text-xs font-medium"
           >
             <RefreshCw size={14} />
             {t('actions.retry')}
@@ -146,14 +146,14 @@ export default function ProductTable<T extends ProductTableRow>({
       ) : loading && items.length === 0 ? (
         <div
           role="status"
-          className="flex min-h-48 items-center justify-center gap-3 p-6 text-sm text-content-secondary"
+          className="flex min-h-48 items-center justify-center gap-3 p-4 text-sm text-content-secondary"
         >
           <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
 
           {t('table.loading')}
         </div>
       ) : items.length === 0 ? (
-        <div className="flex min-h-48 flex-col items-center justify-center gap-2 p-6 text-center">
+        <div className="flex min-h-48 flex-col items-center justify-center gap-2 p-4 text-center">
           <Package
             size={30}
             className="mb-1 text-content-muted"
@@ -170,18 +170,18 @@ export default function ProductTable<T extends ProductTableRow>({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[660px] border-collapse text-sm">
+          <table className="text-[13px] text-start w-full min-w-[660px] border-collapse">
             <caption className="sr-only">
               {title ?? t('productList')}
             </caption>
 
-            <thead className="border-b border-line bg-surface-secondary">
+            <thead className="text-content-secondary border-b border-line bg-surface-secondary">
               <tr>
                 {headings.map((key) => (
                   <th
                     key={key}
                     scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-start text-xs font-semibold text-content-secondary"
+                    className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                   >
                     {key === 'stock.available' ? (i18n.language.startsWith('en') ? 'Free stock (branch)' : i18n.language.startsWith('ps') ? 'ازاده زېرمه (څانګه)' : 'موجودی آزاد (شعبه)') : t(key)}
                   </th>
@@ -189,7 +189,7 @@ export default function ProductTable<T extends ProductTableRow>({
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-line">
+            <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
               {items.map((product) => {
                 const summary = stock?.find(row=>row.productId===product.id)?.summary
                 const selected =
@@ -222,7 +222,7 @@ export default function ProductTable<T extends ProductTableRow>({
                         {product.name}
                       </button>
 
-                      <div className="mt-1 text-xs text-content-secondary">
+                      <div className="mt-0.5 text-xs text-content-secondary">
                         <bdi>{product.code}</bdi>
                       </div>
                     </td>
@@ -282,7 +282,7 @@ export default function ProductTable<T extends ProductTableRow>({
                           <button
                             type="button"
                             onClick={() => onSelect(product)}
-                            className="rounded-lg bg-brand-soft px-3 py-2 text-xs font-semibold text-brand"
+                            className="rounded-app-sm bg-brand-soft px-3 py-2 text-xs font-semibold text-brand"
                           >
                             {t('actions.select')}
                           </button>

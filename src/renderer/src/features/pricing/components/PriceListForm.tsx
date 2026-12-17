@@ -37,15 +37,15 @@ export interface PriceListFormProps {
 }
 
 const inputClass =
-  'min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full min-w-0 rounded-app-sm border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const secondaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line px-4 text-sm font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-4 text-sm font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const TENANT_WIDE = 'TENANT_WIDE'
 
@@ -310,8 +310,8 @@ export default function PriceListForm({
   const visibleError = localError ?? mutation.error
 
   return (
-    <form onSubmit={(event) => void save(event)} aria-busy={mutation.saving} className="space-y-4">
-      <fieldset disabled={disabled} className="space-y-4 disabled:opacity-70">
+    <form onSubmit={(event) => void save(event)} aria-busy={mutation.saving} className="space-y-3">
+      <fieldset disabled={disabled} className="space-y-3 disabled:opacity-70">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-content-secondary">
           <span>{t('fields.code')}</span>
           <bdi className="font-medium text-content">{priceList?.code ?? t('listEditor.automatic')}</bdi>
@@ -355,7 +355,7 @@ export default function PriceListForm({
         {!priceList && !snapshot && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-xs text-content-secondary"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-app-sm border border-line px-3 py-2 text-xs text-content-secondary"
           >
             <span>{t('listEditor.missingSettings')}</span>
 
@@ -404,7 +404,7 @@ export default function PriceListForm({
           </span>
 
           {priceList ? (
-            <div className="flex min-h-11 items-center rounded-lg border border-line bg-surface-secondary px-3 text-sm font-medium text-content">
+            <div className="flex min-h-10 items-center rounded-app-sm border border-line bg-surface-secondary px-3 text-sm font-medium text-content">
               {t(`types.${priceList.type}`)}
             </div>
           ) : (
@@ -458,8 +458,8 @@ export default function PriceListForm({
           <p className="text-xs leading-6 text-content-secondary">{t('listEditor.identityHelp')}</p>
         )}
 
-        <div className="rounded-lg border border-line p-3">
-          <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-content">
+        <div className="rounded-app-sm border border-line p-3">
+          <label className="flex cursor-pointer items-center gap-3 text-xs font-medium text-content">
             <input
               type="checkbox"
               checked={isDefault}
@@ -500,12 +500,12 @@ export default function PriceListForm({
       </fieldset>
 
       {visibleError && (
-        <p role="alert" className="rounded-lg border border-line px-4 py-3 text-sm text-danger">
+        <p role="alert" className="rounded-app-sm border border-line px-4 py-3 text-sm text-danger">
           {t(visibleError)}
         </p>
       )}
 
-      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
         <button type="submit" disabled={!canSubmit} className={primaryButton}>
           <Save size={17} aria-hidden="true" />
 

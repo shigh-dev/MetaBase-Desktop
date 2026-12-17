@@ -20,7 +20,7 @@ interface UnitManagerProps {
 const systems = ['METRIC', 'IMPERIAL', 'CUSTOM'] as const
 
 const fieldClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const labelClass =
   'mb-2 block text-xs font-semibold text-content-secondary'
@@ -99,7 +99,7 @@ export default function UnitManager({ pageSize }: UnitManagerProps): React.JSX.E
   ]
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -170,7 +170,7 @@ export default function UnitManager({ pageSize }: UnitManagerProps): React.JSX.E
           type="button"
           onClick={resetFilters}
           disabled={!search && !dimension && !system}
-          className="min-h-11 rounded-xl border border-line px-5 text-sm font-medium hover:bg-surface-secondary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand"
+          className="min-h-10 rounded-app-md border border-line px-4 text-sm font-medium hover:bg-surface-secondary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand"
         >
           {t('clearUnitFilters')}
         </button>

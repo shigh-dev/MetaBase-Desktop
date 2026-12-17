@@ -55,20 +55,20 @@ export default function PurchaseOrderLifecyclePanel({ scope, order, canManage, c
     { action: 'CANCEL_DRAFT', enabled: canManage && order.status === 'DRAFT' }
   ]
   if (!actions.some(item => item.enabled) && !(canManage && order.status === 'DRAFT')) return null
-  return <section className={`${purchasingUiCard} space-y-3`} aria-label={t('sections.orderLifecycle')}>
+  return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.orderLifecycle')}>
     <h3 className="font-semibold">{t('sections.orderLifecycle')}</h3>
     {order.status === 'DRAFT' && !order.receivingWarehouseId && <p className="text-sm">{text.missingWarehouse}</p>}
     <div className="flex flex-wrap gap-2">{actions.filter(item => item.enabled && item.action !== 'CANCEL_DRAFT').map(({ action }) =>
-      <button type="button" className={`${purchasingUiButton} inline-flex items-center gap-2 bg-brand text-white`} key={action} disabled={mutation.saving}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2 bg-brand! text-on-brand! hover:bg-brand-hover!`} key={action} disabled={mutation.saving}
         onClick={() => void submit(action)}>{action === 'MARK_SENT' ? <Send size={16} aria-hidden="true"/> : <CheckCircle2 size={16} aria-hidden="true"/>}{action === 'CONFIRM_LOCAL' ? text.confirm : t(`actions.order.${action}`)}</button>)}</div>
-    {canManage && order.status === 'DRAFT' && <details className="rounded-lg border border-line p-3">
+    {canManage && order.status === 'DRAFT' && <details className="rounded-app-sm border border-line p-3">
       <summary className="cursor-pointer text-sm">{text.cancel}</summary>
       <label className="mt-2 block max-w-xs text-sm">{text.reason}
-        <select className={purchasingUiControl} value={reasonCode} disabled={mutation.saving} onChange={e => setReasonCode(e.target.value)}>
+        <select className={`${purchasingUiControl} rounded-app-md!`} value={reasonCode} disabled={mutation.saving} onChange={e => setReasonCode(e.target.value)}>
           <option value="">—</option><option value="ENTRY_ERROR">{text.mistake}</option>
           <option value="REQUIREMENTS_CHANGED">{text.changed}</option><option value="OTHER">{text.other}</option>
         </select></label>
-      <button type="button" className={`${purchasingUiButton} mt-2`} disabled={!reasonCode || mutation.saving} onClick={() => void submit('CANCEL_DRAFT')}><span className="inline-flex items-center gap-2 text-danger"><XCircle size={16} aria-hidden="true"/>{text.cancel}</span></button>
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! mt-2`} disabled={!reasonCode || mutation.saving} onClick={() => void submit('CANCEL_DRAFT')}><span className="inline-flex items-center gap-2 text-danger"><XCircle size={16} aria-hidden="true"/>{text.cancel}</span></button>
     </details>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
   </section>

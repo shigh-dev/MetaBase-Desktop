@@ -26,13 +26,13 @@ export default function PurchaseReturnDraftEditor({ identityKey, scope, canManag
     record.branchId === scope.branchId && record.status === 'DRAFT' ? record : null
   if (!canManage) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
   if (returnId && (loading || error || !matching)) {
-    return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+    return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
       <PurchaseReturnWorkflowFeedback loading={loading}
         error={error ?? (!loading ? 'errors.CONFLICT' : null)}/>
       <div className="flex gap-2">
-        <button type="button" className={purchaseReturnUiButton} onClick={refresh}
+        <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={refresh}
           disabled={loading}>{t('actions.refresh')}</button>
-        <button type="button" className={purchaseReturnUiButton} onClick={onCancel}>
+        <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={onCancel}>
           {t('actions.cancel')}</button>
       </div>
     </section>

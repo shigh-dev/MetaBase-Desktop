@@ -78,8 +78,8 @@ function Notice({method,error,retry}:{method:string;error:string;retry:()=>void}
   const diagnostic=`${method} · ${error.replace(/^errors\./,'')}`
   return <div role="alert" className="space-y-1 text-xs text-danger">
     <p>{t(error,{defaultValue:error})}</p><p dir="ltr" className="break-all">{diagnostic}</p>
-    <div className="flex gap-2"><button type="button" className={salesUiButton} onClick={retry}>{text.retry}</button>
-      <button type="button" className={salesUiButton} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button></div>
+    <div className="flex gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={retry}>{text.retry}</button>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button></div>
     {copyFailed && <p>{text.copyFailed}</p>}
   </div>
 }
@@ -103,20 +103,20 @@ export default function SalesResourcePicker({identityKey,tenantId,scope,kind,lab
   const blocked=list.loading||!!list.error||query.search!==search.trim()
   return <div className="min-w-0 space-y-1">
     <span className="text-sm font-medium">{label}</span>
-    <button type="button" className={`${salesUiControl} text-start`} disabled={disabled} aria-expanded={open&&!disabled} aria-haspopup="dialog"
+    <button type="button" className={`${salesUiControl} rounded-app-md! text-start`} disabled={disabled} aria-expanded={open&&!disabled} aria-haspopup="dialog"
       onClick={()=>setOpen(v=>!v)}>{selected?<>{selected.name} · <bdi>{selected.code}</bdi></>:value?(lookup.loading?text.loading:text.unavailable):text.choose}</button>
     {lookup.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={lookup.error} retry={lookup.retry}/>}
-    {open&&!disabled&&<div role="dialog" aria-label={label} onKeyDown={event => {if(event.key === 'Escape'){event.stopPropagation();setOpen(false)}}} className="space-y-2 rounded-lg border border-line p-2">
-      <input type="search" className={salesUiControl} aria-label={text.search} placeholder={text.search} maxLength={120} value={search} onChange={e=>setSearch(e.target.value)}/>
+    {open&&!disabled&&<div role="dialog" aria-label={label} onKeyDown={event => {if(event.key === 'Escape'){event.stopPropagation();setOpen(false)}}} className="space-y-2 rounded-app-sm border border-line p-2">
+      <input type="search" className={`${salesUiControl} rounded-app-md!`} aria-label={text.search} placeholder={text.search} maxLength={120} value={search} onChange={e=>setSearch(e.target.value)}/>
       {list.loading&&<p role="status" className="text-xs">{text.loading}</p>}
       {list.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={list.error} retry={list.retry}/>}
       <div className="max-h-48 overflow-y-auto divide-y divide-line">
-        {list.data?.items.map(row=><button type="button" key={row.id} disabled={blocked} className="block w-full rounded-lg p-2 text-start text-sm hover:bg-surface-secondary"
+        {list.data?.items.map(row=><button type="button" key={row.id} disabled={blocked} className="block w-full rounded-app-sm p-2 text-start text-sm hover:bg-surface-secondary"
           onClick={()=>{onSelect(row);setOpen(false)}}>{row.name} · <bdi className="text-content-secondary">{row.code}</bdi></button>)}
         {!blocked&&!list.data?.items.length&&<p className="p-2 text-xs">{text.empty}</p>}
       </div>
-      <div className="flex items-center justify-end gap-2"><button type="button" className={salesUiButton} disabled={blocked||query.page<=1} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{text.previous}</button>
-        <bdi className="text-xs">{query.page}/{pages}</bdi><button type="button" className={salesUiButton} disabled={blocked||query.page>=pages} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{text.next}</button></div>
+      <div className="flex items-center justify-end gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked||query.page<=1} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{text.previous}</button>
+        <bdi className="text-xs">{query.page}/{pages}</bdi><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked||query.page>=pages} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{text.next}</button></div>
     </div>}
   </div>
 }
@@ -159,19 +159,19 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
       conversionNumerator:unit.numerator,conversionDenominator:unit.denominator,
       orderedQuantityScaled:scaled&&validSalesUnitQuantity(scaled,unit)?scaled:''})
   }
-  return <fieldset className="grid min-w-0 gap-3 rounded-lg border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
+  return <fieldset className="grid min-w-0 gap-3 rounded-app-sm border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
     <legend className="px-1 text-xs font-semibold"><bdi>{index+1}</bdi></legend>
     <div className="sm:col-span-2"><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="PRODUCT" label={text.product} value={line.productVariantId} disabled={disabled}
       onSelect={row=>{if(!row.productId||row.id===line.productVariantId)return;setQuantity('1');onChange({...line,productId:row.productId,productVariantId:row.id,unitId:'',orderedQuantityScaled:'',quantityScale:0,baseQuantityScale:0,conversionNumerator:'1',conversionDenominator:'1',priceListId:null})}}/></div>
-    <label className="min-w-0 text-sm">{text.unit}<select className={salesUiControl} value={unitMatches?selected?.id??'':''} disabled={disabled||units.loading||!!units.error||!units.data?.items.length}
+    <label className="min-w-0 text-sm">{text.unit}<select className={`${salesUiControl} rounded-app-md!`} value={unitMatches?selected?.id??'':''} disabled={disabled||units.loading||!!units.error||!units.data?.items.length}
       onChange={e=>{const unit=units.data?.items.find(row=>row.id===e.target.value);if(unit)applyUnit(unit)}}>
       <option value="">{text.choose}</option>{units.data?.items.map(row=><option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}</select>
       {units.loading&&<span role="status" className="text-xs">{text.loading}</span>}
     </label>
-    <label className="text-sm">{text.quantity}<input className={salesUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={quantity} disabled={disabled||!unitMatches} aria-invalid={!!selected&&unitMatches&&!validSalesUnitQuantity(line.orderedQuantityScaled,selected)}
+    <label className="text-sm">{text.quantity}<input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={quantity} disabled={disabled||!unitMatches} aria-invalid={!!selected&&unitMatches&&!validSalesUnitQuantity(line.orderedQuantityScaled,selected)}
       onChange={e=>{const raw=e.target.value;setQuantity(raw);const scaled=selected?parseSalesQuantity(raw,selected.quantityScale):null;onChange({...line,orderedQuantityScaled:selected&&scaled&&validSalesUnitQuantity(scaled,selected)?scaled:''})}}/></label>
     <SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="CURRENCY" label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row=>{if(isSalesCurrency(row.code))onChange({...line,currencyCode:row.code,priceListId:null})}}/>
-    <div className="flex items-end"><button type="button" className={salesUiButton} disabled={disabled||!canRemove} onClick={onRemove}>{text.remove}</button></div>
+    <div className="flex items-end"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled||!canRemove} onClick={onRemove}>{text.remove}</button></div>
     {stockLookup.loading&&<p role="status" className="text-xs sm:col-span-2">{stockText('بررسی موجودی…','زېرمه کتل کېږي…','Checking stock…')}</p>}
     {stockLookup.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={STOCK_BALANCE_METHODS.LIST} error={stockLookup.error} retry={stockLookup.retry}/></div>}
     {stockLookup.data&&stockLookup.data.total===0&&<p role="alert" className="text-xs text-danger sm:col-span-2">{stockText('برای این محصول در گدام انتخاب‌شده موجودی ثبت نشده است.','په ټاکلي ګدام کې د دې توکي زېرمه نه ده ثبت شوې.','No stock is registered for this item in the selected warehouse.')}</p>}

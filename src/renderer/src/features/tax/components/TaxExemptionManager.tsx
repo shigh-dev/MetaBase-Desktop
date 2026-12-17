@@ -242,7 +242,7 @@ function ExemptionEditor({
         onChange={(value) => set('name', value)}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <TaxSelect
           name={t('h.targetType')}
           value={values.targetType}
@@ -270,7 +270,7 @@ function ExemptionEditor({
 
       {values.exemptionType === 'PARTIAL' && (
         <TaxField name={`${labels.percentage} *`}>
-          <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
+          <div className="flex items-center gap-3 rounded-app-md border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
             <input
               type="text"
               dir="ltr"
@@ -279,7 +279,7 @@ function ExemptionEditor({
               maxLength={48}
               value={percent}
               placeholder="0.00"
-              className="min-h-12 w-full min-w-0 bg-transparent text-xl font-semibold tabular-nums outline-none"
+              className="min-h-10 w-full min-w-0 bg-transparent text-xl font-semibold tabular-nums outline-none"
               onChange={(event) => setPercent(event.target.value)}
             />
 
@@ -292,7 +292,7 @@ function ExemptionEditor({
         </TaxField>
       )}
 
-      <div key={targetRevision} className="space-y-4">
+      <div key={targetRevision} className="space-y-3">
         {needsParty && (
           <TaxReferencePicker
             identityKey={identityKey}
@@ -336,7 +336,7 @@ function ExemptionEditor({
       />
 
       <details
-        className="rounded-xl border border-line p-3"
+        className="rounded-app-md border border-line p-3"
         open={values.taxRuleId !== null ? true : undefined}
       >
         <summary className="cursor-pointer text-sm font-medium">
@@ -400,10 +400,10 @@ function ExemptionEditor({
         onChange={(value) => set('reasonDetail', value)}
       />
 
-      <details className="rounded-xl border border-line p-4">
+      <details className="rounded-app-md border border-line p-4">
         <summary className="cursor-pointer text-sm font-semibold">{t('h.advanced')}</summary>
 
-        <div className="mt-4 space-y-4">
+        <div className="mt-3 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <TaxDate
               name={t('h.certificateIssuedAt')}

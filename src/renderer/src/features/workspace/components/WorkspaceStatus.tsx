@@ -1,3 +1,4 @@
+// src/renderer/src/features/workspace/components/WorkspaceStatus.tsx
 
  // src/renderer/src/features/workspace/components/WorkspaceStatus.tsx
 
@@ -38,8 +39,8 @@
 
    return (
      <main className="flex min-h-dvh items-center justify-center bg-app px-5 font-app text-content">
-       <section className="w-full max-w-sm rounded-3xl border border-line bg-surface p-8 text-center shadow-app-md">
-         <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-danger/10 text-danger">
+       <section className="mb-panel w-full max-w-sm rounded-app-xl border border-line bg-surface p-5 text-center shadow-app-md">
+         <div className="mx-auto flex size-12 items-center justify-center rounded-app-lg bg-danger/10 text-danger">
            <AlertCircle
              size={26}
              aria-hidden="true"
@@ -60,7 +61,7 @@
          <button
            type="button"
            onClick={onRetry}
-           className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-5 text-sm font-medium transition-colors hover:bg-surface-secondary"
+           className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-app-md border border-line px-5 text-sm font-medium transition-colors hover:bg-surface-secondary"
          >
            <RefreshCw
              size={16}

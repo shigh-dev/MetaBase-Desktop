@@ -518,11 +518,11 @@ function LifecycleContent(props: Props): React.JSX.Element {
     <section
       aria-label={t('sections.lifecycle')}
       aria-busy={lifecycle.loading || lifecycle.refreshing || action.saving}
-      className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
             <ShieldCheck size={21} aria-hidden="true" />
           </div>
 
@@ -551,7 +551,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
             {t(error)}
           </p>
         ) : action.notice ? (
-          <p className="font-medium text-emerald-600 dark:text-emerald-300">{t(action.notice)}</p>
+          <p className="font-medium text-success dark:text-emerald-300">{t(action.notice)}</p>
         ) : null}
       </div>
 
@@ -569,7 +569,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
       {snapshot && (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-line p-4">
+            <div className="rounded-app-md border border-line p-4">
               <p className="text-xs text-content-secondary">{t('fields.status')}</p>
 
               <p className="mt-2 text-sm font-semibold text-content">
@@ -577,12 +577,12 @@ function LifecycleContent(props: Props): React.JSX.Element {
               </p>
             </div>
 
-            <div className="rounded-xl border border-line p-4">
+            <div className="rounded-app-md border border-line p-4">
               <p className="text-xs text-content-secondary">{t('fields.verificationStatus')}</p>
 
               <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-content">
                 {snapshot.verificationStatus === 'VERIFIED' && (
-                  <BadgeCheck size={17} className="text-emerald-600" aria-hidden="true" />
+                  <BadgeCheck size={17} className="text-success" aria-hidden="true" />
                 )}
 
                 {t(`verification.${snapshot.verificationStatus}`)}
@@ -594,12 +594,12 @@ function LifecycleContent(props: Props): React.JSX.Element {
             snapshot.verificationExpiresAt ||
             snapshot.mergedIntoPartyId ||
             snapshot.archivedAt) && (
-            <details className="rounded-xl border border-line p-3">
+            <details className="rounded-app-md border border-line p-3">
               <summary className="cursor-pointer text-xs font-semibold text-content">
                 {labels.details}
               </summary>
 
-              <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+              <dl className="mt-3 grid gap-3 sm:grid-cols-2">
                 {snapshot.verificationReference && (
                   <div className="min-w-0">
                     <dt className="text-xs text-content-secondary">
@@ -649,7 +649,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
             </details>
           )}
 
-          <div className="space-y-3 rounded-lg border border-line bg-surface-secondary/30 p-3">
+          <div className="space-y-3 rounded-app-sm border border-line bg-surface-secondary/30 p-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-content">
               <Archive size={18} aria-hidden="true" />
 
@@ -677,7 +677,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
                 )}
 
                 {snapshot.archiveBlockers.length > 0 && (
-                  <div className="rounded-lg bg-surface-secondary p-3">
+                  <div className="rounded-app-sm bg-surface-secondary p-3">
                     <p className="text-xs font-semibold text-content">{labels.archiveBlocked}</p>
 
                     <ul className="mt-2 space-y-1.5 text-xs text-content-secondary">
@@ -700,7 +700,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
                 )}
 
                 {snapshot.canArchive && (
-                  <p className="text-xs text-emerald-600 dark:text-emerald-300">
+                  <p className="text-xs text-success dark:text-emerald-300">
                     {labels.eligible}
                   </p>
                 )}
@@ -722,12 +722,12 @@ function LifecycleContent(props: Props): React.JSX.Element {
           </div>
 
           {canVerify && (
-            <details className="rounded-xl border border-line p-4">
+            <details className="rounded-app-md border border-line p-4">
               <summary className="cursor-pointer text-sm font-semibold text-content">
                 {t('lifecycle.sections.verification')}
               </summary>
 
-              <div className="mt-4 space-y-3">
+              <div className="mt-3 space-y-3">
                 <p className="text-xs leading-6 text-content-secondary">
                   {t('lifecycle.messages.manualReview')}
                 </p>
@@ -815,7 +815,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
           )}
 
           {canWrite && snapshot.status !== 'ARCHIVED' && snapshot.status !== 'MERGED' && (
-            <div className="space-y-3 rounded-lg border border-line bg-surface-secondary/30 p-3">
+            <div className="space-y-3 rounded-app-sm border border-line bg-surface-secondary/30 p-3">
               <h3 className="flex items-center gap-2 text-sm font-semibold text-content">
                 <ArrowRightLeft size={17} aria-hidden="true" />
 
@@ -851,7 +851,7 @@ function LifecycleContent(props: Props): React.JSX.Element {
                   {mergeOpen && (
                     <fieldset
                       disabled={action.saving}
-                      className="space-y-3 border-t border-line pt-4"
+                      className="space-y-3 border-t border-line pt-3"
                     >
                       <PartyField label={t('lifecycle.fields.targetSearch')}>
                         <div className="relative">
@@ -954,11 +954,11 @@ function LifecycleContent(props: Props): React.JSX.Element {
                         </div>
                       )}
 
-                      <div className="rounded-lg bg-surface-secondary px-3 py-2.5 text-xs text-content">
+                      <div className="rounded-app-sm bg-surface-secondary px-3 py-2.5 text-xs text-content">
                         {labels.duplicate}
                       </div>
 
-                      <details className="rounded-lg border border-line p-3">
+                      <details className="rounded-app-sm border border-line p-3">
                         <summary className="cursor-pointer text-xs text-content-secondary">
                           {labels.otherReason}
                         </summary>
@@ -1008,7 +1008,7 @@ export default function PartyLifecycleManager(props: Props): React.JSX.Element {
 
   if (!props.canViewSensitive) {
     return (
-      <p className="rounded-xl border border-line bg-surface p-4 text-sm text-content-secondary">
+      <p className="rounded-app-md border border-line bg-surface p-4 text-sm text-content-secondary">
         {t('lifecycle.messages.restricted')}
       </p>
     )

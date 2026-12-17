@@ -27,10 +27,10 @@ export interface PriceListTableProps {
 }
 
 const iconButton =
-  'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+  'inline-flex size-9 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 const smallButton =
-  'inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary disabled:opacity-40'
+  'inline-flex min-h-9 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary disabled:opacity-40'
 
 export function allowedListStatuses(status: PriceListStatus): readonly PriceListStatus[] {
   switch (status) {
@@ -118,9 +118,9 @@ export default function PriceListTable({
     <section
       aria-busy={loading || refreshing || busy}
       aria-label={t('sections.priceLists')}
-      className="overflow-hidden rounded-xl border border-line bg-surface"
+      className="mb-panel overflow-hidden rounded-app-md border border-line bg-surface"
     >
-      <header className="flex min-h-14 items-center justify-between gap-3 border-b border-line px-4 py-3">
+      <header className="flex min-h-14 items-center justify-between gap-3 border-b border-line px-4 py-2">
         <h2 className="text-sm font-semibold text-content">{t('sections.priceLists')}</h2>
 
         <div className="flex items-center gap-3">
@@ -164,7 +164,7 @@ export default function PriceListTable({
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px] border-collapse text-sm">
+        <table className="text-start w-full min-w-[760px] border-collapse text-[13px]">
           <caption className="sr-only">{t('sections.priceLists')}</caption>
 
           <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
@@ -180,7 +180,7 @@ export default function PriceListTable({
                 <th
                   key={key}
                   scope="col"
-                  className="whitespace-nowrap px-4 py-3 text-start font-semibold"
+                  className="text-xs whitespace-nowrap px-3 py-2 text-start font-semibold"
                 >
                   {t(key)}
                 </th>
@@ -203,9 +203,9 @@ export default function PriceListTable({
 
               return (
                 <tr key={row.id} className="hover:bg-surface-secondary/50">
-                  <td className="min-w-48 px-3 py-2.5">
+                  <td className="min-w-48 px-3 py-2">
                     <div className="flex items-start gap-3">
-                      <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                      <div className="flex size-8 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
                         <Tags size={19} aria-hidden="true" />
                       </div>
 
@@ -240,21 +240,21 @@ export default function PriceListTable({
                     </div>
                   </td>
 
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-content">
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-content">
                     {t(`types.${row.type}`)}
                   </td>
 
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <bdi className="rounded-md bg-surface-secondary px-2.5 py-1 text-xs font-medium text-content">
                       {row.currencyCode}
                     </bdi>
                   </td>
 
-                  <td className="px-3 py-2.5 text-sm tabular-nums text-content-secondary">
+                  <td className="px-3 py-2 text-sm tabular-nums text-content-secondary">
                     {row.itemCount.toLocaleString(i18n.language)}
                   </td>
 
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <span
                       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${statusColors[row.status]}`}
                     >
@@ -264,7 +264,7 @@ export default function PriceListTable({
                     </span>
                   </td>
 
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-2">
                       {blocked ? (
                         <button
@@ -304,7 +304,7 @@ export default function PriceListTable({
                           value=""
                           disabled={blocked}
                           aria-label={`${changeStatusLabel}: ${row.name}`}
-                          className="min-h-9 max-w-40 rounded-lg border border-line bg-surface px-2 text-xs text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40"
+                          className="min-h-9 max-w-40 rounded-app-sm border border-line bg-surface px-2 text-xs text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40"
                           onChange={(event) => {
                             const next = event.target.value as PriceListStatus
 
@@ -334,7 +334,7 @@ export default function PriceListTable({
       {loading && items.length === 0 && (
         <div
           role="status"
-          className="flex min-h-40 items-center justify-center gap-3 px-6 text-sm text-content-secondary"
+          className="flex min-h-40 items-center justify-center gap-3 px-4 text-sm text-content-secondary"
         >
           <span className="size-5 rounded-full border-2 border-line border-t-brand" />
 
@@ -343,7 +343,7 @@ export default function PriceListTable({
       )}
 
       {!loading && !error && items.length === 0 && (
-        <div className="flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-center">
+        <div className="flex min-h-40 flex-col items-center justify-center gap-3 p-4 text-center">
           <Tags size={28} className="text-content-muted" aria-hidden="true" />
 
           <p className="text-sm text-content-secondary">{t('table.empty')}</p>
@@ -364,7 +364,7 @@ export default function PriceListTable({
             page,
             pages
           })}
-          className="flex items-center gap-2"
+          className="rounded-app-lg border border-line bg-surface p-1.5 flex items-center gap-2"
         >
           <button
             type="button"

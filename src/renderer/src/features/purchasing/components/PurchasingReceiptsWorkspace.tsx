@@ -36,7 +36,7 @@ export default function PurchasingReceiptsWorkspace({ identityKey, scope, canVie
     setAction(null)
     setRevision((n) => n + 1)
   }
-  return <div className="space-y-4">
+  return <div className="space-y-3">
     {!selectedId && !action && <GoodsReceiptListPanel identityKey={identityKey} scope={scope} canView={canView}
       canManage={canManage} revision={revision}
       onSelect={(item) => select(item.id)}/>}
@@ -46,7 +46,7 @@ export default function PurchasingReceiptsWorkspace({ identityKey, scope, canVie
       onPost={canPost ? (receipt) => setAction({ kind: 'post', receipt }) : undefined}
       onCreateInvoice={canManageInvoices ? (receipt) => setAction({ kind: 'invoice', receipt }) : undefined}
       onClose={() => { setSelectedId(null); setAction(null) }}/>}
-    {action && <Suspense fallback={<div role="status" aria-busy="true" className="h-20 animate-pulse rounded-xl bg-surface-secondary"/>}><section className="space-y-3">
+    {action && <Suspense fallback={<div role="status" aria-busy="true" className="h-20 animate-pulse rounded-app-md bg-surface-secondary"/>}><section className="space-y-3">
       {action.kind === 'inspect' && canManage &&
         <GoodsReceiptInspectionForm key={`${action.receipt.id}:${action.receipt.version}`}
           scope={scope} receipt={action.receipt} canManage={canManage}

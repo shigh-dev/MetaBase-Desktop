@@ -420,7 +420,7 @@ function Content({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="space-y-4"
+      className="space-y-3"
       aria-label={t('forms.createTransfer')}
     >
       <h2 className="text-lg font-bold flex flex-wrap items-center gap-2">
@@ -436,7 +436,7 @@ function Content({
 
       <fieldset
         disabled={locked || !allowed}
-        className="space-y-4 disabled:opacity-80"
+        className="space-y-3 disabled:opacity-80"
       >
         <div className="flex flex-wrap gap-2">
           {canLocal &&
@@ -597,7 +597,7 @@ function Content({
         )}
 
         {simple && (
-          <section className="space-y-3 rounded-xl border border-line p-3">
+          <section className="space-y-3 rounded-app-md border border-line p-3">
             <h3 className="font-semibold">
               {t('sections.transferLines')} ({items.length}/
               {MAX_LOCAL_TRANSFER_LINES})
@@ -756,12 +756,12 @@ function Content({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="text-[13px] text-start w-full">
                 <thead>
                   <tr>
-                    <th className="text-start p-2">{t('fields.product')}</th>
-                    <th className="text-start p-2">{text.quantity}</th>
-                    <th className="p-2" />
+                    <th className="whitespace-nowrap font-semibold text-xs text-start p-2">{t('fields.product')}</th>
+                    <th className="whitespace-nowrap font-semibold text-xs text-start p-2">{text.quantity}</th>
+                    <th className="whitespace-nowrap font-semibold text-xs p-2" />
                   </tr>
                 </thead>
 

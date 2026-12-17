@@ -27,10 +27,10 @@ export default function PurchaseOrderDetailPanel({ scope, record, loading, error
   const text = {fa:{supplier:'فروشنده',warehouse:'گدام مقصد',date:'تاریخ سفارش',unit:'واحد',received:'دریافت‌شده',total:'مجموع'},ps:{supplier:'پلورونکی',warehouse:'د مقصد ګدام',date:'د فرمایش نېټه',unit:'واحد',received:'ترلاسه شوي',total:'مجموعه'},en:{supplier:'Supplier',warehouse:'Receiving warehouse',date:'Order date',unit:'Unit',received:'Received',total:'Total'}}[lang]
   const date = (value: string) => new Date(value).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ps' ? 'ps-AF' : 'fa-AF')
   if (!scope || !canView || (record && (record.legalEntityId !== scope.legalEntityId || record.branchId !== scope.branchId))) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
-  return <section className={`${purchasingUiCard} space-y-4`} aria-label={t('sections.orderDetails')}>
+  return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.orderDetails')}>
     <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{t('sections.orderDetails')}</h2>
-      <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={loading} onClick={refresh} title={t('actions.refresh')} aria-label={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true"/></button>
-        <button type="button" className={purchasingUiButton} onClick={onClose}><span className="inline-flex items-center gap-2"><ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true"/>{t('actions.close')}</span></button></div></header>
+      <div className="flex gap-2"><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading} onClick={refresh} title={t('actions.refresh')} aria-label={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true"/></button>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={onClose}><span className="inline-flex items-center gap-2"><ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true"/>{t('actions.close')}</span></button></div></header>
     <PurchasingWorkflowFeedback loading={loading} error={error}/>
     {!loading && !error && !record && <p>{t('messages.notFound')}</p>}
     {record && !loading && !error && <><div className="grid gap-2 text-sm sm:grid-cols-2">
@@ -42,10 +42,10 @@ export default function PurchaseOrderDetailPanel({ scope, record, loading, error
       <p>{t('fields.description')}: {record.description ?? '—'}</p>
       <p>{t('fields.allowPartialDelivery')}: {t(record.allowPartialDelivery ? 'messages.yes' : 'messages.no')}</p>
     </div>
-    <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-start text-sm">
-      <thead><tr><th className="p-2 text-start">{t('fields.product')}</th><th className="p-2 text-start">{t('fields.quantity')}</th>
-        <th className="p-2 text-start">{text.unit}</th><th className="p-2 text-start">{text.received}</th><th className="p-2 text-start">{t('fields.unitPrice')}</th><th className="p-2 text-start">{t('fields.currencyCode')}</th>
-        <th className="p-2 text-start">{text.total}</th></tr></thead>
+    <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-start text-[13px]">
+      <thead><tr><th className="font-semibold text-xs p-2 text-start">{t('fields.product')}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.quantity')}</th>
+        <th className="font-semibold text-xs p-2 text-start">{text.unit}</th><th className="font-semibold text-xs p-2 text-start">{text.received}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.unitPrice')}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.currencyCode')}</th>
+        <th className="font-semibold text-xs p-2 text-start">{text.total}</th></tr></thead>
       <tbody>{record.lines.map((line) => <tr key={line.id} className="border-t border-line">
         <td className="p-2">{line.productNameSnapshot}{line.variantNameSnapshot && <span> · {line.variantNameSnapshot}</span>}<p className="text-xs text-content-secondary"><bdi>{line.productCodeSnapshot}</bdi></p></td>
         <td className="p-2" dir="ltr">{formatPurchaseScaled(line.orderedQuantityScaled, line.quantityScale)}</td>
@@ -56,7 +56,7 @@ export default function PurchaseOrderDetailPanel({ scope, record, loading, error
         <td className="p-2 font-mono" dir="ltr">{formatPurchaseScaled(line.lineTotalMinor, record.currencyMinorUnits?.[line.currencyCode] ?? -1)}</td>
       </tr>)}</tbody></table></div>
     <PurchaseOrderTotalsPanel order={record}/>
-    {canManage && onEdit && record.status === 'DRAFT' && <button type="button" className={purchasingUiButton}
+    {canManage && onEdit && record.status === 'DRAFT' && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`}
       onClick={() => onEdit(record)}><span className="inline-flex items-center gap-2"><Pencil size={16} aria-hidden="true"/>{t('actions.editDraft')}</span></button>}</>}
   </section>
 }

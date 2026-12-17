@@ -17,8 +17,8 @@ import type { JournalIntegrityResult } from
 import type { AccountingPanelProps } from '../AccountingWorkspace'
 import AccountingReferencePicker from './AccountingReferencePicker'
 
-const control = 'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const control = 'w-full min-w-0 rounded-app-md border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand'
+const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 const invoke = <T,>(method: string, input: unknown): Promise<T> =>
   window.api.rpc.invoke<T>(method, input)
 
@@ -104,11 +104,11 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="font-semibold">{t('journals')}</h2>
-    {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+    {error && <p role="alert" className="break-all text-danger">{error}</p>}
     {canView ? <ul className="space-y-2 text-sm">{items.map(item =>
-      <li className="rounded-xl border border-line p-3" key={item.id}>
+      <li className="rounded-app-md border border-line p-3" key={item.id}>
         <strong>{item.entryCode}</strong> · {item.status} · {item.description}
         <p className="text-xs text-content-secondary">{item.baseDebitMinor} / {item.baseCreditMinor} {item.baseCurrencyCode}</p>
         <button type="button" className="text-xs underline" onClick={() => setSelectedId(item.id)}>
@@ -132,7 +132,7 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
         {canPosting && <button className={button} disabled={busy || !selectedId} type="button"
           onClick={() => void inspect('posting')}>{t('previewPosting')}</button>}
       </div>
-      {integrity && <div className="rounded-xl border border-line p-3 text-sm">
+      {integrity && <div className="rounded-app-md border border-line p-3 text-sm">
         <p>{t('balanced')}: {String(integrity.totalsStructurallyBalanced)}</p>
         <p className="break-all">{t('blockers')}: {integrity.blockers.join(' · ')}</p>
       </div>}

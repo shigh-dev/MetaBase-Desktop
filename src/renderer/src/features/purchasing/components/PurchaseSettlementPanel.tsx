@@ -43,10 +43,10 @@ function SettlementSetup({scope,disabled,onApplied,onLock,lang}:{scope:PurchaseI
     } catch {setPlan(null);setError(true)}
     finally {busy.current=false;setSaving(false);onLock(false)}
   }
-  return <details className="space-y-2 rounded-lg border border-line p-3">
+  return <details className="space-y-2 rounded-app-sm border border-line p-3">
     <summary className="cursor-pointer text-sm font-medium"><Settings2 size={16} aria-hidden className="inline me-2"/>{text.title}</summary>
     <p className="text-xs text-content-secondary">{text.help}</p>
-    <button type="button" className={purchasingUiButton} disabled={disabled||saving} onClick={()=>void run(false)}>{text.preview}</button>
+    <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled||saving} onClick={()=>void run(false)}>{text.preview}</button>
     {error && <p role="alert" className="text-sm text-danger">{text.error}</p>}
     {plan && <div className="space-y-2 text-sm" aria-live="polite">
       <p>{text.cash}: <bdi>{plan.cashAccountName} · {plan.cashAccountCode} ({plan.currencyCode})</bdi></p>
@@ -55,7 +55,7 @@ function SettlementSetup({scope,disabled,onApplied,onLock,lang}:{scope:PurchaseI
       {plan.applied ? <p>{text.done}</p> : !plan.actions.length ? <p>{text.ready}</p> : <>
         <ul className="list-disc ps-5">{plan.actions.map(a=><li key={a}>{text.actions[a]}</li>)}</ul>
         <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={disabled||saving} onChange={e=>setConfirmed(e.target.checked)}/>{text.confirm}</label>
-        <button type="button" className={purchasingUiButton} disabled={disabled||saving||!confirmed} onClick={()=>void run(true)}>{text.apply}</button>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled||saving||!confirmed} onClick={()=>void run(true)}>{text.apply}</button>
       </>}
     </div>}
   </details>
@@ -103,13 +103,13 @@ function CashFunding({scope,state,lang,disabled,onLock,onPosted}:{scope:Purchase
     } catch {setError(true)} finally {busy.current=false;setSaving(false)}
   }
   const money=(v:string)=>`${formatPurchaseScaled(v,state.minorUnits)} ${state.currencyCode}`
-  return <details className="space-y-2 rounded-lg border border-line p-3">
+  return <details className="space-y-2 rounded-app-sm border border-line p-3">
     <summary className="cursor-pointer text-sm font-medium"><Settings2 size={16} aria-hidden className="inline me-2"/>{text.title}</summary>
     <p className="text-xs text-content-secondary">{text.help}</p>
     <fieldset className="space-y-2" disabled={disabled||saving||!!pending}>
-      <label className="block text-sm">{text.amount} ({state.currencyCode})<input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={amount} onChange={e=>{setAmount(e.target.value);reset()}}/></label>
-      <label className="block text-sm">{text.reference}<input className={purchasingUiControl} maxLength={80} placeholder={text.example} value={reference} onChange={e=>{setReference(e.target.value);reset()}}/></label>
-      <button type="button" className={purchasingUiButton} onClick={()=>void review()}>{text.preview}</button>
+      <label className="block text-sm">{text.amount} ({state.currencyCode})<input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={amount} onChange={e=>{setAmount(e.target.value);reset()}}/></label>
+      <label className="block text-sm">{text.reference}<input className={`${purchasingUiControl} rounded-app-md!`} maxLength={80} placeholder={text.example} value={reference} onChange={e=>{setReference(e.target.value);reset()}}/></label>
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={()=>void review()}>{text.preview}</button>
       {plan&&<div className="space-y-2 text-sm" aria-live="polite">
         <p>{text.cash}: <bdi>{plan.cashAccountName} · {plan.cashAccountCode}</bdi></p>
         <p>{text.capital}: <bdi>{plan.capitalAccountCode}</bdi></p>
@@ -117,11 +117,11 @@ function CashFunding({scope,state,lang,disabled,onLock,onPosted}:{scope:Purchase
         <p>{text.before}: <bdi>{money(plan.cashBeforeMinor)}</bdi></p>
         <p>{text.after}: <bdi>{money(plan.cashAfterMinor)}</bdi></p>
         <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{text.confirm}</label>
-        <button type="button" className={purchasingUiButton} disabled={!confirmed} onClick={()=>void post()}>{text.post}</button>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed} onClick={()=>void post()}>{text.post}</button>
       </div>}
     </fieldset>
     {error&&<p role="alert" className="text-sm text-danger">{text.error}</p>}
-    {pending&&!saving&&<div role="alert" className="space-y-2 text-sm"><p>{text.uncertain}</p><button type="button" className={purchasingUiButton} disabled={disabled} onClick={()=>void post()}>{text.retry}</button></div>}
+    {pending&&!saving&&<div role="alert" className="space-y-2 text-sm"><p>{text.uncertain}</p><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled} onClick={()=>void post()}>{text.retry}</button></div>}
   </details>
 }
 export default function PurchaseSettlementPanel({ scope, onBusyChange }: { readonly scope: PurchaseInvoiceIdRequest; readonly onBusyChange?: (busy: boolean) => void }) {
@@ -177,11 +177,11 @@ export default function PurchaseSettlementPanel({ scope, onBusyChange }: { reado
   const money = (v: string) => state ? `${formatPurchaseScaled(v,state.minorUnits)} ${state.currencyCode}` : '—'
   const parsedAmount = state ? parsePurchaseDecimal(amount, state.minorUnits) : null
   const amountValid = !!state && !!parsedAmount && BigInt(parsedAmount.scaled) > 0n && BigInt(parsedAmount.scaled) <= BigInt(state.outstandingMinor) && BigInt(parsedAmount.scaled) <= BigInt(state.cashAvailableMinor) && (state.allowPartial || parsedAmount.scaled === state.outstandingMinor)
-  return <section className="space-y-3 rounded-lg border border-line p-3" aria-label={text.title}>
+  return <section className="space-y-3 rounded-app-sm border border-line p-3" aria-label={text.title}>
     <h3 className="font-semibold"><Wallet size={18} className="inline me-2" aria-hidden/>{text.title}</h3>
     {funded && <p role="status" className="text-sm">{fundingCopy[lang].done}: <bdi>{funded.journalCode}</bdi></p>}
     {saved && <p role="status" className="text-sm">{text.done}: <bdi>{saved.paymentCode} · {saved.journalCode}</bdi></p>}
-    <button type="button" className={purchasingUiButton} disabled={mutation.saving || !!pending || fundingLock} onClick={() => void load()}><RefreshCw size={16} className="inline me-2" aria-hidden/>{text.load}</button>
+    <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving || !!pending || fundingLock} onClick={() => void load()}><RefreshCw size={16} className="inline me-2" aria-hidden/>{text.load}</button>
     {state && <>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <div><dt>{text.total}</dt><dd><bdi>{money(state.totalMinor)}</bdi></dd></div>
@@ -193,17 +193,17 @@ export default function PurchaseSettlementPanel({ scope, onBusyChange }: { reado
       </dl>
       {state.blocker ? <p role="status" className="text-sm">{blockers[lang][state.blocker]}</p> : <fieldset disabled={mutation.saving || !!pending || fundingLock} className="space-y-2">
         <p className="text-sm">{state.paymentMethodName}</p>
-        <label className="block text-sm">{text.amount} ({state.currencyCode})<input className={purchasingUiControl} inputMode="decimal" dir="ltr" value={amount} maxLength={48} onChange={e => {setAmount(e.target.value);setConfirmed(false);setInvalid(false)}}/></label>
-        <button type="button" className={purchasingUiButton} disabled={BigInt(state.outstandingMinor)>BigInt(state.cashAvailableMinor)} onClick={() => {setAmount(formatPurchaseScaled(state.outstandingMinor,state.minorUnits));setConfirmed(false);setInvalid(false)}}>{text.full}</button>
+        <label className="block text-sm">{text.amount} ({state.currencyCode})<input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" value={amount} maxLength={48} onChange={e => {setAmount(e.target.value);setConfirmed(false);setInvalid(false)}}/></label>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={BigInt(state.outstandingMinor)>BigInt(state.cashAvailableMinor)} onClick={() => {setAmount(formatPurchaseScaled(state.outstandingMinor,state.minorUnits));setConfirmed(false);setInvalid(false)}}>{text.full}</button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>{text.confirm}</label>
-        <button type="button" className={purchasingUiButton} disabled={!confirmed || !amountValid} onClick={() => void post()}>{text.post}</button>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed || !amountValid} onClick={() => void post()}>{text.post}</button>
       </fieldset>}
     </>}
     {state && state.blocker && ['RULES_NOT_READY','CASH_ACCOUNT_NOT_READY','PAYMENT_METHOD_NOT_READY'].some(code=>code===state.blocker) && !pending &&
       <SettlementSetup key={JSON.stringify([scope.legalEntityId,scope.branchId,scope.invoiceId])} scope={scope} lang={lang} disabled={mutation.saving} onLock={lock} onApplied={()=>{setState(null);setConfirmed(false);setAmount('')}}/>}
     {state && (state.blocker===null || state.blocker==='INSUFFICIENT_CASH') && !pending &&
       <CashFunding key={JSON.stringify([scope.legalEntityId,scope.branchId,scope.invoiceId])} scope={scope} state={state} lang={lang} disabled={mutation.saving} onLock={lock} onPosted={result=>{setFunded(result);setState(null);setConfirmed(false);setAmount('')}}/>}
-    {pending && !mutation.saving && <div role="alert" className="space-y-2 text-sm"><p>{text.uncertain}</p><button type="button" className={purchasingUiButton} onClick={() => void post()}>{text.retry}</button></div>}
+    {pending && !mutation.saving && <div role="alert" className="space-y-2 text-sm"><p>{text.uncertain}</p><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => void post()}>{text.retry}</button></div>}
     {invalid && <p role="alert" className="text-sm text-danger">{text.invalid}</p>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={mutation.error}/>
   </section>

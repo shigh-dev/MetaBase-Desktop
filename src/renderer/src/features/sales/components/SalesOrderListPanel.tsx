@@ -33,14 +33,14 @@ export default function SalesOrderListPanel({identityKey, scope, canView,
   } : null
   const result = useSalesOrderPage(identityKey, request, revision)
   const pages = Math.max(1, Math.ceil(result.total / 20))
-  return <section className={`${salesUiCard} space-y-3`}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
       <h2 className="font-semibold">{t('sections.orders', {defaultValue: 'Sales orders'})}</h2>
-      {canManage && scope && <button type="button" className={salesUiButton}
+      {canManage && scope && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
         onClick={onCreate}>{t('actions.create', {defaultValue: 'New order'})}</button>}
     </div>
     <label className="block text-sm">{t('fields.status', {defaultValue: 'Status'})}
-      <select className={salesUiControl} value={status} onChange={(event) => {
+      <select className={`${salesUiControl} rounded-app-md!`} value={status} onChange={(event) => {
         setStatus(event.target.value as SalesOrderStatus | ''); setPage(1)
       }}>
         <option value="">{t('common.all', {defaultValue: 'All'})}</option>
@@ -55,11 +55,11 @@ export default function SalesOrderListPanel({identityKey, scope, canView,
       {!result.loading && result.items.length === 0 && !result.error && <p className="text-sm text-content-secondary">
         {t('states.empty', {defaultValue: 'No sales orders found.'})}</p>}
       <div className="flex items-center justify-between gap-3 text-sm">
-        <button type="button" className={salesUiButton} disabled={page <= 1}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={page <= 1}
           onClick={() => setPage((value) => Math.max(1, value - 1))}>
           {t('actions.previous', {defaultValue: 'Previous'})}</button>
         <span>{t('common.page', {defaultValue: 'Page'})} {page} / {pages}</span>
-        <button type="button" className={salesUiButton} disabled={result.loading || page >= pages}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={result.loading || page >= pages}
           onClick={() => setPage((value) => Math.min(pages, value + 1))}>
           {t('actions.next', {defaultValue: 'Next'})}</button>
       </div>

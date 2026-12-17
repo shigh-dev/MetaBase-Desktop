@@ -1,3 +1,4 @@
+// src/renderer/src/features/bootstrap/BootstrapGate.tsx
 
 // src/renderer/src/features/bootstrap/BootstrapGate.tsx
 
@@ -242,7 +243,7 @@ export function BootstrapGate(): React.JSX.Element {
   if (!translationsReady) {
     return (
       <div
-        className="flex min-h-dvh items-center justify-center bg-app text-brand"
+        className="mb-auth-shell flex min-h-dvh items-center justify-center bg-app text-brand"
         role="status"
         aria-label="MetaBase"
       >
@@ -275,10 +276,10 @@ export function BootstrapGate(): React.JSX.Element {
         aria-hidden="true"
       />
 
-      <div className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 py-6 sm:px-8 sm:py-8 lg:px-12 lg:py-10">
-        <header className="flex flex-wrap items-center justify-between gap-5">
+      <div className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 py-4 sm:px-8 sm:py-5 lg:px-12 lg:py-6">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand text-on-brand shadow-app-sm">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-app-lg bg-brand text-on-brand shadow-app-sm">
               <Layers3
                 size={24}
                 strokeWidth={2}
@@ -297,7 +298,7 @@ export function BootstrapGate(): React.JSX.Element {
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-surface px-3 shadow-app-sm transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-brand/30 sm:flex-none">
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-app-md border border-line bg-surface px-3 shadow-app-sm transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-brand/30 sm:flex-none">
               <Languages
                 className="size-4 shrink-0 text-content-secondary"
                 aria-hidden="true"
@@ -321,7 +322,7 @@ export function BootstrapGate(): React.JSX.Element {
               />
             </div>
 
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-surface px-3 shadow-app-sm transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-brand/30 sm:flex-none">
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-app-md border border-line bg-surface px-3 shadow-app-sm transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-brand/30 sm:flex-none">
               <ThemeIcon
                 className="size-4 shrink-0 text-content-secondary"
                 aria-hidden="true"
@@ -349,7 +350,7 @@ export function BootstrapGate(): React.JSX.Element {
 
         {settingError && (
           <div
-            className="mt-5 flex items-center gap-2 self-end rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-xs text-danger"
+            className="mt-5 flex items-center gap-2 self-end rounded-app-md border border-red-500/20 bg-red-500/5 px-4 py-3 text-xs text-danger"
             role="alert"
           >
             <AlertCircle
@@ -365,7 +366,7 @@ export function BootstrapGate(): React.JSX.Element {
           className="grid w-full flex-1 grid-cols-1 items-center gap-10 py-12 sm:gap-14 sm:py-16 lg:grid-cols-2 lg:gap-16 xl:gap-24"
         >
           <section className="mx-auto flex w-full max-w-xl flex-col items-start lg:mx-0">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-brand/15 bg-brand-soft px-3 py-2 text-xs font-semibold text-brand">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand/15 bg-brand-soft px-3 py-2 text-xs font-semibold text-brand">
               <ShieldCheck
                 className="size-4"
                 aria-hidden="true"
@@ -373,7 +374,7 @@ export function BootstrapGate(): React.JSX.Element {
               <span>{t('hero.eyebrow')}</span>
             </div>
 
-            <h1 className="max-w-xl text-3xl leading-tight font-bold tracking-tight text-content sm:text-4xl sm:leading-tight xl:text-5xl xl:leading-[1.3]">
+            <h1 className="max-w-xl text-2xl leading-tight font-bold tracking-tight text-content sm:text-3xl sm:leading-tight xl:text-4xl xl:leading-[1.3]">
               {t('hero.title')}
             </h1>
 
@@ -381,7 +382,7 @@ export function BootstrapGate(): React.JSX.Element {
               {t('hero.description')}
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-2.5">
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
               <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-2 text-xs font-medium text-content-secondary">
                 <WifiOff
                   className="size-4 text-brand"
@@ -409,7 +410,7 @@ export function BootstrapGate(): React.JSX.Element {
           </section>
 
           <section
-            className="relative mx-auto w-full max-w-xl overflow-hidden rounded-[24px] border border-line bg-surface p-6 shadow-app-md sm:p-8 xl:p-10"
+            className="relative mx-auto w-full max-w-xl overflow-hidden rounded-[24px] border border-line bg-surface p-4 shadow-app-md sm:p-5 xl:p-10"
             aria-labelledby="bootstrap-status-title"
             aria-busy={checking}
           >
@@ -446,14 +447,14 @@ export function BootstrapGate(): React.JSX.Element {
             </div>
 
             <div
-              className="mt-8"
+              className="mt-4"
               role="status"
               aria-live="polite"
               aria-atomic="true"
             >
               <h2
                 id="bootstrap-status-title"
-                className="text-2xl leading-snug font-bold tracking-tight text-content sm:text-3xl"
+                className="text-2xl leading-snug font-bold tracking-tight text-content sm:text-2xl"
               >
                 {t(`states.${viewState}.title`)}
               </h2>
@@ -463,7 +464,7 @@ export function BootstrapGate(): React.JSX.Element {
               </p>
             </div>
 
-            <div className="mt-7 flex items-start gap-3 rounded-xl border border-line bg-surface-secondary p-4">
+            <div className="mt-7 flex items-start gap-3 rounded-app-md border border-line bg-surface-secondary p-4">
               <ShieldCheck
                 className="mt-0.5 size-[18px] shrink-0 text-brand"
                 aria-hidden="true"
@@ -482,7 +483,7 @@ export function BootstrapGate(): React.JSX.Element {
                 void checkStatus()
               }}
               disabled={checking}
-              className="mt-6 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-on-brand shadow-app-sm transition-[background-color,transform,opacity] hover:bg-brand-hover active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand disabled:cursor-wait disabled:opacity-65 disabled:active:scale-100"
+              className="mt-4 flex min-h-10 w-full items-center justify-center gap-2.5 rounded-app-md bg-brand px-5 py-3 text-sm font-semibold text-on-brand shadow-app-sm transition-[background-color,transform,opacity] hover:bg-brand-hover active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand disabled:cursor-wait disabled:opacity-65 disabled:active:scale-100"
             >
               {checking ? (
                 <LoaderCircle
@@ -503,7 +504,7 @@ export function BootstrapGate(): React.JSX.Element {
               </span>
             </button>
 
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-5 text-[11px] text-content-muted">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-5 text-[11px] text-content-muted">
               <span className="inline-flex items-center gap-2">
                 <Clock3
                   className="size-4"

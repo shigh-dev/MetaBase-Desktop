@@ -60,24 +60,24 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
     finally{busy.current=false;if(active.current===submittedIdentity)setSaving(false)}
   }
   const diagnostic=error?`${SALES_INVOICE_METHODS.CREATE_DRAFT} · ${error}`:sources.error?`${SALES_INVOICE_METHODS.SOURCES} · ${sources.error}`:null
-  return <form onSubmit={event=>void submit(event)} className={`${salesUiCard} space-y-3`}>
+  return <form onSubmit={event=>void submit(event)} className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <h3 className="font-semibold">{t('actions.createInvoice')}</h3>
     <p className="text-xs text-content-secondary">{text.auto} {text.pending}</p>
-    <label className="block text-sm">{text.source}<input type="search" maxLength={120} className={salesUiControl} value={search} disabled={saving||attempted} placeholder={text.search} onChange={e=>{setSearch(e.target.value);setSelected(null);setError(null)}}/></label>
-    {selected&&<p className="rounded-lg border border-line p-2 text-sm"><bdi>{selected.deliveryCode}</bdi> · {selected.customerName}</p>}
+    <label className="block text-sm">{text.source}<input type="search" maxLength={120} className={`${salesUiControl} rounded-app-md!`} value={search} disabled={saving||attempted} placeholder={text.search} onChange={e=>{setSearch(e.target.value);setSelected(null);setError(null)}}/></label>
+    {selected&&<p className="rounded-app-sm border border-line p-2 text-sm"><bdi>{selected.deliveryCode}</bdi> · {selected.customerName}</p>}
     {!attempted&&<>
       <SalesOrderWorkflowFeedback loading={sources.loading} error={sources.error}/>
       <div className="max-h-60 overflow-y-auto divide-y divide-line">
-        {sources.items.map(row=><button type="button" key={row.id} aria-pressed={selected?.id===row.id} disabled={saving||sources.loading||!!sources.error||query.search!==search.trim()} className="block w-full rounded-lg p-2 text-start text-sm hover:bg-surface-secondary" onClick={()=>choose(row)}>
+        {sources.items.map(row=><button type="button" key={row.id} aria-pressed={selected?.id===row.id} disabled={saving||sources.loading||!!sources.error||query.search!==search.trim()} className="block w-full rounded-app-sm p-2 text-start text-sm hover:bg-surface-secondary" onClick={()=>choose(row)}>
           <strong><bdi>{row.deliveryCode}</bdi></strong> · {row.customerName}<span className="block text-xs text-content-secondary"><bdi>{row.orderCode}</bdi> · {new Date(row.postedAt).toLocaleDateString(i18n.language)}</span></button>)}
       </div>
       {!sources.loading&&!sources.error&&!sources.items.length&&<p className="text-sm">{text.empty}</p>}
-      <div className="flex items-center justify-between gap-2"><button type="button" className={salesUiButton} disabled={query.page<=1||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{t('actions.previous')}</button><span>{query.page} / {pages}</span><button type="button" className={salesUiButton} disabled={query.page>=pages||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{t('actions.next')}</button><button type="button" className={salesUiButton} disabled={sources.loading} onClick={sources.refresh}>{text.retry}</button></div>
+      <div className="flex items-center justify-between gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page<=1||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{t('actions.previous')}</button><span>{query.page} / {pages}</span><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page>=pages||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{t('actions.next')}</button><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={sources.loading} onClick={sources.refresh}>{text.retry}</button></div>
     </>}
     {!selected&&<p className="text-xs">{text.choose}</p>}
     <SalesOrderWorkflowFeedback loading={saving} error={error}/>
     {attempted&&error&&<p role="alert" className="text-xs">{text.locked}</p>}
-    {diagnostic&&<div className="space-y-1 text-xs text-danger"><button type="button" className={salesUiButton} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
-    <div className="flex gap-2"><button type="submit" className={salesUiButton} disabled={saving||!selected}>{t('actions.save')}</button><button type="button" className={salesUiButton} disabled={saving} onClick={onCancel}>{t('actions.close')}</button></div>
+    {diagnostic&&<div className="space-y-1 text-xs text-danger"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
+    <div className="flex gap-2"><button type="submit" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={saving||!selected}>{t('actions.save')}</button><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={saving} onClick={onCancel}>{t('actions.close')}</button></div>
   </form>
 }

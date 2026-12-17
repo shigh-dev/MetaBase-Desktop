@@ -36,6 +36,7 @@ export default function WorkspaceShell({
   onSettingsError,
   children
 }: WorkspaceShellProps): React.JSX.Element {
+  const [desktopNavigationOpen, setDesktopNavigationOpen] = useState(true)
   const [mobileNavigationOpen, setMobileNavigationOpen] =
     useState(false)
 
@@ -50,7 +51,7 @@ export default function WorkspaceShell({
   return (
     <div
       dir={language === 'en' ? 'ltr' : 'rtl'}
-      className="flex min-h-dvh bg-app font-app text-content"
+      className="mb-app-shell flex min-h-dvh bg-app font-app text-content"
     >
       <WorkspaceSidebar
         context={context}
@@ -58,6 +59,7 @@ export default function WorkspaceShell({
         lockAction={lockAction}
         logoutAction={logoutAction}
         mobileOpen={mobileNavigationOpen}
+        desktopOpen={desktopNavigationOpen}
         onClose={closeNavigation}
       />
 
@@ -70,18 +72,16 @@ export default function WorkspaceShell({
           logoutAction={logoutAction}
           onSettingsError={onSettingsError}
           onOpenNavigation={openNavigation}
+          desktopOpen={desktopNavigationOpen}
+          onToggleDesktop={() => setDesktopNavigationOpen(value => !value)}
         />
 
         <main
           id="workspace-content"
-          className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-8 lg:py-10"
+          className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-3 py-4 sm:px-5 lg:px-6"
         >
           {children}
         </main>
-
-        <footer className="border-t border-line px-5 py-4 text-center text-[11px] text-content-muted sm:px-8">
-          MetaBase
-        </footer>
       </div>
     </div>
   )

@@ -105,10 +105,10 @@ export default function SalesOrderLifecyclePanel({identityKey, scope, summary,
     }
   }
   const shownError = state.key === key ? state.error ?? mutation.error ?? responseError : null
-  return <section className={`${salesUiCard} space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <div className="flex items-center justify-between gap-2">
       <h3 className="font-semibold">{t('sections.lifecycle', {defaultValue: 'Order lifecycle'})}</h3>
-      <button type="button" className={salesUiButton} disabled={mutation.saving} onClick={() => {
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving} onClick={() => {
         mutation.clearError(); setResponseError(null); setNeedsReview(false); setRevision(v => v + 1)
       }}>
         {t('actions.refresh', {defaultValue: 'Refresh'})}</button>
@@ -131,14 +131,14 @@ export default function SalesOrderLifecyclePanel({identityKey, scope, summary,
         <p className="text-sm text-content-secondary">{tr('این تأیید فقط سفارش را نهایی می‌کند؛ پول یا موجودی تغییر نمی‌کند.', 'دا تایید یوازې فرمایش تاییدوي؛ پیسې یا موجودي نه بدلېږي.', 'This confirms only the order; no cash or stock changes.')}</p>
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={creditAccepted} disabled={mutation.saving}
           onChange={event => setCreditAccepted(event.target.checked)}/>{tr('مسئولیت اعتبار مشتری و مبلغ این سفارش را می‌پذیرم.', 'د پېرودونکي اعتبار او د فرمایش مبلغ منم.', 'I accept responsibility for this customer credit and order amount.')}</label>
-        <button type="button" className={salesUiButton} disabled={!creditAccepted || mutation.saving}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!creditAccepted || mutation.saving}
           onClick={() => void confirmLocal()}>{tr('تأیید سفارش فروش', 'د پلور فرمایش تایید', 'Confirm sales order')}</button>
       </>}
       {canManage && !needsReview && result.canCancelDraft && summary.status === 'DRAFT' && <>
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={mutation.saving}
           onChange={(event) => setConfirmed(event.target.checked)}/>
           {t('messages.confirmCancellation', {defaultValue: 'Confirm cancellation of this draft.'})}</label>
-        <button type="button" className={salesUiButton} disabled={!confirmed || mutation.saving}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed || mutation.saving}
           onClick={() => void cancel()}>{t('actions.cancelDraft', {defaultValue: 'Cancel draft'})}</button>
       </>}
     </>}

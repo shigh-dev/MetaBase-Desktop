@@ -44,7 +44,7 @@ export default function StorageBinForm({ record, identityKey, warehouseId, stora
   const { t } = useTranslation('warehouses')
   const [code, setCode] = useState('')
   useEffect(() => { setCode('') }, [identityKey, record?.id])
-  const codeField = record ? null : <label className="block"><span className="mb-1 block text-xs font-semibold">{t('fields.code')}</span><input required maxLength={40} pattern="[A-Z][A-Z0-9_-]{1,39}" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-xl border border-line bg-surface px-3" /></label>
+  const codeField = record ? null : <label className="block"><span className="mb-1 block text-xs font-semibold">{t('fields.code')}</span><input required maxLength={40} pattern="[A-Z][A-Z0-9_-]{1,39}" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="min-h-10 w-full rounded-app-md border border-line bg-surface px-3" /></label>
 
   const save = async (changes: Readonly<Record<string, unknown>>): Promise<StorageBinRecord> => {
     if (record) {
@@ -56,7 +56,7 @@ export default function StorageBinForm({ record, identityKey, warehouseId, stora
     if (!isCreateStorageBinRequest(request)) throw new Error('errors.invalidRequest')
     return warehouseBinsApi.create(request as CreateStorageBinRequest)
   }
-  return <div className="space-y-4">
+  return <div className="space-y-3">
     {codeField}
     <WarehouseFieldsEditor<StorageBinRecord> key={`${identityKey}:${record?.id ?? 'new'}:${record?.version ?? 0}`}
       identityKey={identityKey} recordId={record?.id ?? null} recordVersion={record?.version}

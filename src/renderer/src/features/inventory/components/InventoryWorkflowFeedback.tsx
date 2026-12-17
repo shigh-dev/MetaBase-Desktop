@@ -20,7 +20,7 @@ export default function InventoryWorkflowFeedback({
     >
       <div role="status" aria-live="polite" aria-atomic="true">
         {saving ? (
-          <p className="flex items-center gap-2 rounded-lg border border-line bg-surface-secondary p-3 text-content-secondary">
+          <p className="flex items-center gap-2 rounded-app-sm border border-line bg-surface-secondary p-3 text-content-secondary">
             <LoaderCircle
               size={16}
               className="shrink-0 motion-safe:animate-spin"
@@ -29,7 +29,7 @@ export default function InventoryWorkflowFeedback({
             {t('messages.saving')}
           </p>
         ) : message && !error ? (
-          <p className="flex items-center gap-2 rounded-lg border border-line p-3 text-content">
+          <p className="flex items-center gap-2 rounded-app-sm border border-line p-3 text-content">
             <CheckCircle2 size={16} className="shrink-0" aria-hidden="true" />
             {t(message)}
           </p>
@@ -38,7 +38,7 @@ export default function InventoryWorkflowFeedback({
       {error && (
         <p
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-line p-3 text-danger"
+          className="flex items-start gap-2 rounded-app-sm border border-line p-3 text-danger"
         >
           <AlertTriangle size={18} className="shrink-0" aria-hidden="true" />
           {t(error)}
@@ -62,7 +62,7 @@ export function InventoryExplicitConfirmation({
   const { t } = useTranslation('inventory')
   return (
     <label
-      className={`flex min-h-11 items-start gap-3 rounded-xl border p-3 text-sm ${checked ? 'border-brand bg-brand-soft' : 'border-line bg-surface'} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+      className={`flex min-h-10 items-start gap-3 rounded-app-md border p-3 text-sm ${checked ? 'border-brand bg-brand-soft' : 'border-line bg-surface'} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
     >
       <input
         type="checkbox"

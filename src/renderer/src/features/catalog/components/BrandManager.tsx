@@ -42,13 +42,13 @@ const emptyValues: CatalogBrandCreateRequest = {
 }
 
 const fieldClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const labelClass =
   'mb-2 block text-xs font-semibold text-content-secondary'
 
 const actionClass =
-  'rounded-lg border border-line px-3 py-2 text-xs hover:bg-surface-secondary disabled:opacity-50'
+  'rounded-app-sm border border-line px-3 py-2 text-xs hover:bg-surface-secondary disabled:opacity-50'
 
 export default function BrandManager({
   identityKey,
@@ -307,7 +307,7 @@ export default function BrandManager({
   ]
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -324,7 +324,7 @@ export default function BrandManager({
             type="button"
             disabled={mutation.saving}
             onClick={startCreate}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50"
+            className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
           >
             <Plus size={17} aria-hidden="true" />
             {t('addBrand')}
@@ -368,7 +368,7 @@ export default function BrandManager({
 
         <button
           type="submit"
-          className="min-h-11 rounded-xl border border-line px-5 text-sm font-medium hover:bg-surface-secondary"
+          className="min-h-10 rounded-app-md border border-line px-4 text-sm font-medium hover:bg-surface-secondary"
         >
           {t('search')}
         </button>
@@ -378,7 +378,7 @@ export default function BrandManager({
           title={t('refresh')}
           aria-label={t('refresh')}
           onClick={list.refresh}
-          className="flex size-11 items-center justify-center rounded-xl border border-line hover:bg-surface-secondary"
+          className="flex size-11 items-center justify-center rounded-app-md border border-line hover:bg-surface-secondary"
         >
           <RefreshCw size={17} aria-hidden="true" />
         </button>
@@ -399,7 +399,7 @@ export default function BrandManager({
       {editorOpen && (
         <section
           aria-label={editing ? t('editBrand') : t('addBrand')}
-          className="rounded-2xl border border-line bg-surface p-5 sm:p-6"
+          className="mb-panel rounded-app-lg border border-line bg-surface p-4 sm:p-4"
         >
           <div className="mb-5 flex items-center justify-between">
             <h3 className="font-bold">
@@ -410,7 +410,7 @@ export default function BrandManager({
               disabled={mutation.saving}
               onClick={closeEditor}
               aria-label={t('close')}
-              className="rounded-lg p-2 hover:bg-surface-secondary"
+              className="rounded-app-sm p-2 hover:bg-surface-secondary"
             >
               <X size={18} aria-hidden="true" />
             </button>
@@ -418,9 +418,9 @@ export default function BrandManager({
 
           <form
             onSubmit={(event) => void save(event)}
-            className="space-y-5"
+            className="space-y-3"
           >
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label>
                   <span className={labelClass}>{t('automaticCode')}</span>
@@ -536,7 +536,7 @@ export default function BrandManager({
               <button
                 type="submit"
                 disabled={mutation.saving || (!editing && !preview.code)}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+                className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
               >
                 <Save size={17} aria-hidden="true" />
                 {t(mutation.saving ? 'saving' : 'save')}
@@ -546,7 +546,7 @@ export default function BrandManager({
                 type="button"
                 disabled={mutation.saving}
                 onClick={closeEditor}
-                className="min-h-11 rounded-xl border border-line px-5 text-sm font-medium"
+                className="min-h-10 rounded-app-md border border-line px-4 text-sm font-medium"
               >
                 {t('cancel')}
               </button>

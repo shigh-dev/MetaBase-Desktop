@@ -18,9 +18,9 @@ export default function ProfileHero({ profile, identity, busy, onMedia }: Props)
   const cover = useProfileImage(identity, 'cover', profile.coverRevision, profile.hasCover)
 
   return (
-    <section className="@container w-full min-w-0 overflow-hidden rounded-2xl border border-line bg-surface">
+    <section className="mb-panel @container w-full min-w-0 overflow-hidden rounded-app-lg border border-line bg-surface">
       {/* Match the stored cover ratio at every card width, not the window width. */}
-      <div className="relative aspect-[3/1] w-full bg-surface-secondary">
+      <div className="relative h-28 w-full border-b border-line bg-surface-secondary bg-gradient-to-br from-brand-soft to-surface-secondary has-[img]:h-auto has-[img]:aspect-[3/1] has-[img]:bg-none">
         {cover.src && (
           <img
             src={cover.src}
@@ -37,8 +37,8 @@ export default function ProfileHero({ profile, identity, busy, onMedia }: Props)
         </div>
       </div>
 
-      <div className="relative min-w-0 px-[clamp(0.75rem,3cqi,2rem)] pb-5 [--profile-avatar-size:clamp(4.75rem,18cqi,8rem)] @sm:pb-6">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
+      <div className="relative min-w-0 px-[clamp(0.75rem,3cqi,2rem)] pb-4 [--profile-avatar-size:clamp(4.75rem,18cqi,8rem)] @sm:pb-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           {/* Limit overlap on narrow cards; keep controls outside the image and text. */}
           <div
             className="relative z-10 flex max-w-full shrink-0 flex-col items-center gap-2"
@@ -63,7 +63,7 @@ export default function ProfileHero({ profile, identity, busy, onMedia }: Props)
           </div>
 
           <div className="min-w-0 flex-1 basis-40 py-2">
-            <h1 dir="auto" className="text-xl font-semibold tracking-tight text-content [overflow-wrap:anywhere] @sm:text-2xl">
+            <h1 dir="auto" className="text-xl font-semibold tracking-tight text-content [overflow-wrap:anywhere] @sm:text-xl">
               {profile.displayName}
             </h1>
             <p dir="ltr" className="mt-1 w-fit max-w-full text-sm text-content-muted [overflow-wrap:anywhere]">
@@ -73,7 +73,7 @@ export default function ProfileHero({ profile, identity, busy, onMedia }: Props)
         </div>
 
         {profile.bio && (
-          <p dir="auto" className="mt-4 whitespace-pre-wrap text-sm leading-7 text-content-secondary [overflow-wrap:anywhere]">
+          <p dir="auto" className="mt-3 whitespace-pre-wrap text-sm leading-6 text-content-secondary [overflow-wrap:anywhere]">
             {profile.bio}
           </p>
         )}

@@ -98,14 +98,14 @@ function TaxSetupContent({
     permitted(TAX_UI_PERMISSIONS.EXEMPTIONS_MANAGE)
 
   return (
-    <div className="space-y-5">
-      <header className="flex items-start gap-3">
-        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+    <div className="space-y-3">
+      <header className="flex items-start gap-3 border-b border-line pb-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-app-lg bg-brand-soft text-brand">
           <ReceiptText size={24} aria-hidden="true" />
         </div>
 
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-content">
+          <h1 className="text-xl font-semibold tracking-tight text-content">
             {t('title')}
           </h1>
 
@@ -118,7 +118,7 @@ function TaxSetupContent({
       {availableTabs.length > 0 && (
         <nav
           aria-label={t('title')}
-          className="flex flex-wrap gap-2 rounded-xl border border-line bg-surface p-2"
+          className="flex flex-wrap gap-1 rounded-app-md border border-line bg-surface p-1.5"
         >
           {availableTabs.map(({ id }) => (
             <button
@@ -126,7 +126,7 @@ function TaxSetupContent({
               type="button"
               aria-current={currentTab === id ? 'page' : undefined}
               onClick={() => setRequestedTab(id)}
-              className={`min-h-11 rounded-lg px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand ${
+              className={`min-h-9 rounded-app-sm px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand ${
                 currentTab === id
                   ? 'bg-brand text-white'
                   : 'text-content-secondary hover:bg-surface-secondary hover:text-content'
@@ -139,7 +139,7 @@ function TaxSetupContent({
       )}
 
       {!currentTab && (
-        <section className="rounded-xl border border-line bg-surface p-5">
+        <section className="mb-panel rounded-app-md border border-line bg-surface p-4">
           <p role="alert" className="text-sm text-danger">
             {t('messages.noPermission')}
           </p>

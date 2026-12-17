@@ -102,7 +102,7 @@ function ErrorNotice({ error, text, copyLabel }: { readonly error: Failure; read
   readonly copyLabel: string }): React.JSX.Element {
   const [copyFailed, setCopyFailed] = useState(false)
   const diagnostic = `${error.method} · ${error.code}`
-  return <div role="alert" className="space-y-1 rounded-lg border border-line p-2 text-sm text-danger">
+  return <div role="alert" className="space-y-1 rounded-app-sm border border-line p-2 text-sm text-danger">
     <p>{text}</p><p dir="ltr" className="break-all text-xs">{diagnostic}</p>
     <button type="button" className={action} onClick={() => {
       if (!navigator.clipboard) { setCopyFailed(true); return }
@@ -292,7 +292,7 @@ export default function SalesCustomerPicker({ access, value, disabled, onChange,
       {currentSelection?.error && value && <>{showFailure(currentSelection.error)}
         <button type="button" className={action} disabled={disabled} onClick={() => {onValidated(''); setSelectionRevision(previous => previous + 1)}}>
           <RefreshCw size={14} aria-hidden="true"/>{labels.retry}</button></>}
-      {open && <section id={`${id}-options`} aria-labelledby={`${id}-label`} className="space-y-2 rounded-xl border border-line bg-surface p-2">
+      {open && <section id={`${id}-options`} aria-labelledby={`${id}-label`} className="mb-panel space-y-2 rounded-app-md border border-line bg-surface p-2">
         <div className="flex items-center gap-2"><Search size={16} aria-hidden="true"/>
           <input className={control} maxLength={120} value={search} placeholder={labels.search} aria-label={labels.search}
             disabled={disabled} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
@@ -304,7 +304,7 @@ export default function SalesCustomerPicker({ access, value, disabled, onChange,
         {result && <>
           <div className="max-h-60 space-y-1 overflow-y-auto">
             {result.items.map(row => <button key={row.id} type="button" disabled={disabled} aria-pressed={value === row.id}
-              className={`block w-full rounded-lg border border-line px-2 py-2 text-start hover:bg-surface-secondary ${value === row.id ? 'bg-brand-soft text-brand' : 'text-content'}`}
+              className={`block w-full rounded-app-sm border border-line px-2 py-2 text-start hover:bg-surface-secondary ${value === row.id ? 'bg-brand-soft! text-brand!' : 'text-content'}`}
               onClick={() => choose(row)}><span className="block truncate text-sm font-medium">{row.displayName}</span>
               <span className="block text-xs text-content-secondary" dir="auto">{row.code}{row.primaryPhone ? ` · ${row.primaryPhone}` : ''}</span></button>)}
           </div>
@@ -323,9 +323,9 @@ export default function SalesCustomerPicker({ access, value, disabled, onChange,
       {!!notice && <p role="status" className="text-xs text-content">{notice}</p>}
     </>}
     {modal && canCreate && createPortal(<dialog ref={dialog} aria-labelledby={`${id}-modal-title`} dir={language === 'en' ? 'ltr' : 'rtl'}
-      className="fixed inset-0 m-auto max-h-[85vh] w-[min(95vw,36rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-5 text-content shadow-xl backdrop:bg-black/50"
+      className="fixed inset-0 m-auto max-h-[85vh] w-[min(95vw,36rem)] overflow-y-auto rounded-app-lg border border-line bg-surface p-4 text-content shadow-xl backdrop:bg-black/50"
       onSubmit={event => event.stopPropagation()} onCancel={event => {event.preventDefault(); closeCreate()}}>
-      <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold" id={`${id}-modal-title`}>{labels.new}</h2>
+      <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold" id={`${id}-modal-title`}>{labels.new}</h2>
         <button type="button" disabled={saving} className={action} title={labels.close} aria-label={labels.close} onClick={closeCreate}><X size={18} aria-hidden="true"/></button></div>
       {createError && <div className="mb-3">{showFailure(createError)}{uncertain && <p role="alert" className="text-sm text-danger">{labels.uncertain}</p>}</div>}
       <Suspense fallback={<p role="status" className="text-sm text-content-secondary">{labels.loading}</p>}>

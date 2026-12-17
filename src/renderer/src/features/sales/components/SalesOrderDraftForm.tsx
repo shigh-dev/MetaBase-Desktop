@@ -116,7 +116,7 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
       onSaved(saved)
     } catch { return }
   }
-  return <form onSubmit={(event) => void submit(event)} className={`${salesUiCard} space-y-4`}>
+  return <form onSubmit={(event) => void submit(event)} className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <h3 className="font-semibold">{t(initial ? 'sections.editOrder' : 'sections.createOrder', {
       defaultValue: initial ? 'Edit order draft' : 'Create sales order draft'})}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -130,7 +130,7 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
         scope={scope} kind="WAREHOUSE" label={warehouseLabel} value={fulfillmentWarehouseId} disabled={!editable}
         onSelect={row=>{setFulfillmentWarehouseId(row.id);setRequestKey(crypto.randomUUID());mutation.clearError();setFormError(null)}}/>
       <label className="text-sm">{t('fields.description', {defaultValue: 'Description'})}
-        <textarea className={salesUiControl} rows={2} maxLength={1000} disabled={!editable}
+        <textarea className={`${salesUiControl} rounded-app-md!`} rows={2} maxLength={1000} disabled={!editable}
           value={description} onChange={(event) => {setDescription(event.target.value);
             setRequestKey(crypto.randomUUID()); mutation.clearError()}}/></label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!editable}
@@ -140,7 +140,7 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
     </div>
     <div className="flex items-center justify-between gap-2">
       <h4 className="font-semibold">{t('fields.lines', {defaultValue: 'Order lines'})}</h4>
-      <button type="button" className={salesUiButton} disabled={!editable || lines.length >= 100}
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!editable || lines.length >= 100}
         onClick={() => {setLines((current) => [...current, blankLine()]);
           setRequestKey(crypto.randomUUID()); mutation.clearError()}}>{t('actions.addLine', {defaultValue: 'Add line'})}</button>
     </div>
@@ -153,9 +153,9 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
     <SalesOrderWorkflowFeedback loading={mutation.saving} error={formError ?? mutation.error}/>
     {mutation.error && <p dir="ltr" className="break-all text-xs text-danger">{initial ? SALES_ORDER_METHODS.REPLACE_DRAFT : SALES_ORDER_METHODS.CREATE} · {mutation.error.replace(/^errors\./, '')}</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="submit" className={salesUiButton} disabled={!editable || !customerReady || !warehouseReady || !hasLines}>
+      <button type="submit" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!editable || !customerReady || !warehouseReady || !hasLines}>
         {t('actions.save', {defaultValue: 'Save draft'})}</button>
-      <button type="button" className={salesUiButton} onClick={onCancel}>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={onCancel}>
         {t('actions.close', {defaultValue: 'Close'})}</button>
     </div>
   </form>

@@ -35,14 +35,14 @@ function PurchaseReturnsBranchSelector({ context, identityKey }: WorkspaceProps)
     branches.find((item) => item.id === context.activeBranchId) ?? branches[0] ?? null
   const scopedKey = `${identityKey}:${branch?.legalEntityId ?? 'none'}:${branch?.id ?? 'none'}`
   const can = (code: string): boolean => branch !== null && permitted(context, code, branch)
-  return <main className="mx-auto w-full max-w-[1600px] space-y-4 pb-8">
-    <header className="flex flex-wrap items-center justify-between gap-4">
+  return <main className="mx-auto w-full max-w-[1600px] space-y-3 pb-5">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
       <div>
-        <h1 className="flex items-center gap-2 text-xl font-bold text-content"><PackageMinus size={24} aria-hidden/>{t('title')}</h1>
+        <h1 className="tracking-tight flex items-center gap-2 text-xl font-semibold text-content"><PackageMinus size={24} aria-hidden/>{t('title')}</h1>
       </div>
       {branch && branches.length > 1 && <label className="block min-w-[220px] text-sm">
         <span className="flex items-center gap-2"><Building2 size={16} aria-hidden/>{t('selectBranch')}</span>
-        <select className={`${purchaseReturnUiControl} mt-1`} value={branch.id} disabled={scopeLocked}
+        <select className={`${purchaseReturnUiControl} rounded-app-md!  mt-1`} value={branch.id} disabled={scopeLocked}
           onChange={(event) => { if (!scopeLocked && branches.some(item => item.id === event.target.value)) setRequestedBranchId(event.target.value) }}>
           {branches.map((item) => <option key={`${item.legalEntityId}:${item.id}`} value={item.id}>
             {item.code} · {item.name}

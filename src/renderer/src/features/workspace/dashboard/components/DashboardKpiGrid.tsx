@@ -61,6 +61,16 @@ export default function DashboardKpiGrid({ snapshot, language }: Props): React.J
     { key: 'payables', icon: Receipt, value: money(kpis.payables), period: false },
     { key: 'salesTransactions', icon: ShoppingCart, value: count(kpis.salesTransactions), period: true }
   ] as const
+  const renderCard = (row: (typeof rows)[number], compact=false):React.JSX.Element => <DashboardInfoCard compact={compact} key={row.key} title={t(`kpi.${row.key}`)} icon={row.icon} value={row.value} description={t(`kpi.${row.key}Description`)}>
+        {row.key === 'totalCustomers' && customers.status === 'READY' ? <div className="grid grid-cols-2 gap-2 border-t border-line pt-3 text-xs text-content-secondary">
+          <div>{t('kpi.activeCustomers')}<strong className="mt-1 block text-sm text-content tabular-nums">{formatDashboardCount(customers.value.active, language)}</strong></div>
+          <div>{t('kpi.newCustomers')}<strong className="mt-1 block text-sm text-content tabular-nums">{formatDashboardCount(customers.value.newInPeriod, language)}</strong></div>
+        </div> : <span className="inline-flex rounded-md bg-surface-secondary px-2 py-1 text-[11px] text-content-muted">{t(row.period ? 'kpi.periodTotal' : 'kpi.currentValue')}</span>}
+        {comparison && (row.period || row.key === 'totalCustomers') && <div className="mt-2 space-y-1 border-t border-line pt-2">
+          <p className="text-[11px] text-content-muted">{t(row.key === 'totalCustomers' ? 'comparison.newCustomers' : 'comparison.vsPrevious')}</p>
+          {compareByKey(row.key)}
+        </div>}
+      </DashboardInfoCard>
   return <section aria-label={t('a11y.kpiGrid')} className="space-y-3">
     <h2 className="text-base font-semibold text-content">{t('kpi.title')}</h2>
     {comparison && <div className="space-y-1 text-xs text-content-muted">
@@ -70,17 +80,11 @@ export default function DashboardKpiGrid({ snapshot, language }: Props): React.J
         previous: formatDashboardDate(new Date(Date.parse(comparison.previousToExclusive) - 1).toISOString(), language, snapshot.period.timeZone, true)
       })}</p>}
     </div>}
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {rows.map(row => <DashboardInfoCard key={row.key} title={t(`kpi.${row.key}`)} icon={row.icon} value={row.value} description={t(`kpi.${row.key}Description`)}>
-        {row.key === 'totalCustomers' && customers.status === 'READY' ? <div className="grid grid-cols-2 gap-2 border-t border-line pt-3 text-xs text-content-secondary">
-          <div>{t('kpi.activeCustomers')}<strong className="mt-1 block text-sm text-content tabular-nums">{formatDashboardCount(customers.value.active, language)}</strong></div>
-          <div>{t('kpi.newCustomers')}<strong className="mt-1 block text-sm text-content tabular-nums">{formatDashboardCount(customers.value.newInPeriod, language)}</strong></div>
-        </div> : <span className="inline-flex rounded-md bg-surface-secondary px-2 py-1 text-[11px] text-content-muted">{t(row.period ? 'kpi.periodTotal' : 'kpi.currentValue')}</span>}
-        {comparison && (row.period || row.key === 'totalCustomers') && <div className="mt-3 space-y-2 border-t border-line pt-3">
-          <p className="text-[11px] text-content-muted">{t(row.key === 'totalCustomers' ? 'comparison.newCustomers' : 'comparison.vsPrevious')}</p>
-          {compareByKey(row.key)}
-        </div>}
-      </DashboardInfoCard>)}
+    <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      {rows.slice(0,4).map(row => renderCard(row))}
+    </div>
+    <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+      {rows.slice(4).map(row => renderCard(row,true))}
     </div>
     <p className="text-xs text-content-muted">{t('states.multipleCurrencies')}</p>
   </section>

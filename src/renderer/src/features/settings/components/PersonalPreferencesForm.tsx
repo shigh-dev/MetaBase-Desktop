@@ -18,7 +18,7 @@ interface PersonalPreferencesFormProps {
 }
 
 const selectClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus:border-brand focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus:border-brand focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
 
 export default function PersonalPreferencesForm({
   preferences
@@ -89,9 +89,9 @@ export default function PersonalPreferencesForm({
   }
 
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
-      <div className="mb-6 flex items-start gap-3">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+    <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 sm:p-5">
+      <div className="mb-4 flex items-center gap-3 border-b border-line pb-3">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
           <UserRound
             size={21}
             aria-hidden="true"
@@ -111,9 +111,9 @@ export default function PersonalPreferencesForm({
 
       <form
         onSubmit={(event) => void save(event)}
-        className="space-y-6"
+        className="space-y-4"
       >
-        <div className="grid gap-5 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label className="mb-2 block text-xs font-semibold text-content-secondary">
               {t('language')}
@@ -178,7 +178,7 @@ export default function PersonalPreferencesForm({
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {[
             {
               id: 'compact',
@@ -201,7 +201,7 @@ export default function PersonalPreferencesForm({
           ].map((item) => (
             <label
               key={item.id}
-              className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-line px-4 py-3"
+              className="flex min-h-10 cursor-pointer items-center gap-3 rounded-app-md border border-line px-3 py-2"
             >
               <input
                 type="checkbox"
@@ -240,7 +240,7 @@ export default function PersonalPreferencesForm({
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+          className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
         >
           <Save size={16} aria-hidden="true" />
           {t(saving ? 'saving' : 'save')}

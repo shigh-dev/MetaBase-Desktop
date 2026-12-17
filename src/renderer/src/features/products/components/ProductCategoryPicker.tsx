@@ -65,23 +65,23 @@ export default function ProductCategoryPicker({ identityKey, value, label, empty
   return <div className="relative min-w-0" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close() }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
     <label htmlFor={id} className="mb-2 block text-xs font-semibold text-content-secondary">{label}</label>
-    <div className="flex items-center rounded-xl border border-line bg-field focus-within:outline-2 focus-within:outline-brand">
+    <div className="flex items-center rounded-app-md border border-line bg-field focus-within:outline-2 focus-within:outline-brand">
       <Search size={16} className="ms-3 shrink-0 text-content-muted" aria-hidden="true" />
       <input id={id} type="search" autoComplete="off" maxLength={100} disabled={disabled} aria-expanded={open && !disabled} aria-controls={`${id}-options`}
         value={open ? search : value?.name ?? ''} placeholder={open ? t('simpleForm.categorySearch') : emptyLabel}
         onFocus={() => { setOpen(true); setRevision(v => v + 1) }} onClick={() => { if (!open) { setOpen(true); setRevision(v => v + 1) } }}
         onKeyDown={event => { if (open && event.key === 'Enter') event.preventDefault() }}
         onChange={event => { setSearch(event.target.value); setPage(1); setOpen(true) }}
-        className="min-h-11 min-w-0 flex-1 bg-transparent px-2 text-sm text-content outline-none disabled:opacity-50" />
+        className="min-h-10 min-w-0 flex-1 bg-transparent px-2 text-sm text-content outline-none disabled:opacity-50" />
       {value && <button type="button" disabled={disabled} title={t('actions.clear')} aria-label={t('actions.clear')} className="p-2 text-content-muted hover:text-content" onClick={() => choose(null)}><X size={16}/></button>}
       <button type="button" disabled={disabled} aria-label={label} aria-expanded={open && !disabled} className="p-2 text-content-muted" onClick={() => { if (open) close(); else { setOpen(true); setRevision(v => v + 1); document.getElementById(id)?.focus() } }}><ChevronDown size={16}/></button>
     </div>
-    {open && !disabled && <div id={`${id}-options`} className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-auto rounded-xl border border-line bg-surface p-1 shadow-lg">
-      <button type="button" className="w-full rounded-lg px-3 py-2 text-start text-sm text-content-secondary hover:bg-surface-hover" onClick={() => choose(null)}>{emptyLabel}</button>
+    {open && !disabled && <div id={`${id}-options`} className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-auto rounded-app-md border border-line bg-surface p-1 shadow-lg">
+      <button type="button" className="w-full rounded-app-sm px-3 py-2 text-start text-sm text-content-secondary hover:bg-surface-hover" onClick={() => choose(null)}>{emptyLabel}</button>
       {!current ? <p role="status" className="px-3 py-2 text-xs text-content-muted">{t('table.loading')}</p> : current.error ?
         <div role="alert" className="space-y-2 p-3 text-xs text-danger"><p>{current.error === 'products:errors.invalidResponse' ? t('errors.invalidResponse') : catalogT(current.error)}</p><button type="button" onClick={() => setRevision(v => v + 1)} className="underline">{t('actions.retry')}</button></div> : <>
           {current.items.length === 0 && <p className="p-3 text-xs text-content-muted">{t('simpleForm.noCategories')}</p>}
-          {current.items.map(item => <button key={item.id} type="button" aria-pressed={value?.id === item.id} onClick={() => choose(item)} className={`block w-full rounded-lg px-3 py-2 text-start text-sm hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand ${value?.id === item.id ? 'bg-brand-soft text-brand' : 'text-content'}`}>
+          {current.items.map(item => <button key={item.id} type="button" aria-pressed={value?.id === item.id} onClick={() => choose(item)} className={`block w-full rounded-app-sm px-3 py-2 text-start text-sm hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand ${value?.id === item.id ? 'bg-brand-soft text-brand' : 'text-content'}`}>
             <span className="block break-words">{item.name}</span><bdi className="text-xs text-content-muted">{item.code}</bdi>
           </button>)}
           {(page > 1 || page * pageSize < current.total) && <div className="flex justify-between border-t border-line p-2 text-xs">

@@ -128,7 +128,7 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
     selected.denominator === line.conversionDenominator
   const quantityValid = validUnit && validPurchaseUnitQuantity(line.orderedQuantityScaled, selected)
 
-  return <fieldset disabled={disabled} className="space-y-2 rounded-xl border border-line p-3">
+  return <fieldset disabled={disabled} className="space-y-2 rounded-app-md border border-line p-3">
     <legend className="px-2 text-sm font-medium">{t('fields.line')} {index + 1}</legend>
     <PurchaseResourcePicker key={JSON.stringify([identityKey, scope.legalEntityId, scope.branchId, line.lineKey])} identityKey={identityKey} scope={scope} kind="PRODUCT"
       label={text.product} value={line.productVariantId ?? line.productId} disabled={disabled} onSelect={row => {
@@ -140,7 +140,7 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
       }}/>
     <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
       <label className="text-sm">{text.unit} *
-        <select className={purchasingUiControl} value={validUnit ? line.unitId : ''} disabled={!line.productId || loading || !!current?.error}
+        <select className={`${purchasingUiControl} rounded-app-md!`} value={validUnit ? line.unitId : ''} disabled={!line.productId || loading || !!current?.error}
           onChange={e => {
             const unit = units.find(row => row.id === e.target.value)
             if (!unit) return
@@ -153,17 +153,17 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
         </select>
       </label>
       <label className="text-sm">{text.quantity} *
-        <input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={quantity}
+        <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={quantity}
           disabled={!validUnit} aria-invalid={!!quantity && !!validUnit && !quantityValid}
           onChange={e => { setQuantity(e.target.value); if (selected) onChange(withUnit(line, selected, e.target.value)) }}/>
       </label>
       <label className="text-sm">{text.price} *
-        <input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={48} value={price} disabled={!currency}
+        <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={price} disabled={!currency}
           onChange={e => { setPrice(e.target.value); const parsed = parsePurchaseDecimal(e.target.value);
             onChange({ ...line, unitPriceScaled: parsed?.scaled ?? '', unitPriceScale: parsed?.scale ?? 0 }) }}/>
       </label>
       {baseCurrencyOnly ? <div className="text-sm">{text.currency} *
-        <div className={purchasingUiControl}>{baseMatch ? <bdi>{baseMatch.code}</bdi> : '—'}</div>
+        <div className={`${purchasingUiControl} rounded-app-md!`}>{baseMatch ? <bdi>{baseMatch.code}</bdi> : '—'}</div>
       </div> : <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="CURRENCY"
         label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row => {
           if (!row || !isPurchaseCurrency(row.code) || row.code === line.currencyCode) return
@@ -173,14 +173,14 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
     </div>
     {loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
     {current?.error && <div className="flex items-center gap-2"><p role="alert" className="text-xs text-danger">{t(current.error)}</p>
-      <button type="button" className={purchasingUiButton} onClick={() => setReload(n => n + 1)}>{t('actions.refresh')}</button></div>}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => setReload(n => n + 1)}>{t('actions.refresh')}</button></div>}
     {current && !current.error && !units.length && <p role="status" className="text-xs">{text.noUnit}</p>}
     {validUnit && quantity && !quantityValid && <p role="alert" className="text-xs text-danger">{text.invalid}</p>}
     {quantityValid && price && currency && subtotal === null && <p role="alert" className="text-xs text-danger">{text.invalidTotal}</p>}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-sm">{text.total}: <bdi className="font-semibold">{subtotal !== null && currency?.minorUnits != null
         ? `${formatPurchaseScaled(subtotal.toString(), currency.minorUnits)} ${currency.code}` : '—'}</bdi></span>
-      <button type="button" className={purchasingUiButton} disabled={!removable || disabled} aria-label={t('actions.removeLine')} title={t('actions.removeLine')} onClick={onRemove}><Trash2 size={16} aria-hidden="true"/></button>
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!removable || disabled} aria-label={t('actions.removeLine')} title={t('actions.removeLine')} onClick={onRemove}><Trash2 size={16} aria-hidden="true"/></button>
     </div>
   </fieldset>
 }
@@ -210,7 +210,7 @@ export default function PurchaseOrderLineEditor({ identityKey, scope, lines, dis
   return <section className="space-y-3" aria-label={t('sections.orderLines')}>
     <div className="flex items-center justify-between gap-3">
       <h3 className="font-semibold">{t('sections.orderLines')}</h3>
-      <button type="button" className={purchasingUiButton} disabled={disabled || lines.length >= maxLines}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled || lines.length >= maxLines}
         onClick={() => { if (latest.current.length < maxLines) update([...latest.current, newPurchaseOrderLine()]) }}><span className="inline-flex items-center gap-2"><Plus size={16} aria-hidden="true"/>{t('actions.addLine')}</span></button>
     </div>
     {!baseCurrencyOnly && <p className="text-xs text-content-secondary">{currencyHint}</p>}
@@ -218,7 +218,7 @@ export default function PurchaseOrderLineEditor({ identityKey, scope, lines, dis
       <p role="alert" className="text-sm text-danger">{t('messages.noRecords')}</p>}
     {currencies.loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
     {currencies.error && <div className="flex items-center gap-2"><p role="alert" className="text-xs text-danger">{t(currencies.error)}</p>
-      <button type="button" className={purchasingUiButton} onClick={currencies.refresh}>{t('actions.refresh')}</button></div>}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={currencies.refresh}>{t('actions.refresh')}</button></div>}
     {lines.map((line, index) => <Line key={JSON.stringify([identityKey, scope.legalEntityId, scope.branchId, line.lineKey])} identityKey={identityKey} scope={scope} line={line} index={index}
       baseCurrency={baseCurrency} baseCurrencyOnly={baseCurrencyOnly} disabled={disabled} removable={lines.length > 1}
       onChange={value => update(latest.current.map(row => row.lineKey === value.lineKey ? value : row))}

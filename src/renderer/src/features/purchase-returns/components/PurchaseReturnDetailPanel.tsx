@@ -51,14 +51,14 @@ export default function PurchaseReturnDetailPanel({ identityKey, scope, returnId
     detail.record.branchId === scope.branchId ? detail.record : null
   if (!canView || !scope) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
   if (!returnId) return <></>
-  return <section className="space-y-4">
-    <div className={`${purchaseReturnUiCard} space-y-3`}>
+  return <section className="space-y-3">
+    <div className={`${purchaseReturnUiCard} mb-panel p-3!  space-y-3`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">{t('sections.detail', { defaultValue: 'Return details' })}</h2>
-        <div className="flex gap-2"><button type="button" className={purchaseReturnUiButton}
+        <div className="flex gap-2"><button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`}
           disabled={loading || !canView || busy} onClick={() => { setSection(null); refresh() }}>
           <RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button>
-          <button type="button" className={purchaseReturnUiButton} disabled={busy} onClick={onClose}>
+          <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} onClick={onClose}>
             <X size={16} aria-hidden className="inline me-2"/>{t('actions.close')}</button></div>
       </div>
       <PurchaseReturnWorkflowFeedback loading={loading} error={error}/>
@@ -67,7 +67,7 @@ export default function PurchaseReturnDetailPanel({ identityKey, scope, returnId
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong>{record.returnCode}</strong>
           {canManage && onEdit && record.status === 'DRAFT' &&
-            <button type="button" className={purchaseReturnUiButton} disabled={busy} onClick={onEdit}>
+            <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} onClick={onEdit}>
               <Pencil size={16} aria-hidden className="inline me-2"/>{t('actions.edit')}</button>}
         </div>
         <p className="text-sm">{t('fields.status', { defaultValue: 'Status' })}: {t(`statuses.${record.status}`, { defaultValue: record.status })}</p>
@@ -92,8 +92,8 @@ export default function PurchaseReturnDetailPanel({ identityKey, scope, returnId
         record={record} canManage={canManage} canApprove={canApprove} canConfirmLocal={canConfirmLocal} canPost={canPost} disabled={section === 'readiness'} onBusyChange={lock}
         onUpdated={() => { setSection(null); onUpdated() }}/>
       <div className="flex flex-wrap gap-2">
-        {(canCheckStock || canCheckCredit) && <button type="button" className={purchaseReturnUiButton} disabled={busy} aria-expanded={section === 'readiness'} onClick={() => setSection(value => value === 'readiness' ? null : 'readiness')}><ClipboardList size={17} aria-hidden className="inline me-2"/>{t('sections.readiness')}</button>}
-        {canCheckIntegrity && <button type="button" className={purchaseReturnUiButton} disabled={busy} aria-expanded={section === 'integrity'} onClick={() => setSection(value => value === 'integrity' ? null : 'integrity')}><ShieldCheck size={17} aria-hidden className="inline me-2"/>{t('sections.integrity')}</button>}
+        {(canCheckStock || canCheckCredit) && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} aria-expanded={section === 'readiness'} onClick={() => setSection(value => value === 'readiness' ? null : 'readiness')}><ClipboardList size={17} aria-hidden className="inline me-2"/>{t('sections.readiness')}</button>}
+        {canCheckIntegrity && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} aria-expanded={section === 'integrity'} onClick={() => setSection(value => value === 'integrity' ? null : 'integrity')}><ShieldCheck size={17} aria-hidden className="inline me-2"/>{t('sections.integrity')}</button>}
       </div>
       <Suspense fallback={<p role="status">{t('messages.loading')}</p>}>
         {section === 'readiness' && (canCheckStock || canCheckCredit) && <PurchaseReturnReadinessPanel key={`${record.id}:${record.version}`} identityKey={identityKey} scope={scope} record={record}

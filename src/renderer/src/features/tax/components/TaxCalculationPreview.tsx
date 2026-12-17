@@ -420,7 +420,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
   const readError = details.error ?? currency.error
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       <header className="flex items-start gap-3">
         <Calculator size={24} aria-hidden="true" />
 
@@ -433,9 +433,9 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
 
       <form
         onSubmit={(event) => void submit(event)}
-        className="space-y-4 rounded-2xl border border-line bg-surface p-5"
+        className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4"
       >
-        <fieldset disabled={busy} className="space-y-4">
+        <fieldset disabled={busy} className="space-y-3">
           <TaxReferencePicker
             identityKey={identityKey}
             kind="product"
@@ -598,10 +598,10 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
             onChange={(row) => setPartyId(row?.id ?? null)}
           />
 
-          <details className="rounded-xl border border-line p-3">
+          <details className="rounded-app-md border border-line p-3">
             <summary className="cursor-pointer text-sm font-medium">{t('h.advanced')}</summary>
 
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <TaxText
                 name={t('fields.countryCode')}
                 value={country}
@@ -679,7 +679,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
       </form>
 
       {result && (
-        <div role="status" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+        <div role="status" className="space-y-3 rounded-app-lg border border-line bg-surface p-4">
           {result.status === 'NO_APPLICABLE_RULE' ? (
             <>
               <h3 className="font-semibold">{t('h.noApplicableRules')}</h3>
@@ -704,7 +704,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                     ['h.payableAmount', result.payableAmountMinor]
                   ] as const
                 ).map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-line p-3">
+                  <div key={label} className="rounded-app-md border border-line p-3">
                     <p className="text-xs text-content-secondary">{t(label)}</p>
 
                     <bdi className="mt-2 block text-lg font-bold tabular-nums">
@@ -715,8 +715,8 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[700px] text-sm">
-                  <thead className="border-b border-line bg-surface-secondary">
+                <table className="text-start w-full min-w-[700px] text-[13px]">
+                  <thead className="text-content-secondary border-b border-line bg-surface-secondary">
                     <tr>
                       {[
                         t('fields.taxRule'),
@@ -725,7 +725,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                         labels.relief,
                         labels.after
                       ].map((text, i) => (
-                        <th key={i} scope="col" className="p-3 text-start text-xs">
+                        <th key={i} scope="col" className="font-semibold px-3 py-2 text-start text-xs">
                           {text}
                         </th>
                       ))}
@@ -735,7 +735,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                   <tbody className="divide-y divide-line">
                     {result.lines.map((line) => (
                       <tr key={`${line.taxRuleId}:${line.rateKey ?? ''}`}>
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <bdi>{line.taxRuleCode}</bdi>
 
                           <p className="text-xs text-content-secondary">
@@ -747,17 +747,17 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                           </p>
                         </td>
 
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           {t(`treatments.${line.treatment}`, {
                             defaultValue: line.treatment
                           })}
                         </td>
 
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <bdi>{money(line.taxBeforeExemptionMinor, result)}</bdi>
                         </td>
 
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <bdi>
                             {line.exemptionId
                               ? `${formatExactMoney(String(line.exemptPercentageBasisPoints), 2)}%`
@@ -765,7 +765,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                           </bdi>
                         </td>
 
-                        <td className="p-3 font-semibold">
+                        <td className="px-3 py-2 font-semibold">
                           <bdi>{money(line.taxMinor, result)}</bdi>
                         </td>
                       </tr>

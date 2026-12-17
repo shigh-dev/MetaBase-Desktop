@@ -29,7 +29,7 @@ export interface WarehouseListPanelProps {
   readonly onDelete: (row: WarehouseRecord) => void
 }
 
-const iconButton = 'inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-content-secondary hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40 disabled:pointer-events-none'
+const iconButton = 'inline-flex size-9 shrink-0 items-center justify-center rounded-app-sm text-content-secondary hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40 disabled:pointer-events-none'
 
 function Content({
   identityKey, scope, pageSize, revision, selectedId, canCreate, canManage, canDelete,
@@ -63,8 +63,8 @@ function Content({
   }, [data.loading, data.error, page, pages])
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-line bg-surface" aria-label={t('sections.warehouses')}>
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
+    <section className="mb-panel min-w-0 overflow-hidden rounded-app-lg border border-line bg-surface" aria-label={t('sections.warehouses')}>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-3">
         <div className="flex min-w-0 items-center gap-2">
           <Warehouse size={19} className="shrink-0 text-content-secondary" aria-hidden="true" />
           <h2 className="font-semibold">{t('sections.warehouses')}</h2>
@@ -78,14 +78,14 @@ function Content({
           </button>
           {canCreate && (
             <button type="button" onClick={onCreate} disabled={interactionLocked}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-semibold text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-app-sm bg-brand px-3 text-sm font-semibold text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
               <Plus size={17} aria-hidden="true" /> {t('actions.newWarehouse')}
             </button>
           )}
         </div>
       </header>
       <div className="p-3">
-        <div className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-field px-3 focus-within:border-line-strong">
+        <div className="flex min-h-10 items-center gap-2 rounded-app-sm border border-line bg-field px-3 focus-within:border-line-strong">
           <Search size={17} className="shrink-0 text-content-muted" aria-hidden="true" />
           <input type="search" aria-label={t('actions.search')} placeholder={t('placeholders.searchWarehouses')}
             value={draft} maxLength={120} disabled={interactionLocked}
@@ -111,7 +111,7 @@ function Content({
             {data.items.map(row => (
               <li key={row.id} className={`flex min-w-0 items-center gap-1 px-2 py-1.5 ${selectedId === row.id ? 'bg-brand-soft/60' : 'hover:bg-surface-secondary/60'}`}>
                 <button type="button" disabled={blocked} aria-pressed={selectedId === row.id} onClick={() => onSelect(row)}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-start focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-default">
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-app-sm px-2 py-2 text-start focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-default">
                   <WarehouseListIdentity row={row}/>
                 </button>
                 <div className="flex shrink-0 items-center gap-0.5">
@@ -133,7 +133,7 @@ function Content({
           </ul>
         )}
         {!pending && !data.error && data.items.length === 0 && (
-          <div className="flex flex-col items-center gap-2 py-12 text-center text-sm text-content-secondary">
+          <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-content-secondary">
             <Warehouse size={32} strokeWidth={1.3} aria-hidden="true" /><span>{t('messages.emptyWarehouses')}</span>
           </div>
         )}

@@ -24,7 +24,7 @@ export interface AccountingReferencePickerProps {
   readonly disabled?: boolean
 }
 
-const inputClass = 'w-full min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand'
+const inputClass = 'w-full min-w-0 rounded-app-md border border-line bg-surface px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand'
 const itemClass = 'w-full rounded-md px-3 py-2 text-start text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand'
 const PAGE_SIZE = 40
 
@@ -137,12 +137,12 @@ export default function AccountingReferencePicker({
         onChange={event => { setQuery(event.target.value); setHighlight(0); onChange(''); setSelectedLabel(''); setOpen(true) }}
         onKeyDown={keyDown} />
       <button type="button" disabled={disabled} aria-label={t('referenceSelect')}
-        className="rounded-lg border border-line p-2 disabled:opacity-50"
+        className="rounded-app-sm border border-line p-2 disabled:opacity-50"
         onClick={() => setOpen(current => !current)}><ChevronDown size={16} aria-hidden="true" /></button>
     </div>
-    {open && <div id={`${listId}-results`} className="relative z-10 max-h-64 overflow-auto rounded-xl border border-line bg-surface p-2 shadow-md">
+    {open && <div id={`${listId}-results`} className="relative z-10 max-h-64 overflow-auto rounded-app-md border border-line bg-surface p-2 shadow-md">
       {busy && <p role="status" className="p-2 text-content-secondary">{t('loadingLedger')}</p>}
-      {error && <p role="alert" className="p-2 text-red-600">{t('referenceLoadFailed')}</p>}
+      {error && <p role="alert" className="p-2 text-danger">{t('referenceLoadFailed')}</p>}
       {!busy && !error && <>
         <div role="listbox" aria-label={label} className="space-y-1">
           {matches.map((item, index) => <button key={item.id} type="button"

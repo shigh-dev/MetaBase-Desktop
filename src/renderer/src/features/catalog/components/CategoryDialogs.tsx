@@ -22,7 +22,7 @@ interface Props {
 }
 
 const field = 'w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
-const iconButton = 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-line text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+const iconButton = 'inline-flex size-10 shrink-0 items-center justify-center rounded-app-md border border-line text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 export default function CategoryDialogs({ state, busy, stale, onClose, onSubmit }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('catalog')
@@ -98,15 +98,15 @@ export default function CategoryDialogs({ state, busy, stale, onClose, onSubmit 
   }
 
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} dir={i18n.dir()} onCancel={(event) => { event.preventDefault(); if (!busy && !submitting.current) onClose() }} className="fixed inset-0 m-auto max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/50">
-      <div className="flex items-center gap-3 border-b border-line p-5">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-secondary text-content-secondary"><Icon size={21} aria-hidden="true" /></span>
+    <dialog ref={dialogRef} aria-labelledby={titleId} dir={i18n.dir()} onCancel={(event) => { event.preventDefault(); if (!busy && !submitting.current) onClose() }} className="fixed inset-0 m-auto max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-app-lg border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/50">
+      <div className="flex items-center gap-3 border-b border-line p-4">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-app-md bg-surface-secondary text-content-secondary"><Icon size={21} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1"><h3 id={titleId} className="text-base font-semibold">{t(heading)}</h3>{record && <p className="mt-1 break-words text-xs text-content-muted">{record.name} · <bdi>{record.code}</bdi></p>}</div>
         <button type="button" disabled={busy} onClick={onClose} title={t('close')} aria-label={t('close')} className={iconButton}><X size={18} aria-hidden="true" /></button>
       </div>
       {state.mode === 'view' && record ? (
-        <div className="space-y-4 p-5">
-          <dl className="grid grid-cols-2 gap-4 text-sm">
+        <div className="space-y-3 p-4">
+          <dl className="grid grid-cols-2 gap-3 text-sm">
             <div><dt className="text-xs text-content-muted">{t('name')}</dt><dd className="mt-1 break-words font-medium">{record.name}</dd></div>
             <div><dt className="text-xs text-content-muted">{t('code')}</dt><dd className="mt-1 font-medium"><bdi>{record.code}</bdi></dd></div>
             <div><dt className="text-xs text-content-muted">{t('status')}</dt><dd className="mt-1 font-medium">{t(record.status === 'ARCHIVED' ? 'legacyInactiveCategory' : record.status.toLowerCase())}</dd></div>
@@ -116,10 +116,10 @@ export default function CategoryDialogs({ state, busy, stale, onClose, onSubmit 
             <div><dt className="text-xs text-content-muted">{t('createdAt')}</dt><dd className="mt-1">{formatDate(record.createdAt)}</dd></div>
             <div><dt className="text-xs text-content-muted">{t('updatedAt')}</dt><dd className="mt-1">{formatDate(record.updatedAt)}</dd></div>
           </dl>
-          <div className="border-t border-line pt-4"><p className="text-xs text-content-muted">{t('description')}</p><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{descriptionNeedsReview ? t('categoryDescriptionReview') : record.description ?? '—'}</p></div>
+          <div className="border-t border-line pt-3"><p className="text-xs text-content-muted">{t('description')}</p><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{descriptionNeedsReview ? t('categoryDescriptionReview') : record.description ?? '—'}</p></div>
         </div>
       ) : (
-        <form onSubmit={(event) => void submit(event)} className="space-y-4 p-5">
+        <form onSubmit={(event) => void submit(event)} className="space-y-3 p-4">
           {editor ? <>
             <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('name')} *</span><input required minLength={2} maxLength={160} disabled={busy || stale} value={values.name} onChange={(event) => setValues((old) => ({ ...old, name: event.target.value }))} placeholder={t('categoryNamePlaceholder')} className={field} /></label>
             {descriptionNeedsReview && <p role="status" className="text-sm text-content-secondary">{t('categoryDescriptionReview')}</p>}
@@ -127,16 +127,16 @@ export default function CategoryDialogs({ state, busy, stale, onClose, onSubmit 
             <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy || stale} checked={values.isFeatured} onChange={(event) => setValues((old) => ({ ...old, isFeatured: event.target.checked }))} className="size-4 accent-brand" /><Star size={16} aria-hidden="true" />{t('featured')}</label>
             {state.mode === 'create' && <p className="text-xs text-content-muted">{t('automaticCodeHint')}</p>}
           </> : state.mode === 'delete' ? <div className="space-y-3">
-            {previewError ? <div role="alert" className="space-y-2 rounded-xl border border-line p-3 text-sm text-danger"><p>{t(previewError)}</p><button type="button" disabled={busy || stale} onClick={() => setPreviewRevision((old) => old + 1)} className={iconButton} aria-label={t('refresh')} title={t('refresh')}><RefreshCw size={17} aria-hidden="true" /></button></div> : !preview ? <p role="status" className="text-sm text-content-secondary">{t('categoryDeleteChecking')}</p> : <>
-              <div className="flex items-start gap-2 rounded-xl border border-line p-3 text-sm text-danger"><AlertTriangle size={19} className="shrink-0" aria-hidden="true" /><p>{t(preview.productCount > 0 ? 'confirmDeleteCategoryProducts' : 'confirmDeleteCategory', { count: preview.productCount })}</p></div>
+            {previewError ? <div role="alert" className="space-y-2 rounded-app-md border border-line p-3 text-sm text-danger"><p>{t(previewError)}</p><button type="button" disabled={busy || stale} onClick={() => setPreviewRevision((old) => old + 1)} className={iconButton} aria-label={t('refresh')} title={t('refresh')}><RefreshCw size={17} aria-hidden="true" /></button></div> : !preview ? <p role="status" className="text-sm text-content-secondary">{t('categoryDeleteChecking')}</p> : <>
+              <div className="flex items-start gap-2 rounded-app-md border border-line p-3 text-sm text-danger"><AlertTriangle size={19} className="shrink-0" aria-hidden="true" /><p>{t(preview.productCount > 0 ? 'confirmDeleteCategoryProducts' : 'confirmDeleteCategory', { count: preview.productCount })}</p></div>
               <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy || stale} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1 size-4 accent-brand" />{t('categoryDeleteConfirm')}</label>
             </>}
-          </div> : <p className="text-sm leading-7 text-content-secondary">{t(action === 'activate' ? 'confirmActivate' : 'confirmDeactivate')}</p>}
+          </div> : <p className="text-sm leading-6 text-content-secondary">{t(action === 'activate' ? 'confirmActivate' : 'confirmDeactivate')}</p>}
 
-          {((error && !previewError) || stale) && <p role="alert" className="rounded-xl border border-line p-3 text-sm text-danger">{t(stale ? 'errors.conflict' : error ?? 'errors.unknown')}</p>}
-          <div className="flex justify-end gap-2 border-t border-line pt-4">
+          {((error && !previewError) || stale) && <p role="alert" className="rounded-app-md border border-line p-3 text-sm text-danger">{t(stale ? 'errors.conflict' : error ?? 'errors.unknown')}</p>}
+          <div className="flex justify-end gap-2 border-t border-line pt-3">
             <button type="button" disabled={busy} onClick={onClose} title={t('cancel')} aria-label={t('cancel')} className={iconButton}><X size={17} aria-hidden="true" /></button>
-            <button type="submit" disabled={busy || stale || deleteBlocked} className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40 ${state.mode === 'delete' ? 'bg-red-700 hover:bg-red-800' : 'bg-brand'}`}><Check size={17} aria-hidden="true" />{t(busy ? 'saving' : editor ? 'save' : state.mode === 'delete' ? 'deleteCategory' : 'confirm')}</button>
+            <button type="submit" disabled={busy || stale || deleteBlocked} className={`inline-flex min-h-10 items-center gap-2 rounded-app-md px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40 ${state.mode === 'delete' ? 'bg-red-700 hover:bg-red-800' : 'bg-brand'}`}><Check size={17} aria-hidden="true" />{t(busy ? 'saving' : editor ? 'save' : state.mode === 'delete' ? 'deleteCategory' : 'confirm')}</button>
           </div>
         </form>
       )}

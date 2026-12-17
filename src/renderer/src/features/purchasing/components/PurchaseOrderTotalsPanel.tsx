@@ -10,11 +10,11 @@ export interface PurchaseOrderTotalsPanelProps {
 
 export default function PurchaseOrderTotalsPanel({ order }: PurchaseOrderTotalsPanelProps) {
   const { t } = useTranslation('purchasing')
-  return <section className={purchasingUiCard} aria-label={t('sections.currencyTotals')}>
+  return <section className={`${purchasingUiCard} mb-panel p-3!`} aria-label={t('sections.currencyTotals')}>
     <h3 className="mb-3 flex items-center gap-2 font-semibold"><Wallet size={18} aria-hidden="true"/>{t('sections.currencyTotals')}</h3>
     {order.currencyTotalsSnapshot.length === 0 ? <p>{t('messages.noTotals')}</p> :
-      <ul className="space-y-2">{order.currencyTotalsSnapshot.map((total) =>
-        <li key={total.currencyCode} className="flex items-center justify-between gap-3">
+      <ul className="divide-y divide-line">{order.currencyTotalsSnapshot.map((total) =>
+        <li key={total.currencyCode} className="flex items-center justify-between gap-3 py-2 text-sm">
           <span>{total.currencyCode}</span><bdi className="font-semibold tabular-nums">{formatPurchaseScaled(total.totalMinor, order.currencyMinorUnits?.[total.currencyCode] ?? -1)}</bdi>
         </li>)}</ul>}
 

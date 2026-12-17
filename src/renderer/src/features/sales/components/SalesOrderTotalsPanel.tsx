@@ -21,14 +21,14 @@ export default function SalesOrderTotalsPanel({ record }: {
       item.taxCalculationStatus === 'PENDING' && isValidTotal(item.grossAmountMinor) &&
       isValidTotal(item.estimatedTotalMinor))
 
-  return <section className={`${salesUiCard} space-y-3`} aria-label={t('sections.totals')}>
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.totals')}>
     <h3 className="font-semibold">{t('sections.totals')}</h3>
     {!valid ? <p role="alert" className="text-sm text-red-600">
       {t('errors.invalidResponse')}
     </p> : <>
-      <dl className="space-y-2">
+      <dl className="divide-y divide-line">
         {totals.map(item => <div key={item.currencyCode}
-          className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
           <dt className="font-medium">{item.currencyCode}</dt>
           <dd dir="ltr" className="tabular-nums text-end">
             <bdi>{formatSalesScaled(item.estimatedTotalMinor, 2)} {item.currencyCode}</bdi>

@@ -12,12 +12,12 @@ import type {
 } from "../../../../../shared/contracts/payments/customer-debts";
 import type { PaymentsPanelProps } from "../PaymentsWorkspace";
 const button =
-  "rounded-lg border border-line px-3 py-2 text-sm font-medium transition-colors hover:bg-surface-hover disabled:opacity-50";
+  "min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50";
 const primary =
-  "rounded-lg bg-content px-4 py-2.5 text-sm font-semibold text-surface disabled:opacity-40";
-const panel = "rounded-xl border border-line bg-surface p-4 sm:p-5";
-const summary = "cursor-pointer py-3 text-sm font-semibold";
-const input = "w-full rounded-xl border border-line bg-surface px-3 py-2";
+  "min-h-9 rounded-app-md bg-brand px-3 py-2 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40";
+const panel = "mb-panel min-w-0 rounded-app-md border border-line bg-surface p-3 sm:p-4";
+const summary = "cursor-pointer rounded-app-sm py-2 text-sm font-semibold hover:text-brand focus-visible:outline-2 focus-visible:outline-brand";
+const input = "w-full min-w-0 rounded-app-md border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand";
 const invoke = <T,>(method: string, data: unknown) =>
   window.api.rpc.invoke<T>(method, data);
 function money(v: string, unit: number, currency: string) {
@@ -236,11 +236,11 @@ export default function CustomerDebtsPanel({
     </button>
   );
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-600"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-app-sm border border-red-500/30 bg-danger/5 p-3 text-sm text-danger"
         >
           <span>{error}</span>
           {!pending.current && (
@@ -250,13 +250,13 @@ export default function CustomerDebtsPanel({
           )}
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
         {canView && (
           <section className={panel}>
             <p className="text-sm text-content-secondary">{t("debtsTotal")}</p>
             {data?.totals.map((x) => (
               <strong
-                className="mt-1 block text-xl font-semibold tabular-nums text-red-600"
+                className="mt-1 block text-xl font-semibold tabular-nums text-danger"
                 key={x.currencyCode}
               >
                 {fmt(x.amountMinor, x)}
@@ -312,7 +312,7 @@ export default function CustomerDebtsPanel({
             >
               {t("debtsChoose")}
             </label>
-            <div className="flex items-center rounded-lg border border-line bg-surface focus-within:ring-2 focus-within:ring-current/20">
+            <div className="flex items-center rounded-app-sm border border-line bg-surface focus-within:ring-2 focus-within:ring-current/20">
               <input
                 id={pickerId}
                 ref={searchInput}
@@ -407,7 +407,7 @@ export default function CustomerDebtsPanel({
               <div
                 id={pickerId + "-options"}
                 role="listbox"
-                className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg"
+                className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-app-sm border border-line bg-surface p-1 shadow-lg"
               >
                 {matches.map((x, i) => (
                   <div
@@ -435,8 +435,8 @@ export default function CustomerDebtsPanel({
                       className={
                         "shrink-0 text-sm font-semibold tabular-nums " +
                         (BigInt(x.balanceMinor) < 0n
-                          ? "text-green-600"
-                          : "text-red-600")
+                          ? "text-success"
+                          : "text-danger")
                       }
                     >
                       {fmt(x.balanceMinor, x)}
@@ -457,7 +457,7 @@ export default function CustomerDebtsPanel({
             </p>
           )}
           {a && (
-            <div className="mt-5 space-y-4">
+            <div className="mt-3 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
                 <div>
                   <h2 className="text-lg font-semibold">{a.name}</h2>
@@ -474,9 +474,9 @@ export default function CustomerDebtsPanel({
                     className={
                       "text-2xl tabular-nums " +
                       (balance > 0n
-                        ? "text-red-600"
+                        ? "text-danger"
                         : balance < 0n
-                          ? "text-green-600"
+                          ? "text-success"
                           : "")
                     }
                   >
@@ -486,7 +486,7 @@ export default function CustomerDebtsPanel({
               </div>
               {canManage && balance > 0n && (
                 <form
-                  className="grid gap-3 rounded-lg border border-line p-4 sm:grid-cols-2"
+                  className="grid gap-3 rounded-app-sm border border-line p-4 sm:grid-cols-2"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void post();
@@ -686,7 +686,7 @@ export default function CustomerDebtsPanel({
               .filter(Boolean)
               .join(" · ")}
           </p>
-          <strong className="block text-2xl tabular-nums">
+          <strong className="block text-xl font-semibold tabular-nums">
             {fmt(receipt.amountMinor, receipt)}
           </strong>
           <div className="grid gap-2 text-sm sm:grid-cols-2">
@@ -709,7 +709,7 @@ export default function CustomerDebtsPanel({
           <div className="flex gap-2">
             <select
               aria-label={t("debtsPrint")}
-              className="rounded-lg border border-line bg-surface px-3 py-2"
+              className="rounded-app-sm border border-line bg-surface px-3 py-2"
               value={paper}
               onChange={(e) => setPaper(e.target.value as typeof paper)}
             >
@@ -762,8 +762,8 @@ export default function CustomerDebtsPanel({
                     {m.code} ·{" "}
                     {new Date(m.date).toLocaleDateString(i18n.language)}
                   </span>
-                  <span className="text-green-600">{fmt(m.inMinor, m)}</span>
-                  <span className="text-end text-red-600">
+                  <span className="text-success">{fmt(m.inMinor, m)}</span>
+                  <span className="text-end text-danger">
                     {fmt(m.outMinor, m)}
                   </span>
                 </div>

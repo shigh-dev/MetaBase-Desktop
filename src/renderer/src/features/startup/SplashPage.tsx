@@ -206,8 +206,8 @@ export default function SplashPage(): React.JSX.Element {
         }
       `}</style>
 
-      <div className="flex min-h-dvh flex-col bg-app font-app text-content dark:bg-[#050507]">
-        <main className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+      <div className="mb-auth-shell flex min-h-dvh flex-col bg-app font-app text-content">
+        <main className="flex flex-1 flex-col items-center justify-center px-6 py-6 text-center">
           <div className="relative flex h-32 w-32 items-center justify-center sm:h-36 sm:w-36">
             <img
               src={metabaseLogo}
@@ -260,7 +260,7 @@ export default function SplashPage(): React.JSX.Element {
             </div>
           </div>
 
-          <h1 dir="ltr" className="mt-6 text-4xl font-bold tracking-tight sm:text-5xl">
+          <h1 dir="ltr" className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
             MetaBase
           </h1>
           {failure ? (
@@ -278,7 +278,7 @@ export default function SplashPage(): React.JSX.Element {
               <button
                 type="button"
                 onClick={retry}
-                className="mt-1 inline-flex min-h-11 items-center gap-2 px-3 text-sm font-semibold text-brand transition-colors hover:text-brand-hover"
+                className="mt-1 inline-flex min-h-10 items-center gap-2 px-3 text-sm font-semibold text-brand transition-colors hover:text-brand-hover"
               >
                 <RefreshCw size={16} aria-hidden="true" />
                 {copy.retry}

@@ -97,35 +97,35 @@ export default function SalesRegisterPanel({scope}: {readonly scope: Scope}): Re
   const totals = sumVerifiedSalesRegisterPage(data?.items ?? [])
   const diagnostic = `${SALES_REGISTER_METHODS.LIST} · ${error ?? ''}`
 
-  return <section className={`${salesUiCard} space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">{labelsForLanguage.title}</h2>
-      <button type="button" className={salesUiButton} disabled={loading}
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading}
         onClick={() => setRevision(previous => previous + 1)}>{labelsForLanguage.refresh}</button>
     </header>
     <p className="text-xs text-content-secondary">{labelsForLanguage.warning}</p>
     <div className="grid gap-2 md:grid-cols-3">
       <label className="text-sm">{labelsForLanguage.search}
-        <input type="search" className={salesUiControl} maxLength={100} value={search}
+        <input type="search" className={`${salesUiControl} rounded-app-md!`} maxLength={100} value={search}
           onChange={event => setSearch(event.target.value)}/>
       </label>
       <label className="text-sm">{labelsForLanguage.from}
-        <input type="date" className={salesUiControl} value={query.from}
+        <input type="date" className={`${salesUiControl} rounded-app-md!`} value={query.from}
           onChange={event => setQuery(previous => ({...previous, from: event.target.value, page: 1}))}/>
       </label>
       <label className="text-sm">{labelsForLanguage.to}
-        <input type="date" className={salesUiControl} value={query.to}
+        <input type="date" className={`${salesUiControl} rounded-app-md!`} value={query.to}
           onChange={event => setQuery(previous => ({...previous, to: event.target.value, page: 1}))}/>
       </label>
     </div>
     {error && <div role="alert" aria-live="assertive" className="space-y-2 text-sm text-danger">
       <p>{error === 'INVALID_DATE_RANGE' ? labelsForLanguage.invalidDate :
         t(error, {defaultValue: t('errors.INTERNAL_ERROR', {defaultValue: 'Operation failed.'})})}</p>
-      <button type="button" className={salesUiButton} onClick={() => {
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => {
         if (!navigator.clipboard) {setCopyFailed(true); return}
         void navigator.clipboard.writeText(diagnostic).then(() => setCopyFailed(false)).catch(() => setCopyFailed(true))
       }}>{labelsForLanguage.copy}</button>
-      {copyFailed && <input readOnly className={salesUiControl} dir="ltr" value={diagnostic}
+      {copyFailed && <input readOnly className={`${salesUiControl} rounded-app-md!`} dir="ltr" value={diagnostic}
         onFocus={event => event.currentTarget.select()}/>}
     </div>}
     {loading && <p role="status" className="text-sm text-content-secondary">
@@ -133,10 +133,10 @@ export default function SalesRegisterPanel({scope}: {readonly scope: Scope}): Re
     </p>}
     {data && <>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="text-start w-full text-[13px]">
           <thead><tr>{[labelsForLanguage.invoice, labelsForLanguage.customer,
             labelsForLanguage.revenue, labelsForLanguage.cost, labelsForLanguage.returns]
-            .map(heading => <th className="p-2 text-start" key={heading}>{heading}</th>)}</tr></thead>
+            .map(heading => <th className="font-semibold text-xs p-2 text-start" key={heading}>{heading}</th>)}</tr></thead>
           <tbody>{data.items.map(row => <tr className="border-t border-line" key={row.id}>
             <td className="p-2"><bdi>{row.invoiceCode}</bdi>
               <span className="block text-xs text-content-secondary">{row.postedAt.slice(0, 10)}</span></td>
@@ -157,10 +157,10 @@ export default function SalesRegisterPanel({scope}: {readonly scope: Scope}): Re
         {' '}({total.count})
       </p>)}
       <div className="flex items-center justify-between gap-2 text-sm">
-        <button type="button" className={salesUiButton} disabled={loading || query.page <= 1}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading || query.page <= 1}
           onClick={() => setQuery(previous => ({...previous, page: previous.page - 1}))}>{labelsForLanguage.prev}</button>
         <span><bdi>{query.page} / {Math.max(1, Math.ceil(data.total / 25))}</bdi></span>
-        <button type="button" className={salesUiButton} disabled={loading || query.page * 25 >= data.total || query.page >= 100000}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading || query.page * 25 >= data.total || query.page >= 100000}
           onClick={() => setQuery(previous => ({...previous, page: previous.page + 1}))}>{labelsForLanguage.next}</button>
       </div>
     </>}

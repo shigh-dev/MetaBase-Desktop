@@ -83,14 +83,14 @@ export default function PaymentsWorkspace(): React.JSX.Element | null {
           branches[0] ??
           null;
         return (
-          <main className="mx-auto max-w-5xl space-y-4 pb-10">
-            <header className="flex flex-wrap items-center justify-between gap-4">
-              <h1 className="text-2xl font-semibold">{t("title")}</h1>
+          <main className="mx-auto w-full max-w-[1450px] space-y-3 pb-6">
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+              <h1 className="tracking-tight text-xl font-semibold">{t("title")}</h1>
               {branch && branches.length > 1 && (
                 <label className="text-sm">
                   {t("branch")}
                   <select
-                    className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2"
+                    className="mt-1 w-full rounded-app-md border border-line bg-surface px-3 py-2"
                     value={branch.id}
                     onChange={(event) => setBranchId(event.target.value)}
                   >

@@ -9,5 +9,5 @@ export default function ShareEditor({c,t,peerId}:{c:ConnectController;t:ConnectT
   const peer=c.status?.peers.find(p=>p.peerId===peerId)
   if(!peer||peer.role!=='branch')return null
   const approved=peer.consentPolicy===CONNECT_CONSENT_POLICY
-  return <section className={panelClass}><h2 className="flex items-center gap-2 font-medium"><ShieldCheck className="size-5"/>{approved?t.consentActive:t.share}</h2><p className="text-sm text-content-secondary">{approved?t.consentActiveHint:t.approveConsent}</p>{!approved&&<button type="button" className={primaryClass} disabled={c.busy||!c.status?.running||!peer.requestId} onClick={()=>c.secureAction(t.approveConsent,M.SHARE,{peerId,requestId:peer.requestId,consentPolicy:CONNECT_CONSENT_POLICY})}>{t.approve}</button>}</section>
+  return <section className={`${panelClass} mb-panel mb-connect-panel`}><h2 className="flex items-center gap-2 font-medium"><ShieldCheck className="size-5"/>{approved?t.consentActive:t.share}</h2><p className="text-sm text-content-secondary">{approved?t.consentActiveHint:t.approveConsent}</p>{!approved&&<button type="button" className={primaryClass} disabled={c.busy||!c.status?.running||!peer.requestId} onClick={()=>c.secureAction(t.approveConsent,M.SHARE,{peerId,requestId:peer.requestId,consentPolicy:CONNECT_CONSENT_POLICY})}>{t.approve}</button>}</section>
 }

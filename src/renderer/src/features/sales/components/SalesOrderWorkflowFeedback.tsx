@@ -21,7 +21,7 @@ export default function SalesOrderWorkflowFeedback({
     role={error ? 'alert' : 'status'}
     aria-live={error ? 'assertive' : 'polite'}
     aria-busy={loading}
-    className={`rounded-xl border px-3 py-2 text-sm ${error ?
+    className={`rounded-app-md border px-3 py-2 text-sm ${error ?
       'border-red-500/40 bg-surface text-red-600' :
       'border-line bg-surface text-content-secondary'}`}
   >

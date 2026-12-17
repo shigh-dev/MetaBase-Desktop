@@ -3,7 +3,7 @@ import {Warehouse,Star,LockKeyhole} from 'lucide-react'
 import {useTranslation} from 'react-i18next'
 export default function WarehouseListIdentity({row}:{row:{name:string;code:string;isDefault?:boolean;isSystemProtected?:boolean}}):React.JSX.Element {
  const {t}=useTranslation('warehouses')
- return <><span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-content-secondary"><Warehouse size={19} aria-hidden="true" /></span>
+ return <><span className="flex size-10 shrink-0 items-center justify-center rounded-app-md border border-line bg-surface text-content-secondary"><Warehouse size={19} aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-semibold" title={row.name}>{row.name}</span>

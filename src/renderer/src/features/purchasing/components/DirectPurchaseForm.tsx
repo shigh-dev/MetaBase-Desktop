@@ -121,13 +121,13 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     } catch { if (mounted.current) setFailed(true) }
     finally { busy.current = false }
   }
-  return <form onSubmit={e => void save(e)} className={`${purchasingUiCard} space-y-4`}>
+  return <form onSubmit={e => void save(e)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
     <h2 className="flex items-center gap-2 text-lg font-bold"><ShoppingCart size={21} aria-hidden="true"/>{text.title}{initialProduct ? ` · ${initialProduct.name}`:''}</h2>
     {initialProduct&&<p className="text-xs text-content-secondary"><bdi>{initialProduct.code}</bdi> · {replenishmentText}</p>}
     {initialProduct&&initialOptions.error&&<p role="alert" className="text-xs text-danger">{t(initialOptions.error)} · <bdi>{initialProduct.code}</bdi></p>}
     {initialProduct&&!selectedProductValid&&lines.some(line=>line.productId&&line.productId!==initialProduct.id)&&<p role="alert" className="text-sm text-danger">{replenishmentText}</p>}
     <details className="text-xs text-content-secondary"><summary className="cursor-pointer">{t('messages.approvalGate')}</summary><p className="mt-2">{text.hint}</p><p className="mt-1">{paymentText.hint}</p></details>
-    <fieldset disabled={locked} className="space-y-4">
+    <fieldset disabled={locked} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="SUPPLIER" label={text.supplier}
           value={supplier} disabled={locked} onSelect={row => { setSupplier(row?.id ?? ''); changed() }}/>
@@ -136,39 +136,39 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
       </div>
       <PurchaseOrderLineEditor identityKey={identityKey} scope={scope} lines={lines} disabled={locked}
         maxLines={initialProduct ? 1 : MAX_DIRECT_PURCHASE_LINES} baseCurrencyOnly onChange={value => { setLines(value); changed() }}/>
-      <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{discountLabel}<input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={12}
+      <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{discountLabel}<input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={12}
         value={discount} aria-invalid={basisPoints === null} onChange={e => { setDiscount(e.target.value); changed() }}/></label>
       <label className="block text-sm">{paymentText.mode}
-        <select className={purchasingUiControl} value={paymentMode} onChange={e => {
+        <select className={`${purchasingUiControl} rounded-app-md!`} value={paymentMode} onChange={e => {
           const mode = e.target.value
           if (mode !== 'CREDIT' && mode !== 'PARTIAL' && mode !== 'FULL') return
           setPaymentMode(mode); setPaymentAmount(''); changed()
         }}><option value="CREDIT">{paymentText.credit}</option><option value="PARTIAL">{paymentText.partial}</option><option value="FULL">{paymentText.full}</option></select>
       </label>
       </div>
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-secondary p-4">
+      <div className="flex items-center justify-between gap-3 rounded-app-md border border-line bg-surface-secondary p-4">
         <span className="flex items-center gap-2 text-sm"><Wallet size={18} aria-hidden="true"/>{paymentText.total}</span>
         <bdi className="text-xl font-bold tabular-nums">{total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(),currency.minorUnits) : '—'} {currency?.code ?? ''}</bdi>
       </div>
       {paymentMode !== 'CREDIT' && <div className="space-y-2">
         <label className="block text-sm">{paymentText.amount} ({currency?.code ?? '—'})
-          <input className={purchasingUiControl} inputMode="decimal" dir="ltr" maxLength={48} readOnly={paymentMode === 'FULL'} value={paymentMode === 'FULL' && total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(), currency.minorUnits) : paymentAmount}
+          <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} readOnly={paymentMode === 'FULL'} value={paymentMode === 'FULL' && total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(), currency.minorUnits) : paymentAmount}
             onChange={e => { setPaymentAmount(e.target.value); changed() }}/></label>
         {total !== null && parsedAmount && currency?.minorUnits != null && BigInt(parsedAmount.scaled) <= total && <p className="text-sm">{paymentText.due}: <bdi>{formatPurchaseScaled((total-BigInt(parsedAmount.scaled)).toString(),currency.minorUnits)} {currency.code}</bdi></p>}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentConfirmed} onChange={e => { setPaymentConfirmed(e.target.checked); setConfirmed(false) }}/>{paymentText.confirm}</label>
       </div>}
-      <label className="block text-sm">{text.notes}<textarea className={purchasingUiControl} rows={2} maxLength={1000}
+      <label className="block text-sm">{text.notes}<textarea className={`${purchasingUiControl} rounded-app-md!`} rows={2} maxLength={1000}
         value={notes} onChange={e => { setNotes(e.target.value); changed() }}/></label>
-      <label className="flex items-start gap-2 rounded-xl border border-line p-3 text-sm"><input type="checkbox" checked={confirmed}
+      <label className="flex items-start gap-2 rounded-app-md border border-line p-3 text-sm"><input type="checkbox" checked={confirmed}
         onChange={e => setConfirmed(e.target.checked)}/>{text.confirm}</label>
     </fieldset>
     {invalid && <p role="alert" className="text-danger text-sm">{text.invalid}</p>}
     {failed && <p role="alert" className="text-sm">{text.failed}</p>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={mutation.error}/>
-    <div className="flex flex-wrap justify-end gap-2">
-      <button type="button" className={`${purchasingUiButton} inline-flex items-center gap-2`} disabled={mutation.saving} onClick={onCancel}>
+    <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2`} disabled={mutation.saving} onClick={onCancel}>
         <ChevronLeft className="rtl:rotate-180" size={16} aria-hidden="true"/>{attempt ? text.close : t('actions.cancel')}</button>
-      <button type="submit" className={`${purchasingUiButton} inline-flex items-center gap-2 bg-brand text-white`}
+      <button type="submit" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2 bg-brand! text-on-brand! hover:bg-brand-hover!`}
         disabled={mutation.saving || (!attempt && (!confirmed || !supplier || !warehouse || basisPoints === null || !validPayment || !selectedProductValid || total === null))}>
         <CheckCircle2 size={17} aria-hidden="true"/>{attempt ? text.retry : text.save}</button>
     </div>

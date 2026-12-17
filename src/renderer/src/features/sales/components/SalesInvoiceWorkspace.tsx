@@ -66,20 +66,20 @@ export default function SalesInvoiceWorkspace({identityKey, scope, canView,
     select(invoice)
     refresh()
   }
-  return <div className="grid gap-4 xl:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)]">
-    <section className={`${salesUiCard} space-y-3`}>
+  return <div className="grid gap-3 xl:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)]">
+    <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">{t('sections.invoices', {defaultValue: 'Sales invoices'})}</h2>
-        <button type="button" className={salesUiButton} onClick={refresh} disabled={!canView}>
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={refresh} disabled={!canView}>
           {t('actions.refresh')}</button>
       </div>
-      {canManage && <button type="button" className={salesUiButton}
+      {canManage && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
         aria-expanded={creating} onClick={() => setCreating(value => !value)}>
         {t('actions.createInvoice', {defaultValue: 'Create invoice draft'})}</button>}
       <SalesOrderWorkflowFeedback loading={result.loading} error={result.error}/>
       <div className="space-y-2">{result.items.map(item => <button key={item.id} type="button"
         aria-pressed={selectedId === item.id} onClick={() => select(item)}
-        className={`w-full rounded-xl border px-3 py-2 text-start text-sm hover:bg-surface-secondary ${selectedId === item.id ? 'border-brand' : 'border-line'}`}>
+        className={`w-full rounded-app-md border px-3 py-2 text-start text-sm hover:bg-surface-secondary ${selectedId === item.id ? 'border-brand' : 'border-line'}`}>
         <strong><bdi>{item.invoiceCode}</bdi></strong>
         <span className="ms-2">{t(`statuses.${item.status}`, {defaultValue: item.status})}</span>
         <span className="block text-xs text-content-secondary">{item.customerNameSnapshot}</span>
@@ -87,14 +87,14 @@ export default function SalesInvoiceWorkspace({identityKey, scope, canView,
       {!result.loading && !result.items.length && !result.error && <p className="text-sm text-content-secondary">
         {t('states.emptyInvoices', {defaultValue: 'No sales invoices found.'})}</p>}
       <div className="flex items-center justify-between gap-2 text-sm">
-        <button type="button" className={salesUiButton} disabled={result.loading || page <= 1}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={result.loading || page <= 1}
           onClick={() => setPage(value => Math.max(1, value - 1))}>{t('actions.previous')}</button>
         <span>{t('common.page')} {page} / {pages}</span>
-        <button type="button" className={salesUiButton} disabled={result.loading || page >= pages}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={result.loading || page >= pages}
           onClick={() => setPage(value => Math.min(pages, value + 1))}>{t('actions.next')}</button>
       </div>
     </section>
-    <div className="space-y-4">
+    <div className="space-y-3">
       {creating && canManage && <SalesInvoiceCreateForm key={`${identityKey}:create-invoice`}
         identityKey={identityKey} scope={scope} onCreated={created => {
           if (created.legalEntityId !== scope.legalEntityId || created.branchId !== scope.branchId) return
@@ -103,28 +103,28 @@ export default function SalesInvoiceWorkspace({identityKey, scope, canView,
           setPage(1)
           refresh()
         }} onCancel={() => setCreating(false)}/>}
-      {selectedId && <section className={`${salesUiCard} space-y-3`}>
+      {selectedId && <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
         <h3 className="font-semibold"><bdi>{selected?.invoiceCode ?? t('sections.invoices')}</bdi></h3>
         {selected && <p className="text-sm">{t('fields.status')}: {t(`statuses.${selected.status}`, {defaultValue: selected.status})}</p>}
         <SalesOrderWorkflowFeedback loading={detail.loading} error={detail.error}/>
         {record && <>
-          {record.status==='POSTED'&&<PrintButton source={{documentType:'sales.invoice',documentId:record.id,legalEntityId:scope.legalEntityId,branchId:scope.branchId}} className={salesUiButton}/>}
+          {record.status==='POSTED'&&<PrintButton source={{documentType:'sales.invoice',documentId:record.id,legalEntityId:scope.legalEntityId,branchId:scope.branchId}} className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}/>}
           <p className="text-sm">{t('fields.taxState')}: {record.taxCalculationStatus === 'FINAL' ? t('common.yes') :
             t('messages.invoiceTaxPending', {defaultValue: 'Invoice tax recalculation remains pending.'})}</p>
           <h4 className="font-semibold">{t('sections.currencyTotals')}</h4>
-          <div className="grid gap-2 sm:grid-cols-2">{record.currencyTotals.map(total => <div key={total.currencyCode} className="rounded-lg border border-line p-3 text-sm">
+          <div className="grid gap-2 sm:grid-cols-2">{record.currencyTotals.map(total => <div key={total.currencyCode} className="rounded-app-sm border border-line p-3 text-sm">
             <span className="text-xs text-content-secondary">{total.currencyCode}</span>
             <p className="font-semibold tabular-nums" dir="ltr"><bdi>{total.totalAmountMinor}</bdi> {t('common.minorUnits')}</p>
           </div>)}</div>
           <h4 className="font-semibold">{t('fields.lines')}</h4>
           <div className="max-h-96 space-y-2 overflow-y-auto">{record.lines.map(line => <div key={line.id}
-            className="rounded-xl border border-line p-3 text-sm">
+            className="rounded-app-md border border-line p-3 text-sm">
             <p className="font-medium">{line.productName}</p>
             <p>{t('fields.quantityScaled')}: <bdi>{formatSalesScaled(line.invoicedQuantityScaled, line.quantityScale)}</bdi> {line.unitName}</p>
             <p>{t('fields.totalMinor')}: <bdi>{line.lineTotalMinor}</bdi> {line.currencyCode} {t('common.minorUnits')}</p>
           </div>)}</div>
           {canInspectFinancial && <div className="border-t border-line pt-3 space-y-3">
-            <button type="button" className={salesUiButton} aria-expanded={readinessOpen}
+            <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={readinessOpen}
               onClick={() => setReadinessOpen(value => !value)}>
               {tr('بررسی آمادگی مالی', 'د مالي چمتووالي کتنه', 'Inspect financial readiness')}</button>
             {readinessOpen && <SalesInvoiceReadinessPanel
@@ -132,7 +132,7 @@ export default function SalesInvoiceWorkspace({identityKey, scope, canView,
               identityKey={identityKey} scope={scope} invoiceId={record.id} onApproved={onFinancialUpdate}/>}
           </div>}
           {record.status === 'APPROVED' && canSetupAccounting && <div className="space-y-2">
-            <button type="button" className={salesUiButton} aria-expanded={accountingOpen}
+            <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={accountingOpen}
               onClick={() => setAccountingOpen(value => !value)}>
               {tr('تنظیمات حسابداری', 'د حسابدارۍ امستنې', 'Accounting setup')}</button>
             {accountingOpen && <SalesAccountingSetupPanel identityKey={identityKey}
@@ -140,7 +140,7 @@ export default function SalesInvoiceWorkspace({identityKey, scope, canView,
               onApplied={() => {setReadinessOpen(false); setReadinessRevision(value => value + 1)}}/>}
           </div>}
           {record.status === 'POSTED' && canReceive && <div className="space-y-2">
-            <button type="button" className={salesUiButton} aria-expanded={receiptOpen}
+            <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={receiptOpen}
               onClick={() => setReceiptOpen(value => !value)}>
               {tr('دریافت وجه', 'د پیسو ترلاسه کول', 'Receive payment')}</button>
             {receiptOpen && <SalesSettlementPanel identityKey={identityKey}

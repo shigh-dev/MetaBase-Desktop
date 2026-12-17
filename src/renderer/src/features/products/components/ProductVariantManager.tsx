@@ -40,7 +40,7 @@ export interface ProductVariantManagerProps {
 }
 
 const fieldClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const labelClass =
   'mb-2 block text-xs font-semibold text-content-secondary'
@@ -313,7 +313,7 @@ export default function ProductVariantManager({
   )
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -329,7 +329,7 @@ export default function ProductVariantManager({
           <button
             type="button"
             onClick={startCreate}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white"
+            className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand"
           >
             <Plus size={17} aria-hidden="true" />
             {t('actions.addVariant')}
@@ -338,7 +338,7 @@ export default function ProductVariantManager({
       </div>
 
       {!product.hasVariants && (
-        <p className="rounded-xl border border-line bg-surface p-4 text-sm text-content-secondary">
+        <p className="rounded-app-md border border-line bg-surface p-4 text-sm text-content-secondary">
           {t('errors.variantsNotAllowed')}
         </p>
       )}
@@ -350,8 +350,8 @@ export default function ProductVariantManager({
       )}
 
       {editorOpen && (
-        <div className="rounded-2xl border border-line bg-surface p-5">
-          <div className="mb-4 flex justify-between gap-3">
+        <div className="rounded-app-lg border border-line bg-surface p-4">
+          <div className="mb-3 flex justify-between gap-3">
             <h3 className="font-bold">
               {t(editing ? 'actions.edit' : 'actions.addVariant')}
             </h3>
@@ -365,8 +365,8 @@ export default function ProductVariantManager({
             </button>
           </div>
 
-          <form onSubmit={(event) => void save(event)} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <form onSubmit={(event) => void save(event)} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <label>
                 <span className={labelClass}>
                   {t('fields.variantKey')}
@@ -470,7 +470,7 @@ export default function ProductVariantManager({
               ] as const).map(([key, label]) => (
                 <label
                   key={key}
-                  className="flex items-center gap-3 rounded-xl border border-line p-3 text-sm"
+                  className="flex items-center gap-3 rounded-app-md border border-line p-3 text-sm"
                 >
                   <input
                     type="checkbox"
@@ -488,7 +488,7 @@ export default function ProductVariantManager({
               <button
                 type="submit"
                 disabled={mutation.saving}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+                className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
               >
                 <Save size={17} aria-hidden="true" />
                 {t(mutation.saving ? 'actions.saving' : 'actions.save')}
@@ -497,7 +497,7 @@ export default function ProductVariantManager({
                 type="button"
                 disabled={mutation.saving}
                 onClick={closeEditor}
-                className="min-h-11 rounded-xl border border-line px-5 text-sm"
+                className="min-h-10 rounded-app-md border border-line px-4 text-sm"
               >
                 {t('actions.cancel')}
               </button>
@@ -506,13 +506,13 @@ export default function ProductVariantManager({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="overflow-hidden rounded-app-lg border border-line bg-surface">
         {list.loading ? (
-          <p className="p-6 text-sm text-content-secondary">
+          <p className="p-4 text-sm text-content-secondary">
             {t('table.loading')}
           </p>
         ) : list.error ? (
-          <div className="space-y-3 p-6">
+          <div className="space-y-3 p-4">
             <p role="alert" className="text-sm text-danger">
               {t(list.error)}
             </p>
@@ -521,7 +521,7 @@ export default function ProductVariantManager({
             </button>
           </div>
         ) : list.items.length === 0 ? (
-          <p className="p-6 text-sm text-content-secondary">
+          <p className="p-4 text-sm text-content-secondary">
             {t('messages.noVariants')}
           </p>
         ) : (
@@ -551,7 +551,7 @@ export default function ProductVariantManager({
                       type="button"
                       disabled={mutation.saving}
                       onClick={() => startEdit(row)}
-                      className="rounded-lg border border-line px-3 py-2 text-xs"
+                      className="rounded-app-sm border border-line px-3 py-2 text-xs"
                     >
                       {t('actions.edit')}
                     </button>
@@ -561,7 +561,7 @@ export default function ProductVariantManager({
                         key={status}
                         disabled={mutation.saving}
                         onClick={() => void changeStatus(row, status)}
-                        className="rounded-lg border border-line px-3 py-2 text-xs"
+                        className="rounded-app-sm border border-line px-3 py-2 text-xs"
                       >
                         {t(`statuses.${status}`)}
                       </button>
@@ -593,7 +593,7 @@ export default function ProductVariantManager({
               onClick={() =>
                 list.setQuery((q) => ({ ...q, page: q.page - 1 }))
               }
-              className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+              className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
             >
               {t('table.previous')}
             </button>
@@ -606,7 +606,7 @@ export default function ProductVariantManager({
               onClick={() =>
                 list.setQuery((q) => ({ ...q, page: q.page + 1 }))
               }
-              className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+              className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
             >
               {t('table.next')}
             </button>

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { PartyRecord, PartyStatus } from '../../../../../shared/contracts/parties'
 
 export type PartyListPresentation = Pick<PartyRecord,'id'|'code'|'displayName'|'status'> & Partial<Pick<PartyRecord,'type'|'primaryPhone'|'activeRoles'>>
-const iconButton = 'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const iconButton = 'inline-flex size-8 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const statusStyles: Record<PartyStatus, string> = {
   ACTIVE: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
 
@@ -45,7 +45,7 @@ export function PartyRoleLabels({ party }: { party: PartyListPresentation }): Re
       {roles.map((role) => (
         <span
           key={role}
-          className="rounded-md bg-surface-secondary px-2 py-1 text-xs font-medium text-content"
+          className="rounded-app-sm bg-surface-secondary px-2 py-0.5 text-xs font-medium text-content"
         >
           {t(`roles.types.${role}`)}
         </span>
@@ -59,9 +59,9 @@ export function PartyRoleLabels({ party }: { party: PartyListPresentation }): Re
 export default function PartyListTable<T extends PartyListPresentation>({items,onOpen,onEdit,canEdit}:{items:readonly T[];onOpen:(party:T)=>void;onEdit?:(party:T)=>void;canEdit?:(party:T)=>boolean}):React.JSX.Element {
  const {t}=useTranslation('parties')
  return (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-sm">
-                <thead className="border-b border-line bg-surface-secondary">
+            <div className="mb-table-scroll overflow-x-auto">
+              <table className="text-start w-full min-w-[600px] text-[13px]">
+                <thead className="text-content-secondary border-b border-line bg-surface-secondary">
                   <tr>
                     {[
                       'fields.displayName',
@@ -73,7 +73,7 @@ export default function PartyListTable<T extends PartyListPresentation>({items,o
                       <th
                         key={key}
                         scope="col"
-                        className="whitespace-nowrap px-4 py-3 text-start text-xs font-semibold text-content-secondary"
+                        className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                       >
                         {t(key)}
                       </th>
@@ -86,13 +86,13 @@ export default function PartyListTable<T extends PartyListPresentation>({items,o
                     const Icon = party.type === 'ORGANIZATION' ? Building2 : party.type === 'PERSON' ? UserRound : Users
 
                     return (
-                      <tr key={party.id} className="cursor-pointer hover:bg-surface-secondary/60" onClick={(event) => {
+                      <tr key={party.id} className="cursor-pointer transition-colors hover:bg-surface-hover focus-within:bg-surface-secondary/60" onClick={(event) => {
                         if (!(event.target instanceof Element) || event.target.closest('button,a,input,select,textarea')) return
                         onOpen(party)
                       }}>
-                        <td className="min-w-48 px-3 py-2.5">
+                        <td className="min-w-48 px-3 py-2">
                           <div className="flex items-center gap-3">
-                            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
+                            <div className="flex size-8 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
                               <Icon size={17} aria-hidden="true" />
                             </div>
 
@@ -112,19 +112,19 @@ export default function PartyListTable<T extends PartyListPresentation>({items,o
                           </div>
                         </td>
 
-                        <td className="px-3 py-2.5">
+                        <td className="px-3 py-2">
                           <PartyRoleLabels party={party} />
                         </td>
 
-                        <td className="whitespace-nowrap px-3 py-2.5 text-xs text-content-secondary">
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-content-secondary">
                           <bdi>{party.primaryPhone ?? '—'}</bdi>
                         </td>
 
-                        <td className="px-3 py-2.5">
+                        <td className="px-3 py-2">
                           <PartyStatusLabel party={party} />
                         </td>
 
-                        <td className="px-3 py-2.5">
+                        <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
                             <button
                               type="button"

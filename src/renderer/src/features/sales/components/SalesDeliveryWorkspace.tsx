@@ -84,34 +84,34 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
       if (active.current) setPosting(false)
     }
   }
-  return <div className="grid gap-4 xl:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)]">
-    <section className={`${salesUiCard} space-y-3`}>
+  return <div className="grid gap-3 xl:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)]">
+    <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">{t('sections.deliveries', {defaultValue: 'Deliveries'})}</h2>
-        <button type="button" className={salesUiButton} disabled={posting || !canView} onClick={refresh}>
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting || !canView} onClick={refresh}>
           {t('actions.refresh', {defaultValue: 'Refresh'})}</button>
       </div>
-      {canManage && <button type="button" className={salesUiButton} disabled={posting}
+      {canManage && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting}
         aria-expanded={creating} onClick={() => setCreating(value => !value)}>
         {t('actions.createDelivery', {defaultValue: 'Create delivery draft'})}</button>}
       <SalesOrderWorkflowFeedback loading={result.loading} error={result.error}/>
       <div className="space-y-2">{result.items.map(item => <button type="button"
         key={item.id} aria-pressed={selected?.id === item.id} onClick={() => select(item)}
-        disabled={posting} className={`w-full rounded-xl border px-3 py-2 text-start text-sm hover:bg-surface-secondary ${selected?.id === item.id ? 'border-brand' : 'border-line'}`}>
+        disabled={posting} className={`w-full rounded-app-md border px-3 py-2 text-start text-sm hover:bg-surface-secondary ${selected?.id === item.id ? 'border-brand' : 'border-line'}`}>
         <strong><bdi>{item.deliveryCode}</bdi></strong>
         <span className="ms-2">{t(`statuses.${item.status}`, {defaultValue: item.status})}</span>
       </button>)}</div>
       {!result.loading && !result.items.length && !result.error && <p className="text-sm text-content-secondary">
         {t('states.emptyDeliveries', {defaultValue: 'No delivery documents found.'})}</p>}
       <div className="flex items-center justify-between gap-2 text-sm">
-        <button type="button" className={salesUiButton} disabled={posting || result.loading || page <= 1}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting || result.loading || page <= 1}
           onClick={() => setPage(value => Math.max(1, value - 1))}>{t('actions.previous')}</button>
         <span>{t('common.page')} {page} / {pages}</span>
-        <button type="button" className={salesUiButton} disabled={posting || result.loading || page >= pages}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting || result.loading || page >= pages}
           onClick={() => setPage(value => Math.min(pages, value + 1))}>{t('actions.next')}</button>
       </div>
     </section>
-    <div className="space-y-4">
+    <div className="space-y-3">
       {creating && canManage && <SalesDeliveryCreateForm key={`${identityKey}:create-delivery`}
         identityKey={identityKey} scope={scope} onCreated={created => {
           if (created.legalEntityId !== scope.legalEntityId || created.branchId !== scope.branchId) return
@@ -120,7 +120,7 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
           setPage(1)
           refresh()
         }} onCancel={() => setCreating(false)}/>}
-      {selected && <section className={`${salesUiCard} space-y-3`}>
+      {selected && <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
         <h3 className="font-semibold"><bdi>{selected.deliveryCode}</bdi></h3>
         <p className="text-sm">{t('fields.status')}: {t(`statuses.${selected.status}`, {defaultValue: selected.status})}</p>
         <SalesOrderWorkflowFeedback loading={detail.loading || posting} error={error ?? detail.error}/>
@@ -128,7 +128,7 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
           <p>{tr('نتیجه ثبت خروج نیاز به بررسی دارد؛ وضعیت سند و موجودی را تازه‌سازی کنید و از ثبت مجدد بدون بررسی خودداری کنید.',
             'د توکو د وتلو پایله باید وکتل شي؛ د سند او موجودۍ حالت تازه کړئ او بې له کتنې بیا ثبت مه کوئ.',
             'Review the delivery status and stock before another posting attempt; the previous outcome may be uncertain.')}</p>
-          <button type="button" className={salesUiButton} onClick={() => {
+          <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => {
             setCopyFailed(false)
             void navigator.clipboard.writeText(`sales.deliveries.post: ${error}`).catch(() => setCopyFailed(true))
           }}>{tr('کپی کد خطا', 'د خطا کوډ کاپي کړئ', 'Copy error code')}</button>
@@ -139,16 +139,16 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
           <p className="text-sm">{record.customerName ?? '—'}</p>
           <h4 className="font-semibold">{t('fields.lines')}</h4>
           <div className="max-h-96 space-y-2 overflow-y-auto">{record.lines.map(line => <div key={line.id}
-            className="rounded-lg border border-line p-3 text-sm">
+            className="rounded-app-sm border border-line p-3 text-sm">
             <p className="font-medium">{line.productName ?? '—'}</p>
             <p>{t('fields.quantityScaled')}: <bdi>{formatSalesScaled(line.requestedQuantityScaled, line.quantityScale)}</bdi> {line.unitName}</p>
             <p>{t('fields.postedQuantity')}: <bdi>{formatSalesScaled(line.postedQuantityScaled, line.quantityScale)}</bdi> {line.unitName}</p>
             <p>{t('fields.status')}: {t(`statuses.${line.status}`, {defaultValue: line.status})}</p>
           </div>)}</div>
-          {canLocalPost && record.status === 'DRAFT' && !error && <button type="button" className={salesUiButton}
+          {canLocalPost && record.status === 'DRAFT' && !error && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
             disabled={posting} onClick={() => void post()}>
             {tr('تأیید و ثبت خروج اجناس', 'د توکو وتل تایید او ثبت کړئ', 'Confirm and post issue')}</button>}
-          {canPost && record.status === 'APPROVED' && !error && <button type="button" className={salesUiButton}
+          {canPost && record.status === 'APPROVED' && !error && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
             disabled={posting} onClick={() => void post()}>
             {t('actions.postDelivery', {defaultValue: 'Post inventory issue'})}</button>}
         </>}

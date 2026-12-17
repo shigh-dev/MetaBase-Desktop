@@ -196,43 +196,43 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
     }
   }
 
-  return <section className={`${salesUiCard} space-y-4`} aria-label={t('new')}>
+  return <section className={`${salesUiCard} mb-panel p-3!  space-y-3`} aria-label={t('new')}>
     <div>
       <h2 className="font-semibold">{t('new')}</h2>
       <p className="mt-1 text-xs text-content-secondary">
         {t('autoCode')} {t('draftOnly')}
       </p>
     </div>
-    {error && <p role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-red-600">
+    {error && <p role="alert" className="rounded-app-md border border-danger/40 p-3 text-sm text-danger">
       {t(`errors.${error}`, { defaultValue: t('error') })}
     </p>}
     {pending && <p role="alert" className="text-sm text-amber-600">{t('retryDraft')}</p>}
     <fieldset disabled={saving || pending !== null} className="space-y-3 disabled:opacity-60">
       <label className="block text-sm">{t('searchInvoice')}
-        <input className={salesUiControl} value={search} maxLength={100}
+        <input className={`${salesUiControl} rounded-app-md!`} value={search} maxLength={100}
           onChange={event => onSearch(event.target.value)} />
       </label>
       <div role="group" aria-label={t('selectInvoice')}
-        className="max-h-52 space-y-1 overflow-auto rounded-xl border border-line p-2">
+        className="max-h-52 space-y-1 overflow-auto rounded-app-md border border-line p-2">
         {loadingList ? <p role="status" className="text-sm">{t('loadingSources')}</p> :
-          list.error ? <p role="alert" className="text-sm text-red-600">
+          list.error ? <p role="alert" className="text-sm text-danger">
             {t(`errors.${list.error}`, { defaultValue: t('error') })}
           </p> : !listValue?.items.length ? <p className="text-sm text-content-secondary">
             {t('noSources')}
           </p> : listValue.items.map(invoice =>
             <button type="button" key={invoice.id} aria-pressed={invoice.id === selectedId}
-              className={`${salesUiButton} block w-full text-start`}
+              className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!  block w-full text-start`}
               onClick={() => { setSelectedId(invoice.id); setError(null) }}>
               <strong>{invoice.invoiceCode}</strong>
               <span className="ms-2 text-content-secondary">{invoice.customerName}</span>
             </button>)}
       </div>
       <div className="flex items-center justify-between gap-2 text-sm">
-        <button type="button" className={salesUiButton} disabled={query.page <= 1 || loadingList}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page <= 1 || loadingList}
           onClick={() => { setSelectedId(''); setQuery(current => ({ ...current,
             page: Math.max(1, current.page - 1) })) }}>{t('previous')}</button>
         <span>{t('page')} {query.page}</span>
-        <button type="button" className={salesUiButton} disabled={loadingList ||
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loadingList ||
           !listValue || query.page * 25 >= listValue.total}
           onClick={() => { setSelectedId(''); setQuery(current => ({ ...current, page: current.page + 1 })) }}>
           {t('next')}
@@ -240,7 +240,7 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
       </div>
       {loadingDetail && <p role="status" className="text-sm">{t('loadingInvoice')}</p>}
       {selectedId && detail.key === detailKey && detail.error &&
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {t(`errors.${detail.error}`, { defaultValue: t('error') })}
         </p>}
       {detailValue && <div className="space-y-3">
@@ -256,14 +256,14 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
             </bdi></p>
           </div>
           <label className="text-sm">{t('returnQuantity')}
-            <input className={salesUiControl} inputMode="decimal"
+            <input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal"
               value={quantities[line.id] ?? ''} disabled={line.remainingQuantityScaled === '0'}
               onChange={event => { setQuantities(current => ({ ...current,
                 [line.id]: event.target.value })); setError(null) }} />
           </label>
         </div>)}
         <label className="block text-sm">{t('reason')}
-          <select className={salesUiControl} value={reason} onChange={event => {
+          <select className={`${salesUiControl} rounded-app-md!`} value={reason} onChange={event => {
             const value = SALES_RETURN_REASONS.find(item => item === event.target.value)
             if (value) setReason(value)
           }}>
@@ -274,7 +274,7 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
         </label>
       </div>}
     </fieldset>
-    <button type="button" className={salesUiButton}
+    <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
       disabled={saving || (!pending && (!detailValue || loadingDetail))}
       onClick={() => void submit()}>
       {saving ? t('busy') : pending ? t('retrySame') : t('create')}

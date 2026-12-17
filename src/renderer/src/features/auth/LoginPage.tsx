@@ -52,13 +52,13 @@ interface StartupDecision {
 }
 
 const inputClass =
-  'h-[54px] w-full rounded-xl border border-line bg-field py-3 pl-12 text-sm text-content outline-none transition-colors placeholder:text-content-muted focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:cursor-not-allowed disabled:opacity-50'
+  'h-[54px] w-full rounded-app-md border border-line bg-field py-3 pl-12 text-sm text-content outline-none transition-colors placeholder:text-content-muted focus:border-brand focus:ring-2 focus:ring-brand/15 disabled:cursor-not-allowed disabled:opacity-50'
 
 const submitClass =
-  'mt-7 flex min-h-[54px] w-full items-center justify-center gap-3 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
+  'mt-7 flex min-h-[54px] w-full items-center justify-center gap-3 rounded-app-md bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 
 const controlClass =
-  'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-sm font-medium text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content disabled:cursor-wait disabled:opacity-60'
+  'inline-flex h-11 items-center justify-center gap-2 rounded-app-md border border-line bg-surface text-sm font-medium text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content disabled:cursor-wait disabled:opacity-60'
 
 const SLIDE_INTERVAL_MS = 5_000
 const SLIDE_FADE_MS = 450
@@ -233,7 +233,7 @@ const LoginSlider = memo(function LoginSlider({
   return (
     <aside
       aria-label={copy.gallery}
-      className="relative isolate my-3 w-3/4 min-h-0 min-w-0 self-stretch justify-self-center overflow-hidden rounded-xl"
+      className="relative isolate my-3 w-3/4 min-h-0 min-w-0 self-stretch justify-self-center overflow-hidden rounded-app-md"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -530,13 +530,13 @@ export default function LoginPage(): React.JSX.Element {
   return (
     <div
       dir={language === 'en' ? 'ltr' : 'rtl'}
-      className="min-h-dvh bg-app font-app text-content [--mb-surface-secondary:#f4f4f5] [--mb-text:#18181b] [--mb-text-secondary:#52525b] [--mb-text-muted:#71717a] [--mb-border:#e4e4e7] [--mb-input-bg:#fafafa] [--mb-primary:#18181b] [--mb-primary-hover:#3f3f46] [--mb-primary-text:#fafafa] [--mb-focus:#52525b] dark:bg-[#050507] dark:[--mb-surface:#101012] dark:[--mb-text:#fafafa] dark:[--mb-text-secondary:#a1a1aa] dark:[--mb-text-muted:#a1a1aa] dark:[--mb-border:#303036] dark:[--mb-input-bg:#09090b] dark:[--mb-primary:#f4f4f5] dark:[--mb-primary-hover:#d4d4d8] dark:[--mb-primary-text:#09090b] dark:[--mb-focus:#d4d4d8] dark:[--mb-surface-secondary:#18181b]"
+      className="mb-auth-shell min-h-dvh bg-app font-app text-content"
     >
-      <main className="grid min-h-dvh grid-cols-1 lg:grid-cols-2">
-        <section className="flex min-h-dvh min-w-0 flex-col px-5 py-5 sm:px-9 sm:py-7 lg:px-10">
+      <main className="grid min-h-dvh grid-cols-1 lg:grid-cols-[1.08fr_.92fr]">
+        <section className="flex min-h-dvh min-w-0 flex-col px-5 py-3.5 sm:px-9 sm:py-7 lg:px-10">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <BrandLogo size="lg" decorative className="size-16! sm:size-[72px]!" />
+              <BrandLogo size="lg" decorative className="size-10! sm:size-12!" />
               <h1 dir="ltr" className="text-xl font-bold tracking-tight sm:text-2xl">MetaBase</h1>
             </div>
 
@@ -578,7 +578,7 @@ export default function LoginPage(): React.JSX.Element {
                     id="login-language-options"
                     role="group"
                     aria-label={text('controls.language', 'Language')}
-                    className="absolute end-0 top-full mt-2 w-44 rounded-2xl border border-white/70 bg-white/85 p-1.5 shadow-lg backdrop-blur-md dark:border-white/10 dark:bg-[#18181b]/90"
+                    className="absolute end-0 top-full mt-2 w-44 rounded-app-lg border border-white/70 bg-white/85 p-1.5 shadow-lg backdrop-blur-md dark:border-white/10 dark:bg-[#18181b]/90"
                   >
                     {languageOptions.map((option) => (
                       <button
@@ -612,15 +612,15 @@ export default function LoginPage(): React.JSX.Element {
             </div>
           </header>
 
-          <div className="flex flex-1 items-center justify-center py-8 sm:py-12">
-            <div className="w-full max-w-[460px] rounded-3xl border border-line bg-surface p-6 shadow-[0_16px_48px_-28px_rgba(24,24,27,0.25)] sm:p-9 dark:shadow-none">
+          <div className="flex flex-1 items-center justify-center py-5 sm:py-12">
+            <div className="mb-panel w-full max-w-[420px] rounded-app-xl border border-line bg-surface p-4 shadow-app-md sm:p-9 dark:shadow-none">
               {mode === 'checking' ? (
-                <div role="status" aria-label={copy.checking} className="flex min-h-64 items-center justify-center text-content-secondary">
+                <div role="status" aria-label={copy.checking} className="flex min-h-36 items-center justify-center text-content-secondary">
                   <LoadingBars />
                 </div>
               ) : mode === 'blocked' ? (
-                <div className="flex min-h-80 flex-col items-center justify-center gap-5 text-center">
-                  <div className="flex size-14 items-center justify-center rounded-2xl bg-danger/10 text-danger">
+                <div className="flex min-h-56 flex-col items-center justify-center gap-3 text-center">
+                  <div className="flex size-12 items-center justify-center rounded-app-lg bg-danger/10 text-danger">
                     <LockKeyhole size={26} aria-hidden="true" />
                   </div>
 
@@ -638,15 +638,15 @@ export default function LoginPage(): React.JSX.Element {
                   <button
                     type="button"
                     onClick={retry}
-                    className="min-h-11 rounded-xl border border-line px-5 text-sm font-medium transition-colors hover:bg-surface-secondary"
+                    className="min-h-10 rounded-app-md border border-line px-5 text-sm font-medium transition-colors hover:bg-surface-secondary"
                   >
                     {text('actions.retry', 'Check again')}
                   </button>
                 </div>
               ) : mode === 'login' ? (
                 <form onSubmit={(event) => void login(event)} noValidate aria-busy={submitting}>
-                  <div className="mb-8">
-                    <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-line bg-surface-secondary text-content" aria-hidden="true">
+                  <div className="mb-4">
+                    <div className="mb-3 flex size-12 items-center justify-center rounded-app-lg border border-line bg-surface-secondary text-content" aria-hidden="true">
                       <ShieldCheck size={24} strokeWidth={1.7} />
                     </div>
                     <h2 className="text-[30px] font-semibold leading-tight tracking-tight sm:text-[32px]">
@@ -661,7 +661,7 @@ export default function LoginPage(): React.JSX.Element {
                     </p>
                   </div>
 
-                  <div className="space-y-5">
+                  <div className="space-y-3">
                     <label className="block space-y-2">
                       <span className="flex items-center gap-2 text-sm font-medium text-content">
                         {text('fields.username', 'Username')}
@@ -732,7 +732,7 @@ export default function LoginPage(): React.JSX.Element {
                   </div>
 
                   {error && (
-                    <div role="alert" className="mt-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/5 px-3.5 py-3 text-xs leading-6 text-danger">
+                    <div role="alert" className="mt-5 flex items-start gap-3 rounded-app-md border border-danger/20 bg-danger/5 px-3.5 py-3 text-xs leading-6 text-danger">
                       <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
                       {text(`errors.${error}`, 'Sign-in failed.')}
                     </div>
@@ -759,8 +759,8 @@ export default function LoginPage(): React.JSX.Element {
                   noValidate
                   aria-busy={submitting}
                 >
-                  <div className="mb-7">
-                    <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-line bg-surface-secondary text-content" aria-hidden="true">
+                  <div className="mb-4">
+                    <div className="mb-3 flex size-12 items-center justify-center rounded-app-lg border border-line bg-surface-secondary text-content" aria-hidden="true">
                       <KeyRound size={24} strokeWidth={1.7} />
                     </div>
                     <h2 className="text-2xl font-semibold tracking-tight">
@@ -775,7 +775,7 @@ export default function LoginPage(): React.JSX.Element {
                     </p>
                   </div>
 
-                  <div className="space-y-4">
+                  <div className="space-y-3">
                     <label className="block space-y-2">
                       <span className="text-sm font-medium text-content">
                         {text('fields.currentPassword', 'Current password')}
@@ -848,7 +848,7 @@ export default function LoginPage(): React.JSX.Element {
                   </div>
 
                   {error && (
-                    <p role="alert" className="mt-5 flex items-start gap-3 rounded-xl border border-danger/20 bg-danger/5 px-3.5 py-3 text-xs leading-6 text-danger">
+                    <p role="alert" className="mt-5 flex items-start gap-3 rounded-app-md border border-danger/20 bg-danger/5 px-3.5 py-3 text-xs leading-6 text-danger">
                       <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
                       {text(`errors.${error}`, 'Unable to change password.')}
                     </p>

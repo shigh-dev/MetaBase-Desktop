@@ -12,7 +12,7 @@ export default function UpdateNotification() {
       to="/settings#updates"
       title={label}
       aria-label={label}
-      className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-brand-soft px-3 text-xs font-medium text-brand"
+      className="inline-flex min-h-9 items-center gap-1.5 rounded-app-md bg-brand-soft px-2.5 text-xs font-semibold text-brand transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
     >
       <ArrowDownCircle size={17} />
       <span className="hidden md:inline">

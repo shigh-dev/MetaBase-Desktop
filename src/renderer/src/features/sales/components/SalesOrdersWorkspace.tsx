@@ -40,18 +40,18 @@ export default function SalesOrdersWorkspace({identityKey, scope, canView, canMa
     setEditor(null)
     setRevision((v) => v + 1)
   }
-  return <div className="grid gap-4 xl:grid-cols-[minmax(310px,1fr)_minmax(0,1.6fr)]">
+  return <div className="grid gap-3 xl:grid-cols-[minmax(310px,1fr)_minmax(0,1.6fr)]">
     <SalesOrderListPanel identityKey={identityKey} scope={scope} canView={canView}
       canManage={canManage} selectedId={selected?.id ?? null} revision={revision}
       onSelect={(item) => {setSelected(item); setEditor(null); setIntegrityOpen(false)}}
       onCreate={() => {setSelected(null); setEditor('create'); setIntegrityOpen(false)}}/>
-    <div className="space-y-4">
+    <div className="space-y-3">
       {editor === 'create' && <SalesOrderDraftForm key={`${identityKey}:new`} identityKey={identityKey}
         scope={scope} initial={null} canManage={canManage} customerAccess={customerAccess} onSaved={saved}
         onCancel={() => setEditor(null)}/>}
-      {editor === 'edit' && (!initial ? <section className={salesUiCard}>
+      {editor === 'edit' && (!initial ? <section className={`${salesUiCard} mb-panel p-3!`}>
         <p className="text-sm">{t('messages.staleRecord', {defaultValue: 'Order details changed. Refresh to continue.'})}</p>
-        <button className={salesUiButton} onClick={() => setEditor(null)} type="button">{t('actions.close')}</button>
+        <button className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => setEditor(null)} type="button">{t('actions.close')}</button>
       </section> : <SalesOrderDraftForm key={`${identityKey}:${initial.id}:${initial.version}`}
         identityKey={identityKey} scope={scope} initial={initial} canManage={canManage} customerAccess={customerAccess}
         onSaved={saved} onCancel={() => setEditor(null)}/>)}
@@ -60,11 +60,11 @@ export default function SalesOrdersWorkspace({identityKey, scope, canView, canMa
           scope={scope} summary={selected} canManage={canManage} canInspectStock={canCheckStock}
           revision={revision} onEdit={() => setEditor('edit')}
           onUpdated={() => {setSelected(null); setIntegrityOpen(false); setRevision((v) => v + 1)}}/>
-        {canCheckIntegrity && <button type="button" className={salesUiButton} aria-expanded={integrityOpen} onClick={() => setIntegrityOpen(open => !open)}>{t('sections.integrity', {defaultValue: 'Sales integrity'})}</button>}
+        {canCheckIntegrity && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={integrityOpen} onClick={() => setIntegrityOpen(open => !open)}>{t('sections.integrity', {defaultValue: 'Sales integrity'})}</button>}
         {canCheckIntegrity && integrityOpen && <SalesIntegrityPanel key={`${identityKey}:${selected.id}:integrity`}
           identityKey={identityKey} scope={scope} orderId={selected.id} canInspect={canCheckIntegrity}/>}
       </>}
-      {!editor && !selected && <section className={salesUiCard}>
+      {!editor && !selected && <section className={`${salesUiCard} mb-panel p-3!`}>
         <p className="text-sm text-content-secondary">{t('messages.chooseOrder', {
           defaultValue: 'Select an order or create a new draft.'})}</p></section>}
     </div>

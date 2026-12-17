@@ -65,31 +65,31 @@ function ReportingForBranch({ branch, context }: {
   const [error, setError] = useState(false)
   const permitted = (code: string): boolean => allowed(context, branch, code)
   const props = period ? { scope, period, permitted } : null
-  return <div className="space-y-5">
-    <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <div className="space-y-3">
+    <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
       <h2 className="font-semibold">{t('filters')}</h2>
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">{t('fromDate')}
           <input type="date" value={fromDate} max={throughDate}
             onChange={e => setFromDate(e.target.value)}
-            className="block rounded-xl border border-line bg-surface px-3 py-2"/>
+            className="block rounded-app-md border border-line bg-surface px-3 py-2"/>
         </label>
         <label className="text-sm">{t('throughDate')}
           <input type="date" value={throughDate} min={fromDate}
             onChange={e => setThroughDate(e.target.value)}
-            className="block rounded-xl border border-line bg-surface px-3 py-2"/>
+            className="block rounded-app-md border border-line bg-surface px-3 py-2"/>
         </label>
         <button type="button" onClick={() => {
           const next = makePeriod(scope, fromDate, throughDate)
           setPeriod(next); setError(next === null)
-        }} className="rounded-xl border border-line px-4 py-2 text-sm">
+        }} className="rounded-app-md border border-line px-4 py-2 text-sm">
           {t('applyFilters')}
         </button>
       </div>
-      {error && <p role="alert" className="text-red-600">{t('invalidPeriod')}</p>}
+      {error && <p role="alert" className="text-danger">{t('invalidPeriod')}</p>}
       <p className="text-xs text-content-secondary">{t('dateExplanation')}</p>
     </section>
-    {props && <div key={`${period?.fromInclusive}:${period?.toExclusive}`} className="grid gap-5 xl:grid-cols-2">
+    {props && <div key={`${period?.fromInclusive}:${period?.toExclusive}`} className="grid gap-3 xl:grid-cols-2">
       <ReportingCommercialPanel {...props}/>
       <ReportingOperationsPanel {...props}/>
       <ReportingFinancePanel {...props}/>
@@ -109,13 +109,13 @@ export default function ReportingWorkspace(): React.JSX.Element | null {
       VIEW_PERMISSIONS.some(code => allowed(workspace, branch, code)))
     const branch = branches.find(item => item.id === branchId) ??
       branches.find(item => item.id === workspace.activeBranchId) ?? branches[0] ?? null
-    return <main className="mx-auto max-w-[1700px] space-y-5 pb-10">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div><h1 className="text-2xl font-bold">{t('title')}</h1>
+    return <main className="mx-auto max-w-[1700px] space-y-3 pb-10">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div><h1 className="tracking-tight text-xl font-semibold">{t('title')}</h1>
           <p className="text-content-secondary">{t('subtitle')}</p></div>
         {branch && <label className="text-sm">{t('branch')}
           <select value={branch.id} onChange={e => setBranchId(e.target.value)}
-            className="block rounded-xl border border-line bg-surface px-3 py-2">
+            className="block rounded-app-md border border-line bg-surface px-3 py-2">
             {branches.map(item => <option key={item.id} value={item.id}>
               {item.code} · {item.name}</option>)}
           </select>

@@ -41,7 +41,7 @@ interface ProductAttributeValueEditorProps {
 }
 
 const fieldClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 function valueToText(value: ProductAttributeInputValue): string {
   if (value.text !== undefined) return value.text
@@ -329,7 +329,7 @@ export default function ProductAttributeValueEditor({
               return (
                 <label
                   key={option.key}
-                  className="flex items-center gap-3 rounded-xl border border-line p-3 text-sm"
+                  className="flex items-center gap-3 rounded-app-md border border-line p-3 text-sm"
                 >
                   <input
                     type="checkbox"
@@ -412,7 +412,7 @@ export default function ProductAttributeValueEditor({
   }
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-lg font-bold">
         <SlidersHorizontal size={21} aria-hidden="true" />
         {t('sections.attributeValues')}
@@ -433,9 +433,9 @@ export default function ProductAttributeValueEditor({
       {!readOnly && (
         <form
           onSubmit={(event) => void save(event)}
-          className="space-y-4 rounded-2xl border border-line bg-surface p-5"
+          className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4"
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label>
               <span className="mb-2 block text-xs font-semibold">
                 {t('fields.variantKey')}
@@ -501,7 +501,7 @@ export default function ProductAttributeValueEditor({
               <button
                 type="submit"
                 disabled={mutation.saving}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+                className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
               >
                 <Save size={17} aria-hidden="true" />
                 {t(mutation.saving ? 'actions.saving' : 'actions.save')}
@@ -511,13 +511,13 @@ export default function ProductAttributeValueEditor({
         </form>
       )}
 
-      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="divide-y divide-line overflow-hidden rounded-app-lg border border-line bg-surface">
         {list.loading ? (
-          <p className="p-5 text-sm text-content-secondary">
+          <p className="p-4 text-sm text-content-secondary">
             {t('table.loading')}
           </p>
         ) : list.error ? (
-          <div className="p-5">
+          <div className="p-4">
             <p role="alert" className="text-sm text-danger">
               {t(list.error)}
             </p>
@@ -526,7 +526,7 @@ export default function ProductAttributeValueEditor({
             </button>
           </div>
         ) : list.items.length === 0 ? (
-          <p className="p-5 text-sm text-content-secondary">
+          <p className="p-4 text-sm text-content-secondary">
             {t('table.empty')}
           </p>
         ) : list.items.map((row) => {
@@ -570,7 +570,7 @@ export default function ProductAttributeValueEditor({
                         row.attributeId,
                         row.productVariantId
                       )}
-                      className="rounded-lg border border-line px-3 py-2 text-xs"
+                      className="rounded-app-sm border border-line px-3 py-2 text-xs"
                     >
                       {t('actions.edit')}
                     </button>
@@ -580,7 +580,7 @@ export default function ProductAttributeValueEditor({
                       type="button"
                       disabled={mutation.saving}
                       onClick={() => void archive(row)}
-                      className="rounded-lg border border-line px-3 py-2 text-xs text-danger"
+                      className="rounded-app-sm border border-line px-3 py-2 text-xs text-danger"
                     >
                       {t('actions.archive')}
                     </button>
@@ -598,7 +598,7 @@ export default function ProductAttributeValueEditor({
             onClick={() =>
               list.setQuery((q) => ({ ...q, page: q.page - 1 }))
             }
-            className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+            className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
           >
             {t('table.previous')}
           </button>
@@ -611,7 +611,7 @@ export default function ProductAttributeValueEditor({
             onClick={() =>
               list.setQuery((q) => ({ ...q, page: q.page + 1 }))
             }
-            className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+            className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
           >
             {t('table.next')}
           </button>

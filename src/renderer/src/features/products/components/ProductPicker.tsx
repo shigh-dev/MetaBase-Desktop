@@ -38,7 +38,7 @@ export interface ProductPickerProps {
 }
 
 const iconButton =
-  'inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+  'inline-flex size-9 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 export default function ProductPicker({
   value,
@@ -218,7 +218,7 @@ export default function ProductPicker({
           aria-expanded={open}
           aria-controls={open ? `${id}-options` : undefined}
           onClick={toggle}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+          className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-2 rounded-app-md border border-line bg-surface px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
         >
           <span className="min-w-0">
             <span className={`block truncate ${
@@ -265,7 +265,7 @@ export default function ProductPicker({
       {open && !disabled && (
         <div
           id={`${id}-options`}
-          className="absolute inset-x-0 top-full z-30 mt-2 min-w-64 overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
+          className="absolute inset-x-0 top-full z-30 mt-2 min-w-64 overflow-hidden rounded-app-md border border-line bg-surface shadow-xl"
         >
           <div className="relative border-b border-line p-3">
             <Search
@@ -282,14 +282,14 @@ export default function ProductPicker({
               aria-label={t('picker.search')}
               placeholder={`${t('fields.name')} / ${t('fields.code')}`}
               onChange={(event) => setSearch(event.target.value)}
-              className="min-h-10 w-full rounded-lg border border-line bg-surface-secondary ps-9 pe-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
+              className="min-h-10 w-full rounded-app-sm border border-line bg-surface-secondary ps-9 pe-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
             />
           </div>
 
           {busy ? (
             <p
               role="status"
-              className="p-5 text-center text-xs text-content-secondary"
+              className="p-4 text-center text-xs text-content-secondary"
             >
               {t('picker.loading')}
             </p>
@@ -307,13 +307,13 @@ export default function ProductPicker({
               <button
                 type="button"
                 onClick={refresh}
-                className="rounded-lg border border-line px-3 py-2 text-content"
+                className="rounded-app-sm border border-line px-3 py-2 text-content"
               >
                 {t('actions.retry')}
               </button>
             </div>
           ) : list.items.length === 0 ? (
-            <p className="p-5 text-center text-xs text-content-secondary">
+            <p className="p-4 text-center text-xs text-content-secondary">
               {t('picker.empty')}
             </p>
           ) : (

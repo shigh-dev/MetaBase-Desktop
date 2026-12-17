@@ -32,10 +32,10 @@ import { ensureProductsTranslations } from './routes'
 ensureProductsTranslations()
 
 const fieldClass =
-  'min-h-10 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full min-w-0 rounded-app-sm border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const buttonClass =
-  'inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand'
+  'inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand'
 
 function ProductsContent({
   auth,
@@ -168,10 +168,10 @@ function ProductsContent({
   }
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-3">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-content">{t('title')}</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-content">{t('title')}</h1>
 
           {branch && <p className="text-xs text-content-secondary">{branch.name}</p>}
         </div>
@@ -180,7 +180,7 @@ function ProductsContent({
           <button
             type="button"
             onClick={() => navigate('/products/new')}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand"
+            className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand"
           >
             <Plus size={18} aria-hidden="true" />
             {t('newProduct')}
@@ -188,9 +188,9 @@ function ProductsContent({
         )}
       </header>
 
-      <section className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4">
+      <section className="mb-panel grid items-end gap-3 p-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(14rem,1fr)]">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-48 flex-1">
+          <div className="relative min-w-0 flex-1 basis-44">
             <Search
               size={17}
               className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-muted"
@@ -226,7 +226,7 @@ function ProductsContent({
           </button>
         </div>
 
-        <div className="max-w-md">
+        <div className="min-w-0">
           <ProductCategoryPicker identityKey={identityKey} value={category} label={t('filters.category')}
             emptyLabel={t('filters.allCategories')} onChange={value => {
               setCategory(value)

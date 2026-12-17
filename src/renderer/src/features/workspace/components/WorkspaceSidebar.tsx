@@ -1,7 +1,7 @@
 // src/renderer/src/features/workspace/components/WorkspaceSidebar.tsx
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { X, Building2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type {
@@ -15,8 +15,6 @@ import {
 import BrandLogo from '@renderer/components/BrandLogo'
 import WorkspaceNavigation from './WorkspaceNavigation'
 
-const sidebarTheme =
-  '[--mb-surface:#ffffff] [--mb-surface-secondary:#f4f4f5] [--mb-surface-hover:#eaeaec] [--mb-text:#18181b] [--mb-text-secondary:#52525b] [--mb-text-muted:#71717a] [--mb-border:#e4e4e7] [--mb-border-strong:#a1a1aa] [--mb-primary:#52525b] [--mb-primary-soft:#f4f4f5] [--mb-focus:#52525b] dark:[--mb-surface:#101012] dark:[--mb-surface-secondary:#18181b] dark:[--mb-surface-hover:#242428] dark:[--mb-text:#f4f4f5] dark:[--mb-text-secondary:#d4d4d8] dark:[--mb-text-muted:#a1a1aa] dark:[--mb-border:#303036] dark:[--mb-border-strong:#71717a] dark:[--mb-primary:#d4d4d8] dark:[--mb-primary-soft:#242428] dark:[--mb-focus:#d4d4d8]'
 
 interface WorkspaceSidebarProps {
   context?: WorkspaceContextResult
@@ -24,6 +22,7 @@ interface WorkspaceSidebarProps {
   lockAction: ReactNode
   logoutAction: ReactNode
   mobileOpen: boolean
+  desktopOpen: boolean
   onClose: () => void
 }
 
@@ -54,24 +53,25 @@ function SidebarContent({
 
   return (
     <>
-      <div className="flex min-h-16 shrink-0 items-center gap-3 border-b border-line ps-4 pe-14 py-3 lg:pe-4">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-secondary">
+      <div className="flex min-h-14 shrink-0 items-center gap-2.5 border-b border-line ps-3 pe-14 py-2 lg:pe-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-app-md border border-line bg-surface-secondary">
           <BrandLogo size="sm" decorative />
         </div>
 
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold leading-5 tracking-tight text-content">
+          <p className="truncate text-base font-bold leading-5 tracking-tight text-content">
             MetaBase
           </p>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 [scrollbar-width:thin] [scrollbar-color:var(--mb-border-strong)_transparent]">
+      {context && <div className="mx-3 mt-3 flex min-w-0 items-center gap-2 rounded-app-md border border-line bg-surface-secondary px-2.5 py-2 text-xs font-medium text-content-secondary"><Building2 size={16} className="shrink-0 text-brand" aria-hidden="true"/><span className="min-w-0 break-words" dir="auto">{context.branches.find(item=>item.id===context.activeBranchId)?.name ?? context.tenant.name}</span></div>}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2.5 py-2 [scrollbar-width:thin] [scrollbar-color:var(--mb-border-strong)_transparent]">
         {branch ? branch.navigation(onNavigate) : context && <WorkspaceNavigation context={context} onNavigate={onNavigate} />}
       </div>
 
-      <div className="shrink-0 border-t border-line px-3 py-3">
-        <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-line bg-surface-secondary ps-3 pe-1 py-1">
+      <div className="shrink-0 border-t border-line px-2.5 py-2">
+        <div className="flex min-w-0 items-center justify-between gap-2 rounded-app-md border border-line bg-surface-secondary ps-3 pe-1 py-1">
           <p className="min-w-0 break-words text-xs font-medium leading-5 text-content-secondary">
             {securityLabel}
           </p>
@@ -92,6 +92,7 @@ export default function WorkspaceSidebar({
   lockAction,
   logoutAction,
   mobileOpen,
+  desktopOpen,
   onClose
 }: WorkspaceSidebarProps): React.JSX.Element {
   const mobilePanelRef = useRef<HTMLDivElement>(null)
@@ -185,7 +186,7 @@ export default function WorkspaceSidebar({
 
   return (
     <>
-      <aside className={`${sidebarTheme} sticky top-0 hidden h-dvh w-64 shrink-0 self-start flex-col border-e border-line bg-surface text-content lg:flex`}>
+      <aside className={`mb-sidebar sticky top-0 hidden h-dvh w-56 shrink-0 self-start flex-col border-e border-line bg-surface text-content ${desktopOpen ? "lg:flex" : "lg:hidden"}`}>
         <SidebarContent
           context={context}
           branch={branch}
@@ -214,7 +215,7 @@ export default function WorkspaceSidebar({
                   ? 'د پروګرام لارښود'
                   : 'Application navigation'
             }
-            className={`${sidebarTheme} absolute inset-y-0 start-0 flex w-[min(19rem,calc(100vw-2rem))] flex-col border-e border-line bg-surface text-content shadow-2xl`}
+            className={`mb-sidebar absolute inset-y-0 start-0 flex w-[min(19rem,calc(100vw-2rem))] flex-col border-e border-line bg-surface text-content shadow-2xl`}
           >
             <div className="absolute end-3 top-3 z-10">
               <button

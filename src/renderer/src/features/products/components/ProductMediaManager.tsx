@@ -46,7 +46,7 @@ interface ProductMediaManagerProps {
 }
 
 const fieldClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 function toDataUrl(
   result: ProductMediaReadResult
@@ -340,7 +340,7 @@ export default function ProductMediaManager({
   }
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -378,7 +378,7 @@ export default function ProductMediaManager({
               type="button"
               disabled={mutation.saving || variantsError}
               onClick={() => void importImage()}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
             >
               <ImagePlus size={18} aria-hidden="true" />
               {t('actions.upload')}
@@ -402,7 +402,7 @@ export default function ProductMediaManager({
       {editing && (
         <form
           onSubmit={(event) => void saveMetadata(event)}
-          className="space-y-4 rounded-2xl border border-line bg-surface p-5"
+          className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4"
         >
           <div className="flex items-center justify-between">
             <h3 className="font-bold">
@@ -418,7 +418,7 @@ export default function ProductMediaManager({
             </button>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label>
               <span className="mb-2 block text-xs font-semibold">
                 {t('fields.caption')}
@@ -468,7 +468,7 @@ export default function ProductMediaManager({
             <button
               type="submit"
               disabled={mutation.saving}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
             >
               <Save size={17} aria-hidden="true" />
               {t(mutation.saving ? 'actions.saving' : 'actions.save')}
@@ -477,7 +477,7 @@ export default function ProductMediaManager({
               type="button"
               onClick={closeEdit}
               disabled={mutation.saving}
-              className="rounded-xl border border-line px-5 text-sm"
+              className="rounded-app-md border border-line px-4 text-sm"
             >
               {t('actions.cancel')}
             </button>
@@ -488,25 +488,25 @@ export default function ProductMediaManager({
       {list.loading ? (
         <p
           role="status"
-          className="rounded-2xl border border-line bg-surface p-8 text-center text-sm text-content-secondary"
+          className="rounded-app-lg border border-line bg-surface p-5 text-center text-sm text-content-secondary"
         >
           {t('table.loading')}
         </p>
       ) : list.error ? (
-        <div className="space-y-3 rounded-2xl border border-line bg-surface p-6">
+        <div className="space-y-3 rounded-app-lg border border-line bg-surface p-4">
           <p role="alert" className="text-sm text-danger">
             {t(list.error)}
           </p>
           <button
             type="button"
             onClick={list.refresh}
-            className="rounded-lg border border-line px-3 py-2 text-xs"
+            className="rounded-app-sm border border-line px-3 py-2 text-xs"
           >
             {t('actions.retry')}
           </button>
         </div>
       ) : list.items.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-surface p-10 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-app-lg border border-line bg-surface p-10 text-center">
           <ImageIcon
             size={32}
             className="text-content-muted"
@@ -517,11 +517,11 @@ export default function ProductMediaManager({
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {list.items.map((row) => (
             <article
               key={row.id}
-              className="overflow-hidden rounded-2xl border border-line bg-surface"
+              className="mb-panel overflow-hidden rounded-app-lg border border-line bg-surface"
             >
               <div className="flex aspect-square items-center justify-center overflow-hidden bg-surface-secondary">
                 {previews[row.id] ? (
@@ -577,7 +577,7 @@ export default function ProductMediaManager({
                     <button
                       type="button"
                       onClick={() => void viewOriginal(row)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs"
+                      className="hover:bg-surface-secondary inline-flex items-center gap-1 rounded-app-sm border border-line px-3 py-2 text-xs"
                     >
                       <Eye size={14} aria-hidden="true" />
                       {t('actions.details')}
@@ -590,7 +590,7 @@ export default function ProductMediaManager({
                         type="button"
                         disabled={mutation.saving}
                         onClick={() => startEdit(row)}
-                        className="rounded-lg border border-line px-3 py-2 text-xs"
+                        className="rounded-app-sm border border-line px-3 py-2 text-xs"
                       >
                         {t('actions.edit')}
                       </button>
@@ -599,7 +599,7 @@ export default function ProductMediaManager({
                         type="button"
                         disabled={mutation.saving}
                         onClick={() => void archiveImage(row)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs text-danger"
+                        className="inline-flex items-center gap-1 rounded-app-sm border border-line px-3 py-2 text-xs text-danger"
                       >
                         <Archive size={14} aria-hidden="true" />
                         {t('actions.archive')}
@@ -634,7 +634,7 @@ export default function ProductMediaManager({
             onClick={() =>
               list.setQuery((q) => ({ ...q, page: q.page - 1 }))
             }
-            className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+            className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
           >
             {t('table.previous')}
           </button>
@@ -648,7 +648,7 @@ export default function ProductMediaManager({
             onClick={() =>
               list.setQuery((q) => ({ ...q, page: q.page + 1 }))
             }
-            className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+            className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
           >
             {t('table.next')}
           </button>
@@ -665,7 +665,7 @@ export default function ProductMediaManager({
           }
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
         >
-          <div className="flex max-h-[95vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-surface shadow-2xl">
+          <div className="flex max-h-[95vh] w-full max-w-5xl flex-col overflow-hidden rounded-app-lg bg-surface shadow-2xl">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <h3 className="min-w-0 truncate text-sm font-semibold">
                 {viewedMedia.displayName ??
@@ -677,7 +677,7 @@ export default function ProductMediaManager({
                 type="button"
                 onClick={closeOriginal}
                 aria-label={t('actions.close')}
-                className="rounded-lg border border-line p-2"
+                className="rounded-app-sm border border-line p-2"
               >
                 <X size={18} aria-hidden="true" />
               </button>

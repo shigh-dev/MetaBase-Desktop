@@ -545,11 +545,11 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
     <section
       aria-label={t('sections.relationships')}
       aria-busy={list.loading || list.refreshing || action.saving}
-      className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-secondary text-content-secondary">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
             <ArrowLeftRight size={19} aria-hidden="true" />
           </div>
 
@@ -601,7 +601,7 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
             {t(visibleError)}
           </p>
         ) : action.notice ? (
-          <p className="font-medium text-emerald-600 dark:text-emerald-300">{t(action.notice)}</p>
+          <p className="font-medium text-success dark:text-emerald-300">{t(action.notice)}</p>
         ) : null}
       </div>
 
@@ -654,7 +654,7 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
                   </div>
                 </PartyField>
 
-                <div className="max-h-56 space-y-1 overflow-y-auto rounded-xl border border-line bg-surface p-2">
+                <div className="max-h-56 space-y-1 overflow-y-auto rounded-app-md border border-line bg-surface p-2">
                   {targets.loading ? (
                     <p role="status" className="p-3 text-xs text-content-secondary">
                       {t('relationships.messages.searching')}
@@ -681,7 +681,7 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
                           setTargetId(row.id)
                           action.clearFeedback()
                         }}
-                        className={`block w-full rounded-lg px-3 py-2.5 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand ${
+                        className={`block w-full rounded-app-sm px-3 py-2.5 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand ${
                           targetId === row.id
                             ? 'bg-brand-soft font-semibold text-brand'
                             : 'text-content hover:bg-surface-secondary'
@@ -735,7 +735,7 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
               </div>
             ) : (
               editor && (
-                <div className="rounded-xl border border-line bg-surface p-3">
+                <div className="rounded-app-md border border-line bg-surface p-3">
                   <p className="text-xs text-content-secondary">
                     {t('relationships.fields.targetParty')}
                   </p>
@@ -760,12 +760,12 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
               />
             </PartyField>
 
-            <details className="rounded-xl border border-line p-3">
+            <details className="rounded-app-md border border-line p-3">
               <summary className="cursor-pointer text-sm font-semibold text-content">
                 {labels.advanced}
               </summary>
 
-              <div className="mt-4 space-y-4">
+              <div className="mt-3 space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <PartyField label={t('relationships.fields.validFrom')}>
                     <input
@@ -891,7 +891,7 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
             {t('relationships.messages.loading')}
           </div>
         ) : rows.length === 0 && !list.error ? (
-          <p className="py-12 text-center text-sm text-content-secondary">
+          <p className="py-8 text-center text-sm text-content-secondary">
             {t('relationships.messages.empty')}
           </p>
         ) : (
@@ -933,7 +933,7 @@ function RelationshipContent(props: PartySectionProps): React.JSX.Element {
                     </p>
                   )}
 
-                  <details className="rounded-lg bg-surface-secondary/40 p-3">
+                  <details className="rounded-app-sm bg-surface-secondary/40 p-3">
                     <summary className="cursor-pointer text-xs font-medium text-content">
                       {labels.advanced}
                     </summary>

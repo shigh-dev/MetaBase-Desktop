@@ -227,7 +227,7 @@ function RuleEditor({
         }}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <TaxCompany
           entities={legalEntities}
           value={values.legalEntityId}
@@ -300,12 +300,12 @@ function RuleEditor({
         onChange={(value) => set('description', value)}
       />
 
-      <details className="rounded-xl border border-line p-4">
+      <details className="rounded-app-md border border-line p-4">
         <summary className="cursor-pointer text-sm font-semibold text-content">
           {t('h.advanced')}
         </summary>
 
-        <div className="mt-4 space-y-4">
+        <div className="mt-3 space-y-3">
           <TaxReferencePicker
             key={`rule-product:${values.taxCategoryId}`}
             identityKey={identityKey}

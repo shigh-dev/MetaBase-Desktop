@@ -149,7 +149,7 @@ export function WorkspacePreferenceControls({onError, ready, saving, updatePrefe
             role="menu"
             aria-label={languageLabel}
             onKeyDown={handleMenuKeyDown}
-            className="absolute end-0 top-full z-50 mt-2 w-44 rounded-xl border border-line bg-surface p-1.5 shadow-lg dark:shadow-black/30"
+            className="absolute end-0 top-full z-50 mt-2 w-44 rounded-app-md border border-line bg-surface p-1.5 shadow-lg dark:shadow-black/30"
           >
             {languages.map(item => (
               <button

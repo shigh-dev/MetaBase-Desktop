@@ -312,7 +312,7 @@ export default function InventoryOpeningForm({
 
   if (completion) {
     return (
-      <section className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4">
+      <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4">
         <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
           <PackagePlus
             size={20}
@@ -339,7 +339,7 @@ export default function InventoryOpeningForm({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
     >
       <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
         <PackagePlus
@@ -350,7 +350,7 @@ export default function InventoryOpeningForm({
         {text.title}
       </h2>
 
-      <fieldset disabled={disabled} className="space-y-4">
+      <fieldset disabled={disabled} className="space-y-3">
         <input
           type="search"
           className={inventoryUiControl}
@@ -362,7 +362,7 @@ export default function InventoryOpeningForm({
         />
 
         <div
-          className="rounded-xl border border-line"
+          className="rounded-app-md border border-line"
           aria-busy={picker.loading}
         >
           {picker.loading && (
@@ -498,31 +498,31 @@ export default function InventoryOpeningForm({
         )}
 
         {entries.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[480px] text-sm">
-              <thead className="bg-surface-secondary">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+            <table className="text-[13px] text-start w-full min-w-[480px]">
+              <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {t('fields.product')}
                   </th>
 
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {text.unit}
                   </th>
 
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {text.quantity}
                   </th>
-                  <th className="px-3 py-2 text-start">{t('openingUnitCost')}</th>
+                  <th className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('openingUnitCost')}</th>
 
-                  <th className="p-3" />
+                  <th className="whitespace-nowrap font-semibold text-xs px-3 py-2" />
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-line">
+              <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {entries.map((entry) => (
                   <tr key={entry.product.id}>
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <p className="font-medium">{entry.product.name}</p>
 
                       <bdi className="text-xs text-content-secondary">
@@ -530,9 +530,9 @@ export default function InventoryOpeningForm({
                       </bdi>
                     </td>
 
-                    <td className="p-3">{unit(entry.product)}</td>
+                    <td className="px-3 py-2">{unit(entry.product)}</td>
 
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <input
                         className={inventoryUiControl}
                         dir="ltr"
@@ -566,7 +566,7 @@ export default function InventoryOpeningForm({
                       )}
                     </td>
 
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <input className={inventoryUiControl} inputMode="decimal" dir="ltr" maxLength={48} required
                         aria-label={t('openingUnitCost')} aria-invalid={parseOpeningUnitCost(entry.unitCost) === null} value={entry.unitCost}
                         onChange={event => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, unitCost: event.target.value } : row))}/>
@@ -575,7 +575,7 @@ export default function InventoryOpeningForm({
                         <option value="AFN">AFN</option><option value="USD">USD</option>
                       </select>
                     </td>
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <button
                         type="button"
                         className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}

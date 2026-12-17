@@ -210,9 +210,9 @@ function InventoryWorkspace({
     : 'no-branch'
 
   return (
-    <main className="mx-auto w-full max-w-[1800px] space-y-4 pb-12">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center gap-3 text-2xl font-bold">
+    <main className="mx-auto w-full max-w-[1800px] space-y-3 pb-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <h1 className="tracking-tight flex items-center gap-3 text-xl font-semibold">
           <PackageSearch size={24} aria-hidden="true" />
           {t('title')}
         </h1>
@@ -711,11 +711,11 @@ function InventoryBranchWorkspace({
   }, [focusKey])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {allowedWarehouses && (
-        <section className="space-y-3 rounded-xl border border-line bg-surface p-3">
+        <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3">
           <div className="flex flex-wrap items-end gap-3">
-            <label className="min-w-56 flex-1 text-sm font-medium">
+            <label className="min-w-56 flex-1 text-xs font-medium">
               <span className="mb-1 flex items-center gap-2">
                 <Warehouse size={16} aria-hidden="true" />
                 {labels.warehouse}
@@ -850,7 +850,7 @@ function InventoryBranchWorkspace({
       )}
 
       {notice && (
-        <p role="status" className="rounded-xl border border-line p-3 text-sm">
+        <p role="status" className="rounded-app-md border border-line p-3 text-sm">
           <CheckCircle2
             size={18}
             aria-hidden="true"
@@ -865,7 +865,7 @@ function InventoryBranchWorkspace({
       {!allowedWarehouses && <p role="alert">{t('errors.ACCESS_DENIED')}</p>}
 
       {scope && !editor && (
-        <section className="space-y-3 rounded-xl border border-line bg-surface p-3">
+        <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3">
           <div className="flex flex-wrap gap-2">
             {canCreateOpening && (
               <button
@@ -904,7 +904,7 @@ function InventoryBranchWorkspace({
           <div
             role="group"
             aria-label={t('navigation')}
-            className="flex flex-wrap items-center gap-2"
+            className="flex flex-wrap items-center gap-1 rounded-app-md border border-line bg-surface-secondary p-1"
           >
             {visibleTabs
               .filter((row) => primaryTabs.includes(row.key))
@@ -983,7 +983,7 @@ function InventoryBranchWorkspace({
         fallback={
           <p
             role="status"
-            className="rounded-xl border border-line p-4 text-sm"
+            className="rounded-app-md border border-line p-4 text-sm"
           >
             {t('messages.loading')}
           </p>
@@ -1085,7 +1085,7 @@ function InventoryBranchWorkspace({
           <section
             ref={editorRef}
             tabIndex={-1}
-            className="rounded-xl border border-line bg-surface p-3 focus:outline-none"
+            className="mb-panel rounded-app-md border border-line bg-surface p-3 focus:outline-none"
             aria-label={t('navigation')}
           >
             {editor.kind === 'createCount' && (

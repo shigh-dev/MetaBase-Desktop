@@ -11,8 +11,8 @@ function StatusIcon({ status }: { status: CatalogCategory['status'] }): React.JS
 
 export function CategoryName({row,onOpen,disabled=false}:{row:CategoryPresentationRow;onOpen:()=>void;disabled?:boolean}):React.JSX.Element {
  const {t}=useTranslation('catalog')
- return <button type="button" disabled={disabled} onClick={onOpen} aria-label={`${t('view')}: ${row.name}`} className="flex w-full min-w-44 items-center gap-3 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-secondary text-content-secondary"><Folder size={20} aria-hidden="true" /></span>
+ return <button type="button" disabled={disabled} onClick={onOpen} aria-label={`${t('view')}: ${row.name}`} className="flex w-full min-w-44 items-center gap-3 rounded-app-sm text-start focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-app-md bg-surface-secondary text-content-secondary"><Folder size={20} aria-hidden="true" /></span>
       <span className="min-w-0 flex-1"><span className="flex items-center gap-2 font-semibold text-content"><span className="break-words">{row.name}</span>{row.isFeatured && <Star size={14} className="shrink-0 text-brand" aria-label={t('featured')} />}</span><span className="mt-1 flex flex-wrap gap-2 text-xs text-content-muted"><bdi>{row.code}</bdi>{row.parentCategoryId && <span>{t('legacyChildCategory')}</span>}</span></span>
     </button>
 }

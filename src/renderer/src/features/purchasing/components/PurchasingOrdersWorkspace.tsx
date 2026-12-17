@@ -40,7 +40,7 @@ export default function PurchasingOrdersWorkspace({ identityKey, scope, canView,
     setRevision((number) => number + 1)
   }
   const close = (): void => setEditor(null)
-  return <div className="space-y-4">
+  return <div className="space-y-3">
     {!editor && !selectedId && <PurchaseOrderListPanel identityKey={identityKey} scope={scope} canView={canView}
       canManage={canManage} revision={revision}
       onSelect={(summary) => { setSelectedId(summary.id); close() }}
@@ -54,12 +54,12 @@ export default function PurchasingOrdersWorkspace({ identityKey, scope, canView,
         order={record} canManage={canManage} canApprove={canApprove} onSaved={afterSave}/>}
     {!editor && record && !loading && !error && canManageReceipts &&
       ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(record.status) &&
-      <button type="button" className={purchasingUiButton} onClick={() => setEditor('receipt')}>
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => setEditor('receipt')}>
         {t('actions.createReceipt')}
       </button>}
     {editor && editor !== 'create' && (loading || error || !record) &&
       <div className="space-y-2"><p role={error ? 'alert' : 'status'}>{t(error ?? (loading ? 'messages.loading' : 'messages.notFound'))}</p>
-        <button type="button" className={purchasingUiButton} onClick={close}>{t('actions.close')}</button></div>}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={close}>{t('actions.close')}</button></div>}
     <Suspense fallback={<p role="status" className="text-sm text-content-secondary">{t('messages.loading')}</p>}>
     {editor === 'create' && canManage &&
       <PurchaseOrderDraftForm identityKey={`${identityKey}:create`} scope={scope}

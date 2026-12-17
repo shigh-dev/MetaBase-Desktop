@@ -32,11 +32,11 @@ export default function SalesOrderDetailPanel({identityKey, scope, summary,
   const result = useSalesOrderRecord(identityKey,
     draft ? {...scope, orderId: summary.id} : null, revision)
   const record = result.record && result.record.version === summary.version ? result.record : null
-  return <div className="space-y-4">
-    <section className={`${salesUiCard} space-y-3`}>
+  return <div className="space-y-3">
+    <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold"><bdi>{summary.orderCode}</bdi></h2>
-        {canManage && draft && record && <button type="button" className={salesUiButton}
+        {canManage && draft && record && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
           onClick={() => onEdit(record.id)}>{t('actions.edit', {defaultValue: 'Edit draft'})}</button>}
       </div>
       <p className="text-sm">{t('fields.status', {defaultValue: 'Status'})}: {t(`statuses.${summary.status}`, {defaultValue: summary.status})}</p>
@@ -46,20 +46,20 @@ export default function SalesOrderDetailPanel({identityKey, scope, summary,
       {!draft && <p className="text-sm text-content-secondary">{t('messages.nonDraftDetails', {
         defaultValue: 'Only draft order details are available through the current backend contract.'})}</p>}
       <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-        <button type="button" className={salesUiButton} aria-expanded={lifecycleOpen}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={lifecycleOpen}
           onClick={() => setLifecycleOpen(value => !value)}>
           {tr('بررسی و تأیید سفارش', 'د فرمایش کتنه او تایید', 'Review order workflow')}</button>
-        {canInspectStock && <button type="button" className={salesUiButton} aria-expanded={stockOpen}
+        {canInspectStock && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={stockOpen}
           onClick={() => setStockOpen(value => !value)}>
           {tr('بررسی موجودی', 'د موجودۍ کتنه', 'Inspect stock')}</button>}
       </div>
     </section>
     {record && <>
       <SalesOrderTotalsPanel record={record}/>
-      <section className={`${salesUiCard} space-y-2`}>
+      <section className={`${salesUiCard} mb-panel p-3! space-y-2`}>
         <h3 className="font-semibold">{t('fields.lines', {defaultValue: 'Order lines'})}</h3>
         <div className="max-h-96 space-y-2 overflow-y-auto">{record.lines.map(line => <div key={line.id}
-          className="rounded-lg border border-line p-3 text-sm">
+          className="rounded-app-sm border border-line p-3 text-sm">
           <p className="font-medium">{line.productNameSnapshot}</p>
           <p>{t('fields.quantityScaled', {defaultValue: 'Quantity'})}: <bdi>{formatSalesScaled(line.orderedQuantityScaled, line.quantityScale)}</bdi></p>
           <p>{t('fields.gross', {defaultValue: 'Gross'})}: <bdi>{line.grossAmountMinor}</bdi> {line.currencyCode} {t('common.minorUnits', {defaultValue: 'minor units'})}</p>

@@ -144,9 +144,9 @@ function CatalogContent({
   ] as const
 
   return (
-    <div className="space-y-7">
-      <header className="flex items-start gap-4">
-        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+    <div className="space-y-4">
+      <header className="flex items-center gap-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
           <Boxes
             size={24}
             aria-hidden="true"
@@ -154,11 +154,11 @@ function CatalogContent({
         </div>
 
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-content">
+          <h1 className="text-xl font-semibold tracking-tight text-content">
             {t('title')}
           </h1>
 
-          <p className="mt-2 text-sm leading-7 text-content-secondary">
+          <p className="mt-1 text-xs leading-5 text-content-secondary">
             {t('subtitle')}
           </p>
         </div>
@@ -166,7 +166,7 @@ function CatalogContent({
 
       <nav
         aria-label={t('foundations')}
-        className="flex flex-wrap gap-2 border-b border-line pb-4"
+        className="flex flex-wrap gap-1 rounded-app-lg border border-line bg-surface p-1.5"
       >
         {sections.map((item) => {
           const Icon = item.icon
@@ -179,10 +179,10 @@ function CatalogContent({
               aria-current={
                 active ? 'page' : undefined
               }
-              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-brand ${
+              className={`inline-flex min-h-10 items-center gap-2 rounded-app-md px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-brand ${
                 active
                   ? 'bg-brand-soft text-brand'
-                  : 'border border-line bg-surface text-content-secondary hover:bg-surface-secondary'
+                  : 'text-content-secondary hover:bg-surface-secondary'
               }`}
             >
               <Icon

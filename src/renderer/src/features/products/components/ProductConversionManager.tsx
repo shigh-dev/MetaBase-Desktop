@@ -39,7 +39,7 @@ interface ProductConversionManagerProps {
 }
 
 const fieldClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 function initialValues(productId: string): ProductConversionValues {
   return {
@@ -382,7 +382,7 @@ export default function ProductConversionManager({
   }
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-bold">
           <ArrowLeftRight size={21} aria-hidden="true" />
@@ -393,7 +393,7 @@ export default function ProductConversionManager({
           <button
             type="button"
             onClick={startCreate}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white"
+            className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand"
           >
             <Plus size={17} aria-hidden="true" />
             {t('actions.addConversion')}
@@ -423,7 +423,7 @@ export default function ProductConversionManager({
       )}
 
       {open && (
-        <div className="space-y-5 rounded-2xl border border-line bg-surface p-5">
+        <div className="space-y-3 rounded-app-lg border border-line bg-surface p-4">
           <div className="flex items-center justify-between">
             <h3 className="font-bold">
               {t(editing ? 'actions.edit' : 'actions.addConversion')}
@@ -438,8 +438,8 @@ export default function ProductConversionManager({
             </button>
           </div>
 
-          <form onSubmit={(event) => void save(event)} className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-2">
+          <form onSubmit={(event) => void save(event)} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {([
                 ['from', 'fromUnit'],
                 ['to', 'toUnit']
@@ -579,7 +579,7 @@ export default function ProductConversionManager({
                 />
               </label>
 
-              <label className="flex items-center gap-3 self-end rounded-xl border border-line px-3 py-3 text-sm">
+              <label className="flex items-center gap-3 self-end rounded-app-md border border-line px-3 py-3 text-sm">
                 <input
                   type="checkbox"
                   checked={form.isExact}
@@ -619,7 +619,7 @@ export default function ProductConversionManager({
               <button
                 type="submit"
                 disabled={mutation.saving || unitsLoading || unitsError}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+                className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
               >
                 <Save size={17} aria-hidden="true" />
                 {t(mutation.saving ? 'actions.saving' : 'actions.save')}
@@ -628,7 +628,7 @@ export default function ProductConversionManager({
                 type="button"
                 onClick={close}
                 disabled={mutation.saving}
-                className="rounded-xl border border-line px-5 text-sm"
+                className="rounded-app-md border border-line px-4 text-sm"
               >
                 {t('actions.cancel')}
               </button>
@@ -637,13 +637,13 @@ export default function ProductConversionManager({
         </div>
       )}
 
-      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="divide-y divide-line overflow-hidden rounded-app-lg border border-line bg-surface">
         {list.loading ? (
-          <p className="p-6 text-sm text-content-secondary">
+          <p className="p-4 text-sm text-content-secondary">
             {t('table.loading')}
           </p>
         ) : list.error ? (
-          <div className="space-y-2 p-6">
+          <div className="space-y-2 p-4">
             <p role="alert" className="text-danger">
               {t(list.error)}
             </p>
@@ -652,7 +652,7 @@ export default function ProductConversionManager({
             </button>
           </div>
         ) : list.items.length === 0 ? (
-          <p className="p-6 text-sm text-content-secondary">
+          <p className="p-4 text-sm text-content-secondary">
             {t('messages.noConversions')}
           </p>
         ) : list.items.map((row) => (
@@ -691,7 +691,7 @@ export default function ProductConversionManager({
                     type="button"
                     disabled={mutation.saving}
                     onClick={() => startEdit(row)}
-                    className="rounded-lg border border-line px-3 py-2 text-xs"
+                    className="rounded-app-sm border border-line px-3 py-2 text-xs"
                   >
                     {t('actions.edit')}
                   </button>
@@ -702,7 +702,7 @@ export default function ProductConversionManager({
                     type="button"
                     disabled={mutation.saving}
                     onClick={() => void changeStatus(row, status)}
-                    className="rounded-lg border border-line px-3 py-2 text-xs"
+                    className="rounded-app-sm border border-line px-3 py-2 text-xs"
                   >
                     {t(`statuses.${status}`)}
                   </button>
@@ -719,7 +719,7 @@ export default function ProductConversionManager({
             onClick={() =>
               list.setQuery((q) => ({ ...q, page: q.page - 1 }))
             }
-            className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+            className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
           >
             {t('table.previous')}
           </button>
@@ -732,7 +732,7 @@ export default function ProductConversionManager({
             onClick={() =>
               list.setQuery((q) => ({ ...q, page: q.page + 1 }))
             }
-            className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"
+            className="rounded-app-sm border border-line px-3 py-2 text-xs disabled:opacity-40"
           >
             {t('table.next')}
           </button>

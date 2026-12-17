@@ -78,15 +78,15 @@ interface ReferenceSnapshot {
 const productPageSize = 25
 
 const inputClass =
-  'min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full min-w-0 rounded-app-sm border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
 const secondaryButton =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 function existingValues(row: PriceListItemRecord, amount: string): UpdatePriceListItemRequest {
   return {
@@ -658,8 +658,8 @@ export default function PriceListItemForm({
   const visibleError = localError ?? (mutation.error ? t(mutation.error) : null)
 
   return (
-    <form onSubmit={(event) => void save(event)} className="space-y-4" aria-busy={mutation.saving}>
-      <fieldset disabled={disabled} className="space-y-4 disabled:opacity-70">
+    <form onSubmit={(event) => void save(event)} className="space-y-3" aria-busy={mutation.saving}>
+      <fieldset disabled={disabled} className="space-y-3 disabled:opacity-70">
         <div>
           <span className={labelClass}>
             {t('fields.product')}
@@ -667,8 +667,8 @@ export default function PriceListItemForm({
           </span>
 
           {initial || selected ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-4">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+            <div className="flex flex-wrap items-center gap-3 rounded-app-sm border border-line bg-surface p-4">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-app-sm bg-brand-soft text-brand">
                 <Package size={21} aria-hidden="true" />
               </div>
 
@@ -714,7 +714,7 @@ export default function PriceListItemForm({
                 />
               </div>
 
-              <div className="max-h-60 min-h-36 space-y-1 overflow-y-auto rounded-lg border border-line bg-surface p-2">
+              <div className="max-h-60 min-h-36 space-y-1 overflow-y-auto rounded-app-sm border border-line bg-surface p-2">
                 {productLoading ? (
                   <div
                     role="status"
@@ -737,7 +737,7 @@ export default function PriceListItemForm({
                     </button>
                   </div>
                 ) : eligibleProducts.length === 0 ? (
-                  <p className="py-12 text-center text-xs text-content-secondary">
+                  <p className="py-8 text-center text-xs text-content-secondary">
                     {t('table.empty')}
                   </p>
                 ) : (
@@ -746,7 +746,7 @@ export default function PriceListItemForm({
                       key={product.id}
                       type="button"
                       onClick={() => selectProduct(product)}
-                      className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-app-sm px-3 py-2.5 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
                     >
                       <Package
                         size={18}
@@ -804,7 +804,7 @@ export default function PriceListItemForm({
         {referenceLoading && (
           <div
             role="status"
-            className="flex min-h-16 items-center gap-3 rounded-lg border border-line p-3 text-xs text-content-secondary"
+            className="flex min-h-16 items-center gap-3 rounded-app-sm border border-line p-3 text-xs text-content-secondary"
           >
             <span className="size-4 rounded-full border-2 border-line border-t-brand" />
 
@@ -815,7 +815,7 @@ export default function PriceListItemForm({
         {!initial && selected && referenceState?.error && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-app-sm border border-line p-3"
           >
             <p className="text-xs text-danger">{t(referenceState.error)}</p>
 
@@ -877,7 +877,7 @@ export default function PriceListItemForm({
           </label>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
             <span className={labelClass}>{initial ? t('fields.unit') : t('itemEditor.automatic')}</span>
 
@@ -910,7 +910,7 @@ export default function PriceListItemForm({
               <span className="ms-1 text-danger">*</span>
             </span>
 
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
+            <div className="flex items-center gap-2 rounded-app-sm border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
               <input
                 type="text"
                 inputMode="decimal"
@@ -919,7 +919,7 @@ export default function PriceListItemForm({
                 maxLength={48}
                 value={amount}
                 placeholder="0.00"
-                className="min-h-11 w-full min-w-0 bg-transparent text-lg font-semibold tabular-nums text-content outline-none"
+                className="min-h-10 w-full min-w-0 bg-transparent text-lg font-semibold tabular-nums text-content outline-none"
                 onChange={(event) => {
                   setAmount(event.target.value)
                   clearFeedback()
@@ -938,7 +938,7 @@ export default function PriceListItemForm({
         </div>
 
         {showBuy && (
-          <div className="space-y-3 rounded-lg border border-line p-3">
+          <div className="space-y-3 rounded-app-sm border border-line p-3">
             <label className="block">
               <span className={labelClass}>{t('purchaseEditor.optional')}</span>
               <div className="flex items-center gap-2">
@@ -976,7 +976,7 @@ export default function PriceListItemForm({
         {initial ? (
           <p className="text-xs leading-6 text-content-secondary">{t('itemEditor.savedSettings')}</p>
         ) : unit && amountValid ? (
-          <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-secondary p-3 text-sm">
+          <div className="flex items-center gap-2 rounded-app-sm border border-line bg-surface-secondary p-3 text-sm">
             <CheckCircle2 size={18} className="shrink-0 text-emerald-600" aria-hidden="true" />
 
             <bdi className="font-semibold text-content">
@@ -995,12 +995,12 @@ export default function PriceListItemForm({
       )}
 
       {visibleError && (
-        <p role="alert" className="rounded-lg border border-line px-4 py-3 text-sm text-danger">
+        <p role="alert" className="rounded-app-sm border border-line px-4 py-3 text-sm text-danger">
           {visibleError}
         </p>
       )}
 
-      <div className="flex flex-wrap gap-3 border-t border-line pt-4">
+      <div className="flex flex-wrap gap-3 border-t border-line pt-3">
         <button type="submit" disabled={!canSave} className={primaryButton}>
           <Save size={17} aria-hidden="true" />
           {t(mutation.saving ? 'actions.saving' : 'actions.save')}
@@ -1010,7 +1010,7 @@ export default function PriceListItemForm({
           type="button"
           disabled={mutation.saving}
           onClick={onCancel}
-          className={`${secondaryButton} min-h-11 px-4 text-sm`}
+          className={`${secondaryButton} min-h-10 px-4 text-sm`}
         >
           <X size={16} aria-hidden="true" />
           {t('actions.cancel')}

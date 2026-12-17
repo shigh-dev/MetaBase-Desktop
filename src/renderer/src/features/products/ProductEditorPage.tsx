@@ -84,7 +84,7 @@ interface SavedNavigationState {
 }
 
 const buttonClass =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primarySections = [
   { id: 'general', icon: FileText },
@@ -398,7 +398,7 @@ function ProductEditorContent({
     return (
       <p
         role="alert"
-        className="rounded-xl border border-line bg-surface p-5 text-sm text-danger"
+        className="rounded-app-md border border-line bg-surface p-4 text-sm text-danger"
       >
         {t('messages.noPermission')}
       </p>
@@ -409,7 +409,7 @@ function ProductEditorContent({
     return (
       <div
         role="status"
-        className="flex min-h-48 items-center justify-center gap-3 rounded-xl border border-line bg-surface text-sm text-content-secondary"
+        className="flex min-h-48 items-center justify-center gap-3 rounded-app-md border border-line bg-surface text-sm text-content-secondary"
       >
         <span className="size-5 animate-spin rounded-full border-2 border-line border-t-brand" />
 
@@ -420,7 +420,7 @@ function ProductEditorContent({
 
   if (!isCreate && (!productId || !product)) {
     return (
-      <div className="space-y-3 rounded-xl border border-line bg-surface p-5">
+      <div className="space-y-3 rounded-app-md border border-line bg-surface p-4">
         <p role="alert" className="text-sm text-danger">
           {t(details.error ?? 'errors.notFound')}
         </p>
@@ -457,10 +457,10 @@ function ProductEditorContent({
   }
   return (
     <div
-      className="space-y-4"
+      className="space-y-3"
       aria-busy={details.refreshing}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="min-w-0">
           <button
             type="button"
@@ -475,7 +475,7 @@ function ProductEditorContent({
             {t('title')}
           </button>
 
-          <h1 className="break-words text-2xl font-bold tracking-tight text-content">
+          <h1 className="break-words text-xl font-semibold tracking-tight text-content">
             {product?.name ?? t('newProduct')}
           </h1>
 
@@ -507,7 +507,7 @@ function ProductEditorContent({
                 onClick={() =>
                   navigate(`/products/${product.id}/edit`)
                 }
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand focus-visible:outline-2 focus-visible:outline-brand"
+                className="inline-flex min-h-10 items-center gap-2 rounded-app-sm bg-brand px-4 text-sm font-semibold text-on-brand focus-visible:outline-2 focus-visible:outline-brand"
               >
                 <Pencil size={15} />
                 {t('actions.edit')}
@@ -531,7 +531,7 @@ function ProductEditorContent({
       {details.error && product && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3 text-xs text-danger"
+          className="flex items-center justify-between gap-2 rounded-app-sm border border-line bg-surface p-3 text-xs text-danger"
         >
           <span>{t(details.error)}</span>
 
@@ -560,7 +560,7 @@ function ProductEditorContent({
         <>
           <nav
             aria-label={t('productInformation')}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-2"
+            className="mb-panel flex flex-wrap items-center justify-between gap-2 p-1.5"
           >
             <div className="flex flex-wrap gap-1">
               {options.map(({ id, icon: Icon }) => (
@@ -572,7 +572,7 @@ function ProductEditorContent({
                     setTab(id)
                     setNotice(null)
                   }}
-                  className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
+                  className={`inline-flex min-h-10 items-center gap-2 rounded-app-sm px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
                     selected === id
                       ? 'bg-brand-soft text-brand'
                       : 'text-content-secondary hover:bg-surface-secondary'

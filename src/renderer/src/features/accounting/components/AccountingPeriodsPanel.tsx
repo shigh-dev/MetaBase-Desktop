@@ -11,8 +11,8 @@ import type { AccountingPeriodOpenPreview, AccountingPeriodOpenResult } from
   '../../../../../shared/contracts/accounting/accounting-period-lifecycle'
 import type { AccountingPanelProps } from '../AccountingWorkspace'
 
-const control = 'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const control = 'w-full min-w-0 rounded-app-md border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand'
+const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 const invoke = <T,>(method: string, input: unknown): Promise<T> =>
   window.api.rpc.invoke<T>(method, input)
 
@@ -80,11 +80,11 @@ export default function AccountingPeriodsPanel({ scope, permitted, revision, ref
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="font-semibold">{t('periods')}</h2>
-    {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+    {error && <p role="alert" className="break-all text-danger">{error}</p>}
     {canView ? <ul className="space-y-2 text-sm">{items.map(period =>
-      <li key={period.id} className="rounded-xl border border-line p-3 space-y-2">
+      <li key={period.id} className="rounded-app-md border border-line p-3 space-y-2">
         <p><strong>{period.periodCode}</strong> · {period.name} · {period.status}</p>
         <p className="text-xs text-content-secondary">{period.startsAt.slice(0,10)} – {period.endsAt.slice(0,10)} · {period.baseCurrencyCode}</p>
         {canManage && period.status === 'PLANNED' && <div className="flex gap-2 flex-wrap">
@@ -96,7 +96,7 @@ export default function AccountingPeriodsPanel({ scope, permitted, revision, ref
       </li>)}
       {items.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
     </ul> : <p>{t('permission')}</p>}
-    {preview && <div className="rounded-xl border border-line p-3 text-sm" role="status">
+    {preview && <div className="rounded-app-md border border-line p-3 text-sm" role="status">
       <p>{t('canOpen')}: {String(preview.canOpenReadOnly)}</p>
       <p className="break-all">{t('blockers')}: {preview.blockers.join(' · ') || t('none')}</p>
     </div>}

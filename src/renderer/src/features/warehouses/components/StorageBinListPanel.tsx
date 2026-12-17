@@ -61,7 +61,7 @@ export default function StorageBinListPanel({
     !['CLOSED', 'ARCHIVED'].includes(warehouse.status) && location.status === 'ACTIVE')
 
   return (
-    <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label={t('sections.bins')}>
+    <section className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4 sm:p-4" aria-label={t('sections.bins')}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3"><Layers size={20} className="text-brand" aria-hidden="true" />
           <div><h2 className="text-lg font-bold text-content">{t('sections.bins')}</h2>
@@ -69,12 +69,12 @@ export default function StorageBinListPanel({
           </div>
         </div>
         {canManage && canView && parentWritable && onCreate && <button type="button" onClick={onCreate}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-brand">
+          className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand focus-visible:outline-2 focus-visible:outline-brand">
           <Plus size={17} aria-hidden="true" />{t('actions.newBin')}
         </button>}
       </header>
-      {!parentValid ? <p role="status" className="rounded-xl bg-surface-secondary p-5 text-sm text-content-secondary">{t('messages.selectLocation')}</p> :
-        !canView ? <p role="alert" className="rounded-xl bg-surface-secondary p-5 text-sm text-content-secondary">{t('errors.ACCESS_DENIED')}</p> : <>
+      {!parentValid ? <p role="status" className="rounded-app-md bg-surface-secondary p-4 text-sm text-content-secondary">{t('messages.selectLocation')}</p> :
+        !canView ? <p role="alert" className="rounded-app-md bg-surface-secondary p-4 text-sm text-content-secondary">{t('errors.ACCESS_DENIED')}</p> : <>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="block"><span className="mb-1.5 block text-xs font-semibold text-content-secondary">{t('actions.search')}</span>
               <input type="search" maxLength={120} value={draftSearch} onChange={(e) => setDraftSearch(e.target.value)} className={control} placeholder={t('placeholders.searchBins')} />
@@ -96,33 +96,33 @@ export default function StorageBinListPanel({
             <button type="button" onClick={() => { setDraftSearch(''); setSearch(''); setType('ALL'); setStatus('ALL'); setPage(1) }} className={button}>{t('actions.clear')}</button>
             <button type="button" onClick={data.refresh} disabled={data.loading} className={button}><RefreshCw size={16} aria-hidden="true" />{t('actions.refresh')}</button>
           </div>
-          <div className="overflow-hidden rounded-xl border border-line">
+          <div className="overflow-hidden rounded-app-md border border-line">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-start text-sm">
+              <table className="text-[13px] w-full min-w-[760px] text-start">
                 <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>
-                  <th scope="col" className="p-3 text-start">{t('fields.code')}</th>
-                  <th scope="col" className="p-3 text-start">{t('fields.name')}</th>
-                  <th scope="col" className="p-3 text-start">{t('fields.type')}</th>
-                  <th scope="col" className="p-3 text-start">{t('fields.barcode')}</th>
-                  <th scope="col" className="p-3 text-start">{t('fields.status')}</th>
-                  <th scope="col" className="p-3 text-start">{t('fields.positionLabel')}</th>
-                  <th scope="col" className="p-3 text-start">{t('table.actions')}</th>
+                  <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.code')}</th>
+                  <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.name')}</th>
+                  <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.type')}</th>
+                  <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.barcode')}</th>
+                  <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.status')}</th>
+                  <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.positionLabel')}</th>
+                  <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('table.actions')}</th>
                 </tr></thead>
-                <tbody className="divide-y divide-line">
+                <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                   {data.items.map((row) => <tr key={row.id} className={selectedId === row.id ? 'bg-brand-soft/30' : ''}>
-                    <td dir="ltr" className="p-3 text-start font-mono text-xs text-content">{row.code}</td>
-                    <td className="p-3 font-medium text-content">{row.name || '—'}{row.isDefault && <span className="ms-2 rounded-lg bg-brand-soft px-2 py-1 text-xs text-brand">{t('fields.isDefault')}</span>}</td>
-                    <td className="p-3 text-content-secondary">{t(`binTypes.${row.type}`)}</td>
-                    <td dir="ltr" className="p-3 text-start font-mono text-xs text-content-secondary">{row.barcode || '—'}</td>
-                    <td className="p-3 text-content-secondary">{t(`binStatuses.${row.status}`)}</td>
-                    <td className="p-3 text-content-secondary">{row.positionLabel || '—'}</td>
-                    <td className="p-3"><div className="flex flex-wrap gap-2">
+                    <td dir="ltr" className="px-3 py-2 text-start font-mono text-xs text-content">{row.code}</td>
+                    <td className="px-3 py-2 font-medium text-content">{row.name || '—'}{row.isDefault && <span className="ms-2 rounded-app-sm bg-brand-soft px-2 py-1 text-xs text-brand">{t('fields.isDefault')}</span>}</td>
+                    <td className="px-3 py-2 text-content-secondary">{t(`binTypes.${row.type}`)}</td>
+                    <td dir="ltr" className="px-3 py-2 text-start font-mono text-xs text-content-secondary">{row.barcode || '—'}</td>
+                    <td className="px-3 py-2 text-content-secondary">{t(`binStatuses.${row.status}`)}</td>
+                    <td className="px-3 py-2 text-content-secondary">{row.positionLabel || '—'}</td>
+                    <td className="px-3 py-2"><div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => onSelect(row)} aria-pressed={selectedId === row.id} className={button}>{t('actions.view')}</button>
                       {canManage && parentWritable && onEdit && !row.isSystemProtected && row.status !== 'ARCHIVED' && <button type="button" onClick={() => onEdit(row)} className={button}>{t('actions.edit')}</button>}
                       {canManage && canManageStatus && parentWritable && onChangeStatus && !row.isSystemProtected && row.status !== 'ARCHIVED' && <button type="button" onClick={() => onChangeStatus(row)} className={button}>{t('actions.changeStatus')}</button>}
                     </div></td>
                   </tr>)}
-                  {!data.loading && !data.error && data.items.length === 0 && <tr><td colSpan={7} className="p-7 text-center text-content-secondary">{t('messages.emptyBins')}</td></tr>}
+                  {!data.loading && !data.error && data.items.length === 0 && <tr><td colSpan={7} className="p-5 text-center text-content-secondary">{t('messages.emptyBins')}</td></tr>}
                 </tbody>
               </table>
             </div>

@@ -61,7 +61,7 @@ function SettingsContent({
     return (
       <div
         role="status"
-        className="rounded-2xl border border-line bg-surface p-8 text-center text-sm text-content-secondary"
+        className="rounded-app-lg border border-line bg-surface p-5 text-center text-sm text-content-secondary"
       >
         {t('loading')}
       </div>
@@ -72,7 +72,7 @@ function SettingsContent({
     return (
       <section
         role="alert"
-        className="rounded-2xl border border-line bg-surface p-8 text-center"
+        className="mb-panel rounded-app-lg border border-line bg-surface p-5 text-center"
       >
         <AlertCircle
           size={28}
@@ -80,14 +80,14 @@ function SettingsContent({
           aria-hidden="true"
         />
 
-        <p className="mt-4 text-sm text-content-secondary">
+        <p className="mt-3 text-sm text-content-secondary">
           {t('loadError')}
         </p>
 
         <button
           type="button"
           onClick={() => void reload()}
-          className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-5 text-sm font-semibold text-content hover:bg-surface-secondary"
+          className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-app-md border border-line px-4 text-sm font-semibold text-content hover:bg-surface-secondary"
         >
           <RefreshCw size={16} aria-hidden="true" />
           {t('retry')}
@@ -97,10 +97,10 @@ function SettingsContent({
   }
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-start gap-3">
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
             <Settings2
               size={23}
               aria-hidden="true"
@@ -108,11 +108,11 @@ function SettingsContent({
           </div>
 
           <div>
-            <h1 className="text-2xl font-bold text-content">
+            <h1 className="tracking-tight text-xl font-semibold text-content">
               {t('title')}
             </h1>
 
-            <p className="mt-2 text-sm text-content-secondary">
+            <p className="mt-1 text-xs text-content-secondary">
               {t('subtitle')}
             </p>
           </div>
@@ -121,7 +121,7 @@ function SettingsContent({
         <button
           type="button"
           onClick={() => void reload()}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line px-4 text-xs font-medium text-content-secondary hover:bg-surface-secondary"
+          className="inline-flex min-h-10 items-center gap-2 rounded-app-md border border-line px-4 text-xs font-medium text-content-secondary hover:bg-surface-secondary"
         >
           <RefreshCw size={15} aria-hidden="true" />
           {t('refresh')}

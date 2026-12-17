@@ -31,7 +31,7 @@ export interface CurrencyPickerProps {
 }
 
 const buttonClass =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-xs font-medium text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 function CurrencyPickerContent({
   value,
@@ -251,7 +251,7 @@ function CurrencyPickerContent({
           aria-labelledby={`${labelId} ${valueId}`}
           aria-expanded={open && !disabled}
           aria-controls={open && !disabled ? popupId : undefined}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 text-start text-sm text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+          className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-app-sm border border-line bg-surface px-3 text-start text-sm text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
         >
           <span id={valueId} className={`truncate ${value === null ? 'text-content-muted' : ''}`}>
             {displayed}
@@ -274,7 +274,7 @@ function CurrencyPickerContent({
             }}
             aria-label={t('actions.clear')}
             title={t('actions.clear')}
-            className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-content-secondary hover:bg-surface-secondary disabled:opacity-50"
+            className="flex size-11 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary disabled:opacity-50"
           >
             <X size={17} aria-hidden="true" />
           </button>
@@ -305,7 +305,7 @@ function CurrencyPickerContent({
           id={popupId}
           aria-labelledby={labelId}
           aria-busy={list.loading || list.refreshing || changingSearch}
-          className="absolute inset-x-0 top-full z-40 mt-2 min-w-[260px] overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
+          className="absolute inset-x-0 top-full z-40 mt-2 min-w-[260px] overflow-hidden rounded-app-sm border border-line bg-surface shadow-lg"
         >
           <div className="relative border-b border-line p-3">
             <Search
@@ -322,7 +322,7 @@ function CurrencyPickerContent({
               onChange={(event) => setSearch(event.target.value)}
               placeholder={t('actions.search')}
               aria-label={t('actions.search')}
-              className="min-h-10 w-full rounded-lg border border-line bg-surface-secondary py-2 pe-3 ps-9 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
+              className="min-h-10 w-full rounded-app-sm border border-line bg-surface-secondary py-2 pe-3 ps-9 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand"
             />
           </div>
 
@@ -348,9 +348,9 @@ function CurrencyPickerContent({
                 disabled={blocked}
                 aria-pressed={value === row.code}
                 onClick={() => choose(row)}
-                className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60 ${
+                className={`flex w-full items-center justify-between gap-3 rounded-app-sm px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60 ${
                   value === row.code
-                    ? 'bg-brand-soft text-brand'
+                    ? 'bg-brand-soft! text-brand!'
                     : 'text-content hover:bg-surface-secondary'
                 }`}
               >
@@ -371,13 +371,13 @@ function CurrencyPickerContent({
             ))}
 
             {(list.loading || changingSearch) && rows.length === 0 && (
-              <p role="status" className="p-5 text-center text-xs text-content-secondary">
+              <p role="status" className="p-4 text-center text-xs text-content-secondary">
                 {t('table.loading')}
               </p>
             )}
 
             {!list.loading && !changingSearch && !list.error && rows.length === 0 && (
-              <p className="p-5 text-center text-xs text-content-secondary">{t('table.empty')}</p>
+              <p className="p-4 text-center text-xs text-content-secondary">{t('table.empty')}</p>
             )}
           </div>
 

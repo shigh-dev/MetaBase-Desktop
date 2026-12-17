@@ -39,7 +39,7 @@ interface PartyFormProps {
 }
 
 const inputClass =
-  'min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
+  'min-h-10 w-full min-w-0 rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
 
 const labelClass =
   'mb-2 block text-xs font-semibold text-content-secondary'
@@ -178,8 +178,8 @@ export default function PartyForm({
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="space-y-4" aria-busy={disabled}>
-      <fieldset disabled={disabled || submitDisabled} className="space-y-4 disabled:opacity-70">
+    <form onSubmit={(event) => void submit(event)} className="space-y-3" aria-busy={disabled}>
+      <fieldset disabled={disabled || submitDisabled} className="space-y-3 disabled:opacity-70">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block min-w-0">
             <span className={labelClass}>{t('fields.code')}</span>
@@ -198,7 +198,7 @@ export default function PartyForm({
           <div className="min-w-0">
             <span className={labelClass}>{t('fields.type')}</span>
             {party ? (
-              <div className="flex min-h-11 items-center rounded-xl border border-line bg-surface-secondary px-3 text-sm text-content">
+              <div className="flex min-h-10 items-center rounded-app-md border border-line bg-surface-secondary px-3 text-sm text-content">
                 {t(`types.${party.type}`)}
               </div>
             ) : (
@@ -212,7 +212,7 @@ export default function PartyForm({
                     type="button"
                     aria-pressed={type === id}
                     onClick={() => { setType(id); setLocalError(null) }}
-                    className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border px-2 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${type === id ? 'border-brand bg-brand-soft text-brand' : 'border-line text-content-secondary hover:bg-surface-secondary'}`}
+                    className={`flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-app-md border px-2 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${type === id ? 'border-brand bg-brand-soft text-brand' : 'border-line text-content-secondary hover:bg-surface-secondary'}`}
                   >
                     <Icon size={17} aria-hidden="true" />
                     {t(`types.${id}`)}
@@ -252,7 +252,7 @@ export default function PartyForm({
                 {(customerOnly ? PARTY_ROLE_TYPES.filter((role) => role === 'CUSTOMER') : PARTY_ROLE_TYPES).map((role) => {
                   const checked = roles.includes(role)
                   return (
-                    <label key={role} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 text-sm font-medium ${checked ? 'border-brand bg-brand-soft text-brand' : 'border-line text-content hover:bg-surface-secondary'}`}>
+                    <label key={role} className={`flex min-h-10 cursor-pointer items-center gap-3 rounded-app-md border px-4 text-xs font-medium ${checked ? 'border-brand bg-brand-soft text-brand' : 'border-line text-content hover:bg-surface-secondary'}`}>
                       <input type="checkbox" checked={checked} disabled={customerOnly} onChange={() => toggleRole(role)} className="size-4 accent-current" />
                       {t(`roles.types.${role}`)}
                     </label>
@@ -278,7 +278,7 @@ export default function PartyForm({
           </>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-line p-3">
+            <div className="rounded-app-md border border-line p-3">
               <span className={labelClass}>{t('roles.fields.roleType')}</span>
               <div className="flex flex-wrap gap-2">
                 {(party.activeRoles ?? []).map((role) => (
@@ -289,7 +289,7 @@ export default function PartyForm({
                 {(party.activeRoles?.length ?? 0) === 0 && <span className="text-sm text-content-secondary">—</span>}
               </div>
             </div>
-            <div className="rounded-xl border border-line p-3">
+            <div className="rounded-app-md border border-line p-3">
               <span className={labelClass}>{t('contacts.types.MOBILE')}</span>
               <bdi className="text-sm text-content">{party.primaryPhone ?? '—'}</bdi>
             </div>
@@ -314,15 +314,15 @@ export default function PartyForm({
       </fieldset>
 
       {localError && (
-        <p role="alert" className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">{errorField && `${t(errorField)}: `}{t(localError)}</p>
+        <p role="alert" className="rounded-app-sm border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">{errorField && `${t(errorField)}: `}{t(localError)}</p>
       )}
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
-        <button type="submit" disabled={disabled || submitDisabled || (!party && roles.length === 0)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+        <button type="submit" disabled={disabled || submitDisabled || (!party && roles.length === 0)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
           <Save size={17} aria-hidden="true" />
           {t(disabled ? 'actions.saving' : 'actions.save')}
         </button>
-        <button type="button" disabled={disabled} onClick={onCancel} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-5 text-sm font-medium text-content hover:bg-surface-secondary disabled:opacity-50">
+        <button type="button" disabled={disabled} onClick={onCancel} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md border border-line px-4 text-sm font-medium text-content hover:bg-surface-secondary disabled:opacity-50">
           <X size={17} aria-hidden="true" />
           {t('actions.cancel')}
         </button>

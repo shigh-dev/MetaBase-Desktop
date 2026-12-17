@@ -112,7 +112,7 @@ function ScopedPanel({
 
   return (
     <section
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-label={t('sections.tracking')}
       aria-busy={data.loading}
     >
@@ -148,7 +148,7 @@ function ScopedPanel({
         <>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div
-              className="flex flex-wrap gap-1 rounded-xl border border-line p-1"
+              className="flex flex-wrap gap-1 rounded-app-md border border-line p-1"
               role="group"
               aria-label={t('sections.tracking')}
             >
@@ -162,7 +162,7 @@ function ScopedPanel({
                   key={value}
                   type="button"
                   aria-pressed={tab === value}
-                  className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand ${tab === value ? 'bg-brand-soft text-brand' : 'text-content-secondary hover:bg-surface-secondary'}`}
+                  className={`inline-flex min-h-10 items-center gap-2 rounded-app-sm px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand ${tab === value ? 'bg-brand-soft text-brand' : 'text-content-secondary hover:bg-surface-secondary'}`}
                   onClick={() => {
                     if (tab !== value) {
                       setTab(value)
@@ -205,7 +205,7 @@ function ScopedPanel({
           {data.error && (
             <p
               role="alert"
-              className="rounded-lg border border-line p-3 text-sm text-danger"
+              className="rounded-app-sm border border-line p-3 text-sm text-danger"
             >
               {t(data.error)}
             </p>
@@ -215,9 +215,9 @@ function ScopedPanel({
               {t('messages.loading')}
             </p>
           )}
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[650px] text-sm">
-              <thead className="bg-surface-secondary">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+            <table className="text-[13px] text-start w-full min-w-[650px]">
+              <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   <th scope="col" className={th}>
                     {t('fields.identifier')}
@@ -241,7 +241,7 @@ function ScopedPanel({
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {lotTab
                   ? lots.items.map((row) => (
                       <tr
@@ -343,7 +343,7 @@ function ScopedPanel({
                   <tr>
                     <td
                       colSpan={columnCount}
-                      className="p-8 text-center text-content-secondary"
+                      className="p-5 text-center text-content-secondary"
                     >
                       <PackageOpen
                         size={24}

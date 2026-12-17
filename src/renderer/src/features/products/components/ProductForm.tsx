@@ -26,7 +26,7 @@ export interface ProductFormProps {
   onCancel: () => void
 }
 
-const fieldClass = 'min-h-11 w-full rounded-xl border border-line bg-field px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const fieldClass = 'min-h-10 w-full rounded-app-md border border-line bg-field px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
 export default function ProductForm({ product = null, identityKey, canManage, openingScope = null, canOpenStock = false, onSaved, onCancel }: ProductFormProps): React.JSX.Element {
@@ -120,14 +120,14 @@ export default function ProductForm({ product = null, identityKey, canManage, op
     } catch (error: unknown) { fail(productErrorKey(error)) }
   }
 
-  return <form onSubmit={event => void save(event)} noValidate className="space-y-5 rounded-2xl border border-line bg-surface p-4 sm:p-6">
-    <header className="flex items-center gap-3 border-b border-line pb-4">
-      <span className="flex size-11 items-center justify-center rounded-xl bg-surface-secondary text-content-secondary"><PackagePlus size={22} aria-hidden="true"/></span>
+  return <form onSubmit={event => void save(event)} noValidate className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4">
+    <header className="flex items-center gap-3 border-b border-line pb-3">
+      <span className="flex size-11 items-center justify-center rounded-app-md bg-surface-secondary text-content-secondary"><PackagePlus size={22} aria-hidden="true"/></span>
       <div><h2 className="font-semibold text-content">{t(product ? 'editProduct' : 'newProduct')}</h2><p className="text-xs text-content-muted">{product ? product.code : t('simpleForm.codeHint')}</p></div>
     </header>
-    <fieldset disabled={readOnly || mutation.saving} className="space-y-4">
+    <fieldset disabled={readOnly || mutation.saving} className="space-y-3">
       <label className="block"><span className={labelClass}>{t('fields.name')} *</span><input required maxLength={160} value={name} placeholder={t('simpleForm.nameExample')} onChange={event => { setName(event.target.value); changed() }} className={fieldClass}/></label>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <ProductCategoryPicker identityKey={identityKey} value={category} label={t('fields.category')} emptyLabel={t('simpleForm.none')} disabled={readOnly || mutation.saving} onChange={item => { setCategory(item); changed() }}/>
         <label><span className={labelClass}>{t('fields.baseUnit')} *</span>{product ? <><input readOnly value={productUnitLabel(product, i18n.language)} className={fieldClass}/><span className="mt-1 block text-xs text-content-muted">{t('simpleForm.unitLocked')}</span></> : <select value={presetCode} className={fieldClass} onChange={event => { const unit = findPresetUnit(event.target.value); if (unit) { setPresetCode(unit.code); setOpeningConfirmed(false); changed() } }}>
           {PRESET_UNIT_GROUPS.map(group => <optgroup key={group} label={t(`simpleForm.groups.${group}`)}>{PRESET_UNITS.filter(unit => unit.dimension === group).map(unit => <option key={unit.code} value={unit.code}>{unit.names[language]}</option>)}</optgroup>)}
@@ -145,9 +145,9 @@ export default function ProductForm({ product = null, identityKey, canManage, op
     </fieldset>
     {stale && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">{t('errors.conflict')}<button type="button" onClick={reset} className="underline">{t('actions.refresh')}</button></div>}
     {(localError || mutation.error) && <p role="alert" className="text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.unknown')}</p>}
-    <footer className="flex flex-wrap gap-3 border-t border-line pt-4">
-      <button type="submit" disabled={readOnly || mutation.saving || stale} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-on-brand disabled:opacity-50"><Save size={17} aria-hidden="true"/>{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
-      <button type="button" disabled={mutation.saving} onClick={onCancel} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-5 text-sm text-content hover:bg-surface-hover"><X size={17} aria-hidden="true"/>{t('actions.cancel')}</button>
+    <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+      <button type="submit" disabled={readOnly || mutation.saving || stale} className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"><Save size={17} aria-hidden="true"/>{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
+      <button type="button" disabled={mutation.saving} onClick={onCancel} className="hover:bg-surface-secondary inline-flex min-h-10 items-center gap-2 rounded-app-md border border-line px-4 text-sm text-content hover:bg-surface-hover"><X size={17} aria-hidden="true"/>{t('actions.cancel')}</button>
     </footer>
   </form>
 }

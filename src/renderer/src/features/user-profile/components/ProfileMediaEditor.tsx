@@ -11,7 +11,7 @@ export default function ProfileMediaEditor({kind,present,busy,onChange}: Props):
   const edit = t(kind === 'avatar' ? 'editAvatar' : 'editCover')
   const remove = t(kind === 'avatar' ? 'removeAvatar' : 'removeCover')
   return <div className="flex items-center gap-1.5">
-    {confirm && present ? <div className="flex items-center gap-1 rounded-lg border border-line bg-surface p-1 shadow-sm" role="group" aria-label={remove}>
+    {confirm && present ? <div className="flex items-center gap-1 rounded-app-sm border border-line bg-surface p-1 shadow-sm" role="group" aria-label={remove}>
       <button type="button" className={`${button} text-danger`} title={t('confirmRemove')} aria-label={t('confirmRemove')} disabled={busy} onClick={()=>{setConfirm(false);onChange(kind,'remove')}}><Check size={16} aria-hidden="true"/></button>
       <button type="button" className={button} title={t('cancel')} aria-label={t('cancel')} disabled={busy} onClick={()=>setConfirm(false)}><X size={16} aria-hidden="true"/></button>
     </div> : <>

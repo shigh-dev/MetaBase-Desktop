@@ -69,21 +69,21 @@ function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: Bra
     'sales.invoices.post', 'tax.calculate', 'accounting.posting.manage', 'accounting.journals.manage'])
   const [registerOpen, setRegisterOpen] = useState(false)
   const loading = <p role="status" className="py-3 text-sm text-content-secondary">{t('states.loading', {defaultValue: 'Loading…'})}</p>
-  return <main className="mx-auto w-full max-w-[1800px] space-y-5 pb-12">
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <div><h1 className="text-2xl font-bold">{t('title')}</h1>
+  return <main className="mx-auto w-full max-w-[1800px] space-y-3 pb-6">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+      <div><h1 className="tracking-tight text-xl font-semibold">{t('title')}</h1>
         <p className="text-sm text-content-secondary">{t('subtitle')}</p></div>
       {branch && <label className="block min-w-[220px] text-sm">{t('selectBranch')}
-        <select className={salesUiControl} value={branch.id}
+        <select className={`${salesUiControl} rounded-app-md!`} value={branch.id}
           onChange={(event) => setSelectedBranchId(event.target.value)}>
           {branches.map((item) => <option key={`${item.legalEntityId}:${item.id}`}
             value={item.id}>{item.code} · {item.name}</option>)}
         </select></label>}
     </header>
     {!branch || !scope || !activeTab ? <p role="alert">{t('errors.ACCESS_DENIED')}</p> : <>
-      <nav aria-label={t('navigation')} className="flex flex-wrap gap-2">
-        {tabs.map((tab) => <button key={tab} type="button" className={`${salesUiButton}
-          ${activeTab === tab ? 'bg-brand-soft text-brand' : ''}`}
+      <nav aria-label={t('navigation')} className="rounded-app-lg border border-line bg-surface p-1.5 flex flex-wrap gap-2">
+        {tabs.map((tab) => <button key={tab} type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5! 
+          ${activeTab === tab ? 'bg-brand-soft! text-brand!' : ''}`}
           aria-current={activeTab === tab ? 'page' : undefined}
           onClick={() => navigate(`/sales/${tab}`)}>{t(`tabs.${tab}`)}</button>)}
       </nav>
@@ -94,7 +94,7 @@ function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: Bra
         canSell={canDirectSale} canCollect={canReceive} canSetupAccounting={canInvoiceSetup} canSetupReceipt={canReceiptSetup}
         onPosted={result => navigate(`/sales/invoices?invoice=${encodeURIComponent(result.invoiceId)}`)}/>}
       {activeTab === 'invoices' && sensitiveCustomer && can('accounting.journals.view') && <>
-        <button type="button" className={salesUiButton} aria-expanded={registerOpen}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={registerOpen}
           onClick={() => setRegisterOpen(v => !v)}>{tr('دفتر فاکتورهای فروش', 'د پلور بلونو دفتر', 'Sales invoice register')}</button>
         {registerOpen && <SalesRegisterPanel key={`${branchIdentity}:register`} scope={scope}/>}
       </>}

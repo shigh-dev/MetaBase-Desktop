@@ -44,40 +44,40 @@ export default function GoodsReceiptListPanel({ identityKey, scope, canView, can
       (!q.purchaseOrderId || item.purchaseOrderId === q.purchaseOrderId), revision)
   const pages = Math.max(1, Math.ceil(total / 20))
   useEffect(() => { if (request && !loading && !error && page > pages) setPage(pages) }, [request !== null, loading, error, page, pages])
-  return <section className={`${purchasingUiCard} space-y-3`} aria-label={t('sections.receipts')}>
+  return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.receipts')}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-bold">{t('sections.receipts')}</h2>
-      <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={!canView || loading}
+      <div className="flex gap-2"><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!canView || loading}
         onClick={refresh} title={t('actions.refresh')} aria-label={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true"/></button>
-      {canManage && onCreate && <button type="button" className={purchasingUiButton} onClick={onCreate}>{t('actions.createReceipt')}</button>}</div>
+      {canManage && onCreate && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={onCreate}>{t('actions.createReceipt')}</button>}</div>
     </header>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={purchasingUiButton} disabled={!canView || !scope} onClick={() => setShowFilter(old=>!old)} aria-expanded={showFilter}><span className="inline-flex items-center gap-2"><Search size={16} aria-hidden="true"/>{selected ? selected.orderCode : text}</span></button>
-      {selected && <button type="button" className={purchasingUiButton} title={t('actions.clear')} aria-label={t('actions.clear')} onClick={() => {setAppliedFilter(null);setOrderFilter('');setTerm('');setPage(1)}}><X size={16} aria-hidden="true"/></button>}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!canView || !scope} onClick={() => setShowFilter(old=>!old)} aria-expanded={showFilter}><span className="inline-flex items-center gap-2"><Search size={16} aria-hidden="true"/>{selected ? selected.orderCode : text}</span></button>
+      {selected && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} title={t('actions.clear')} aria-label={t('actions.clear')} onClick={() => {setAppliedFilter(null);setOrderFilter('');setTerm('');setPage(1)}}><X size={16} aria-hidden="true"/></button>}
     </div>
-    {showFilter && canView && scope && <div className="space-y-2 rounded-xl border border-line p-3">
-      <input type="search" aria-label={text} placeholder={text} maxLength={120} className={purchasingUiControl} value={orderFilter} onChange={e=>setOrderFilter(e.target.value)}/>
+    {showFilter && canView && scope && <div className="space-y-2 rounded-app-md border border-line p-3">
+      <input type="search" aria-label={text} placeholder={text} maxLength={120} className={`${purchasingUiControl} rounded-app-md!`} value={orderFilter} onChange={e=>setOrderFilter(e.target.value)}/>
       <PurchasingWorkflowFeedback loading={orders.loading} error={orders.error}/>
       {term && !orders.loading && !orders.error && !orders.items.length && <p className="text-sm">{t('messages.noRecords')}</p>}
       <div className="max-h-52 overflow-y-auto divide-y divide-line">{orders.items.map(order=><button key={order.id} type="button" disabled={orders.loading || !!orders.error || term !== orderFilter.trim()} className="block w-full p-2 text-start text-sm hover:bg-surface-secondary" onClick={()=>{setAppliedFilter(order);setPage(1);setShowFilter(false)}}><bdi className="font-semibold">{order.orderCode}</bdi> · {order.supplierName ?? '—'}</button>)}</div>
-      {term && <nav className="flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
-        <button type="button" className={purchasingUiButton} disabled={orders.loading || !!orders.error || term !== orderFilter.trim() || orderPage <= 1} onClick={()=>setOrderPage(n=>n-1)}>{t('pagination.previous')}</button>
+      {term && <nav className="rounded-app-lg border border-line bg-surface p-1.5 flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={orders.loading || !!orders.error || term !== orderFilter.trim() || orderPage <= 1} onClick={()=>setOrderPage(n=>n-1)}>{t('pagination.previous')}</button>
         <bdi className="text-xs">{orderPage}/{Math.max(1,Math.ceil(orders.total/20))}</bdi>
-        <button type="button" className={purchasingUiButton} disabled={orders.loading || !!orders.error || term !== orderFilter.trim() || orderPage * 20 >= orders.total} onClick={()=>setOrderPage(n=>n+1)}>{t('pagination.next')}</button>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={orders.loading || !!orders.error || term !== orderFilter.trim() || orderPage * 20 >= orders.total} onClick={()=>setOrderPage(n=>n+1)}>{t('pagination.next')}</button>
       </nav>}
     </div>}
     {(!scope || !canView) ? <p role="alert">{t('errors.ACCESS_DENIED')}</p> :
       <><PurchasingWorkflowFeedback loading={loading} error={error}/>
       {!loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
-      <ul className="divide-y divide-line">{items.map((receipt) => <li key={receipt.id} className="py-1"><button type="button" disabled={loading || !!error} className="flex w-full items-center justify-between gap-3 rounded-lg p-3 text-start hover:bg-surface-secondary disabled:opacity-50" onClick={()=>onSelect(receipt)}>
+      <ul className="divide-y divide-line">{items.map((receipt) => <li key={receipt.id} className="py-1"><button type="button" disabled={loading || !!error} className="flex w-full items-center justify-between gap-3 rounded-app-sm p-3 text-start hover:bg-surface-secondary disabled:opacity-50" onClick={()=>onSelect(receipt)}>
         <div className="text-sm"><p className="font-semibold">{receipt.receiptCode}</p>
           <p className="text-content-secondary">{receipt.purchaseOrderCode ?? selected?.orderCode ?? ''}{receipt.supplierName ? ' · '+receipt.supplierName : ''}</p><p>{t(`receiptStatuses.${receipt.status}`)} · {receipt.expectedLineCount} {t('fields.lines')}</p></div>
         <ChevronRight size={17} className="rtl:rotate-180" aria-hidden="true"/></button>
       </li>)}</ul>
-      <nav className="flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
-        <button className={purchasingUiButton} type="button" disabled={loading || !!error || page <= 1} onClick={() => setPage((n) => n - 1)}>
+      <nav className="rounded-app-lg border border-line bg-surface p-1.5 flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
+        <button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={loading || !!error || page <= 1} onClick={() => setPage((n) => n - 1)}>
           {t('pagination.previous')}</button><span className="text-sm">{page}/{pages} · {total}</span>
-        <button className={purchasingUiButton} type="button" disabled={loading || !!error || page >= pages} onClick={() => setPage((n) => n + 1)}>
+        <button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={loading || !!error || page >= pages} onClick={() => setPage((n) => n + 1)}>
           {t('pagination.next')}</button></nav></>}
   </section>
 }

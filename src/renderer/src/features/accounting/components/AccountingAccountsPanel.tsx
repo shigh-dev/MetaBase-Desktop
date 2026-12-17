@@ -14,8 +14,8 @@ import { ACCOUNTING_ACCOUNT_LIFECYCLE_METHODS } from
   '../../../../../shared/contracts/accounting/ledger-account-lifecycle'
 import type { AccountingPanelProps } from '../AccountingWorkspace'
 
-const control = 'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const control = 'w-full min-w-0 rounded-app-md border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand'
+const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 const invoke = <T,>(method: string, input: unknown): Promise<T> =>
   window.api.rpc.invoke<T>(method, input)
 
@@ -70,11 +70,11 @@ export default function AccountingAccountsPanel({ scope, permitted, revision, re
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="font-semibold">{t('accounts')}</h2>
-    {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+    {error && <p role="alert" className="break-all text-danger">{error}</p>}
     {!canView ? <p>{t('permission')}</p> : <ul className="space-y-2 text-sm">
-      {items.map(item => <li key={item.id} className="rounded-xl border border-line p-3">
+      {items.map(item => <li key={item.id} className="rounded-app-md border border-line p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <AccountingAccountIdentity code={item.code} name={item.name} status={item.status}/>
           {canManage && (item.status === 'DRAFT' || item.status === 'ACTIVE') &&

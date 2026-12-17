@@ -75,8 +75,8 @@ function EntityWorkspace({ branch, context }: { readonly branch: WorkspaceBranch
   ].filter(section => section.access)
   const active = selected === 'none' ? null :
     sections.some(section => section.id === selected) ? selected : sections[0]?.id ?? null
-  return <div className="space-y-4">
-    <div role="status" className="flex items-start gap-3 rounded-xl border border-line bg-surface p-3 text-sm">
+  return <div className="space-y-3">
+    <div role="status" className="flex items-start gap-3 rounded-app-md border border-line bg-surface p-3 text-sm">
       <Info size={19} aria-hidden="true" className="mt-0.5 shrink-0 text-content-secondary" />
       <div className="space-y-1">
         <p className="font-medium">{t('manualPostingStatus')}</p>
@@ -86,9 +86,9 @@ function EntityWorkspace({ branch, context }: { readonly branch: WorkspaceBranch
     {sections.length === 0 ? <p role="alert">{t('permission')}</p> : sections.map(section => {
       const Icon = section.icon
       const expanded = active === section.id
-      return <section key={section.id} className="overflow-hidden rounded-2xl border border-line bg-surface">
+      return <section key={section.id} className="mb-panel overflow-hidden rounded-app-lg border border-line bg-surface">
         <h2>
-          <button type="button" className="flex w-full items-center gap-3 p-4 text-start hover:bg-surface-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+          <button type="button" className="flex w-full items-center gap-3 px-3 py-3 text-start hover:bg-surface-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
             aria-expanded={expanded} aria-controls={`accounting-${section.id}`}
             onClick={() => setSelected(expanded ? 'none' : section.id)}>
             <Icon size={21} aria-hidden="true" className="shrink-0 text-content-secondary" />
@@ -125,15 +125,15 @@ export default function AccountingWorkspace(): React.JSX.Element | null {
       NAV_PERMISSIONS.some(code => allowed(workspace, branch, code)))
     const branch = branches.find(item => item.id === branchId) ??
       branches.find(item => item.id === workspace.activeBranchId) ?? branches[0] ?? null
-    return <main className="mx-auto max-w-[1200px] space-y-5 pb-10">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    return <main className="mx-auto w-full max-w-[1450px] space-y-3 pb-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-3">
           <BookOpenCheck size={28} aria-hidden="true" className="shrink-0" />
-          <div><h1 className="text-2xl font-bold">{t('title')}</h1>
+          <div><h1 className="tracking-tight text-xl font-semibold">{t('title')}</h1>
             <p className="text-sm text-content-secondary">{t('subtitle')}</p></div>
         </div>
         {branch && branches.length > 1 && <label className="text-sm">{t('branch')}
-          <select className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2"
+          <select className="mt-1 w-full rounded-app-md border border-line bg-surface px-3 py-2"
             value={branch.id} onChange={event => setBranchId(event.target.value)}>
             {branches.map(item => <option key={item.id} value={item.id}>
               {item.code} · {item.name}</option>)}

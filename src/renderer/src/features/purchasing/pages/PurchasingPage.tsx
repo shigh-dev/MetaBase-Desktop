@@ -64,11 +64,11 @@ function PurchasingWorkspace({ context, identityKey, requestedTab }: PurchasingW
   const activeBranch = branches.find((branch) => branch.id === selectedBranchId) ??
     branches.find((branch) => branch.id === context.activeBranchId) ?? branches[0] ?? null
   const branchKey = activeBranch ? `${activeBranch.legalEntityId}:${activeBranch.id}` : 'no-access'
-  return <main className="mx-auto w-full max-w-[1800px] space-y-5 pb-12">
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <h1 className="flex items-center gap-2 text-xl font-bold text-content"><ShoppingBag size={23} aria-hidden="true"/>{t('title')}</h1>
+  return <main className="mx-auto w-full max-w-[1800px] space-y-3 pb-6">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+      <h1 className="tracking-tight flex items-center gap-2 text-xl font-semibold text-content"><ShoppingBag size={23} aria-hidden="true"/>{t('title')}</h1>
       {activeBranch && branches.length > 1 && <label className="block min-w-[220px] text-sm"><span className="flex items-center gap-2"><Building2 size={16} aria-hidden="true"/>{t('selectBranch')}</span>
-        <select className="mt-1 min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-content"
+        <select className="mt-1 min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-content"
           value={activeBranch.id} disabled={directOpen} onChange={(event) => setSelectedBranchId(event.target.value)}>
           {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
         </select></label>}
@@ -126,18 +126,18 @@ function PurchasingBranchWorkspace({ identityKey, navigationIdentityKey, context
   const receiptId = navigationState?.branchId === branch.id ? navigationState.receiptId ?? initialReceiptId : initialReceiptId
   const invoiceId = navigationState?.branchId === branch.id ? navigationState.invoiceId ?? initialInvoiceId : initialInvoiceId
   const scope = { legalEntityId: branch.legalEntityId, branchId: branch.id }
-  return <div className="space-y-4"><Suspense fallback={<p role="status" className="py-8 text-center text-sm text-content-secondary">{t('messages.loading')}</p>}>
+  return <div className="space-y-3"><Suspense fallback={<p role="status" className="py-6 text-center text-sm text-content-secondary">{t('messages.loading')}</p>}>
     {direct && directAllowed ? <DirectPurchaseForm identityKey={identityKey} scope={scope}
       onCancel={() => { setDirect(false); setCurrentTab('orders') }}
       onSaved={result => { setDirect(false); setDirectNotice(result.invoiceCode); setInitialInvoiceId(result.invoiceId); setCurrentTab('invoices', result.invoiceId) }}/>
       : <>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <nav aria-label={t('navigation')} className="flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-line bg-surface p-1.5">
+      <nav aria-label={t('navigation')} className="flex max-w-full flex-wrap items-center gap-1.5 rounded-app-lg border border-line bg-surface p-1.5">
         {tabs.map((tab) => <button type="button" aria-current={activeTab === tab ? 'page' : undefined}
-          className={`${purchasingUiButton} inline-flex items-center gap-2 border-transparent px-3 ${activeTab === tab ? 'bg-brand-soft text-brand' : 'font-medium text-content-secondary'}`}
+          className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2 border-transparent px-3 ${activeTab === tab ? 'bg-brand-soft! text-brand!' : 'font-medium text-content-secondary'}`}
           key={tab} onClick={() => setCurrentTab(tab)}>{(() => { const Icon = tabIcons[tab]; return <Icon size={17} aria-hidden="true"/> })()}{t(`tabs.${tab}`)}</button>)}
       </nav>
-      {directAllowed && <button type="button" className={`${purchasingUiButton} inline-flex items-center gap-2 border-brand bg-brand text-white hover:opacity-90`}
+      {directAllowed && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2 border-brand bg-brand! text-on-brand! hover:bg-brand-hover! hover:opacity-90`}
         onClick={() => { setDirectNotice(null); setDirect(true) }}><Plus size={18} aria-hidden="true"/>{directLabel}</button>}
     </div>
     {directNotice && <p role="status" className="flex items-center gap-2 text-sm text-content-secondary"><ReceiptText size={16} aria-hidden="true"/>{directLabel} · <bdi>{directNotice}</bdi> · ✓</p>}

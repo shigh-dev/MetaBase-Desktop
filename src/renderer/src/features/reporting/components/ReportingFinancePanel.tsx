@@ -79,23 +79,23 @@ export default function ReportingFinancePanel({ scope, period, permitted }: Repo
     shownIntegrity.purchases.postedJournalsMissingSourceRelation +
     shownIntegrity.payments.postedJournalsMissingSourceRelation : 0
 
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="flex items-center gap-2 font-semibold">
       <BookOpenText size={18} aria-hidden="true" />{t('finance')}
     </h2>
     <div className="flex flex-wrap gap-2">
       {canAccounting && <button disabled={busy} type="button" onClick={() => void load('accounting')}
-        className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50">
+        className="hover:bg-surface-secondary inline-flex items-center gap-2 rounded-app-md border border-line px-3 py-2 text-sm disabled:opacity-50">
         <BookOpenText size={16} aria-hidden="true" />{t('loadAccounting')}
       </button>}
       {canIntegrity && <button disabled={busy} type="button" onClick={() => void load('integrity')}
-        className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50">
+        className="hover:bg-surface-secondary inline-flex items-center gap-2 rounded-app-md border border-line px-3 py-2 text-sm disabled:opacity-50">
         <ShieldCheck size={16} aria-hidden="true" />{t('loadIntegrity')}
       </button>}
     </div>
     {!canAccounting && !canIntegrity && <p>{t('permissionDenied')}</p>}
-    {error && <p role="alert" className="break-words text-sm text-red-600">{error}</p>}
-    {shownAccounting && <div className="rounded-xl border border-line p-3 space-y-2 text-sm">
+    {error && <p role="alert" className="break-words text-sm text-danger">{error}</p>}
+    {shownAccounting && <div className="rounded-app-md border border-line p-3 space-y-2 text-sm">
       <h3 className="font-medium">{t('accounting')}</h3>
       <div className="flex flex-wrap gap-3">
         <span>{t('journals')}: <strong>{shownAccounting.journalsTotal}</strong></span>
@@ -108,7 +108,7 @@ export default function ReportingFinancePanel({ scope, period, permitted }: Repo
         {t('notReconciled')}
       </p>
     </div>}
-    {shownIntegrity && <div className="rounded-xl border border-line p-3 space-y-2 text-sm">
+    {shownIntegrity && <div className="rounded-app-md border border-line p-3 space-y-2 text-sm">
       <h3 className="font-medium">{t('integrity')}</h3>
       <div className="flex flex-wrap gap-3">
         <span>{t('sales')}: <strong>{shownIntegrity.sales.postedSourceDocuments}</strong></span>

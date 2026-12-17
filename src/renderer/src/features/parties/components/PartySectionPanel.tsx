@@ -51,19 +51,19 @@ interface Snapshot<T> {
 }
 
 export const partyInputClass =
-  'min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full min-w-0 rounded-app-sm border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 export const partyButtonClass =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 export const partyPrimaryClass =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 export const partyFormClass =
-  'space-y-3 rounded-lg border border-line bg-surface-secondary/40 p-3 sm:p-4'
+  'space-y-3 rounded-app-sm border border-line bg-surface-secondary/40 p-3 sm:p-4'
 
 export const partyRowClass =
-  'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-3'
+  'flex flex-wrap items-center justify-between gap-3 rounded-app-sm border border-line bg-surface p-3'
 
 export function canWritePartySection(
   props: PartySectionProps
@@ -467,11 +467,11 @@ export function PartySectionPanel({
     <section
       aria-label={t(`sections.${name}`)}
       aria-busy={loading || refreshing || saving}
-      className="space-y-3 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-3">
-          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-secondary text-content-secondary"><SectionIcon size={18} aria-hidden="true" /></div>
+          <div className="grid size-9 shrink-0 place-items-center rounded-app-sm bg-surface-secondary text-content-secondary"><SectionIcon size={18} aria-hidden="true" /></div>
           <div>
           <h2 className="text-base font-semibold text-content">
             {t(`sections.${name}`)}
@@ -519,7 +519,7 @@ export function PartySectionPanel({
             {t(mutationError ?? loadError ?? 'errors.INTERNAL_ERROR')}
           </p>
         ) : notice ? (
-          <p className="font-medium text-emerald-600 dark:text-emerald-300">
+          <p className="font-medium text-success dark:text-emerald-300">
             {t(notice)}
           </p>
         ) : null}
@@ -558,7 +558,7 @@ export function PartySectionPanel({
           </div>
         ) : empty ? (
           !loadError && (
-            <p className="py-12 text-center text-sm text-content-secondary">
+            <p className="py-8 text-center text-sm text-content-secondary">
               {t(`${name}.messages.empty`)}
             </p>
           )

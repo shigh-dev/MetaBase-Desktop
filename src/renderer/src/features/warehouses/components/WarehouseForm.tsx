@@ -101,9 +101,9 @@ function Content({ record, identityKey, legalEntityId, branchId, canManage, canM
   }
 
   return (
-    <form onSubmit={event => void submit(event)} className="space-y-4">
-      <fieldset disabled={locked} className="space-y-4">
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-surface-secondary px-3 py-2 text-xs text-content-secondary">
+    <form onSubmit={event => void submit(event)} className="space-y-3">
+      <fieldset disabled={locked} className="space-y-3">
+        <div className="flex items-center justify-between gap-2 rounded-app-sm bg-surface-secondary px-3 py-2 text-xs text-content-secondary">
           <span className="flex items-center gap-1.5"><Hash size={16} aria-hidden="true" />{t('fields.code')}</span>
           <bdi className="font-medium">{record?.code ?? t('ui.autoCode')}</bdi>
         </div>
@@ -122,7 +122,7 @@ function Content({ record, identityKey, legalEntityId, branchId, canManage, canM
           <input maxLength={2000} className={control} value={description} onChange={event => setDescription(event.target.value)} />
         </label>
         {canDefault && (
-          <label className="flex items-center gap-2 rounded-lg border border-line p-3 text-sm">
+          <label className="flex items-center gap-2 rounded-app-sm border border-line p-3 text-sm">
             <Star size={16} className="shrink-0 text-content-secondary" aria-hidden="true" />
             <span className="flex-1">
               {t('ui.defaultWarehouse')}
@@ -132,10 +132,10 @@ function Content({ record, identityKey, legalEntityId, branchId, canManage, canM
           </label>
         )}
       </fieldset>
-      {(localError || mutation.error) && <p role="alert" className="rounded-lg bg-danger/10 p-3 text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.INTERNAL_ERROR')}</p>}
+      {(localError || mutation.error) && <p role="alert" className="rounded-app-sm bg-danger/10 p-3 text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.INTERNAL_ERROR')}</p>}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
-        <button type="button" disabled={mutation.saving} onClick={onCancel} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line px-3 text-sm hover:bg-surface-hover disabled:opacity-50"><X size={16} aria-hidden="true" />{t('actions.cancel')}</button>
-        <button type="submit" disabled={locked || !name.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50"><Check size={17} aria-hidden="true" />{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
+        <button type="button" disabled={mutation.saving} onClick={onCancel} className="hover:bg-surface-secondary inline-flex min-h-10 items-center gap-1.5 rounded-app-sm border border-line px-3 text-sm hover:bg-surface-hover disabled:opacity-50"><X size={16} aria-hidden="true" />{t('actions.cancel')}</button>
+        <button type="submit" disabled={locked || !name.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded-app-sm bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50"><Check size={17} aria-hidden="true" />{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>
       </div>
     </form>
   )

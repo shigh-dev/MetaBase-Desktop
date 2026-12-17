@@ -26,13 +26,13 @@ export default function PurchaseInvoiceListPanel({ identityKey, scope, canView,
   } : null
   const { items, total, loading, error, refresh } = usePurchasingPage(identityKey, request,
     purchasingApi.invoices, (item, q) => item.legalEntityId === q.legalEntityId && item.branchId === q.branchId && (!q.supplierPartyId || item.supplierPartyId === q.supplierPartyId) && (!q.status || item.status === q.status), revision)
-  return <section className={`${purchasingUiCard} space-y-3`} aria-label={t('sections.invoices')}>
+  return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.invoices')}>
     <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{t('sections.invoices')}</h2>
-      <button className={purchasingUiButton} type="button" disabled={!canView || loading} onClick={refresh}><RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button></header>
+      <button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={!canView || loading} onClick={refresh}><RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button></header>
     <div className="grid gap-3 sm:grid-cols-2">
     {scope && canView && <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="SUPPLIER" label={t('fields.supplier')} value={supplier} disabled={!canView} optional onSelect={row => { setSupplier(row?.id ?? ''); setPage(1) }}/>}
     <label className="block text-sm">{t('fields.status')}
-      <select className={purchasingUiControl} value={status} disabled={!canView}
+      <select className={`${purchasingUiControl} rounded-app-md!`} value={status} disabled={!canView}
         onChange={(e) => { setStatus(e.target.value as PurchaseInvoiceStatus | ''); setPage(1) }}>
         <option value="">{t('filters.allStatuses')}</option>
         {PURCHASE_INVOICE_STATUSES.map((value) => <option key={value} value={value}>{t(`invoiceStatuses.${value}`)}</option>)}
@@ -41,11 +41,11 @@ export default function PurchaseInvoiceListPanel({ identityKey, scope, canView,
       <><PurchasingWorkflowFeedback loading={loading} error={error}/>
       {!loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
       {!loading&&!error&&<PurchaseInvoiceListItems items={items} onSelect={onSelect}/> }
-      <nav className="flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
-        <button className={purchasingUiButton} type="button" disabled={loading || page <= 1} onClick={() => setPage((n) => n - 1)}>
+      <nav className="rounded-app-lg border border-line bg-surface p-1.5 flex items-center justify-between gap-2" aria-label={t('pagination.label')}>
+        <button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={loading || page <= 1} onClick={() => setPage((n) => n - 1)}>
           {t('pagination.previous')}</button>
         <span className="text-sm">{page} · {total}</span>
-        <button className={purchasingUiButton} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage((n) => n + 1)}>
+        <button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage((n) => n + 1)}>
           {t('pagination.next')}</button>
       </nav></>}
   </section>

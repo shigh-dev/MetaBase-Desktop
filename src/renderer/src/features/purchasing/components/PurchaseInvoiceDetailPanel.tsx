@@ -103,10 +103,10 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
   }
   if (!scope || !canView) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
   const key = record ? `${identityKey}:${scope.legalEntityId}:${scope.branchId}:${record.id}:${record.version}` : null
-  return <section className={`${purchasingUiCard} space-y-4`} aria-label={t('sections.invoiceDetails')}>
+  return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.invoiceDetails')}>
     <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{t('sections.invoiceDetails')}</h2>
-      <div className="flex gap-2"><button type="button" className={purchasingUiButton} disabled={loading || mutation.saving || childBusy} onClick={() => { setReport(null); setConfirmedKey(null); refresh() }}>
-        <RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button><button type="button" className={purchasingUiButton} disabled={mutation.saving || childBusy} onClick={onClose}><X size={16} aria-hidden className="inline me-2"/>{t('actions.close')}</button></div></header>
+      <div className="flex gap-2"><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading || mutation.saving || childBusy} onClick={() => { setReport(null); setConfirmedKey(null); refresh() }}>
+        <RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving || childBusy} onClick={onClose}><X size={16} aria-hidden className="inline me-2"/>{t('actions.close')}</button></div></header>
     <PurchasingWorkflowFeedback loading={loading} error={error}/>
     {!loading && !error && !record && <p>{t('messages.notFound')}</p>}
     {record && <><div className="grid gap-2 text-sm sm:grid-cols-2">
@@ -117,10 +117,10 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
       {record.supplierInvoiceNumber && <p>{t('fields.supplierInvoiceNumber')}: {record.supplierInvoiceNumber}</p>}
       {record.description && <p className="sm:col-span-2">{record.description}</p>}
     </div>
-    <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm">
-      <thead><tr><th className="p-2 text-start">{copy.product}</th>
-        <th className="p-2 text-start">{t('fields.quantity')}</th><th className="p-2 text-start">{t('fields.unitPrice')}</th>
-        <th className="p-2 text-start">{t('fields.currencyCode')}</th><th className="p-2 text-start">{lang === 'en' ? 'Total' : lang === 'ps' ? 'مجموعه' : 'مجموع'}</th></tr></thead>
+    <div className="overflow-x-auto"><table className="text-start w-full min-w-[620px] text-[13px]">
+      <thead><tr><th className="font-semibold text-xs p-2 text-start">{copy.product}</th>
+        <th className="font-semibold text-xs p-2 text-start">{t('fields.quantity')}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.unitPrice')}</th>
+        <th className="font-semibold text-xs p-2 text-start">{t('fields.currencyCode')}</th><th className="font-semibold text-xs p-2 text-start">{lang === 'en' ? 'Total' : lang === 'ps' ? 'مجموعه' : 'مجموع'}</th></tr></thead>
       <tbody>{record.lines.map((line) => <tr key={line.id} className="border-t border-line">
         <td className="p-2">{line.productName} {line.productCode && <bdi className="text-xs">{line.productCode}</bdi>}{line.variantName && <p className="text-xs">{line.variantName}</p>}</td><td className="p-2" dir="ltr">{formatPurchaseScaled(line.invoicedQuantityScaled, line.quantityScale)} {findPresetUnit(line.unitCode)?.names[lang] ?? line.unitName}</td>
         <td className="p-2" dir="ltr">{formatPurchaseScaled(line.unitPriceScaled, line.unitPriceScale)}</td>
@@ -128,7 +128,7 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
       </tr>)}</tbody></table></div>
     <section className="space-y-2" aria-label={t('sections.currencyTotals')}>
       <h3 className="font-semibold">{t('sections.currencyTotals')}</h3>
-      {record.currencyTotals.map(value => <div key={value.currencyCode} className="space-y-1 rounded-lg border border-line p-2 text-sm">
+      {record.currencyTotals.map(value => <div key={value.currencyCode} className="space-y-1 rounded-app-sm border border-line p-2 text-sm">
         {[value.grossMinor, value.discountMinor, value.taxMinor, value.totalMinor].map((amount, index) => <p key={index} className="flex justify-between gap-3">
           <span>{moneyLabels[index]}</span><bdi className="font-mono">{formatPurchaseScaled(amount, record.currencyMinorUnits?.[value.currencyCode] ?? -1)} {value.currencyCode}</bdi></p>)}</div>)}
     </section>
@@ -141,7 +141,7 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
         <label className="flex items-center gap-2 text-sm"><input type="checkbox"
           checked={confirmedKey === `${identityKey}:${record.id}:${record.version}:post`}
           onChange={e => setConfirmedKey(e.target.checked ? `${identityKey}:${record.id}:${record.version}:post` : null)}/>{financial.attest}</label>
-        <button type="button" className={purchasingUiButton} disabled={confirmedKey !== `${identityKey}:${record.id}:${record.version}:post`}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={confirmedKey !== `${identityKey}:${record.id}:${record.version}:post`}
           onClick={() => void post()}>{financial.post}</button>
       </fieldset>}
     </section>}
@@ -153,13 +153,13 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
     {record.status === 'DRAFT' && record.canConfirmLocal && !loading && !error && <fieldset disabled={mutation.saving} className="space-y-2 border-t border-line pt-3">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmedKey === `${identityKey}:${record.id}:${record.version}`}
         onChange={e => setConfirmedKey(e.target.checked ? `${identityKey}:${record.id}:${record.version}` : null)}/>{copy.attest}</label>
-      <button type="button" className={purchasingUiButton} disabled={confirmedKey !== `${identityKey}:${record.id}:${record.version}`}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={confirmedKey !== `${identityKey}:${record.id}:${record.version}`}
         onClick={() => void confirm()}>{copy.confirm}</button>
     </fieldset>}
-    {canInspectIntegrity && <button type="button" className={purchasingUiButton} disabled={mutation.saving || childBusy || loading || !!error}
+    {canInspectIntegrity && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving || childBusy || loading || !!error}
       onClick={() => void check()}><ClipboardCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkIntegrity')}</button>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
-    {canInspectIntegrity && report && reportId === key && <section className="space-y-2 rounded-lg border border-line p-3" aria-live="polite">
+    {canInspectIntegrity && report && reportId === key && <section className="space-y-2 rounded-app-sm border border-line p-3" aria-live="polite">
       <h3 className="font-semibold">{t('sections.integrity')}</h3>
       <p>{t(report.valid ? 'messages.integrityPassed' : 'messages.integrityFailed')}</p>
       <ul className="list-disc ps-5 text-sm">{report.issues.map((issue) => <li key={issue}>{issue === 'INVOICE_JOURNAL_INVALID' ? financial.INVOICE_INVALID : t(`integrityIssues.${issue}`)}</li>)}</ul>

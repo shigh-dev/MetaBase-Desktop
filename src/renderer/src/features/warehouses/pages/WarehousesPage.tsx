@@ -43,7 +43,7 @@ interface BranchProps extends WorkspaceProps {
   readonly onChangeBranch: (branchId: string) => void
 }
 
-const secondaryLink = 'inline-flex min-h-9 items-center gap-2 rounded-lg border border-line px-3 text-xs font-medium text-content-secondary hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand'
+const secondaryLink = 'inline-flex min-h-9 items-center gap-2 rounded-app-sm border border-line px-3 text-xs font-medium text-content-secondary hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand'
 
 function WarehouseBranchWorkspace({ context, identityKey, branch, branches, pageSize, onChangeBranch }: BranchProps): React.JSX.Element {
   const { t } = useTranslation('warehouses')
@@ -175,33 +175,33 @@ function WarehouseBranchWorkspace({ context, identityKey, branch, branches, page
   const shownForm = editor?.kind === 'create' || editor?.kind === 'edit' ? editor : null
 
   return (
-    <main className="mx-auto w-full max-w-[1450px] space-y-4 pb-8 text-content">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <main className="mx-auto w-full max-w-[1450px] space-y-3 pb-5 text-content">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex items-center gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-content"><WarehouseIcon size={23} aria-hidden="true" /></span>
-          <h1 className="text-xl font-bold sm:text-2xl">{t('title')}</h1>
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-app-md border border-line bg-surface text-content"><WarehouseIcon size={23} aria-hidden="true" /></span>
+          <h1 className="tracking-tight text-xl font-semibold sm:text-xl">{t('title')}</h1>
         </div>
-        <label className="flex min-w-0 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1">
+        <label className="flex min-w-0 items-center gap-2 rounded-app-md border border-line bg-surface px-3 py-1">
           <Building2 size={17} className="shrink-0 text-content-secondary" aria-hidden="true" />
           <span className="sr-only">{t('ui.branch')}</span>
           <select value={branch.id} disabled={locked} onChange={event => {
             if (branches.some(row => row.id === event.target.value)) onChangeBranch(event.target.value)
-          }} className="min-h-9 min-w-0 max-w-[240px] rounded-lg bg-surface text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+          }} className="min-h-9 min-w-0 max-w-[240px] rounded-app-sm bg-surface text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
             {branches.map(row => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}
           </select>
         </label>
       </header>
-      {notice && <p role="status" className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-success"><CheckCircle2 size={17} aria-hidden="true" />{t(notice)}</p>}
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      {notice && <p role="status" className="flex items-center gap-2 rounded-app-sm border border-line bg-surface px-3 py-2 text-sm text-success"><CheckCircle2 size={17} aria-hidden="true" />{t(notice)}</p>}
+      <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <WarehouseListPanel identityKey={identityKey} scope={scope} pageSize={pageSize} revision={revision}
           selectedId={selectedId} canCreate={canCreate} canManage={canManage} canDelete={canDelete}
           interactionLocked={locked} onSelect={select} onCreate={create} onEdit={row => open('edit', row)} onDelete={row => open('delete', row)}
           onRefresh={() => { detail.refresh(); central.refresh(); setConfirmation(null) }} />
 
-        <section className={`min-w-0 rounded-2xl border border-line bg-surface ${shownForm ? 'order-first xl:order-none' : ''}`} aria-label={t('sections.warehouseDetails')}>
+        <section className={`mb-panel min-w-0 rounded-app-lg border border-line bg-surface ${shownForm ? 'order-first xl:order-none' : ''}`} aria-label={t('sections.warehouseDetails')}>
           {shownForm ? (
             <>
-              <header className="flex items-center gap-2 border-b border-line p-4">
+              <header className="flex items-center gap-2 border-b border-line p-3">
                 <WarehouseIcon size={18} className="text-content-secondary" aria-hidden="true" />
                 <h2 className="font-semibold">{t(shownForm.kind === 'create' ? 'form.createWarehouse' : 'form.editWarehouse')}</h2>
               </header>
@@ -231,7 +231,7 @@ function WarehouseBranchWorkspace({ context, identityKey, branch, branches, page
                         {!centralState.configured && <p className="text-xs text-content-secondary">{t('ui.noCentral')}</p>}
                         {centralState.isCentral && <p className="text-xs text-content-secondary">{t('ui.centralProtected')}</p>}
                         {canSetCentral && !centralState.isCentral && centralState.eligible && (
-                          <div className="space-y-2 rounded-lg border border-line p-3">
+                          <div className="space-y-2 rounded-app-sm border border-line p-3">
                             <label className="flex items-start gap-2 text-sm">
                               <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-brand" disabled={locked}
                                 checked={confirmationKey !== null && confirmation === confirmationKey}
@@ -239,7 +239,7 @@ function WarehouseBranchWorkspace({ context, identityKey, branch, branches, page
                               {t('ui.confirmCentral')}
                             </label>
                             <button type="button" onClick={() => void setCentral()} disabled={locked || confirmationKey === null || confirmation !== confirmationKey}
-                              className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-brand px-3 text-sm font-medium text-on-brand disabled:opacity-50">
+                              className="inline-flex min-h-9 items-center gap-2 rounded-app-sm bg-brand px-3 text-sm font-medium text-on-brand disabled:opacity-50">
                               <Star size={15} aria-hidden="true" />{t('ui.setCentral')}
                             </button>
                           </div>
@@ -260,7 +260,7 @@ function WarehouseBranchWorkspace({ context, identityKey, branch, branches, page
               )}
             </div>
           ) : (
-            <div className="flex min-h-52 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-content-secondary">
+            <div className="flex min-h-52 flex-col items-center justify-center gap-3 p-4 text-center text-sm text-content-secondary">
               <WarehouseIcon size={36} strokeWidth={1.3} aria-hidden="true" /><p>{t('messages.selectWarehouse')}</p>
             </div>
           )}
@@ -283,7 +283,7 @@ function WarehouseWorkspace({ context, identityKey }: WorkspaceProps): React.JSX
   const branches = useMemo(() => context.branches.filter(branch => hasBranchPermission(context, P.VIEW, branch)), [context])
   const [requestedBranchId, setRequestedBranchId] = useState<string | null>(context.activeBranchId)
   const branch = branches.find(row => row.id === requestedBranchId) ?? branches.find(row => row.id === context.activeBranchId) ?? branches[0]
-  if (!branch) return <p role="alert" className="rounded-xl border border-line bg-surface p-5">{t('errors.ACCESS_DENIED')}</p>
+  if (!branch) return <p role="alert" className="rounded-app-md border border-line bg-surface p-4">{t('errors.ACCESS_DENIED')}</p>
   const permissionKey = JSON.stringify(context.permissions.map(permission => JSON.stringify(permission)).sort())
   const key = `${identityKey}:${branch.legalEntityId}:${branch.id}:${permissionKey}`
   return <WarehouseBranchWorkspace key={key} identityKey={key} context={context} branch={branch} branches={branches} pageSize={pageSize} onChangeBranch={setRequestedBranchId} />

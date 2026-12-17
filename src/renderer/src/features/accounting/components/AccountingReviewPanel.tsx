@@ -17,8 +17,8 @@ import type { PostingRuleListResult, PostingRuleDraftRecord, RuleSourceType, Rul
 import type { AccountingPanelProps } from '../AccountingWorkspace'
 import AccountingReferencePicker from './AccountingReferencePicker'
 
-const control = 'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm'
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-50'
+const control = 'w-full min-w-0 rounded-app-md border border-line bg-field px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand'
+const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font-medium hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50'
 const invoke = <T,>(method: string, input: unknown): Promise<T> =>
   window.api.rpc.invoke<T>(method, input)
 
@@ -100,13 +100,13 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
       setRuleCode(''); setRuleName(''); refresh()
     })
   }
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="font-semibold">{t('review')}</h2>
-    {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+    {error && <p role="alert" className="break-all text-danger">{error}</p>}
     {canInspect ? <div className="space-y-3">
       <button className={button} type="button" disabled={busy} onClick={loadOverview}>
         {t('loadOverview')}</button>
-      {overview && <div className="rounded-xl border border-line p-3 text-sm space-y-1">
+      {overview && <div className="rounded-app-md border border-line p-3 text-sm space-y-1">
         <p>{t('accounts')}: {overview.accountsActive} / {overview.accountsTotal}</p>
         <p>{t('periods')}: {overview.periodsOpen} {t('open')} · {overview.periodsPlanned} {t('planned')}</p>
         <p>{t('journals')}: {overview.journalsDraft} DRAFT · {overview.journalsPosted} POSTED</p>
@@ -124,7 +124,7 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
         onChange={event => { setSourceId(event.target.value); setSourceResult(null) }}/></label>
       <button className={button} type="button" disabled={busy || !sourceId}
         onClick={inspectSource}>{t('inspectSource')}</button>
-      {sourceResult && <div className="rounded-xl border border-line p-3 text-sm space-y-1">
+      {sourceResult && <div className="rounded-app-md border border-line p-3 text-sm space-y-1">
         <p>{t('status')}: {sourceResult.sourceStatus ?? t('unknown')}</p>
         <p>{t('postedJournals')}: {sourceResult.postedJournalCount}</p>
         <p className="break-all">{t('blockers')}: {sourceResult.blockers.join(' · ')}</p>
@@ -133,7 +133,7 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
     {canRules && <div className="space-y-3">
       <h3 className="font-medium">{t('rules')}</h3>
       <ul className="space-y-1 text-sm">{rules.map(rule =>
-        <li key={rule.id} className="rounded-xl border border-line p-2">
+        <li key={rule.id} className="rounded-app-md border border-line p-2">
           {rule.ruleCode} · {rule.sourceType} · {rule.side} · {rule.status}</li>)}
         {rules.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
       </ul>

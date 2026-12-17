@@ -376,7 +376,7 @@ function CountForm({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
     >
       <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
         <ClipboardList
@@ -387,7 +387,7 @@ function CountForm({
         {t('forms.createCount')}
       </h2>
 
-      <fieldset disabled={!canManage || mutation.saving} className="space-y-4">
+      <fieldset disabled={!canManage || mutation.saving} className="space-y-3">
         <label className="block text-sm">
           {t('fields.type')}
 
@@ -454,7 +454,7 @@ function CountForm({
             </div>
 
             {showLocations && (
-              <div className="rounded-xl border border-line p-2">
+              <div className="rounded-app-md border border-line p-2">
                 {locations.loading && (
                   <p role="status">{t('messages.loading')}</p>
                 )}
@@ -465,7 +465,7 @@ function CountForm({
                   <button
                     type="button"
                     key={row.id}
-                    className="block w-full rounded-lg p-2 text-start hover:bg-surface-secondary"
+                    className="block w-full rounded-app-sm p-2 text-start hover:bg-surface-secondary"
                     disabled={locations.loading || !!locations.error}
                     onClick={() => {
                       setLocation(row)
@@ -551,7 +551,7 @@ function CountForm({
               onChange={(event) => setSearch(event.target.value)}
             />
 
-            <div className="max-h-56 overflow-y-auto rounded-xl border border-line divide-y divide-line">
+            <div className="max-h-56 overflow-y-auto rounded-app-md border border-line divide-y divide-line">
               {picker.loading && (
                 <p className="p-2" role="status">
                   {t('messages.loading')}
@@ -664,7 +664,7 @@ function CountForm({
             {chosen.map((row) => (
               <div
                 key={row.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-line p-2"
+                className="flex items-center justify-between gap-2 rounded-app-sm border border-line p-2"
               >
                 <span>{row.name}</span>
 

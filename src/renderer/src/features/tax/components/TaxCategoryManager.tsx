@@ -19,12 +19,12 @@ import { isRegisterTaxCategoryRequest } from '../../../../../shared/contracts/ta
 import { taxApi, taxErrorKey, useTaxCategories, isScopedTaxRecord } from '../hooks/useTax'
 
 const input =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const label = 'mb-2 block text-xs font-semibold text-content-secondary'
 const button =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-xs font-medium text-content hover:bg-surface-secondary disabled:opacity-40'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 py-2 text-xs font-medium text-content hover:bg-surface-secondary disabled:opacity-40'
 const primary =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 disabled:opacity-40'
 
 type Editor = { kind: 'create' } | { kind: 'edit'; row: TaxCategoryRecord } | null
 
@@ -173,10 +173,10 @@ function CategoryEditor({
       ref={dialog}
       onCancel={(event) => event.preventDefault()}
       aria-labelledby="tax-category-editor-title"
-      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
+      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-app-lg border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
     >
-      <header className="flex items-center gap-3 border-b border-line p-5">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+      <header className="flex items-center gap-3 border-b border-line p-3">
+        <div className="flex size-10 items-center justify-center rounded-app-md bg-brand-soft text-brand">
           <Layers size={20} aria-hidden="true" />
         </div>
         <h3 id="tax-category-editor-title" className="text-lg font-semibold">
@@ -184,8 +184,8 @@ function CategoryEditor({
         </h3>
       </header>
 
-      <form onSubmit={(event) => void submit(event)} className="space-y-5 p-5">
-        <fieldset disabled={saving} className="space-y-4 disabled:opacity-70">
+      <form onSubmit={(event) => void submit(event)} className="space-y-3 p-4">
+        <fieldset disabled={saving} className="space-y-3 disabled:opacity-70">
           <label className="block">
             <span className={label}>{t('fields.code')}</span>
             <div className="relative">
@@ -234,7 +234,7 @@ function CategoryEditor({
           </label>
 
           {(!row || row.status === 'ACTIVE') && (
-            <label className="flex items-center gap-3 rounded-xl border border-line p-3 text-sm">
+            <label className="flex items-center gap-3 rounded-app-md border border-line p-3 text-sm">
               <input
                 type="checkbox"
                 checked={isDefault}
@@ -252,7 +252,7 @@ function CategoryEditor({
           </p>
         )}
 
-        <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
           <button type="submit" disabled={saving || !name.trim()} className={primary}>
             <Save size={16} aria-hidden="true" />
             {t(saving ? 'actions.saving' : 'actions.save')}
@@ -364,7 +364,7 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
   const pages = Math.max(1, Math.ceil(list.total / list.query.pageSize))
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <Layers size={21} aria-hidden="true" />
@@ -394,14 +394,14 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
         </p>
       )}
       {notice && (
-        <p role="status" className="text-sm text-emerald-600">
+        <p role="status" className="text-sm text-success">
           {t(notice)}
         </p>
       )}
 
       <fieldset
         disabled={busy}
-        className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3"
+        className="flex flex-wrap items-end gap-3 rounded-app-md border border-line bg-surface p-3"
       >
         <label className="min-w-48 flex-1">
           <span className={label}>{t('actions.search')}</span>
@@ -460,7 +460,7 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
       </fieldset>
 
       <div
-        className="overflow-hidden rounded-2xl border border-line bg-surface"
+        className="overflow-hidden rounded-app-lg border border-line bg-surface"
         aria-busy={list.loading || list.refreshing}
       >
         {list.error && (
@@ -481,7 +481,7 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[650px] text-sm">
+          <table className="text-start w-full min-w-[650px] text-[13px]">
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
               <tr>
                 {[
@@ -491,7 +491,7 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
                   'fields.ruleCount',
                   'table.actions'
                 ].map((key) => (
-                  <th key={key} scope="col" className="p-4 text-start">
+                  <th key={key} scope="col" className="font-semibold text-xs px-3 py-2 text-start">
                     {t(key)}
                   </th>
                 ))}
@@ -500,7 +500,7 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
             <tbody className="divide-y divide-line">
               {list.items.map((row) => (
                 <tr key={row.id} className="align-top hover:bg-surface-secondary/40">
-                  <td className="min-w-40 p-4">
+                  <td className="min-w-40 px-3 py-2">
                     <p className="font-semibold">{row.name}</p>
                     <bdi className="mt-1 block text-xs text-content-secondary">{row.code}</bdi>
                     {row.isDefault && (
@@ -512,20 +512,20 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
                       </p>
                     )}
                   </td>
-                  <td className="p-4">
+                  <td className="px-3 py-2">
                     <span
                       className={`rounded-full px-2.5 py-1 text-xs font-medium ${
                         row.status === 'ACTIVE'
-                          ? 'bg-emerald-500/10 text-emerald-600'
+                          ? 'bg-emerald-500/10 text-success'
                           : 'bg-surface-secondary text-content-secondary'
                       }`}
                     >
                       {t(`statuses.${row.status}`)}
                     </span>
                   </td>
-                  <td className="p-4 tabular-nums">{row.productCount}</td>
-                  <td className="p-4 tabular-nums">{row.ruleCount}</td>
-                  <td className="p-4">
+                  <td className="px-3 py-2 tabular-nums">{row.productCount}</td>
+                  <td className="px-3 py-2 tabular-nums">{row.ruleCount}</td>
+                  <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-2">
                       {canManage && !row.isSystemProtected && row.status !== 'ARCHIVED' && (
                         <button
@@ -574,12 +574,12 @@ function CategoryContent({ identityKey, canManage }: Props): React.JSX.Element {
         </div>
 
         {list.loading && (
-          <p role="status" className="p-8 text-center text-sm text-content-secondary">
+          <p role="status" className="p-5 text-center text-sm text-content-secondary">
             {t('table.loading')}
           </p>
         )}
         {!list.loading && !list.error && list.items.length === 0 && (
-          <p className="p-8 text-center text-sm text-content-secondary">{t('table.empty')}</p>
+          <p className="p-5 text-center text-sm text-content-secondary">{t('table.empty')}</p>
         )}
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line p-3 text-xs text-content-secondary">

@@ -16,8 +16,8 @@ import { pricingErrorKey } from '../hooks/usePricing'
 
 ensurePricingTranslations()
 
-const inputClass = 'min-h-10 min-w-0 w-full rounded-lg border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
-const buttonClass = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 text-sm text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
+const inputClass = 'min-h-10 min-w-0 w-full rounded-app-sm border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand'
+const buttonClass = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 text-sm text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40'
 
 interface PageProps {
   readonly identityKey: string
@@ -64,7 +64,7 @@ function ListSelector({ identityKey, workspace, scope, kind, currency, selected,
       </button>
       {selected && <button type="button" className={buttonClass} aria-label={t('actions.clear')} onClick={() => { onSelect(null); setOpen(false) }}><X size={16} aria-hidden="true" /></button>}
     </div>
-    {open && <div className="rounded-lg border border-line bg-surface p-3 space-y-2">
+    {open && <div className="rounded-app-sm border border-line bg-surface p-3 space-y-2">
       <input className={inputClass} aria-label={title} value={search} maxLength={120} onChange={event => setSearch(event.target.value)} placeholder={t('sheet.searchLists')} />
       {options.loading && <p role="status" className="text-xs text-content-muted">{t('sheet.loading')}</p>}
       {options.error && <div role="alert" className="flex items-center justify-between gap-2 text-sm text-content"><span>{t(options.error)}</span><button type="button" className={buttonClass} onClick={options.refresh}>{t('actions.retry')}</button></div>}
@@ -150,16 +150,16 @@ function PageContent({ identityKey, workspace }: PageProps) {
     }
   }
   const selectSale = (value: PriceSheetList | null) => { setSale(value); setPurchase(null); setPage(1) }
-  if (!branch || !scope || !canRead) return <section className="rounded-xl border border-line bg-surface p-5 text-sm text-content" role="status">{t(branch ? 'sheet.permission' : 'sheet.branchRequired')}</section>
-  return <div className="space-y-4">
+  if (!branch || !scope || !canRead) return <section className="mb-panel rounded-app-md border border-line bg-surface p-4 text-sm text-content" role="status">{t(branch ? 'sheet.permission' : 'sheet.branchRequired')}</section>
+  return <div className="space-y-3">
     <header className="flex flex-wrap items-center gap-3">
-      <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-surface"><ClipboardList size={22} aria-hidden="true" /></div>
-      <div className="flex-1 min-w-0"><h1 className="text-xl font-semibold text-content">{t('sheet.title')}</h1><p className="text-sm text-content-muted">{branch.name} · {t('sheet.readOnly')}</p></div>
+      <div className="flex size-11 shrink-0 items-center justify-center rounded-app-md border border-line bg-surface"><ClipboardList size={22} aria-hidden="true" /></div>
+      <div className="flex-1 min-w-0"><h1 className="tracking-tight text-xl font-semibold text-content">{t('sheet.title')}</h1><p className="text-sm text-content-muted">{branch.name} · {t('sheet.readOnly')}</p></div>
       <button type="button" className={buttonClass} disabled={!request || busy} onClick={sheet.refresh}><RefreshCw size={16} aria-hidden="true" />{t('actions.refresh')}</button>
-      <button type="button" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-3 text-sm font-medium text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40" disabled={!result || !result.total || busy} onClick={() => void print()}><Printer size={16} aria-hidden="true" />{t(printing ? 'sheet.printPreparing' : 'sheet.printA4')}</button>
+      <button type="button" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm bg-brand px-3 text-sm font-medium text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40" disabled={!result || !result.total || busy} onClick={() => void print()}><Printer size={16} aria-hidden="true" />{t(printing ? 'sheet.printPreparing' : 'sheet.printA4')}</button>
     </header>
-    {printMessage && <div role={printMessage.error ? 'alert' : 'status'} className="rounded-lg border border-line bg-surface p-3 text-sm text-content">{t(printMessage.key, { count: printMessage.count ?? 0, limit: PRICE_SHEET_PRINT_LIMIT })}</div>}
-    <fieldset disabled={printing} className="min-w-0 rounded-xl border border-line bg-surface p-3 space-y-3">
+    {printMessage && <div role={printMessage.error ? 'alert' : 'status'} className="rounded-app-sm border border-line bg-surface p-3 text-sm text-content">{t(printMessage.key, { count: printMessage.count ?? 0, limit: PRICE_SHEET_PRINT_LIMIT })}</div>}
+    <fieldset disabled={printing} className="min-w-0 rounded-app-md border border-line bg-surface p-3 space-y-3">
       <div className="grid gap-3 md:grid-cols-2">
         <ListSelector key={`sale:${securityRevision}`} identityKey={identityKey} workspace={workspace} scope={scope} kind="SALE" currency={null} selected={sale} onSelect={selectSale} />
         {canPurchase && sale && <ListSelector key={`purchase:${sale.id}:${securityRevision}`} identityKey={identityKey} workspace={workspace} scope={scope} kind="PURCHASE" currency={sale.currencyCode} selected={purchase} onSelect={value => { setPurchase(value); setPage(1) }} />}
@@ -169,10 +169,10 @@ function PageContent({ identityKey, workspace }: PageProps) {
         <label className="space-y-1.5 text-xs font-medium text-content-secondary"><span>{t('sheet.categoryFilter')}</span><input className={inputClass} value={category} maxLength={120} onChange={event => setCategory(event.target.value)} /></label>
       </div>
     </fieldset>
-    {!sale && <div className="rounded-xl border border-line bg-surface p-5 text-sm text-content-muted">{t('sheet.chooseSale')}</div>}
-    {sheet.error && <div role="alert" className="rounded-xl border border-line bg-surface p-4 flex items-center justify-between gap-3 text-sm"><span>{t(sheet.error)}</span><button type="button" className={buttonClass} onClick={sheet.refresh}>{t('actions.retry')}</button></div>}
-    {sheet.loading && <div role="status" className="rounded-xl border border-line bg-surface p-4 text-sm text-content-muted">{t('sheet.loading')}</div>}
-    {result && <section className="rounded-xl border border-line bg-surface overflow-hidden" aria-busy={busy}>
+    {!sale && <div className="rounded-app-md border border-line bg-surface p-4 text-sm text-content-muted">{t('sheet.chooseSale')}</div>}
+    {sheet.error && <div role="alert" className="rounded-app-md border border-line bg-surface p-4 flex items-center justify-between gap-3 text-sm"><span>{t(sheet.error)}</span><button type="button" className={buttonClass} onClick={sheet.refresh}>{t('actions.retry')}</button></div>}
+    {sheet.loading && <div role="status" className="rounded-app-md border border-line bg-surface p-4 text-sm text-content-muted">{t('sheet.loading')}</div>}
+    {result && <section className="mb-panel rounded-app-md border border-line bg-surface overflow-hidden" aria-busy={busy}>
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-3 text-xs text-content-muted">
         <Lock size={14} aria-hidden="true" /><span>{result.saleList.name} · {result.saleList.currencyCode}</span>
         {result.purchaseList && <span>{t('sheet.purchaseList')}: {result.purchaseList.name}</span>}
@@ -180,24 +180,24 @@ function PageContent({ identityKey, workspace }: PageProps) {
         {busy && <span role="status">{t('sheet.updating')}</span>}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-start text-sm text-content">
+        <table className="w-full min-w-[820px] text-start text-[13px] text-content">
           <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>
-            {['number', 'code', 'product', 'category', 'model', 'stockUnit', 'available', 'sale'].map(key => <th key={key} scope="col" className="px-3 py-3 text-start font-semibold">{t(`sheet.columns.${key}`)}</th>)}
-            {result.purchaseList && <th scope="col" className="px-3 py-3 text-start font-semibold">{t('sheet.columns.purchase')}</th>}
+            {['number', 'code', 'product', 'category', 'model', 'stockUnit', 'available', 'sale'].map(key => <th key={key} scope="col" className="text-xs px-3 py-2 text-start font-semibold">{t(`sheet.columns.${key}`)}</th>)}
+            {result.purchaseList && <th scope="col" className="text-xs px-3 py-2 text-start font-semibold">{t('sheet.columns.purchase')}</th>}
           </tr></thead>
           <tbody>{result.items.map((row, index) => <tr key={row.id} className="border-t border-line align-top hover:bg-surface-secondary">
-            <td className="px-3 py-3 tabular-nums">{(result.page - 1) * result.pageSize + index + 1}</td>
-            <td className="px-3 py-3 text-xs"><bdi dir="ltr">{row.code}</bdi></td>
-            <th scope="row" className="px-3 py-3 font-medium text-start break-words max-w-[240px]">{row.name}</th>
-            <td className="px-3 py-3 break-words max-w-[180px]">{row.category ?? '—'}</td>
-            <td className="px-3 py-3 break-words max-w-[180px]">{row.model ?? '—'}</td>
-            <td className="px-3 py-3">{row.stockUnit ?? '—'}</td>
-            <td className="px-3 py-3 tabular-nums">{row.stock.state === 'CURRENT' ? <bdi dir="ltr">{formatSheetAmount(row.stock.amount, row.stock.scale)}</bdi> : <span className="text-xs text-content-muted">{t(`sheet.stockState.${row.stock.state}`)}</span>}</td>
-            <td className="px-3 py-3"><PriceCell price={row.sale} currency={result.saleList.currencyCode} /></td>
-            {result.purchaseList && <td className="px-3 py-3">{row.purchase && <PriceCell price={row.purchase} currency={result.purchaseList.currencyCode} />}</td>}
+            <td className="px-3 py-2 tabular-nums">{(result.page - 1) * result.pageSize + index + 1}</td>
+            <td className="px-3 py-2 text-xs"><bdi dir="ltr">{row.code}</bdi></td>
+            <th scope="row" className="font-semibold text-xs px-3 py-2 font-medium text-start break-words max-w-[240px]">{row.name}</th>
+            <td className="px-3 py-2 break-words max-w-[180px]">{row.category ?? '—'}</td>
+            <td className="px-3 py-2 break-words max-w-[180px]">{row.model ?? '—'}</td>
+            <td className="px-3 py-2">{row.stockUnit ?? '—'}</td>
+            <td className="px-3 py-2 tabular-nums">{row.stock.state === 'CURRENT' ? <bdi dir="ltr">{formatSheetAmount(row.stock.amount, row.stock.scale)}</bdi> : <span className="text-xs text-content-muted">{t(`sheet.stockState.${row.stock.state}`)}</span>}</td>
+            <td className="px-3 py-2"><PriceCell price={row.sale} currency={result.saleList.currencyCode} /></td>
+            {result.purchaseList && <td className="px-3 py-2">{row.purchase && <PriceCell price={row.purchase} currency={result.purchaseList.currencyCode} />}</td>}
           </tr>)}</tbody>
         </table>
-        {result.items.length === 0 && <p className="p-6 text-center text-sm text-content-muted">{t('sheet.noProducts')}</p>}
+        {result.items.length === 0 && <p className="p-4 text-center text-sm text-content-muted">{t('sheet.noProducts')}</p>}
       </div>
       <footer className="border-t border-line p-3 space-y-2">
         <PageButtons page={result.page} totalPages={result.totalPages} busy={busy} onChange={setPage} />

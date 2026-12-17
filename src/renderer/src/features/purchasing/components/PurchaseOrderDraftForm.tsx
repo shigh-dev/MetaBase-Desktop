@@ -209,14 +209,14 @@ function Content({
   }
 
   return (
-    <form onSubmit={(event) => void save(event)} className={`${purchasingUiCard} space-y-4`}>
+    <form onSubmit={(event) => void save(event)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
       <h2 className="text-lg font-bold">
         {t(initial ? 'forms.editOrder' : 'forms.createOrder')}
 
         {initial && <bdi className="ms-2 text-sm text-content-secondary">{initial.orderCode}</bdi>}
       </h2>
 
-      <fieldset disabled={disabled || locked} className="space-y-4">
+      <fieldset disabled={disabled || locked} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <PurchaseResourcePicker
             identityKey={identityKey}
@@ -248,11 +248,11 @@ function Content({
           onChange={setLines}
         />
 
-        <details className="rounded-xl border border-line p-3"><summary className="cursor-pointer text-sm">{text.notes}</summary><label className="mt-2 block text-sm">
+        <details className="rounded-app-md border border-line p-3"><summary className="cursor-pointer text-sm">{text.notes}</summary><label className="mt-2 block text-sm">
           {text.notes}
 
           <textarea
-            className={purchasingUiControl}
+            className={`${purchasingUiControl} rounded-app-md!`}
             maxLength={1000}
             rows={2}
             value={description}
@@ -283,7 +283,7 @@ function Content({
       <div className="flex flex-wrap justify-end gap-2">
         <button
           type="button"
-          className={purchasingUiButton}
+          className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`}
           disabled={mutation.saving}
           onClick={onCancel}
         >
@@ -292,7 +292,7 @@ function Content({
 
         <button
           type="submit"
-          className={`${purchasingUiButton} bg-brand text-white`}
+          className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! bg-brand! text-on-brand! hover:bg-brand-hover!`}
           disabled={disabled || !supplierPartyId}
         >
           <span className="inline-flex items-center gap-2"><Save size={16} aria-hidden="true"/>{attempted ? (i18n.language.startsWith('ps') ? 'بیا هڅه' : i18n.language.startsWith('en') ? 'Retry same request' : 'تلاش مجدد همان درخواست') : t('actions.saveDraft')}</span>

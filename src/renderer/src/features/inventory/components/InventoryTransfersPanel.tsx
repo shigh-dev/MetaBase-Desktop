@@ -137,7 +137,7 @@ export default function InventoryTransfersPanel({
   }, [lineQuery, lines.total, lines.loading, lines.error, linePage])
   return (
     <section
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-busy={transfers.loading}
       aria-label={t('sections.transfers')}
     >
@@ -218,34 +218,34 @@ export default function InventoryTransfersPanel({
               </select>
             </label>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[700px] text-sm">
-              <thead className="bg-surface-secondary">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+            <table className="text-[13px] text-start w-full min-w-[700px]">
+              <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {t('fields.code')}
                   </th>
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {text.source} / {text.destination}
                   </th>
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {t('fields.status')}
                   </th>
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {t('fields.lines')}
                   </th>
-                  <th className="px-3 py-2 text-start text-xs font-semibold text-content-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
                     {t('fields.actions')}
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {transfers.items.map((row) => (
                   <tr key={row.id}>
-                    <td className="p-3" dir="ltr">
+                    <td className="px-3 py-2" dir="ltr">
                       {row.transferCode}
                     </td>
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <span>{row.fromWarehouseName ?? text.unknown}</span>
                       <span className="text-content-secondary"> → </span>
                       <span>{row.toWarehouseName ?? text.unknown}</span>
@@ -255,15 +255,15 @@ export default function InventoryTransfersPanel({
                         {row.toBranchName ?? ''}
                       </p>
                     </td>
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <span className="inline-flex rounded-full bg-surface-secondary px-2 py-1 text-xs font-medium">
                         {t(`transferStatuses.${row.status}`)}
                       </span>
                     </td>
-                    <td className="p-3 tabular-nums">
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                       {row.receivedLineCount} / {row.expectedLineCount}
                     </td>
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <button
                         type="button"
                         className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
@@ -287,7 +287,7 @@ export default function InventoryTransfersPanel({
                   !transfers.error &&
                   transfers.items.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="p-5 text-center">
+                      <td colSpan={5} className="px-3 py-2 text-center">
                         {t('messages.empty')}
                       </td>
                     </tr>
@@ -339,7 +339,7 @@ export default function InventoryTransfersPanel({
           </footer>
           {!onTransferSelect && currentSelection && selected && lineQuery && (
             <section
-              className="space-y-3 border-t border-line pt-4"
+              className="space-y-3 border-t border-line pt-3"
               aria-label={t('sections.transferLines')}
             >
               <h3 className="font-semibold">
@@ -347,16 +347,16 @@ export default function InventoryTransfersPanel({
                 <span dir="ltr">{selected.transferCode}</span>
               </h3>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[700px] text-sm">
+                <table className="text-[13px] text-start w-full min-w-[700px]">
                   <thead>
                     <tr>
-                      <th className="p-2 text-start">{t('fields.product')}</th>
-                      <th className="p-2 text-start">
+                      <th className="whitespace-nowrap font-semibold text-xs p-2 text-start">{t('fields.product')}</th>
+                      <th className="whitespace-nowrap font-semibold text-xs p-2 text-start">
                         {t('fields.requested')}
                       </th>
-                      <th className="p-2 text-start">{t('fields.shipped')}</th>
-                      <th className="p-2 text-start">{t('fields.received')}</th>
-                      <th className="p-2 text-start">{t('fields.status')}</th>
+                      <th className="whitespace-nowrap font-semibold text-xs p-2 text-start">{t('fields.shipped')}</th>
+                      <th className="whitespace-nowrap font-semibold text-xs p-2 text-start">{t('fields.received')}</th>
+                      <th className="whitespace-nowrap font-semibold text-xs p-2 text-start">{t('fields.status')}</th>
                     </tr>
                   </thead>
                   <tbody>

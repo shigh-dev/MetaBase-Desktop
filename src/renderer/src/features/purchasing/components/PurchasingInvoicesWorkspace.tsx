@@ -16,7 +16,7 @@ export default function PurchasingInvoicesWorkspace({ identityKey, scope, canVie
   canInspectIntegrity, initialInvoiceId = null }: PurchasingInvoicesWorkspaceProps): React.JSX.Element {
   const [selectedId, setSelectedId] = useState<string | null>(initialInvoiceId)
   const [revision, setRevision] = useState(0)
-  return <div className="space-y-4">
+  return <div className="space-y-3">
     {!selectedId && <PurchaseInvoiceListPanel identityKey={identityKey} scope={scope} canView={canView}
       revision={revision} onSelect={(item) => setSelectedId(item.id)}/>}
     {selectedId && <PurchaseInvoiceDetailPanel key={selectedId} identityKey={identityKey} scope={scope}

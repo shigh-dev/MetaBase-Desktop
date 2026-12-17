@@ -4,6 +4,7 @@ import UpdateNotification from '@renderer/features/update/components/UpdateNotif
 import type { ReactNode } from 'react'
 import {
   Menu,
+  PanelLeftOpen, PanelLeftClose, Building2,
   UserRound
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -20,6 +21,7 @@ import {
 } from '../../../app/navigation/types'
 
 import BrandLogo from '@renderer/components/BrandLogo'
+import { UiIconButton } from '@renderer/components/ui/UiButton'
 import WorkspacePreferences from './WorkspacePreferences'
 
 interface WorkspaceHeaderProps {
@@ -30,6 +32,8 @@ interface WorkspaceHeaderProps {
   logoutAction: ReactNode
   onSettingsError: () => void
   onOpenNavigation: () => void
+  desktopOpen: boolean
+  onToggleDesktop: () => void
 }
 
 function LocalProfile({context, username}: {context: WorkspaceContextResult; username: string}): React.JSX.Element {
@@ -38,7 +42,7 @@ function LocalProfile({context, username}: {context: WorkspaceContextResult; use
   const avatar = useProfileImage(`${context.tenant.id}:${context.user.id}:${context.device.id}`, 'avatar', context.user.avatarRevision, context.user.hasAvatar, true)
   const displayName = context.user.displayName.trim() || username
   return (<Link to="/profile" title={t('title')} aria-label={t('title')} className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border-s border-line ps-3 pe-1 py-1 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-brand">
-          <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-surface-secondary text-content-secondary">
+          <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-surface-secondary text-content-secondary">
             {avatar.src ? <img src={avatar.src} alt="" className="size-full object-cover"/> : <UserRound size={18} strokeWidth={1.8} aria-hidden="true" />}
           </div>
           <div className="min-w-0 max-w-36 sm:max-w-48">
@@ -59,7 +63,9 @@ export default function WorkspaceHeader({
   lockAction,
   logoutAction,
   onSettingsError,
-  onOpenNavigation
+  onOpenNavigation,
+  desktopOpen,
+  onToggleDesktop
 }: WorkspaceHeaderProps): React.JSX.Element {
   const { i18n } = useTranslation('auth')
 
@@ -75,8 +81,8 @@ export default function WorkspaceHeader({
 
 
   return (
-    <header className="relative z-20 flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-6 [--mb-surface:#ffffff] [--mb-surface-secondary:#f4f4f5] [--mb-surface-hover:#eaeaec] [--mb-text:#18181b] [--mb-text-secondary:#52525b] [--mb-text-muted:#71717a] [--mb-border:#e4e4e7] [--mb-border-strong:#a1a1aa] [--mb-primary:#52525b] [--mb-focus:#52525b] dark:[--mb-surface:#101012] dark:[--mb-surface-secondary:#18181b] dark:[--mb-surface-hover:#242428] dark:[--mb-text:#f4f4f5] dark:[--mb-text-secondary:#d4d4d8] dark:[--mb-text-muted:#a1a1aa] dark:[--mb-border:#303036] dark:[--mb-border-strong:#71717a] dark:[--mb-primary:#d4d4d8] dark:[--mb-focus:#d4d4d8] text-content">
-      <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-4 gap-y-2 md:basis-0">
+    <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5 sm:px-6 text-content">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
@@ -89,19 +95,21 @@ export default function WorkspaceHeader({
             <Menu size={20} strokeWidth={1.8} aria-hidden="true" />
           </button>
 
-          <div className="shrink-0 md:hidden">
+          <UiIconButton variant="ghost" className="hidden lg:inline-flex" label={desktopOpen ? (language=== "en" ? "Close navigation" : language==="ps" ? "مېنو بندول" : "بستن منو") : menuLabel} icon={desktopOpen?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>} onClick={onToggleDesktop} aria-expanded={desktopOpen}/>
+          <div className="shrink-0 lg:hidden">
             <BrandLogo size="sm" decorative />
           </div>
         </div>
+        {context && <div className="hidden min-w-0 items-center gap-2 text-sm font-medium text-content-secondary sm:flex"><Building2 size={16} className="shrink-0 text-brand" aria-hidden="true"/><span className="truncate" dir="auto" title={context.tenant.name}>{context.tenant.name}</span></div>}
       </div>
 
-      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 ms-auto justify-end">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 ms-auto justify-end">
       {!branch&&context?.roles.some(r=>r.code==="OWNER"&&r.scope==="TENANT")&&<UpdateNotification/>}
         {branch ? branch.preferences : <WorkspacePreferences onError={onSettingsError} />}
 
         {branch ? <p dir="auto" className="max-w-48 truncate text-sm font-semibold" title={branch.label}>{branch.label}</p> : context && <LocalProfile context={context} username={username}/>}
 
-        <div className="flex shrink-0 items-center gap-0.5 lg:hidden">
+        <div className={`flex shrink-0 items-center gap-0.5 ${desktopOpen?"lg:hidden":""}`}>
           {lockAction}
           {logoutAction}
         </div>

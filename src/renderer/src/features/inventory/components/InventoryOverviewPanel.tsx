@@ -245,7 +245,7 @@ function Content({
 
   return (
     <section
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-busy={state.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -347,9 +347,9 @@ function Content({
             </p>
           )}
 
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-surface-secondary">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+            <table className="text-[13px] text-start w-full min-w-[720px]">
+              <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   {[
                     t('fields.product'),
@@ -366,7 +366,7 @@ function Content({
                     <th
                       key={i}
                       scope="col"
-                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                      className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                     >
                       {v}
                     </th>
@@ -374,10 +374,10 @@ function Content({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-line">
+              <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {state.items.map((row) => (
                   <tr key={row.id} className="align-top">
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <button
                         type="button"
                         disabled={blocked}
@@ -406,17 +406,17 @@ function Content({
                       )}
                     </td>
 
-                    <td className="p-3">{unit(row)}</td>
-                    <td className="p-3 tabular-nums">
+                    <td className="px-3 py-2">{unit(row)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                       <bdi>{amount(row, 'onHand')}</bdi>
                     </td>
-                    <td className="p-3 tabular-nums">
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                       <bdi>{amount(row, 'reserved')}</bdi>
                     </td>
-                    <td className="p-3 font-semibold tabular-nums">
+                    <td className="whitespace-nowrap px-3 py-2 font-semibold tabular-nums">
                       <bdi>{amount(row, 'available')}</bdi>
                     </td>
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <span
                         className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${row.summary.state === 'CURRENT' ? 'bg-brand-soft text-brand' : 'bg-surface-secondary text-content-secondary'}`}
                       >
@@ -426,7 +426,7 @@ function Content({
 
                     {query.scopeMode === 'WAREHOUSE' &&
                       (onOpenStock || onCountProduct) && (
-                        <td className="p-3">
+                        <td className="px-3 py-2">
                           <div className="flex flex-wrap gap-1">
                             {query.scopeMode === 'WAREHOUSE' &&
                               row.warehouseId === scope.warehouseId &&
@@ -482,7 +482,7 @@ function Content({
                           ? 7
                           : 6
                       }
-                      className="p-6 text-center text-sm text-content-secondary"
+                      className="px-3 py-2 text-center text-sm text-content-secondary"
                     >
                       {t('messages.empty')}
                     </td>
@@ -533,7 +533,7 @@ function Content({
           </footer>
 
           {detail && !blocked && (
-            <section className="space-y-3 rounded-xl border border-line p-4">
+            <section className="space-y-3 rounded-app-md border border-line p-4">
               <header className="flex items-center justify-between gap-2">
                 <h3 className="font-semibold">
                   {detail.name} · <bdi>{detail.code}</bdi>

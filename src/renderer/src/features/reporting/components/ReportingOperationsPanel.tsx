@@ -40,21 +40,21 @@ export default function ReportingOperationsPanel({ scope, period, permitted }: R
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
     <h2 className="font-semibold">{t('operations')}</h2>
-    {error && <p role="alert" className="break-all text-red-600">{error}</p>}
+    {error && <p role="alert" className="break-all text-danger">{error}</p>}
     <div className="flex flex-wrap gap-2">{kinds.filter(x => permitted(x.code)).map(x =>
       <button type="button" key={x.value} disabled={busy} onClick={() => void load(x.value)}
-        className="rounded-xl border border-line px-3 py-2 text-sm">{x.label}</button>)}</div>
+        className="rounded-app-md border border-line px-3 py-2 text-sm">{x.label}</button>)}</div>
     {!kinds.some(x => permitted(x.code)) && <p>{t('permissionDenied')}</p>}
-    {inventory && <div className="rounded-xl border border-line p-3 space-y-1 text-sm">
+    {inventory && <div className="rounded-app-md border border-line p-3 space-y-1 text-sm">
       <h3 className="font-medium">{t('inventory')}</h3>
       <p>{t('movements')}: {inventory.movementsTotal} · {t('balances')}: {inventory.balanceRowsTotal}</p>
       <p>{t('reviewRows')}: {inventory.balanceRowsRequiringReview} · {t('unlinkedReversals')}: {inventory.unlinkedReversalMovements}</p>
       <p>{inventory.movementsByType.map(row => `${row.type}: ${row.count}`).join(' · ')}</p>
       <p className="text-content-secondary">{inventory.warnings.join(' · ')}</p>
     </div>}
-    {payments && <div className="rounded-xl border border-line p-3 space-y-1 text-sm">
+    {payments && <div className="rounded-app-md border border-line p-3 space-y-1 text-sm">
       <h3 className="font-medium">{t('payments')}</h3>
       <p>{t('total')}: {payments.paymentsTotal} · {t('cashMethod')}: {payments.cashMethodPaymentsTotal}</p>
       <p>{t('missingEvidence')}: {payments.postedMissingBasicEvidence}</p>

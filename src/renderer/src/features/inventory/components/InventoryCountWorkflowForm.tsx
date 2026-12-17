@@ -477,7 +477,7 @@ function CountContent({
   }
 
   return (
-    <section className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4">
+    <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
@@ -493,7 +493,7 @@ function CountContent({
           </bdi>
         </div>
 
-        <span className="rounded-lg bg-surface-secondary px-3 py-1 text-sm">
+        <span className="rounded-app-sm bg-surface-secondary px-3 py-1 text-sm">
           {t(`countStatuses.${count.status}`)}
         </span>
       </header>
@@ -556,9 +556,9 @@ function CountContent({
             </p>
           )}
 
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[600px] text-sm">
-              <thead className="bg-surface-secondary">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+            <table className="text-[13px] text-start w-full min-w-[600px]">
+              <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   {[
                     t('fields.product'),
@@ -572,7 +572,7 @@ function CountContent({
                     <th
                       key={i}
                       scope="col"
-                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                      className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                     >
                       {v}
                     </th>
@@ -580,13 +580,13 @@ function CountContent({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-line">
+              <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {lines.items.map((row) => (
                   <tr
                     key={row.id}
                     className={lineId === row.id ? 'bg-surface-secondary' : ''}
                   >
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <p className="font-medium">{row.productName}</p>
                       <bdi className="text-xs text-content-secondary">
                         {row.productCode}
@@ -604,15 +604,15 @@ function CountContent({
                       </p>
                     </td>
 
-                    <td className="p-3">{unitName(row)}</td>
+                    <td className="px-3 py-2">{unitName(row)}</td>
 
                     {!blind && (
-                      <td className="p-3">
+                      <td className="px-3 py-2">
                         <bdi>{amount(row.expectedQuantityScaled, row)}</bdi>
                       </td>
                     )}
 
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <bdi>{amount(row.countedQuantityScaled, row)}</bdi>
                       {row.openingUnitCostMinor !== null && <p className="text-xs text-content-secondary">
                         {t('openingUnitCost')} <bdi>{amount(row.openingUnitCostMinor, { ...row, quantityScale: 2 })} {row.openingCostCurrencyCode}</bdi>
@@ -620,17 +620,17 @@ function CountContent({
                     </td>
 
                     {!blind && (
-                      <td className="p-3">
+                      <td className="px-3 py-2">
                         {varianceText(row.varianceQuantityScaled, row)}
                       </td>
                     )}
 
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       {t(`countLineStatuses.${row.status}`)}
                     </td>
 
                     {working && canManage && (
-                      <td className="p-3">
+                      <td className="px-3 py-2">
                         {[
                           'PENDING',
                           'COUNTED',
@@ -661,7 +661,7 @@ function CountContent({
                       colSpan={
                         4 + (!blind ? 2 : 0) + (working && canManage ? 1 : 0)
                       }
-                      className="p-6 text-center text-sm text-content-secondary"
+                      className="px-3 py-2 text-center text-sm text-content-secondary"
                     >
                       {t('messages.empty')}
                     </td>
@@ -723,7 +723,7 @@ function CountContent({
       )}
 
       {line && working && canManage && (
-        <section className="space-y-3 rounded-xl border border-line bg-surface-secondary p-4">
+        <section className="space-y-3 rounded-app-md border border-line bg-surface-secondary p-4">
           <header className="flex justify-between gap-2">
             <h3 className="font-semibold">
               {line.productName} · {unitName(line)}

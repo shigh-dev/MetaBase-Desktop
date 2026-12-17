@@ -53,7 +53,7 @@ export default function PurchaseReturnsWorkspace({ identityKey, scope,
     refresh()
   }
   if (!canView) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
-  return <div className="space-y-5">
+  return <div className="space-y-3">
     {!editor && !selectedReturnId && <PurchaseReturnListPanel identityKey={identityKey} scope={scope} canView={canView}
       canManage={canManage} revision={revision}
       onCreate={() => { setSelectedReturnId(null); setEditor('create') }}
@@ -78,6 +78,6 @@ export default function PurchaseReturnsWorkspace({ identityKey, scope,
       onUpdated={refresh}/>
     }
     </Suspense>
-    {editor && !canManage && <div className="space-y-2"><p role="alert">{t('errors.ACCESS_DENIED')}</p><button type="button" className="rounded-lg border border-line px-3 py-2 text-sm" onClick={() => { setEditor(null); setBusy(false) }}>{t('actions.cancel')}</button></div>}
+    {editor && !canManage && <div className="space-y-2"><p role="alert">{t('errors.ACCESS_DENIED')}</p><button type="button" className="rounded-app-sm border border-line px-3 py-2 text-sm" onClick={() => { setEditor(null); setBusy(false) }}>{t('actions.cancel')}</button></div>}
   </div>
 }

@@ -23,7 +23,7 @@ interface CompanySettingsFormProps {
 }
 
 const inputClass =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus:border-brand focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus:border-brand focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60'
 
 const labelClass =
   'mb-2 block text-xs font-semibold text-content-secondary'
@@ -226,10 +226,10 @@ export default function CompanySettingsForm({
   ]
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
-        <div className="mb-6 flex items-start gap-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+    <div className="space-y-4">
+      <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 sm:p-5">
+        <div className="mb-4 flex items-center gap-3 border-b border-line pb-3">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
             <Building2
               size={21}
               aria-hidden="true"
@@ -249,9 +249,9 @@ export default function CompanySettingsForm({
 
         <form
           onSubmit={(event) => void saveOrganization(event)}
-          className="space-y-5"
+          className="space-y-3"
         >
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className={labelClass}>
                 {t('tenantCode')}
@@ -360,7 +360,7 @@ export default function CompanySettingsForm({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
             >
               <Save size={16} aria-hidden="true" />
               {t(saving ? 'saving' : 'save')}
@@ -373,9 +373,9 @@ export default function CompanySettingsForm({
         </form>
       </section>
 
-      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
-        <div className="mb-6 flex items-start gap-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+      <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 sm:p-5">
+        <div className="mb-4 flex items-center gap-3 border-b border-line pb-3">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
             <SlidersHorizontal
               size={21}
               aria-hidden="true"
@@ -395,9 +395,9 @@ export default function CompanySettingsForm({
 
         <form
           onSubmit={(event) => void saveConfiguration(event)}
-          className="space-y-5"
+          className="space-y-3"
         >
-          <div className="grid gap-5 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className={labelClass}>
                 {t('defaultCurrency')}
@@ -465,12 +465,12 @@ export default function CompanySettingsForm({
           </div>
 
           {snapshot.legalEntityConfiguration && (
-            <div className="border-t border-line pt-5">
-              <h3 className="mb-4 text-sm font-bold text-content">
+            <div className="border-t border-line pt-3">
+              <h3 className="mb-3 text-sm font-bold text-content">
                 {snapshot.legalEntity?.name}
               </h3>
 
-              <div className="grid gap-5 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className={labelClass}>
                     {t('defaultCurrency')}
@@ -537,7 +537,7 @@ export default function CompanySettingsForm({
                 </div>
               </div>
 
-              <p className="mt-4 text-xs text-content-muted">
+              <p className="mt-3 text-xs text-content-muted">
                 {t('functionalCurrency')}: {' '}
                 {snapshot.legalEntityConfiguration
                   .functionalCurrencyCode}
@@ -577,7 +577,7 @@ export default function CompanySettingsForm({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"
             >
               <Save size={16} aria-hidden="true" />
               {t(saving ? 'saving' : 'save')}

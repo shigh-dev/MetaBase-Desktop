@@ -302,7 +302,7 @@ function Content({
 
   return (
     <section
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-busy={state.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -377,7 +377,7 @@ function Content({
             </select>
           </div>
 
-          <details className="rounded-lg border border-line p-3">
+          <details className="rounded-app-sm border border-line p-3">
             <summary className="cursor-pointer text-sm font-medium">
               {text.more}
               {from || through || movementType !== 'ALL' || sourceType !== 'ALL'
@@ -496,9 +496,9 @@ function Content({
             </p>
           )}
 
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="bg-surface-secondary">
+          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+            <table className="text-[13px] text-start w-full min-w-[640px]">
+              <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   {[
                     t('fields.product'),
@@ -511,7 +511,7 @@ function Content({
                     <th
                       key={i}
                       scope="col"
-                      className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                      className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                     >
                       {v}
                     </th>
@@ -519,10 +519,10 @@ function Content({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-line">
+              <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {state.items.map((row) => (
                   <tr key={row.id}>
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <p className="font-medium">{row.display?.productName}</p>
                       <bdi className="text-xs text-content-secondary">
                         {row.display?.productCode}
@@ -532,7 +532,7 @@ function Content({
                       )}
                     </td>
 
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <span className="inline-flex items-center gap-1 rounded-full bg-surface-secondary px-2 py-1 text-xs font-medium">
                         {row.baseQuantityDeltaScaled.startsWith('-') ? (
                           <ArrowUpRight size={14} aria-hidden="true" />
@@ -545,17 +545,17 @@ function Content({
                       </span>
                     </td>
 
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       {t(`movementTypes.${row.movementType}`)}
                     </td>
 
-                    <td className="p-3 font-medium tabular-nums">
+                    <td className="whitespace-nowrap px-3 py-2 font-medium tabular-nums">
                       <bdi>{quantity(row)}</bdi>
                     </td>
 
-                    <td className="p-3">{date(row.postedAt)}</td>
+                    <td className="px-3 py-2">{date(row.postedAt)}</td>
 
-                    <td className="p-3">
+                    <td className="px-3 py-2">
                       <button
                         type="button"
                         className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
@@ -580,7 +580,7 @@ function Content({
                     <tr>
                       <td
                         colSpan={6}
-                        className="p-6 text-center text-sm text-content-secondary"
+                        className="px-3 py-2 text-center text-sm text-content-secondary"
                       >
                         {t('messages.empty')}
                       </td>
@@ -637,7 +637,7 @@ function Content({
           </footer>
 
           {selected && !blocked && (
-            <section className="space-y-3 rounded-xl border border-line p-4">
+            <section className="space-y-3 rounded-app-md border border-line p-4">
               <header className="flex items-center justify-between gap-2">
                 <h3 className="font-semibold">
                   {selected.display?.productName} ·{' '}

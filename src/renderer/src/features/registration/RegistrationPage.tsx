@@ -305,8 +305,8 @@ export default function RegistrationPage(): React.JSX.Element {
   const StepIcon = steps[step].icon
 
   return (
-    <div className="min-h-dvh bg-app font-app text-content">
-      <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 py-6 sm:px-8 lg:px-12">
+    <div className="mb-auth-shell min-h-dvh bg-app font-app text-content">
+      <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 py-4 sm:px-8 lg:px-12">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <BrandLogo size="md" decorative />
@@ -320,7 +320,7 @@ export default function RegistrationPage(): React.JSX.Element {
 
           <div className="flex flex-wrap items-center gap-2">
               <BackupInspectLink entry="registration"/>
-            <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3">
+            <label className="flex h-10 items-center gap-2 rounded-app-md border border-line bg-surface px-3">
               <Languages size={16} aria-hidden="true" />
               <select
                 value={language}
@@ -338,7 +338,7 @@ export default function RegistrationPage(): React.JSX.Element {
               </select>
             </label>
 
-            <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3">
+            <label className="flex h-10 items-center gap-2 rounded-app-md border border-line bg-surface px-3">
               {mode === 'dark'
                 ? <Moon size={16} aria-hidden="true" />
                 : <Sun size={16} aria-hidden="true" />}
@@ -372,14 +372,14 @@ export default function RegistrationPage(): React.JSX.Element {
           </div>
         </header>
 
-        <main className="grid flex-1 items-center gap-10 py-10 lg:grid-cols-[.85fr_1.15fr] lg:gap-20">
+        <main className="grid flex-1 items-center gap-10 py-6 lg:grid-cols-[.8fr_1.2fr] lg:gap-8">
           <section className="max-w-md">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand">
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand">
               <LockKeyhole size={14} aria-hidden="true" />
               {text('hero.badge', 'Secure setup')}
             </div>
 
-            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
               {text('hero.title', 'Create your workspace')}
             </h1>
 
@@ -390,7 +390,7 @@ export default function RegistrationPage(): React.JSX.Element {
               )}
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               {steps.map((item, index) => {
                 const Icon = item.icon
 
@@ -414,9 +414,9 @@ export default function RegistrationPage(): React.JSX.Element {
             </div>
           </section>
 
-          <section className="min-w-0 rounded-3xl border border-line bg-surface p-6 shadow-app-md sm:p-9">
+          <section className="mb-panel min-w-0 rounded-app-xl border border-line bg-surface p-4 shadow-app-md sm:p-9">
             {availability === 'blocked' ? (
-              <div className="flex min-h-72 flex-col items-center justify-center gap-5 text-center">
+              <div className="flex min-h-72 flex-col items-center justify-center gap-3 text-center">
                 <AlertCircle size={32} className="text-danger" />
                 <h2 className="text-lg font-semibold">
                   {text('errors.blocked', 'Setup unavailable')}
@@ -424,7 +424,7 @@ export default function RegistrationPage(): React.JSX.Element {
                 <button
                   type="button"
                   onClick={() => void checkAvailability()}
-                  className="rounded-xl border border-line px-5 py-2.5 text-sm hover:bg-surface-secondary"
+                  className="rounded-app-md border border-line px-5 py-2.5 text-sm hover:bg-surface-secondary"
                 >
                   {text('actions.retry', 'Try again')}
                 </button>
@@ -433,8 +433,8 @@ export default function RegistrationPage(): React.JSX.Element {
               <div className="min-h-72" aria-hidden="true" />
             ) : (
               <form onSubmit={(event) => void submit(event)}>
-                <div className="mb-7 flex items-center gap-3">
-                  <div className="flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                <div className="mb-4 flex items-center gap-3">
+                  <div className="flex size-11 items-center justify-center rounded-app-md bg-brand-soft text-brand">
                     <StepIcon size={21} aria-hidden="true" />
                   </div>
                   <div>
@@ -519,7 +519,7 @@ export default function RegistrationPage(): React.JSX.Element {
                 )}
 
                 {step === 1 && (
-                  <div className="space-y-5">
+                  <div className="space-y-3">
                     <Field
                       icon={UserRound}
                       label={text('fields.username', 'Username')}
@@ -628,7 +628,7 @@ export default function RegistrationPage(): React.JSX.Element {
                 )}
 
                 {step === 2 && (
-                  <div className="space-y-6">
+                  <div className="space-y-4">
                     <Field
                       icon={Monitor}
                       label={text('fields.deviceName', 'Device name')}
@@ -641,7 +641,7 @@ export default function RegistrationPage(): React.JSX.Element {
                       }
                     />
 
-                    <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-secondary p-4">
+                    <div className="flex items-start gap-3 rounded-app-md border border-line bg-surface-secondary p-4">
                       <KeyRound
                         size={19}
                         className="mt-0.5 shrink-0 text-brand"
@@ -655,7 +655,7 @@ export default function RegistrationPage(): React.JSX.Element {
                       </p>
                     </div>
 
-                    <div className="space-y-2 rounded-xl border border-line p-4 text-xs text-content-secondary">
+                    <div className="space-y-2 rounded-app-md border border-line p-4 text-xs text-content-secondary">
                       <p>{form.organization.name}</p>
                       <p>{form.branch.name}</p>
                       <p dir="ltr" className="text-start">
@@ -672,12 +672,12 @@ export default function RegistrationPage(): React.JSX.Element {
                   </div>
                 )}
 
-                <div className="mt-8 flex items-center justify-between gap-3">
+                <div className="mt-4 flex items-center justify-between gap-3">
                   <button
                     type="button"
                     disabled={step === 0 || submitting}
                     onClick={() => setStep((step - 1) as Step)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-line px-4 py-3 text-sm disabled:invisible hover:bg-surface-secondary"
+                    className="inline-flex items-center gap-2 rounded-app-md border border-line px-4 py-3 text-sm disabled:invisible hover:bg-surface-secondary"
                   >
                     <ArrowLeft
                       size={16}
@@ -690,7 +690,7 @@ export default function RegistrationPage(): React.JSX.Element {
                   <button
                     type="submit"
                     disabled={!canProceed || submitting}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-6 py-3 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {step === 2
                       ? text('actions.create', 'Create workspace')
@@ -707,7 +707,7 @@ export default function RegistrationPage(): React.JSX.Element {
           </section>
         </main>
 
-        <footer className="border-t border-line py-4 text-center text-xs text-content-muted">
+        <footer className="border-t border-line py-3 text-center text-xs text-content-muted">
           MetaBase
         </footer>
       </div>

@@ -187,7 +187,7 @@ function ScopedIntegrity({
 
   return (
     <section
-      className="space-y-4 rounded-xl border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-label={t('sections.integrity')}
       aria-busy={loading}
     >
@@ -231,7 +231,7 @@ function ScopedIntegrity({
           {error && (
             <p
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-line p-3 text-sm text-danger"
+              className="flex items-start gap-2 rounded-app-md border border-line p-3 text-sm text-danger"
             >
               <AlertTriangle
                 size={18}
@@ -244,13 +244,13 @@ function ScopedIntegrity({
           {stale && (
             <p
               role="status"
-              className="rounded-xl border border-line bg-surface-secondary p-3 text-sm"
+              className="rounded-app-md border border-line bg-surface-secondary p-3 text-sm"
             >
               {t('messages.integrityStale')}
             </p>
           )}
           {!result && !loading && !error && !stale && (
-            <div className="rounded-xl border border-line px-4 py-8 text-center text-sm text-content-secondary">
+            <div className="rounded-app-md border border-line px-4 py-6 text-center text-sm text-content-secondary">
               <ShieldCheck
                 size={32}
                 className="mx-auto mb-3"
@@ -266,7 +266,7 @@ function ScopedIntegrity({
           )}
           {result && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-secondary p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-app-md border border-line bg-surface-secondary p-3">
                 <p
                   role="status"
                   className={`flex items-center gap-2 text-sm font-semibold ${result.status === 'OK' ? 'text-content' : 'text-danger'}`}
@@ -292,7 +292,7 @@ function ScopedIntegrity({
                     ['serialsChecked', result.serialsChecked]
                   ] as const
                 ).map(([key, value]) => (
-                  <div key={key} className="rounded-xl border border-line p-3">
+                  <div key={key} className="rounded-app-md border border-line p-3">
                     <dt className="text-xs text-content-secondary">
                       {t(`fields.${key}`)}
                     </dt>
@@ -305,39 +305,39 @@ function ScopedIntegrity({
               {result.status === 'INCOMPLETE' && (
                 <p
                   role="alert"
-                  className="rounded-xl border border-line p-3 text-sm text-danger"
+                  className="rounded-app-md border border-line p-3 text-sm text-danger"
                 >
                   {t('messages.incompleteWarning')}
                 </p>
               )}
               {result.issues.length > 0 ? (
-                <div className="overflow-x-auto rounded-xl border border-line">
-                  <table className="w-full min-w-[600px] text-sm">
-                    <thead className="bg-surface-secondary">
+                <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
+                  <table className="text-[13px] text-start w-full min-w-[600px]">
+                    <thead className="text-content-secondary bg-surface-secondary">
                       <tr>
                         {['issue', 'resource', 'identifier'].map((key) => (
                           <th
                             key={key}
                             scope="col"
-                            className="px-3 py-2 text-start text-xs font-semibold text-content-secondary"
+                            className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                           >
                             {t(`fields.${key}`)}
                           </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line">
+                    <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                       {result.issues.map((issue, index) => (
                         <tr
                           key={`${issue.code}:${issue.resourceId ?? 'unknown'}:${index}`}
                         >
-                          <td className="px-3 py-3">
+                          <td className="px-3 py-2">
                             {t(`integrityIssues.${issue.code}`)}
                           </td>
-                          <td className="px-3 py-3">
+                          <td className="px-3 py-2">
                             {t(`integrityResources.${issue.resourceType}`)}
                           </td>
-                          <td className="px-3 py-3">
+                          <td className="px-3 py-2">
                             <bdi className="break-all font-mono text-xs">
                               {issue.resourceId ?? '—'}
                             </bdi>

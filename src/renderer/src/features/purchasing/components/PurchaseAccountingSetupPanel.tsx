@@ -56,7 +56,7 @@ export default function PurchaseAccountingSetupPanel({ scope, goodsReceiptId, di
     try { return new Intl.DateTimeFormat('en-GB', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value)) }
     catch { return value }
   }
-  return <details className="rounded-xl border border-line p-3 space-y-2">
+  return <details className="rounded-app-md border border-line p-3 space-y-2">
     <summary className="cursor-pointer text-sm font-medium"><Settings2 size={16} aria-hidden className="inline me-2"/>{text.title}</summary>
     <p className="text-sm text-content-secondary">{text.help}</p>
     <label className="flex gap-2 items-start text-sm">
@@ -65,7 +65,7 @@ export default function PurchaseAccountingSetupPanel({ scope, goodsReceiptId, di
       }}/>{taxText.optIn}
     </label>
     <p className="text-xs text-content-secondary">{taxText.help}</p>
-    <button type="button" className={purchasingUiButton} disabled={disabled || saving} onClick={() => void run(false)}>{text.preview}</button>
+    <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled || saving} onClick={() => void run(false)}>{text.preview}</button>
     {error && <p role="alert" className="text-sm text-danger">{text.error}</p>}
     {plan && <section className="space-y-2 text-sm" aria-live="polite">
       <p>{text.period}: <bdi>{date(plan.startsAt, plan.timeZone)} – {date(plan.endsAt, plan.timeZone)} ({plan.timeZone})</bdi> · {plan.currencyCode}</p>
@@ -73,7 +73,7 @@ export default function PurchaseAccountingSetupPanel({ scope, goodsReceiptId, di
       {plan.applied ? <p>{text.done}</p> : !plan.actions.length ? <p>{text.ready}</p> : <>
         <ul className="list-disc ps-5">{plan.actions.map(action => <li key={action}>{text.actions[action]}</li>)}</ul>
         <label className="flex gap-2 items-center"><input type="checkbox" checked={confirmed} disabled={disabled || saving} onChange={e => setConfirmed(e.target.checked)}/>{text.confirm}</label>
-        <button type="button" className={purchasingUiButton} disabled={disabled || saving || !confirmed} onClick={() => void run(true)}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{text.apply}</button>
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled || saving || !confirmed} onClick={() => void run(true)}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{text.apply}</button>
       </>}
     </section>}
   </details>

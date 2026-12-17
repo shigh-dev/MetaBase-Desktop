@@ -39,10 +39,10 @@ export default function SalesIntegrityPanel({identityKey, scope,
   if (!canInspect) return <p className="text-sm text-content-secondary">
     {t('messages.integrityRestricted', {defaultValue: 'Additional integrity and customer-data permissions required.'})}</p>
   const report = state.key === key ? state.report : null
-  return <section className={`${salesUiCard} space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{t('sections.integrity', {defaultValue: 'Sales integrity'})}</h3>
-      <button type="button" className={salesUiButton} onClick={() => setRevision((n) => n + 1)}>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => setRevision((n) => n + 1)}>
         {t('actions.refresh', {defaultValue: 'Refresh'})}</button>
     </div>
     <SalesOrderWorkflowFeedback loading={state.key !== key || state.loading}
@@ -51,7 +51,7 @@ export default function SalesIntegrityPanel({identityKey, scope,
       <p className="text-sm">{t('fields.consistent', {defaultValue: 'Evidence consistent'})}: {t(report.consistentWithInspectedEvidence ? 'common.yes' : 'common.no')}</p>
       <div className="grid gap-2 text-sm sm:grid-cols-2">
         {(['order', 'deliveries', 'invoices', 'audit'] as const).map((segment) =>
-          <div key={segment} className="rounded-xl border border-line p-3">
+          <div key={segment} className="rounded-app-md border border-line p-3">
             <strong>{t(`sections.${segment}`, {defaultValue: segment})}</strong>
             <p>{t('fields.examined', {defaultValue: 'Examined'})}: {report[segment].examined}</p>
             <p>{t('fields.issues', {defaultValue: 'Issues'})}: {report[segment].issues.length}</p>

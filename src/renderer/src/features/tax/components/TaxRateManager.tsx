@@ -26,12 +26,12 @@ import { percentageToRatio, ratioToPercentage } from '../../../../../shared/cont
 import { taxApi, taxErrorKey, useTaxRates, isScopedTaxRecord } from '../hooks/useTax'
 
 const input =
-  'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const label = 'mb-2 block text-xs font-semibold text-content-secondary'
 const button =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line px-3 py-2 text-xs font-medium text-content hover:bg-surface-secondary disabled:opacity-40'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-sm border border-line px-3 py-2 text-xs font-medium text-content hover:bg-surface-secondary disabled:opacity-40'
 const primary =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40'
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 disabled:opacity-40'
 
 type Editor = { kind: 'create' } | { kind: 'edit'; row: TaxRateDetailRecord } | null
 
@@ -442,10 +442,10 @@ function RateEditor({
       ref={dialog}
       onCancel={(event) => event.preventDefault()}
       aria-labelledby="tax-rate-editor-title"
-      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
+      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-app-lg border border-line bg-surface p-0 text-content shadow-2xl backdrop:bg-black/40"
     >
-      <header className="flex items-center gap-3 border-b border-line p-5">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+      <header className="flex items-center gap-3 border-b border-line p-3">
+        <div className="flex size-10 items-center justify-center rounded-app-md bg-brand-soft text-brand">
           <Percent size={20} aria-hidden="true" />
         </div>
         <h3 id="tax-rate-editor-title" className="text-lg font-semibold">
@@ -453,13 +453,13 @@ function RateEditor({
         </h3>
       </header>
 
-      <form onSubmit={(event) => void submit(event)} className="space-y-5 p-5">
-        <fieldset disabled={saving} className="space-y-4 disabled:opacity-70">
+      <form onSubmit={(event) => void submit(event)} className="space-y-3 p-4">
+        <fieldset disabled={saving} className="space-y-3 disabled:opacity-70">
           <div>
             <span className={label}>{t('fields.taxRule')} *</span>
 
             {original || rule ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-app-md border border-line p-3">
                 <div className="min-w-0">
                   <p className="break-words text-sm font-semibold">
                     {original?.taxRuleName ?? rule?.name}
@@ -497,7 +497,7 @@ function RateEditor({
                   }}
                 />
 
-                <div className="max-h-52 min-h-20 space-y-1 overflow-y-auto rounded-xl border border-line p-2">
+                <div className="max-h-52 min-h-20 space-y-1 overflow-y-auto rounded-app-md border border-line p-2">
                   {ruleLoading ? (
                     <p role="status" className="p-4 text-xs text-content-secondary">
                       {t('table.loading')}
@@ -525,7 +525,7 @@ function RateEditor({
                         key={row.id}
                         type="button"
                         onClick={() => chooseRule(row)}
-                        className="block w-full rounded-lg px-3 py-2 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
+                        className="block w-full rounded-app-sm px-3 py-2 text-start hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand"
                       >
                         <span className="block text-sm font-medium">{row.name}</span>
                         <span className="block text-xs text-content-secondary">
@@ -566,7 +566,7 @@ function RateEditor({
           {values.calculation === 'PERCENTAGE' ? (
             <label className="block">
               <span className={label}>{labels.percentage} *</span>
-              <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
+              <div className="flex items-center gap-3 rounded-app-md border border-line bg-surface px-3 focus-within:outline-2 focus-within:outline-brand">
                 <input
                   type="text"
                   inputMode="decimal"
@@ -580,7 +580,7 @@ function RateEditor({
                     setPercentChanged(true)
                     setError(null)
                   }}
-                  className="min-h-12 w-full min-w-0 bg-transparent text-xl font-semibold tabular-nums outline-none"
+                  className="min-h-10 w-full min-w-0 bg-transparent text-xl font-semibold tabular-nums outline-none"
                 />
                 <Percent size={18} className="text-content-secondary" aria-hidden="true" />
               </div>
@@ -596,7 +596,7 @@ function RateEditor({
               )}
             </label>
           ) : (
-            <p className="rounded-xl border border-line p-3 text-xs text-content-secondary">
+            <p className="rounded-app-md border border-line p-3 text-xs text-content-secondary">
               {labels.fixedHelp}
             </p>
           )}
@@ -641,12 +641,12 @@ function RateEditor({
           </label>
 
           <details
-            className="rounded-xl border border-line p-3"
+            className="rounded-app-md border border-line p-3"
             open={values.calculation === 'FIXED_PER_UNIT' ? true : undefined}
           >
             <summary className="cursor-pointer text-sm font-medium">{labels.advanced}</summary>
 
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className={label}>{t('rateFields.rateKey')}</span>
                 <input
@@ -855,7 +855,7 @@ function RateEditor({
           </p>
         )}
 
-        <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
           <button type="submit" disabled={!canSubmit} className={primary}>
             <Save size={16} aria-hidden="true" />
             {saving ? t('actions.saving') : labels.saveDraft}
@@ -969,7 +969,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
   const pages = Math.max(1, Math.ceil(list.total / list.query.pageSize))
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <Percent size={21} aria-hidden="true" />
@@ -998,7 +998,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
       </p>
 
       {notice && (
-        <p role="status" className="text-sm text-emerald-600">
+        <p role="status" className="text-sm text-success">
           {t(notice)}
         </p>
       )}
@@ -1010,7 +1010,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
 
       <fieldset
         disabled={busy || editor !== null}
-        className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3"
+        className="flex flex-wrap items-end gap-3 rounded-app-md border border-line bg-surface p-3"
       >
         <label className="min-w-48 flex-1">
           <span className={label}>{t('actions.search')}</span>
@@ -1070,7 +1070,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
 
       <div
         aria-busy={list.loading || list.refreshing}
-        className="overflow-hidden rounded-2xl border border-line bg-surface"
+        className="overflow-hidden rounded-app-lg border border-line bg-surface"
       >
         {list.error && (
           <div
@@ -1090,7 +1090,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="text-start w-full min-w-[760px] text-[13px]">
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
               <tr>
                 {[
@@ -1100,7 +1100,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
                   'fields.effectiveFrom',
                   'table.actions'
                 ].map((key) => (
-                  <th key={key} scope="col" className="p-4 text-start">
+                  <th key={key} scope="col" className="font-semibold text-xs px-3 py-2 text-start">
                     {t(key)}
                   </th>
                 ))}
@@ -1110,7 +1110,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
             <tbody className="divide-y divide-line">
               {list.items.map((row) => (
                 <tr key={row.id} className="align-top hover:bg-surface-secondary/40">
-                  <td className="min-w-40 p-4">
+                  <td className="min-w-40 px-3 py-2">
                     <p className="font-semibold">{row.taxRuleName}</p>
                     <bdi className="mt-1 block text-xs text-content-secondary">
                       {row.taxRuleCode} · {row.rateKey}
@@ -1118,7 +1118,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
                     {row.name && <p className="mt-1 text-xs text-content-secondary">{row.name}</p>}
                   </td>
 
-                  <td className="p-4">
+                  <td className="px-3 py-2">
                     <bdi className="font-semibold tabular-nums">{displayRate(row)}</bdi>
                     {row.calculation === 'FIXED_PER_UNIT' && (
                       <p className="mt-1 text-xs text-content-secondary">
@@ -1127,11 +1127,11 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
                     )}
                   </td>
 
-                  <td className="p-4">
+                  <td className="px-3 py-2">
                     <span
                       className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${
                         row.status === 'ACTIVE'
-                          ? 'bg-emerald-500/10 text-emerald-600'
+                          ? 'bg-emerald-500/10 text-success'
                           : 'bg-surface-secondary text-content-secondary'
                       }`}
                     >
@@ -1139,7 +1139,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
                     </span>
                   </td>
 
-                  <td className="p-4 text-xs text-content-secondary">
+                  <td className="px-3 py-2 text-xs text-content-secondary">
                     <bdi>{new Date(row.effectiveFrom).toLocaleString()}</bdi>
                     {row.effectiveUntil && (
                       <bdi className="mt-2 block">
@@ -1148,7 +1148,7 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
                     )}
                   </td>
 
-                  <td className="p-4">
+                  <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-2">
                       {canManage && row.status === 'DRAFT' && (
                         <button
@@ -1194,13 +1194,13 @@ function RatesContent({ identityKey, canManage }: Props): React.JSX.Element {
         </div>
 
         {list.loading && (
-          <p role="status" className="p-8 text-center text-sm text-content-secondary">
+          <p role="status" className="p-5 text-center text-sm text-content-secondary">
             {t('table.loading')}
           </p>
         )}
 
         {!list.loading && !list.error && list.items.length === 0 && (
-          <p className="p-8 text-center text-sm text-content-secondary">{t('table.empty')}</p>
+          <p className="p-5 text-center text-sm text-content-secondary">{t('table.empty')}</p>
         )}
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line p-3 text-xs text-content-secondary">

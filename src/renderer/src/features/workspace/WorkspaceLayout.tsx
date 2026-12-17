@@ -1,3 +1,4 @@
+// src/renderer/src/features/workspace/WorkspaceLayout.tsx
 // src\renderer\src\features\workspace\WorkspaceLayout.tsx
 
 import { createContext, lazy, Suspense, useContext, useEffect, useRef } from 'react'
@@ -155,7 +156,7 @@ export function WorkspaceRoot(): React.JSX.Element {
       aria-label={text('lock', 'Lock')}
       onClick={lock}
       disabled={busy}
-      className="inline-flex size-10 items-center justify-center rounded-xl text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+      className="inline-flex size-10 items-center justify-center rounded-app-md text-content-secondary transition-colors hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
     >
       <LockKeyhole size={19} aria-hidden="true" />
     </button>
@@ -168,7 +169,7 @@ export function WorkspaceRoot(): React.JSX.Element {
       aria-label={text('logout', 'Sign out')}
       onClick={logout}
       disabled={busy}
-      className="inline-flex size-10 items-center justify-center rounded-xl text-content-secondary transition-colors hover:bg-surface-secondary hover:text-danger focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+      className="inline-flex size-10 items-center justify-center rounded-app-md text-content-secondary transition-colors hover:bg-surface-secondary hover:text-danger focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
     >
       <LogOut size={19} aria-hidden="true" />
     </button>
@@ -214,7 +215,7 @@ export function WorkspaceRoot(): React.JSX.Element {
         {errorMessage && (
           <div
             role="alert"
-            className="mb-6 flex items-start gap-2 rounded-xl border border-line bg-surface p-4 text-xs text-danger"
+            className="mb-4 flex items-start gap-2 rounded-app-md border border-line bg-surface p-4 text-xs text-danger"
           >
             <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
 
@@ -265,9 +266,9 @@ export default function WorkspaceLayout({
   return (
     <section
       role="alert"
-      className="mx-auto mt-12 max-w-lg rounded-2xl border border-line bg-surface p-8 text-center"
+      className="mb-panel mx-auto mt-12 max-w-lg rounded-app-lg border border-line bg-surface p-5 text-center"
     >
-      <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-danger/10 text-danger">
+      <div className="mx-auto flex size-12 items-center justify-center rounded-app-lg bg-danger/10 text-danger">
         <ShieldAlert size={26} aria-hidden="true" />
       </div>
 

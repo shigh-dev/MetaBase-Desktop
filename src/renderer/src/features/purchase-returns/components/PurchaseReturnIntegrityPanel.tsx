@@ -73,14 +73,14 @@ function Content({ scope, record, canCheck }: PurchaseReturnIntegrityPanelProps)
   }
 
   if (!allowed) return null
-  return <section className={`${purchaseReturnUiCard} space-y-3`}>
+  return <section className={`${purchaseReturnUiCard} mb-panel p-3!  space-y-3`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{t('sections.integrity')}</h3>
-      <button type="button" className={purchaseReturnUiButton} disabled={loading} onClick={() => void check()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkIntegrity')}</button>
+      <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading} onClick={() => void check()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkIntegrity')}</button>
     </div>
     {stale && <p role="status" className="text-sm text-content-secondary">{t('messages.recheckRequired')}</p>}
     <PurchaseReturnWorkflowFeedback loading={loading} error={error}/>
-    {report && <div className="space-y-2 text-sm rounded-lg border border-line p-3">
+    {report && <div className="space-y-2 text-sm rounded-app-sm border border-line p-3">
       <p role="status" className="font-semibold">{t(report.integrityPassed ? 'messages.integrityPassed' : 'messages.integrityFailed')}</p>
       {report.issues.length > 0 && <ul className="list-disc ps-5">{report.issues.map(issue => <li key={issue}>{t(`issues.${issue}`)}</li>)}</ul>}
       {report.financialCreditStatus && <p>{t('sections.credit')}: {t(`creditStatuses.${report.financialCreditStatus}`)}</p>}

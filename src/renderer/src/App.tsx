@@ -2,6 +2,7 @@
 
 import { useTranslation } from 'react-i18next'
 import { Toaster } from 'sonner'
+import DesignTheme from './components/ui/DesignTheme'
 
 import { AppRouter } from './app/router'
 import { useTheme } from './theme/theme-provider'
@@ -13,6 +14,7 @@ export default function App(): React.JSX.Element {
 
   return (
     <>
+      <DesignTheme />
       <AppRouter />
       <Toaster
         theme={resolved}
