@@ -1,0 +1,32 @@
+// src/renderer/src/i18n/update/en.ts
+export default {
+  title: 'Software update',
+  check: 'Check for updates',
+  download: 'Download update',
+  install: 'Install and restart',
+  cancel: 'Cancel download',
+  confirm: 'Save any open work. Install this update and restart MetaBase?',
+  idle: 'Installed version',
+  checking: 'Checking for updates…',
+  available: 'New version available',
+  current: 'You are up to date',
+  downloading: 'Downloading',
+  verifying: 'Verifying installer…',
+  ready: 'Ready to install',
+  installing: 'Installing…',
+  error: 'Update failed',
+  UPDATE_OFFLINE:
+    'Cannot reach the release server. Check your connection and try again.',
+  UPDATE_TIMEOUT: 'The release server did not respond in time. Try again.',
+  UPDATE_REMOTE: 'The release server returned an error. Try again later.',
+  UPDATE_INTERNAL: 'The update process encountered an internal error.',
+  diagnostic: 'Technical reference',
+  UPDATE_INVALID: 'The release failed verification. Installation blocked.',
+  UPDATE_MISSING: 'No signed release is published yet.',
+  UPDATE_UNAVAILABLE:
+    'Updates require an installed Windows build and owner access.',
+  UPDATE_STORAGE: 'Check disk space and permissions.',
+  UPDATE_BUSY: 'Finish active operations, then try again.',
+  UPDATE_INSTALL: 'Installation failed. Restart and try again.',
+  UPDATE_CONFIG: 'The release key or repository is not configured correctly. Contact the publisher.',
+}

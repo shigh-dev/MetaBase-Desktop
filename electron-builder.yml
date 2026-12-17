@@ -6,7 +6,13 @@ directories:
 
 files:
   - '!**/.vscode/*'
-  - '!src/*'
+  - '!src/**/*'
+  - '!**/*.{db,db3,sqlite,sqlite3}'
+  - '!**/*.{db,db3,sqlite,sqlite3}-{wal,shm,journal}'
+  - '!**/*.{db,db3,sqlite,sqlite3}.{bak,backup,old,tmp}'
+  - '!Publish-MetaBase.bat*'
+  - '!**/*.mbbackup'
+  - '!**/*.p12'
   - '!scripts/**/*'
   - '!**/*.pem'
   - '!**/*.key'
@@ -27,6 +33,10 @@ win:
   icon: resources/icon.png
 
 nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  differentialPackage: true
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
@@ -58,5 +68,7 @@ appImage:
 npmRebuild: false
 
 publish:
-  provider: generic
-  url: https://metabase.af/auto-updates
+  provider: github
+  owner: shigh-dev
+  repo: MetaBase-Releases
+  releaseType: release

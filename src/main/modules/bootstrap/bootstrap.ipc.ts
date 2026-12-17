@@ -1,4 +1,5 @@
 // src/main/modules/bootstrap/bootstrap.ipc.ts
+import {enterWork,leaveWork} from '../../platform/lifecycle/maintenance.gate'
 
 import { BOOTSTRAP_IPC_CHANNELS } from '../../../shared/contracts/bootstrap'
 import { registerProtectedIpcHandler } from '../../security/ipc-guard'
@@ -14,7 +15,8 @@ export function registerBootstrapIpcHandlers(
         throw new Error('INVALID_BOOTSTRAP_REQUEST')
       }
 
-      return service.getStatus()
+      if(!enterWork())throw Error('BUSY')
+      try{return await service.getStatus()}finally{leaveWork()}
     }
   )
 }

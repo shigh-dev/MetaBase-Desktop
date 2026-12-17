@@ -17,6 +17,8 @@ import {
   is
 } from '@electron-toolkit/utils'
 
+import {maintenance,beginQuit} from './platform/lifecycle/maintenance.gate'
+import {installerExiting} from './modules/update/update.install'
 import { finishPendingLocalRecovery } from './modules/backup/recovery/recovery.local-journal'
 import { finishPendingFreshRecovery } from './modules/backup/recovery/recovery.journal'
 import { backupRuntime } from './modules/backup/backup.runtime'
@@ -229,6 +231,8 @@ function registerApplicationServices(): void {
 }
 
 app.on('before-quit', (event) => {
+  if(installerExiting())return
+  if(maintenance()){event.preventDefault();return}
   if (databaseDisconnected) {
     return
   }
@@ -239,6 +243,7 @@ app.on('before-quit', (event) => {
     return
   }
 
+  beginQuit()
   databaseDisconnecting = true
   clearPrintArtifacts()
 

@@ -1,6 +1,6 @@
 {
   "name": "metabase",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "A secure business management and accounting platform. From S Platforms.",
   "main": "./out/main/index.js",
   "author": "metabase.af",
@@ -16,10 +16,12 @@
     "build": "npm run typecheck && npm run backup:verify-schema && electron-vite build",
     "postinstall": "install-electron && electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
-    "build:win": "npm run build && electron-builder --win",
+    "build:win": "node --import tsx scripts/prepare-update-release.ts check && npm run build && electron-builder --win nsis --x64 --publish never && npm run update:sign",
     "build:mac": "npm run build && electron-builder --mac",
     "build:linux": "npm run build && electron-builder --linux",
-    "backup:verify-schema": "tsx scripts/verify-backup-schema.ts"
+    "backup:verify-schema": "node --import tsx scripts/verify-backup-schema.ts",
+    "update:init": "node --import tsx scripts/prepare-update-release.ts init",
+    "update:sign": "node --import tsx scripts/prepare-update-release.ts sign"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
@@ -29,6 +31,7 @@
     "argon2": "^0.45.2",
     "better-sqlite3": "^12.11.1",
     "dotenv": "^18.0.10",
+    "electron-updater": "6.8.12",
     "fastify": "^5.12.8",
     "i18next": "^27.1.1",
     "lucide-react": "^1.72.0",

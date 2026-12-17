@@ -1,4 +1,5 @@
 // src/renderer/src/features/workspace/components/WorkspaceHeader.tsx
+import UpdateNotification from '@renderer/features/update/components/UpdateNotification'
 
 import type { ReactNode } from 'react'
 import {
@@ -95,6 +96,7 @@ export default function WorkspaceHeader({
       </div>
 
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 ms-auto justify-end">
+      {!branch&&context?.roles.some(r=>r.code==="OWNER"&&r.scope==="TENANT")&&<UpdateNotification/>}
         {branch ? branch.preferences : <WorkspacePreferences onError={onSettingsError} />}
 
         {branch ? <p dir="auto" className="max-w-48 truncate text-sm font-semibold" title={branch.label}>{branch.label}</p> : context && <LocalProfile context={context} username={username}/>}

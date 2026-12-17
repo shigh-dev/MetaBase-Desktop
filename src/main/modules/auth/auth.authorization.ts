@@ -1,4 +1,5 @@
 // src/main/modules/auth/auth.authorization.ts
+import {methods as updates,policy as updatePolicy} from '../../../shared/contracts/update/update'
 
 import { net } from 'electron'
 
@@ -384,6 +385,7 @@ export async function withScopedReadPermissions<T>(
 }
 
 function isSelfServiceOperation(method: string, policy: string): boolean {
+  if(policy===updatePolicy)return Object.values(updates).some(value=>value===method)
   if (policy === CONNECT_POLICY) return Object.values(CONNECT_METHODS).some(value => value === method)
   if (policy === BACKUP_CONTROL_POLICY) return method === BACKUP_LOCAL_RESTORE_METHOD || Object.values(BACKUP_CONTROL).some(value => value === method)
   if (policy === PRINTING_POLICY) return Object.values(PRINTING_METHODS).some(value => value === method)
@@ -433,7 +435,7 @@ async function ensureCatalogOwnerPermissions(): Promise<void> {
 const authorizers: RpcAuthorizers = {
   verifySession: async (event, method, policy) => {
     try {
-      const passive = policy === CONNECT_POLICY && method === CONNECT_METHODS.STATUS
+      const passive = (policy===updatePolicy && (method===updates.status||method===updates.check)) || policy === CONNECT_POLICY && method === CONNECT_METHODS.STATUS
       const authenticate = () => passive ? authSessionService.requireAuthenticatedPassive(event.sender.id) : authSessionService.requireAuthenticated(event.sender.id)
       const context = await authenticate()
 

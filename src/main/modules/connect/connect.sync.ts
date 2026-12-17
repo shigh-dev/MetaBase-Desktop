@@ -8,6 +8,7 @@ import { ConnectCache } from './connect.cache'
 import type { ConnectTransport,ConnectReadChannel } from './connect.transport'
 interface Job {peer:TrustedPeerView;cache:ConnectCache;channel:ConnectReadChannel;token:string;datasets:ConnectDataset[];capturedAt:number;datasetIndex:number;index:number;after:string;pages:number;bytes:number;counts:Partial<Record<ConnectDataset,number>>}
 export class ConnectSync {
+ get busy(){return this.job!==null}
  private job:Job|null=null
  constructor(private readonly root:string,private readonly owner:string,private readonly transport:ConnectTransport){}
  async openCache(peer:Pick<TrustedPeerView,'peerId'|'pairedAt'>):Promise<ConnectCache>{return ConnectCache.open(this.root,this.owner,peer.peerId,peer.pairedAt)}

@@ -1,4 +1,5 @@
 // src/shared/contracts/rpc.ts
+import {errors as updateErrors,type UpdateError} from './update/update'
 import { CLOUD_ERRORS,type CloudError } from './connect/connect.cloud'
 
 import { BACKUP_CONTROL_ERROR_CODES, type BackupControlErrorCode } from './backup/backup-control'
@@ -135,6 +136,7 @@ export type ProductRpcErrorCode =
   (typeof PRODUCT_RPC_ERROR_CODES)[number]
 
 export type RpcErrorCode =
+  | UpdateError
   | CloudError
   | ProductRpcErrorCode
   | CatalogRpcErrorCode
@@ -221,6 +223,7 @@ const ERROR_CODES = new Set<RpcErrorCode>([
   'CONNECT_ID_COLLISION',
   'CONNECT_DISCOVERY_FAILED',
   'CONNECT_ALREADY_PAIRED',
+  ...updateErrors,
   ...CLOUD_ERRORS,
   ...CATALOG_RPC_ERROR_CODES,
   ...PRODUCT_RPC_ERROR_CODES,

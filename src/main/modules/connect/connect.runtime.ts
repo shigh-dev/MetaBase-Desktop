@@ -1,4 +1,5 @@
 // src/main/modules/connect/connect.runtime.ts
+import {maintenance} from '../../platform/lifecycle/maintenance.gate'
 import { dirname } from 'node:path'
 import { assertConsentPolicy,consentDatasets } from './connect.consent'
 import type { PairDenial } from '../../../shared/contracts/connect/connect.pairing'
@@ -47,6 +48,7 @@ interface Active {
   pairReason?:PairDenial
 }
 class ConnectRuntime {
+  updateBusy(){return !!(this.operation||this.stopping||this.shutdownFault||this.active?.sync.busy||this.active?.snapshots.busy)}
   private active:Active|null=null
   private epoch=0
   private operation:Promise<unknown>|null=null
@@ -55,7 +57,7 @@ class ConnectRuntime {
   private timer:ReturnType<typeof setTimeout>|null=null
   private watchdog:Promise<void>|null=null
   private async exclusive<T>(work:()=>Promise<T>):Promise<T> {
-    if(this.shutdownFault||this.operation||this.stopping||isRecoveryPending()) throw new RpcFault('BUSY')
+    if(maintenance()||this.shutdownFault||this.operation||this.stopping||isRecoveryPending()) throw new RpcFault('BUSY')
     const pending=Promise.resolve().then(work);this.operation=pending
     try{return await pending}finally{if(this.operation===pending)this.operation=null}
   }
@@ -107,6 +109,7 @@ class ConnectRuntime {
         const root=dirname(paths.trust)
         await assertConnectSession(binding)
         transport=await createCloudTransport(seed,paths.cloudCredential,binding,async(peerId,request)=>{
+          if(maintenance())throw new RpcFault("BUSY")
           if(!state)throw new RpcFault('ACCESS_DENIED')
           const current=state
           return handleConnectControl(peerId,request,current.store,current.pairing,()=>this.assertActive(current),current.snapshots,current.transport.endpoint().peerId,current.label,peer=>this.invalidateRelationship(current,peer))

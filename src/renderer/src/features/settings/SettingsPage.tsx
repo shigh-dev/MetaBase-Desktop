@@ -1,4 +1,5 @@
 // src/renderer/src/features/settings/SettingsPage.tsx
+import UpdatePanel from '@renderer/features/update/components/UpdatePanel'
 
 import {
   useEffect,
@@ -127,6 +128,7 @@ function SettingsContent({
         </button>
       </div>
 
+      {workspace.roles.some(r=>r.code==="OWNER"&&r.scope==="TENANT")&&<UpdatePanel/>}
       <PersonalPreferencesForm
         preferences={snapshot.preferences}
       />

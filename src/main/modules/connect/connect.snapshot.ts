@@ -1,4 +1,5 @@
 // src/main/modules/connect/connect.snapshot.ts
+import {maintenance} from '../../platform/lifecycle/maintenance.gate'
 import { randomBytes } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { mkdtemp,rm,readdir,lstat } from 'node:fs/promises'
@@ -15,6 +16,7 @@ const q=(v:string)=>'"'+v.replaceAll('"','""')+'"'
 function scalar(v:unknown):string|null {if(v===null)return null;if(typeof v==='string'||typeof v==='bigint')return String(v);if(typeof v==='number'&&Number.isFinite(v))return String(v);throw new Error('CONNECT_DATA_TYPE')}
 interface Snapshot {peerId:string;relationshipId:string;token:string;datasets:ConnectDataset[];db:BackupDb;dir:string;capturedAt:number;used:number;pending:Map<number,{dataset:ConnectDataset;hash:string;rows:ConnectRow[]}>;batchStart:number}
 export class ConnectSnapshots {
+ get busy(){return !!(this.current||this.preparing||this.handling)}
  private current:Snapshot|null=null
  private preparing:Promise<Snapshot>|null=null
  private handling:Promise<ConnectReadReply>|null=null
@@ -45,7 +47,7 @@ export class ConnectSnapshots {
  }catch(e){source?.close();snapshot?.close();await rm(dir,{recursive:true,force:true});throw e}
  }
  async handle(peerId:string,relationshipId:string,request:ConnectReadRequest,datasets:ConnectDataset[],authorize:()=>Promise<void>):Promise<ConnectReadReply>{
- if(this.handling)throw new Error('CONNECT_BUSY');const generation=this.generation
+ if(maintenance()||this.handling)throw new Error('CONNECT_BUSY');const generation=this.generation
  const guarded=async()=>{await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED')}
  const pending=this.handleOne(peerId,relationshipId,request,datasets,guarded);this.handling=pending
  try{return await pending}finally{if(this.handling===pending)this.handling=null}

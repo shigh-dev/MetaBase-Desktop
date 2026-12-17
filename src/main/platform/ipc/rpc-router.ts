@@ -1,4 +1,5 @@
 // src/main/platform/ipc/rpc-router.ts
+import {enterWork,leaveWork} from '../lifecycle/maintenance.gate'
 
 import type { IpcMainInvokeEvent } from 'electron'
 import { isRecoveryPending } from '../../modules/backup/recovery/recovery.gate'
@@ -282,9 +283,11 @@ export class RpcRouter {
         : 'invalid_request'
 
     const senderId = event.sender.id
+    if(!enterWork())return failure(requestId,"BUSY")
     const limitError = this.acquire(senderId)
 
     if (limitError) {
+      leaveWork()
       return failure(requestId, limitError)
     }
 
@@ -394,6 +397,7 @@ export class RpcRouter {
 
       return failure(requestId, 'INTERNAL_ERROR')
     } finally {
+      leaveWork()
       this.release(senderId)
     }
   }
