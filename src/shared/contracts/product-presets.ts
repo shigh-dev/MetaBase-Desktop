@@ -41,38 +41,17 @@ function unit<C extends string>(
 
 export const PRESET_UNITS = [
   unit('AF-PCS', 'COUNT', 'عدد', 'عدد', 'Piece', 'pcs', false),
-  unit('AF-PAIR', 'COUNT', 'جفت', 'جوړه', 'Pair', 'pair', false),
   unit('AF-PACK', 'COUNT', 'بسته', 'بسته', 'Pack', 'pack', false),
   unit('AF-CTN', 'COUNT', 'کارتن', 'کارتن', 'Carton', 'ctn', false),
-  unit('AF-BAG', 'COUNT', 'بوجی', 'بوجۍ', 'Bag', 'bag', false),
-  unit('AF-DOZEN', 'COUNT', 'دوجین', 'درجن', 'Dozen', 'dz', false),
-  unit('AF-BTL', 'COUNT', 'بوتل', 'بوتل', 'Bottle', 'btl', false),
-  unit('AF-CAN', 'COUNT', 'قوطی', 'قطۍ', 'Can', 'can', false),
-  unit('AF-SET', 'COUNT', 'ست', 'سیټ', 'Set', 'set', false),
 
   unit('AF-G', 'MASS', 'گرام', 'ګرام', 'Gram', 'g', true, 'METRIC'),
   unit('AF-KG', 'MASS', 'کیلوگرام', 'کیلوګرام', 'Kilogram', 'kg', true, 'METRIC'),
   unit('AF-T', 'MASS', 'تن', 'ټن', 'Tonne', 't', true, 'METRIC'),
-  unit('AF-SER', 'MASS', 'سیر', 'سېر', 'Ser', 'ser', true),
-  unit('AF-MAN', 'MASS', 'من', 'من', 'Man', 'man', true),
 
   unit('AF-ML', 'VOLUME', 'میلی‌لیتر', 'ملي لیتر', 'Millilitre', 'ml', true, 'METRIC'),
   unit('AF-L', 'VOLUME', 'لیتر', 'لیتر', 'Litre', 'L', true, 'METRIC'),
-  unit('AF-GAL', 'VOLUME', 'گالن', 'ګیلن', 'Gallon', 'gal', true),
-  unit('AF-M3', 'VOLUME', 'متر مکعب', 'مکعب متر', 'Cubic metre', 'm³', true, 'METRIC'),
 
-  unit('AF-MM', 'LENGTH', 'میلی‌متر', 'ملي متر', 'Millimetre', 'mm', true, 'METRIC'),
-  unit('AF-CM', 'LENGTH', 'سانتی‌متر', 'سانتي متر', 'Centimetre', 'cm', true, 'METRIC'),
-  unit('AF-M', 'LENGTH', 'متر', 'متر', 'Metre', 'm', true, 'METRIC'),
-  unit('AF-FT', 'LENGTH', 'فوت', 'فوټ', 'Foot', 'ft', true, 'IMPERIAL'),
-  unit('AF-YD', 'LENGTH', 'یارد', 'یارډ', 'Yard', 'yd', true, 'IMPERIAL'),
-
-  unit('AF-CM2', 'AREA', 'سانتی‌متر مربع', 'مربع سانتي متر', 'Square centimetre', 'cm²', true, 'METRIC'),
-  unit('AF-M2', 'AREA', 'متر مربع', 'مربع متر', 'Square metre', 'm²', true, 'METRIC'),
-  unit('AF-FT2', 'AREA', 'فوت مربع', 'مربع فوټ', 'Square foot', 'ft²', true, 'IMPERIAL'),
-
-  unit('AF-H', 'TIME', 'ساعت', 'ساعت', 'Hour', 'h', true),
-  unit('AF-DAY', 'TIME', 'روز', 'ورځ', 'Day', 'day', true)
+  unit('AF-M', 'LENGTH', 'متر', 'متر', 'Metre', 'm', true, 'METRIC')
 ] as const
 
 export type PresetUnit = (typeof PRESET_UNITS)[number]
@@ -97,9 +76,7 @@ export function nextProductCode(
 
     const number = BigInt(code.slice(4))
 
-    if (number > maximum) {
-      maximum = number
-    }
+    if (number > maximum) maximum = number
   }
 
   const result = `PRD-${(maximum + 1n)

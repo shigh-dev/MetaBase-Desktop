@@ -62,3 +62,22 @@ export function formatDashboardChange(basisPoints: bigint, language: DashboardLa
   const parts = new Intl.NumberFormat(locale, { style: 'percent', signDisplay }).formatToParts(basisPoints < 0n ? -1 : 1)
   return parts.map(part => part.type === 'integer' ? numeric : part.value).join('')
 }
+
+/** Localized compact display; all calculations and full date formatting remain unchanged. */
+export function formatDashboardTime(value: string, language: DashboardLanguage, timeZone: string): string {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return '—'
+  return new Intl.DateTimeFormat(dashboardLocale(language), { calendar: 'gregory', timeZone, timeStyle: 'short' }).format(date)
+}
+
+export function formatDashboardShortDate(value: string, language: DashboardLanguage, timeZone = 'UTC', withTime = false): string {
+  const date = new Date(value.length === 10 ? `${value}T12:00:00.000Z` : value)
+  if (!Number.isFinite(date.getTime())) return '—'
+  return new Intl.DateTimeFormat(dashboardLocale(language), {
+    calendar: 'gregory',
+    timeZone: value.length === 10 ? 'UTC' : timeZone,
+    month: 'short',
+    day: 'numeric',
+    ...(withTime ? { hour: 'numeric' as const, minute: '2-digit' as const } : {})
+  }).format(date)
+}
