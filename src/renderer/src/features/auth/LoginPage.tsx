@@ -36,11 +36,14 @@ import { setLanguage } from '../../i18n'
 import { useTheme } from '../../theme/theme-provider'
 import { ensureAuthTranslations } from './routes'
 import BrandLogo from '@renderer/components/BrandLogo'
+import PasswordRecoveryFlow from '../password-recovery/PasswordRecoveryFlow'
+import { ensureRecoveryTranslations, RECOVERY_NS } from '../password-recovery/translations'
 
 type PageMode =
   | 'checking'
   | 'login'
   | 'change-password'
+  | 'recover-password'
   | 'blocked'
 
 interface StartupDecision {
@@ -278,6 +281,7 @@ function knownError(error: unknown): string {
 export default function LoginPage(): React.JSX.Element {
   const navigate = useNavigate()
   const { t, i18n } = useTranslation('auth')
+  const { t: recoveryText } = useTranslation(RECOVERY_NS)
   const { resolved: resolvedTheme, setMode } = useTheme()
   const wideLayout = useMediaMatch('(min-width: 1024px)')
 
@@ -294,6 +298,7 @@ export default function LoginPage(): React.JSX.Element {
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [recoverySaved, setRecoverySaved] = useState(false)
   const [languageOpen, setLanguageOpen] = useState(false)
   const [settingsPending, setSettingsPending] = useState(false)
   const languageRoot = useRef<HTMLDivElement>(null)
@@ -356,6 +361,7 @@ export default function LoginPage(): React.JSX.Element {
 
   useEffect(() => {
     ensureAuthTranslations()
+    ensureRecoveryTranslations()
   }, [])
 
   useEffect(() => {
@@ -433,6 +439,7 @@ export default function LoginPage(): React.JSX.Element {
     event.preventDefault()
 
     if (submitting || mode !== 'login') return
+    setRecoverySaved(false)
 
     const request = {
       username: username.trim().toLowerCase(),
@@ -532,16 +539,16 @@ export default function LoginPage(): React.JSX.Element {
       dir={language === 'en' ? 'ltr' : 'rtl'}
       className="mb-auth-shell min-h-dvh bg-app font-app text-content"
     >
-      <main className="grid min-h-dvh grid-cols-1 lg:grid-cols-[1.08fr_.92fr]">
+      <main className={`grid min-h-dvh grid-cols-1 ${mode === 'recover-password' ? '' : 'lg:grid-cols-[1.08fr_.92fr]'}`}>
         <section className="flex min-h-dvh min-w-0 flex-col px-5 py-3.5 sm:px-9 sm:py-7 lg:px-10">
-          <header className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
+          <header className={`flex flex-wrap items-center gap-3 ${mode === 'recover-password' ? 'justify-end' : 'justify-between'}`}>
+            {mode !== 'recover-password' && <div className="flex min-w-0 items-center gap-3">
               <BrandLogo size="lg" decorative className="size-10! sm:size-12!" />
               <h1 dir="ltr" className="text-xl font-bold tracking-tight sm:text-2xl">MetaBase</h1>
-            </div>
+            </div>}
 
             <div className="flex flex-wrap items-center gap-2">
-              <BackupInspectLink entry="login"/>
+              {mode !== 'recover-password' && <BackupInspectLink entry="login"/>}
               <div
                 ref={languageRoot}
                 className="relative z-20"
@@ -643,6 +650,18 @@ export default function LoginPage(): React.JSX.Element {
                     {text('actions.retry', 'Check again')}
                   </button>
                 </div>
+              ) : mode === 'recover-password' ? (
+                <PasswordRecoveryFlow
+                  onBack={() => { setError(null); setPageMode('login') }}
+                  onComplete={(ownerUsername) => {
+                    setUsername(ownerUsername)
+                    setPassword('')
+                    setVisible(false)
+                    setError(null)
+                    setRecoverySaved(true)
+                    setPageMode('login')
+                  }}
+                />
               ) : mode === 'login' ? (
                 <form onSubmit={(event) => void login(event)} noValidate aria-busy={submitting}>
                   <div className="mb-4">
@@ -730,6 +749,29 @@ export default function LoginPage(): React.JSX.Element {
                       </span>
                     </label>
                   </div>
+
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => {
+                        setPassword('')
+                        setVisible(false)
+                        setError(null)
+                        setRecoverySaved(false)
+                        setPageMode('recover-password')
+                      }}
+                      className="rounded-app-md py-1 text-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+                    >
+                      {recoveryText('forgot')}
+                    </button>
+                  </div>
+
+                  {recoverySaved && (
+                    <p role="status" className="mt-3 flex items-center gap-2 text-sm text-brand">
+                      <Check size={17} aria-hidden="true" />{recoveryText('saved')}
+                    </p>
+                  )}
 
                   {error && (
                     <div role="alert" className="mt-5 flex items-start gap-3 rounded-app-md border border-danger/20 bg-danger/5 px-3.5 py-3 text-xs leading-6 text-danger">
@@ -879,7 +921,7 @@ export default function LoginPage(): React.JSX.Element {
 
         </section>
 
-        {wideLayout && (
+        {wideLayout && mode !== 'recover-password' && (
           mode === 'login' || mode === 'change-password' ? (
             <LoginSlider copy={copy} running={mode === 'login' && !submitting} />
           ) : (

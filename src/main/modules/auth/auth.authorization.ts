@@ -21,6 +21,7 @@ import { USER_PROFILE_METHODS, USER_PROFILE_POLICY } from '../../../shared/contr
 
 import { CONNECT_METHODS, CONNECT_POLICY } from '../../../shared/contracts/connect/connect.control'
 import { authSessionService } from './auth.session'
+import { RECOVERY_SETTINGS_METHODS, RECOVERY_SETTINGS_POLICY } from '../../../shared/contracts/password-recovery'
 
 import { AuthFault } from './auth.security'
 
@@ -385,6 +386,7 @@ export async function withScopedReadPermissions<T>(
 }
 
 function isSelfServiceOperation(method: string, policy: string): boolean {
+  if (policy === RECOVERY_SETTINGS_POLICY) return RECOVERY_SETTINGS_METHODS.some(value => value === method)
   if(policy===updatePolicy)return Object.values(updates).some(value=>value===method)
   if (policy === CONNECT_POLICY) return Object.values(CONNECT_METHODS).some(value => value === method)
   if (policy === BACKUP_CONTROL_POLICY) return method === BACKUP_LOCAL_RESTORE_METHOD || Object.values(BACKUP_CONTROL).some(value => value === method)

@@ -1,4 +1,6 @@
 // src/renderer/src/features/settings/SettingsPage.tsx
+import PasswordRecoveryPanel from '../password-recovery/PasswordRecoveryPanel'
+import { ensureRecoveryTranslations } from '../password-recovery/translations'
 import UpdatePanel from '@renderer/features/update/components/UpdatePanel'
 
 import {
@@ -128,7 +130,7 @@ function SettingsContent({
         </button>
       </div>
 
-      {workspace.roles.some(r=>r.code==="OWNER"&&r.scope==="TENANT")&&<UpdatePanel/>}
+      {workspace.roles.some(r=>r.code==="OWNER"&&r.scope==="TENANT")&&<><UpdatePanel/><PasswordRecoveryPanel/></>}
       <PersonalPreferencesForm
         preferences={snapshot.preferences}
       />
@@ -148,6 +150,7 @@ export default function SettingsPage(): React.JSX.Element | null {
 
   useEffect(() => {
     ensureSettingsTranslations()
+    ensureRecoveryTranslations()
     setTranslationsReady(true)
   }, [])
 
