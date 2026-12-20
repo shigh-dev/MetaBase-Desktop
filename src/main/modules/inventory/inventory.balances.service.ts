@@ -67,7 +67,11 @@ export const inventoryBalancesService = {
       const where = {
         tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
         warehouseId: input.warehouseId,
-        ...(input.productId ? { productId: input.productId } : {}),
+        ...(input.productId ? { productId: input.productId } : { NOT: {
+          product: { status: 'ARCHIVED' as const, stockMovements: { some: { movementType: 'REVERSAL' as const, reasonCode: 'OPENING_CORRECTION' } } },
+          status: 'CURRENT' as const, onHandQuantityScaled: 0n, availableQuantityScaled: 0n, reservedQuantityScaled: 0n,
+          quarantinedQuantityScaled: 0n, damagedQuantityScaled: 0n
+        } }),
         ...(input.productVariantId ? { productVariantId: input.productVariantId } : {}),
         ...(input.storageLocationId ? { storageLocationId: input.storageLocationId } : {}),
         ...(input.storageBinId ? { storageBinId: input.storageBinId } : {}),

@@ -1,6 +1,6 @@
 // src/main/modules/inventory/inventory.weighted-average-cost.service.ts
 import { OperationFault } from '../../platform/ipc/operation-fault'
-import { verifyOpeningMovementCost } from './inventory.opening.valuation'
+import { verifyOpeningMovementCost, verifyOpeningReversalCost } from './inventory.opening.valuation'
 import { createHash } from 'node:crypto'
 import { isInventoryRecord } from '../../../shared/contracts/inventory-validation'
 import type { Prisma } from '../../../../generated/prisma/client'
@@ -80,7 +80,7 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
     const timestamp = movement.postedAt.getTime()
     if (timestamp <= lastTime || movement.unitId !== draft.unitId || movement.storageLocationId !== null ||
       movement.storageBinId !== null || movement.lotId !== null || movement.serialNumberId !== null ||
-      movement.reversesMovementId !== null || movement.conversionNumerator !== 1n || movement.conversionDenominator !== 1n ||
+      (movement.reversesMovementId !== null && movement.movementType !== 'REVERSAL') || movement.conversionNumerator !== 1n || movement.conversionDenominator !== 1n ||
       movement.effectiveAt.getTime() !== movement.occurredAt.getTime() ||
       movement.effectiveAt.getTime() > timestamp || timestamp > effectiveTime) throw new RpcFault('CONFLICT')
     lastTime = timestamp
@@ -88,8 +88,16 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
     if (delta !== rescaleStockQuantity(movement.baseQuantityDeltaScaled, movement.baseQuantityScale, scale)) throw new RpcFault('CONFLICT')
     if (movement.movementType === 'OPENING' && delta > 0n) {
       if (quantity !== 0n || value !== 0n || movement !== movements[0]) throw new RpcFault('CONFLICT')
-      value = await verifyOpeningMovementCost(tx, movement, currency, effectiveTime)
+      value = movements.length === 2 && movements[1].movementType === 'REVERSAL'
+        ? await verifyOpeningReversalCost(tx, movement, movements[1], currency, effectiveTime)
+        : await verifyOpeningMovementCost(tx, movement, currency, effectiveTime)
       quantity = delta
+    } else if (movement.movementType === 'REVERSAL' && movements.length === 2 &&
+      movement === movements[1] && movements[0].movementType === 'OPENING' && delta === -quantity &&
+      movement.totalCostMinor === value) {
+      // The opening branch already verified the complete linked reversal pair.
+      quantity = 0n
+      value = 0n
     } else if (movement.movementType === 'PURCHASE_RECEIPT' && movement.sourceType === 'GOODS_RECEIPT' && delta > 0n &&
       movement.goodsReceiptId && movement.sourceDocumentId === movement.goodsReceiptId && movement.sourceEventId === movement.goodsReceiptId) {
       const receipts = await tx.goodsReceiptLine.findMany({ where: { ...scope, goodsReceiptId: movement.goodsReceiptId,

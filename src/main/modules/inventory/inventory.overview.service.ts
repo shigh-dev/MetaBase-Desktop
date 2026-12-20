@@ -144,7 +144,12 @@ export const inventoryOverviewService = {
 
     const where: Prisma.ProductWhereInput = {
       tenantId,
-      AND: [visibility, search]
+      AND: [visibility, search, { NOT: {
+        status: 'ARCHIVED',
+        stockMovements: { some: { ...scope, movementType: 'REVERSAL', reasonCode: 'OPENING_CORRECTION' } },
+        stockBalances: { every: { status: 'CURRENT', onHandQuantityScaled: 0n, availableQuantityScaled: 0n,
+          reservedQuantityScaled: 0n, quarantinedQuantityScaled: 0n, damagedQuantityScaled: 0n } }
+      } }]
     }
 
     const db = await connectDatabase()

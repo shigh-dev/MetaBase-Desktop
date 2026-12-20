@@ -25,7 +25,7 @@ const manifest: BusinessEventManifest = {
       topics: ['products', 'inventory'],
       didCommit: (result) => record(result) },
     { method: PRODUCT_METHODS.DELETE,
-      topics: ['products', 'catalog', 'inventory', 'pricing'],
+      topics: ['products', 'catalog', 'inventory', 'pricing', 'accounting'],
       didCommit: (result, payload) => isDeleteProductRequest(payload) && isDeleteProductResult(result, payload) },
     { method: PRODUCT_METHODS.VARIANTS_CREATE,
       topics: ['products', 'inventory'],

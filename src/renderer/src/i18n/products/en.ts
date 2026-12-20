@@ -78,6 +78,9 @@ const en = {
   },
 
   actions: {
+    showArchivedProducts: 'Show archived products',
+    showActiveProducts: 'Show active products',
+    repairOpening: 'Repair opening stock',
     delete: 'Delete',
     new: 'Create new',
     create: 'Create',
@@ -302,6 +305,11 @@ const en = {
   },
 
   deletion: {
+    openings: "Opening records",
+    reverseDescription: "Opening stock and its accounting value will be reversed. The product will be archived; posted records remain available for audit.",
+    reverseConfirm: "I confirm the reversal and removal from active products.",
+    reversed: "Opening stock reversed and product removed.",
+
     title: "Delete permanently",
     warning: "This action cannot be undone.",
     description: "The product and eligible product-specific records will be removed. Commercial, inventory and price history are protected.",
@@ -316,6 +324,8 @@ const en = {
   },
 
   errors: {
+    deleteOpeningPeriod: "The opening accounting period must be open and allow automatic posting.",
+    deleteOpeningInvalid: "Opening stock or accounting evidence could not be verified. The product was not removed.",
     deleteInventory: "This product has inventory balances, movements, reservations, counts or tracking records. Deletion is blocked to protect inventory history.",
     deleteCommercial: "This product is referenced by purchase, sale, return or expense records. Deletion is blocked to protect commercial history.",
     deletePriceHistory: "This product has price history or related price references. Deletion is blocked to protect pricing history.",

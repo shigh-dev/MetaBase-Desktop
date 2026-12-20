@@ -158,9 +158,9 @@ export async function postOpeningJournal(tx: Tx, actor: AuthorizedInventoryActor
     null, 1, true, branchId)
 }
 
-export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement, currency: string, effectiveTime: number): Promise<bigint> {
+export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement, currency: string, effectiveTime: number, reversed = false): Promise<bigint> {
   const amount = movement.totalCostMinor
-  if (!amount || !movement.stockCountId || movement.sourceDocumentId !== movement.stockCountId ||
+  if (movement.movementType !== 'OPENING' || movement.reversesMovementId || !amount || !movement.stockCountId || movement.sourceDocumentId !== movement.stockCountId ||
     !['OPENING','STOCK_COUNT'].includes(movement.sourceType) || movement.costCurrencyCode !== currency ||
     movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE' || movement.unitCostScaled === null ||
     movement.unitCostScale !== 2 || movement.reasonCode !== 'OPENING_BALANCE' ||
@@ -191,7 +191,7 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
     approvalReference: { not: null } }, select: { id: true } })) return fail('OPENING_SOURCE_INVALID')
   const journals = await tx.journalEntry.findMany({ where: { ...scope, sourceType: 'OPENING_BALANCE', sourceDocumentId: movement.id }, include: { lines: true }, take: 2 })
   const journal = journals[0]
-  if (journals.length !== 1 || !journal || journal.status !== 'POSTED' || journal.type !== 'OPENING' ||
+  if (journals.length !== 1 || !journal || journal.status !== (reversed ? 'REVERSED' : 'POSTED') || journal.type !== 'OPENING' ||
     journal.baseCurrencyCode !== currency || !journal.postedAt || journal.postedAt.getTime() > effectiveTime ||
     journal.sourceEventId !== movement.eventId || journal.sourceLineKey !== movement.sourceLineKey ||
     journal.requiresApproval !== count.requiresApproval || journal.approvalReference !== count.approvalReference ||
@@ -210,10 +210,145 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
   const snapshot = { status: 'POSTED', movementId: movement.id, totalCostMinor: amount.toString(), currencyCode: currency, postingHash: journal.postingHash }
   const expectedHash = createHash('sha256').update(JSON.stringify(Object.fromEntries(Object.entries(snapshot).sort(([a],[b]) => a.localeCompare(b))))).digest('hex')
   if (events.length !== 1 || events[0].afterStateHash !== expectedHash || events[0].actorUserId !== journal.postedById ||
-    journal.calculationHash !== journal.postingHash || journal.reversedAt || journal.reversesJournalEntryId ||
+    journal.calculationHash !== journal.postingHash || (reversed ? !journal.reversedAt || journal.reversalReasonCode !== OPENING_CORRECTION : !!journal.reversedAt) || journal.reversesJournalEntryId ||
     journal.idempotencyKey !== `opening-stock:${movement.id}`) return fail('OPENING_JOURNAL_INVALID')
   const inventory = await tx.ledgerAccount.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId,
     id: inv.ledgerAccountId, code: 'PUR-INV', sourceKey: setupKey, type: 'ASSET', normalBalance: 'DEBIT' } })
   if (!inventory) return fail('OPENING_JOURNAL_INVALID')
+  return amount
+}
+
+export const OPENING_CORRECTION = 'OPENING_CORRECTION'
+
+async function openingJournal(tx: Tx, movement: StockMovement) {
+  const journal = await tx.journalEntry.findFirst({ where: {
+    tenantId: movement.tenantId, legalEntityId: movement.legalEntityId, branchId: movement.branchId,
+    sourceType: 'OPENING_BALANCE', sourceDocumentId: movement.id, type: 'OPENING'
+  }, include: { lines: true } })
+  if (!journal) return fail('OPENING_JOURNAL_REQUIRED')
+  return journal
+}
+
+export async function prepareOpeningReversalJournal(tx: Tx, actor: AuthorizedInventoryActor, movement: StockMovement, now: Date) {
+  const amount = await verifyOpeningMovementCost(tx, movement, movement.costCurrencyCode ?? '', now.getTime())
+  const original = await openingJournal(tx, movement)
+  await openingCost(tx, movement, movement.unitCostScaled!, movement.costCurrencyCode!, movement.quantityDeltaScaled, movement.quantityScale)
+  if (await tx.journalEntry.count({ where: { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId,
+    id: { not: original.id }, OR: [{ stockMovementId: movement.id }, { sourceDocumentId: movement.id }] } }))
+    return fail('OPENING_JOURNAL_INVALID')
+  const accounts = await prepareAccounts(tx, actor, movement, movement.costCurrencyCode!, now, false)
+  if (original.accountingPeriodId !== accounts.period.id || original.version >= 2147483647 ||
+    original.lines.find(l => l.lineKey === 'INVENTORY')?.ledgerAccountId !== accounts.inventory.id ||
+    original.lines.find(l => l.lineKey === 'OPENING_EQUITY')?.ledgerAccountId !== accounts.equity.id ||
+    now <= movement.postedAt || now <= original.postedAt! ||
+    await tx.journalEntry.count({ where: { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId, reversesJournalEntryId: original.id } }))
+    return fail('OPENING_PERIOD_REQUIRED')
+  return { original, amount, ...accounts }
+}
+
+function reversalSnapshot(originalId: string, movement: StockMovement, hash: string) {
+  return { status: 'POSTED', movementId: movement.id, originalJournalId: originalId,
+    totalCostMinor: movement.totalCostMinor!.toString(), currencyCode: movement.costCurrencyCode!, postingHash: hash }
+}
+
+function reversalHash(originalId: string, originalHash: string, movement: StockMovement) {
+  return digest([OPENING_CORRECTION, originalId, originalHash, movement.id, movement.eventId,
+    movement.reversesMovementId, movement.quantityDeltaScaled, movement.totalCostMinor, movement.costCurrencyCode])
+}
+
+export async function postOpeningReversalJournal(tx: Tx, actor: AuthorizedInventoryActor, opening: StockMovement, movement: StockMovement,
+  prepared: Awaited<ReturnType<typeof prepareOpeningReversalJournal>>) {
+  const { original, amount, period, inventory, equity } = prepared
+  const now = movement.postedAt
+  const { tenantId, legalEntityId, branchId } = movement
+  const entity = { tenantId, legalEntityId }
+  const currency = opening.costCurrencyCode!
+  const hash = reversalHash(original.id, original.postingHash!, movement)
+  const journal = await tx.journalEntry.create({ data: { ...entity, branchId, accountingPeriodId: period.id,
+    baseCurrencyCode: currency, entryCode: `ORJ-${movement.id}`, type: 'REVERSAL', status: 'POSTED',
+    sourceType: 'OPENING_BALANCE', sourceDocumentId: movement.id, sourceLineKey: movement.sourceLineKey,
+    sourceEventId: movement.eventId, reversesJournalEntryId: original.id, reversalReasonCode: OPENING_CORRECTION,
+    description: 'Opening inventory correction', accountingDate: now, documentDate: now, effectiveAt: now,
+    baseDebitMinor: amount, baseCreditMinor: amount, lineCount: 2, postedLineCount: 2,
+    requiresApproval: false, isSystemGenerated: true, postingHash: hash, calculationHash: hash,
+    idempotencyKey: `opening-reversal:${opening.id}`, postedAt: now, postedById: actor.userId,
+    createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId } })
+  const lines = await tx.journalLine.createMany({ data: original.lines.map(line => ({
+    ...entity, journalEntryId: journal.id, ledgerAccountId: line.ledgerAccountId, currencyCode: currency,
+    lineKey: line.lineKey, lineNumber: line.lineNumber, source: 'SYSTEM' as const,
+    debitMinor: line.creditMinor, creditMinor: line.debitMinor,
+    baseDebitMinor: line.baseCreditMinor, baseCreditMinor: line.baseDebitMinor,
+    accountCodeSnapshot: line.accountCodeSnapshot, accountNameSnapshot: line.accountNameSnapshot,
+    accountTypeSnapshot: line.accountTypeSnapshot, normalBalanceSnapshot: line.normalBalanceSnapshot,
+    sourceDocumentType: 'OPENING_BALANCE' as const, sourceDocumentId: movement.id,
+    isSystemGenerated: true, originDeviceId: actor.deviceId, createdById: actor.userId
+  })) })
+  if (lines.count !== 2 ||
+    (await tx.journalEntry.updateMany({ where: { ...entity, id: original.id, status: 'POSTED', version: original.version },
+      data: { status: 'REVERSED', reversedAt: now, reversedById: actor.userId, reversalReasonCode: OPENING_CORRECTION,
+        updatedById: actor.userId, version: { increment: 1 } } })).count !== 1 ||
+    (await tx.accountingPeriod.updateMany({ where: { ...entity, id: period.id, status: 'OPEN', version: period.version },
+      data: { expectedEntryCount: { increment: 1n }, postedEntryCount: { increment: 1n }, lastJournalEntryId: journal.id,
+        lastJournalPostedAt: now, updatedById: actor.userId, version: { increment: 1 } } })).count !== 1)
+    return fail('OPENING_JOURNAL_CONFLICT')
+  for (const account of [inventory, equity]) {
+    if ((await tx.ledgerAccount.updateMany({ where: { ...entity, id: account.id, version: account.version, status: 'ACTIVE' },
+      data: { lastPostedAt: now, updatedById: actor.userId, version: { increment: 1 } } })).count !== 1)
+      return fail('OPENING_ACCOUNTS_REQUIRED')
+  }
+  await audit(tx, actor, legalEntityId, 'JOURNAL_ENTRY', journal.id, null, reversalSnapshot(original.id, movement, hash), null, 1, true, branchId)
+  return journal.id
+}
+
+export async function verifyOpeningReversalCost(tx: Tx, opening: StockMovement, reversal: StockMovement,
+  currency: string, effectiveTime: number): Promise<bigint> {
+  const amount = await verifyOpeningMovementCost(tx, opening, currency, effectiveTime, true)
+  if (reversal.movementType !== 'REVERSAL' || reversal.sourceType !== 'OTHER' ||
+    reversal.reasonCode !== OPENING_CORRECTION || reversal.reversalReasonCode !== OPENING_CORRECTION ||
+    reversal.reversesMovementId !== opening.id || reversal.sourceDocumentId !== opening.id ||
+    reversal.sourceEventId !== `opening-reversal:${opening.id}` || reversal.sourceLineKey !== opening.sourceLineKey ||
+    reversal.tenantId !== opening.tenantId || reversal.legalEntityId !== opening.legalEntityId ||
+    reversal.branchId !== opening.branchId || reversal.warehouseId !== opening.warehouseId ||
+    reversal.productId !== opening.productId || reversal.productVariantId !== opening.productVariantId ||
+    reversal.unitId !== opening.unitId || reversal.quantityScale !== opening.quantityScale ||
+    reversal.baseQuantityScale !== opening.baseQuantityScale || reversal.quantityDeltaScaled !== -opening.quantityDeltaScaled ||
+    reversal.baseQuantityDeltaScaled !== -opening.baseQuantityDeltaScaled || reversal.totalCostMinor !== amount ||
+    reversal.unitCostScaled !== opening.unitCostScaled || reversal.unitCostScale !== opening.unitCostScale ||
+    reversal.costCurrencyCode !== currency || reversal.valuationMethodSnapshot !== opening.valuationMethodSnapshot ||
+    reversal.postedAt <= opening.postedAt || reversal.postedAt.getTime() > effectiveTime ||
+    reversal.storageLocationId || reversal.storageBinId || reversal.lotId || reversal.serialNumberId ||
+    reversal.conversionNumerator !== 1n || reversal.conversionDenominator !== 1n ||
+    reversal.occurredAt.getTime() !== reversal.postedAt.getTime() || reversal.effectiveAt.getTime() !== reversal.postedAt.getTime() ||
+    reversal.stockCountId || reversal.stockAdjustmentId || reversal.stockTransferId || reversal.salesInvoiceId || reversal.salesReturnId ||
+    reversal.purchaseInvoiceId || reversal.purchaseReturnId || reversal.goodsReceiptId ||
+    !reversal.actorUserId || await tx.stockMovement.count({ where: { tenantId: opening.tenantId, reversesMovementId: opening.id } }) !== 1)
+    return fail('OPENING_SOURCE_INVALID')
+  const original = await openingJournal(tx, opening)
+  const scope = { tenantId: opening.tenantId, legalEntityId: opening.legalEntityId, branchId: opening.branchId }
+  const journals = await tx.journalEntry.findMany({ where: { ...scope, sourceType: 'OPENING_BALANCE', sourceDocumentId: reversal.id },
+    include: { lines: true }, take: 2 })
+  const journal = journals[0]
+  const hash = reversalHash(original.id, original.postingHash!, reversal)
+  if (journals.length !== 1 || !journal || journal.type !== 'REVERSAL' || journal.status !== 'POSTED' ||
+    journal.reversesJournalEntryId !== original.id || journal.reversalReasonCode !== OPENING_CORRECTION ||
+    original.reversedAt?.getTime() !== reversal.postedAt.getTime() || original.reversedById !== reversal.actorUserId ||
+    journal.accountingPeriodId !== original.accountingPeriodId || journal.sourceEventId !== reversal.eventId ||
+    journal.sourceLineKey !== reversal.sourceLineKey || journal.postedById !== reversal.actorUserId ||
+    journal.postedAt?.getTime() !== reversal.postedAt.getTime() || journal.accountingDate.getTime() !== reversal.postedAt.getTime() ||
+    journal.baseCurrencyCode !== currency || journal.baseDebitMinor !== amount || journal.baseCreditMinor !== amount ||
+    journal.idempotencyKey !== `opening-reversal:${opening.id}` || journal.calculationHash !== hash || journal.postingHash !== hash ||
+    !inspectJournalIntegrityTotals(journal).balanced || journal.lines.length !== 2 ||
+    original.lines.some(line => !journal.lines.some(other => other.lineKey === line.lineKey &&
+      other.ledgerAccountId === line.ledgerAccountId && other.debitMinor === line.creditMinor &&
+      other.creditMinor === line.debitMinor && other.accountTypeSnapshot === line.accountTypeSnapshot &&
+      other.accountCodeSnapshot === line.accountCodeSnapshot && other.normalBalanceSnapshot === line.normalBalanceSnapshot &&
+      !other.partyAccountId)))
+    return fail('OPENING_JOURNAL_INVALID')
+  const snapshot = reversalSnapshot(original.id, reversal, hash)
+  const expectedHash = createHash('sha256').update(JSON.stringify(Object.fromEntries(Object.entries(snapshot).sort(([a],[b]) => a.localeCompare(b))))).digest('hex')
+  const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: 'JOURNAL_ENTRY', resourceId: journal.id,
+    actionCode: 'OPENING_JOURNAL_POST', outcome: 'SUCCESS', isFinancialEvent: true }, take: 2 })
+  if (events.length !== 1 || events[0].afterStateHash !== expectedHash || events[0].actorUserId !== journal.postedById)
+    return fail('OPENING_JOURNAL_INVALID')
   return amount
 }

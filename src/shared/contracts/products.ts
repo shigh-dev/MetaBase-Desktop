@@ -75,7 +75,7 @@ export interface ProductListRequest {
   page: number
   pageSize: number
   search?: string
-  status?: ProductStatus | 'ALL'
+  status?: ProductStatus | 'ALL' | 'VISIBLE'
   kind?: ProductKind | 'ALL'
   categoryId?: string | null
   brandId?: string | null
@@ -460,7 +460,7 @@ export function isProductListRequest(
     ) &&
     (
       value.status === undefined ||
-      value.status === 'ALL' ||
+      value.status === 'ALL' || value.status === 'VISIBLE' ||
       isProductStatus(value.status)
     ) &&
     (
@@ -618,7 +618,11 @@ export interface ProductDeletePreviewRequest extends ProductIdRequest {
   readonly version: number
 }
 
+export type ProductDeletionMode = 'DELETE' | 'REVERSE_OPENING'
+
 export interface ProductDeletePreview {
+  readonly mode: ProductDeletionMode
+  readonly openingCount: number
   readonly productId: string
   readonly version: number
   readonly fingerprint: string
@@ -634,6 +638,7 @@ export interface DeleteProductRequest extends ProductDeletePreviewRequest {
 }
 
 export interface DeleteProductResult {
+  readonly mode: ProductDeletionMode
   readonly deleted: true
   readonly productId: string
   readonly version: number
@@ -649,9 +654,10 @@ export function isProductDeletePreviewRequest(value: unknown): value is ProductD
 }
 
 export function isProductDeletePreview(value: unknown, request: ProductDeletePreviewRequest): value is ProductDeletePreview {
-  return isProductObject(value) && hasProductKeys(value, ['productId', 'version', 'fingerprint', 'mediaCount', 'priceCount', 'variantCount', 'barcodeCount']) &&
+  return isProductObject(value) && hasProductKeys(value, ['productId', 'version', 'fingerprint', 'mediaCount', 'priceCount', 'variantCount', 'barcodeCount', 'mode', 'openingCount']) &&
+    (value.mode === 'DELETE' || value.mode === 'REVERSE_OPENING') &&
     value.productId === request.productId && value.version === request.version && isDeletionFingerprint(value.fingerprint) &&
-    [value.mediaCount, value.priceCount, value.variantCount, value.barcodeCount].every(count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0)
+    [value.mediaCount, value.priceCount, value.variantCount, value.barcodeCount, value.openingCount].every(count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0)
 }
 
 export function isDeleteProductRequest(value: unknown): value is DeleteProductRequest {
@@ -660,8 +666,8 @@ export function isDeleteProductRequest(value: unknown): value is DeleteProductRe
 }
 
 export function isDeleteProductResult(value: unknown, request: ProductDeletePreviewRequest): value is DeleteProductResult {
-  return isProductObject(value) && hasProductKeys(value, ['deleted', 'productId', 'version']) &&
-    value.deleted === true && value.productId === request.productId && value.version === request.version
+  return isProductObject(value) && hasProductKeys(value, ['deleted', 'productId', 'version', 'mode']) &&
+    (value.mode === 'DELETE' || value.mode === 'REVERSE_OPENING') && value.deleted === true && value.productId === request.productId && value.version === request.version
 }
 export interface ProductStockRequest { readonly legalEntityId: string; readonly branchId: string; readonly productIds: readonly string[] }
 export interface ProductStockRow { readonly productId: string; readonly summary: import('./inventory-overview').InventoryQuantitySummary }

@@ -59,8 +59,9 @@ export async function readDashboardInventoryValue(
     if (projectedCount !== BigInt(movementCount)) return dashboardUnavailable('INCOMPLETE_SOURCE')
 
     const unsupported = await tx.stockMovement.findFirst({ select: { id: true }, where: { ...scope, OR: [
-      { movementType: { notIn: ['PURCHASE_RECEIPT', 'SALES_ISSUE', 'SALES_RETURN_RECEIPT'] } },
-      { reversesMovementId: { not: null } }, { reversalMovements: { some: {} } },
+      { movementType: { notIn: ['OPENING', 'REVERSAL', 'PURCHASE_RECEIPT', 'SALES_ISSUE', 'SALES_RETURN_RECEIPT'] } },
+      { reversesMovementId: { not: null }, movementType: { not: 'REVERSAL' } },
+      { reversalMovements: { some: {} }, movementType: { not: 'OPENING' } },
       { postedAt: { gt: now } }, { effectiveAt: { gt: now } }
     ] } })
     checkBudget()

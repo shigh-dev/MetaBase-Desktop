@@ -294,6 +294,8 @@ const PRODUCT_ERRORS: Record<string, string> = {
   PRODUCT_FRACTIONAL_UNIT_INVALID: 'errors.fractionalUnitInvalid',
 
   PRODUCT_DEPENDENCIES_EXIST: 'errors.dependenciesExist',
+  PRODUCT_DELETE_OPENING_PERIOD: 'errors.deleteOpeningPeriod',
+  PRODUCT_DELETE_OPENING_INVALID: 'errors.deleteOpeningInvalid',
   PRODUCT_DELETE_INVENTORY: 'errors.deleteInventory',
   PRODUCT_DELETE_COMMERCIAL: 'errors.deleteCommercial',
   PRODUCT_DELETE_PRICE_HISTORY: 'errors.deletePriceHistory',
@@ -601,7 +603,7 @@ export const DEFAULT_PRODUCTS_QUERY: ProductListRequest = {
   page: 1,
   pageSize: DEFAULT_PRODUCT_PAGE_SIZE,
   search: '',
-  status: 'ALL',
+  status: 'VISIBLE',
   kind: 'ALL'
 }
 

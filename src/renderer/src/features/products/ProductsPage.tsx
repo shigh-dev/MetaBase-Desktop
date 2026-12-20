@@ -65,7 +65,7 @@ function ProductsContent({
     page: 1,
     pageSize,
     search: '',
-    status: 'ALL',
+    status: 'VISIBLE',
     kind: 'ALL'
   })
 
@@ -150,7 +150,7 @@ function ProductsContent({
       page: 1,
       pageSize,
       search: '',
-      status: 'ALL',
+      status: 'VISIBLE',
       kind: 'ALL'
     })
   }
@@ -160,7 +160,7 @@ function ProductsContent({
     refreshStock()
   }
 
-  const filtered = Boolean(search || category)
+  const filtered = Boolean(search || category || list.query.status === 'ARCHIVED')
 
   function deleteProduct(product: ProductRecord): void {
     if (!canManage || product.isSystemProtected || deleteTarget || list.loading || list.refreshing || list.error) return
@@ -238,6 +238,17 @@ function ProductsContent({
       {stockCurrent && stockState.error && <p role="alert" className="text-xs text-danger">{t(stockState.error)} <button type="button" className="underline" onClick={refreshStock}>{t('actions.retry')}</button></p>}
       {deleteTarget && canManage && <ProductDeleteDialog key={`${identityKey}:${deleteTarget.id}:${deleteTarget.version}`} product={deleteTarget}
         onClose={() => setDeleteTarget(null)} onDeleted={() => { setDeleteTarget(null); reload() }} />}
+      {canManage && <div className="space-y-2">
+        <button type="button" className={buttonClass} onClick={() => setQuery(current => ({ ...current, page: 1, status: current.status === 'ARCHIVED' ? 'VISIBLE' : 'ARCHIVED' }))}>
+          {t(list.query.status === 'ARCHIVED' ? 'actions.showActiveProducts' : 'actions.showArchivedProducts')}
+        </button>
+        {list.query.status === 'ARCHIVED' && !list.loading && !list.refreshing && !list.error && list.items.filter(product => !product.isSystemProtected).map(product => (
+          <div key={product.id} className="flex flex-wrap items-center justify-between gap-2">
+            <span>{product.name} · <bdi>{product.code}</bdi></span>
+            <button type="button" className={buttonClass} disabled={!!deleteTarget} onClick={() => deleteProduct(product)}>{t('actions.repairOpening')}</button>
+          </div>
+        ))}
+      </div>}
       <ProductTable
         stock={stockCurrent ? stockState.data?.items : undefined}
         stockLoading={canReadStock && (list.refreshing || (!!stockKey && !stockCurrent))}

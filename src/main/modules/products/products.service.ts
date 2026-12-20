@@ -428,7 +428,7 @@ export class ProductsService {
         const row = await tx.product.findFirst({ where: { tenantId: actor.tenantId, id: request.productId }, select: unusedProductSelection })
         if (!row) productError('PRODUCT_NOT_FOUND')
         if (row.version !== request.version) productError('PRODUCT_VERSION_CONFLICT')
-        return inspectProductDeletion(tx, actor.tenantId, row, capabilities)
+        return inspectProductDeletion(tx, actor.tenantId, row, capabilities, { context, actor })
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     } catch (error: unknown) { return handleProductWriteError(error) }
   }
@@ -439,7 +439,7 @@ export class ProductsService {
     const capabilities = await productDeletionCapabilities(context, actor, true)
     const db = await connectDatabase()
     try {
-      return await db.$transaction(tx => deleteUnusedProductInTransaction(tx, actor, request.productId, request.version, capabilities, request.fingerprint),
+      return await db.$transaction(tx => deleteUnusedProductInTransaction(tx, actor, request.productId, request.version, capabilities, request.fingerprint, context),
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 })
     } catch (error: unknown) { return handleProductWriteError(error) }
   }
@@ -463,7 +463,7 @@ export class ProductsService {
     const where: Prisma.ProductWhereInput = {
       tenantId: actor.tenantId,
 
-      ...(request.status && request.status !== 'ALL'
+      ...(request.status === 'VISIBLE' ? { status: { not: 'ARCHIVED' }, archivedAt: null } : request.status && request.status !== 'ALL'
         ? { status: request.status }
         : {}),
 

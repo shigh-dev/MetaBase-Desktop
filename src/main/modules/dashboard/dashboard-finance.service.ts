@@ -3,6 +3,7 @@
 import type { AuthorizedFeatureActor } from '../../platform/authorization/feature.authorization'
 import { scanDashboardInvoiceBalances } from './dashboard-invoice-balances.service'
 
+import { verifyOpeningReversalCost, OPENING_CORRECTION } from '../inventory/inventory.opening.valuation'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { dashboardUnavailable } from '../../../shared/contracts/dashboard/dashboard'
 import type { DashboardMoney } from '../../../shared/contracts/dashboard/dashboard'
@@ -28,12 +29,29 @@ export async function readDashboardGrossProfit(
       { lines: { some: { accountTypeSnapshot: null } } },
       { reversedAt: { not: null } }, { reversesJournalEntryId: { not: null } }
     ] } }),
-    tx.journalEntry.findFirst({ select: { id: true }, where: { ...scope, accountingDate: period, OR: [
+    tx.journalEntry.findMany({ where: { ...scope, accountingDate: period, OR: [
       { status: 'REVERSED' }, { type: 'REVERSAL', status: 'POSTED' }
-    ] } })
+    ] }, take: 201 })
   ])
-  if (missingInvoices || missingReturns || invalidJournals || reversed || journalCount !== invoices + returns) {
+  if (missingInvoices || missingReturns || invalidJournals || reversed.length > 200 || journalCount !== invoices + returns) {
     return dashboardUnavailable('INCOMPLETE_SOURCE')
+  }
+  // Exclude only independently verified opening corrections from the reversal guard.
+  for (const entry of reversed) {
+    if (entry.sourceType !== 'OPENING_BALANCE' || entry.reversalReasonCode !== OPENING_CORRECTION || !entry.sourceDocumentId)
+      return dashboardUnavailable('INCOMPLETE_SOURCE')
+    try {
+      const move = await tx.stockMovement.findFirst({ where: { ...scope, id: entry.sourceDocumentId } })
+      if (!move) return dashboardUnavailable('INCOMPLETE_SOURCE')
+      const opening = move.movementType === 'OPENING' ? move : await tx.stockMovement.findFirst({
+        where: { ...scope, id: move.reversesMovementId ?? '' } })
+      const reversal = move.movementType === 'REVERSAL' ? move : await tx.stockMovement.findFirst({
+        where: { ...scope, reversesMovementId: move.id } })
+      if (!opening || !reversal || !opening.costCurrencyCode) return dashboardUnavailable('INCOMPLETE_SOURCE')
+      await verifyOpeningReversalCost(tx, opening, reversal, opening.costCurrencyCode, Date.now())
+    } catch {
+      return dashboardUnavailable('INCOMPLETE_SOURCE')
+    }
   }
   const [missingInvoiceDate, missingReturnDate] = await Promise.all([
     dashboardHasMissingAccountingDate(tx, scope, 'salesInvoice'),

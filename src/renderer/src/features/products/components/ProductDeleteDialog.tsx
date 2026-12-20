@@ -84,7 +84,7 @@ export default function ProductDeleteDialog({ product, onClose, onDeleted }: Pro
       }
       return
     } finally { lock.current = false; if (active.current) setBusy(false) }
-    if (active.current) { toast.success(t('messages.deleted')); onDeleted() }
+    if (active.current) { toast.success(t(preview.mode === 'REVERSE_OPENING' ? 'deletion.reversed' : 'messages.deleted')); onDeleted() }
   }
 
   return (
@@ -102,18 +102,18 @@ export default function ProductDeleteDialog({ product, onClose, onDeleted }: Pro
         </header>
         <div id={descriptionId} className="flex items-start gap-3 rounded-app-md border border-danger/30 bg-danger/5 p-3">
           <AlertTriangle size={20} className="shrink-0 text-danger" aria-hidden="true" />
-          <div className="space-y-1"><p className="text-sm font-semibold text-danger">{t('deletion.warning')}</p><p className="text-sm text-content-secondary">{t('deletion.description')}</p></div>
+          <div className="space-y-1"><p className="text-sm font-semibold text-danger">{t('deletion.warning')}</p><p className="text-sm text-content-secondary">{t(preview?.mode === 'REVERSE_OPENING' ? 'deletion.reverseDescription' : 'deletion.description')}</p></div>
         </div>
         {error ? <div role="alert" className="space-y-2 rounded-app-sm border border-line p-3 text-sm text-danger">
           <p>{t(error)}</p><button type="button" disabled={busy} onClick={retry} className={`${button} text-content`}><RefreshCw size={15} aria-hidden="true" />{t('actions.retry')}</button>
         </div> : preview ? <>
           <dl className="divide-y divide-line rounded-app-md border border-line px-3 text-sm">
-            {([['variants', preview.variantCount], ['barcodes', preview.barcodeCount], ['media', preview.mediaCount], ['prices', preview.priceCount]] as const).map(([key, count]) => (
+            {([['openings', preview.openingCount], ['variants', preview.variantCount], ['barcodes', preview.barcodeCount], ['media', preview.mediaCount], ['prices', preview.priceCount]] as const).map(([key, count]) => (
               <div key={key} className="flex items-center justify-between gap-3 py-2.5"><dt className="text-content-secondary">{t(`deletion.${key}`)}</dt><dd className="font-semibold tabular-nums">{count.toLocaleString(i18n.language)}</dd></div>
             ))}
           </dl>
           {preview.mediaCount > 0 && <p className="text-xs text-content-secondary">{t('deletion.mediaRetention')}</p>}
-          <label className="flex cursor-pointer items-start gap-2 rounded-app-sm border border-line p-3 text-sm"><input type="checkbox" className="mt-0.5 size-4 accent-brand" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />{t('deletion.confirm')}</label>
+          <label className="flex cursor-pointer items-start gap-2 rounded-app-sm border border-line p-3 text-sm"><input type="checkbox" className="mt-0.5 size-4 accent-brand" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />{t(preview.mode === 'REVERSE_OPENING' ? 'deletion.reverseConfirm' : 'deletion.confirm')}</label>
         </> : <p role="status" className="text-sm text-content-secondary">{t('deletion.checking')}</p>}
         <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
           <button type="button" onClick={close} disabled={busy} className={`${button} hover:bg-surface-secondary`}>{t('actions.cancel')}</button>
