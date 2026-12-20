@@ -66,7 +66,7 @@ export async function inspectOpeningCancellation(tx: Tx, context: RpcContext, ac
       !count.postedAt && !line.postedAt && !line.reviewedAt && count._count.adjustments === 0 && count._count.movements === 0) {
       await authorize(context, actor, count, false)
       pending.push({ id: count.id, lineId: line.id, version: count.version, lineVersion: line.version })
-      evidence.push([count.id, count.version, line.id, line.version, line.countedQuantityScaled.toString(), line.quantityScale, line.openingUnitCostMinor?.toString() ?? '', line.openingCostCurrencyCode ?? ''])
+      evidence.push([count.id, count.version, line.id, line.version, line.countedQuantityScaled.toString(), line.quantityScale, line.openingUnitCostMinor?.toString() ?? '', line.openingCostCurrencyCode ?? '', line.openingFxSnapshot ?? ''])
       continue
     }
     if (count.status !== 'POSTED' || line.status !== 'POSTED' || count._count.movements !== 1) return blocked()

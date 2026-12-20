@@ -1,5 +1,5 @@
 // src/main/modules/inventory/inventory.adjustments.posting.ts
-import { openingCost, postOpeningJournal } from './inventory.opening.valuation'
+import { decodeOpeningFx, openingCost, postOpeningJournal } from './inventory.opening.valuation'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 
@@ -203,8 +203,8 @@ export async function postApprovedCountVarianceMovements(
     let cost = {}
     if (count.type === 'OPENING') {
       if (line.openingUnitCostMinor === null || line.openingCostCurrencyCode === null) throw new RpcFault('CONFLICT')
-      cost = await openingCost(tx, count, line.openingUnitCostMinor, line.openingCostCurrencyCode,
-        line.varianceQuantityScaled, line.quantityScale)
+      cost = (await openingCost(tx, count, line.openingUnitCostMinor, line.openingCostCurrencyCode,
+        line.varianceQuantityScaled, line.quantityScale, line.openingFxSnapshot === null ? undefined : decodeOpeningFx(line.openingFxSnapshot))).movement
     }
     const movement = await tx.stockMovement.create({
       data: {

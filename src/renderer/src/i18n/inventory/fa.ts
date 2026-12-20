@@ -2,7 +2,11 @@
 const fa = {
   openingFinancialPolicy: "ذخیره، بهای واقعی افتتاحیه را ثبت می‌کند. ثبت مستقیم مالک واجد شرایط تنظیمات خالی حسابداری و سند مالی متوازن را ایجاد می‌کند.",
   openingUnitCost: "بهای واقعی هر واحد",
-  openingCostCurrency: "ارز عملیاتی",
+  openingExchangeRate: "نرخ تبدیل",
+  openingEquivalent: "معادل کل",
+  openingCurrencyLoading: "دریافت ارزها…",
+  openingCurrencyRetry: "تلاش مجدد",
+  openingCostCurrency: "ارز بها",
   title: 'موجودی اجناس',
   subtitle: 'موجودی، گردش اجناس، شمارش و انتقال',
   navigation: 'موجودی',
@@ -158,6 +162,11 @@ const fa = {
       'موجودی یا دسترسی تغییر کرده است. برای نتیجه به‌روز دوباره بررسی کنید.'
   },
   errors: {
+    PRODUCT_OPENING_CURRENCY_INVALID: "ارز، دقت یا نرخ تبدیل معتبر نیست.",
+    PRODUCT_OPENING_COST_INVALID: "مبلغ یا ارزش تبدیل‌شده معتبر نیست.",
+    PRODUCT_OPENING_PERIOD_REQUIRED: "دوره مالی باز و معتبر لازم است.",
+    PRODUCT_OPENING_ACCOUNTS_REQUIRED: "حساب‌های افتتاحیه آماده نیستند.",
+
     INVALID_REQUEST: 'درخواست نامعتبر است.',
     INVALID_PAYLOAD: 'دادهٔ درخواست معتبر نیست.',
     ACCESS_DENIED: 'مجوز کافی ندارید.',

@@ -2,7 +2,11 @@
 const ps = {
   openingFinancialPolicy: "ذخیره د پرانیستې اصلي لګښت ثبتوي. وړ یوازینی مالک تش حسابداري ترتیب او متوازن سند جوړوي.",
   openingUnitCost: "د هر واحد اصلي لګښت",
-  openingCostCurrency: "فعاله اسعار",
+  openingExchangeRate: "د تبادلې نرخ",
+  openingEquivalent: "ټول معادل",
+  openingCurrencyLoading: "اسعار ترلاسه کېږي…",
+  openingCurrencyRetry: "بیا هڅه",
+  openingCostCurrency: "د لګښت اسعار",
   title: 'د توکو زېرمه',
   subtitle: 'زېرمه، د توکو حرکتونه، شمېرنه او لېږد',
   navigation: 'موجودي',
@@ -154,6 +158,11 @@ const ps = {
     integrityStale: 'زېرمه یا لاسرسی بدل شوی. د تازه پایلې لپاره بیا کتنه وکړئ.'
   },
   errors: {
+    PRODUCT_OPENING_CURRENCY_INVALID: "اسعار، اعشاري دقت یا د تبادلې نرخ سم نه دی.",
+    PRODUCT_OPENING_COST_INVALID: "مبلغ یا بدل شوی ارزښت سم نه دی.",
+    PRODUCT_OPENING_PERIOD_REQUIRED: "پرانیستې مالي دوره اړینه ده.",
+    PRODUCT_OPENING_ACCOUNTS_REQUIRED: "د پیل حسابونه چمتو نه دي.",
+
     INVALID_REQUEST: 'غوښتنه ناسمه ده.',
     INVALID_PAYLOAD: 'د غوښتنې معلومات ناسم دي.',
     ACCESS_DENIED: 'اجازه نه لرئ.',

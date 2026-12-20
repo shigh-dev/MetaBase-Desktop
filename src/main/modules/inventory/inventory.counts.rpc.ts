@@ -31,9 +31,18 @@ import { inventoryCountsService } from './inventory.counts.service'
 import { inventoryOpeningService } from './inventory.opening.service'
 import { inventoryOwnerCountService } from './inventory.owner-count.service'
 
+import { isInventoryBranchScope, hasExactInventoryKeys, isInventoryRecord, type InventoryBranchScope } from '../../../shared/contracts/inventory-validation'
+
 const policy = INVENTORY_RPC_GATE_PERMISSION
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({
+    method: INVENTORY_OPENING_METHODS.CURRENCIES,
+    access: 'session',
+    policy,
+    validate: (value: unknown): value is InventoryBranchScope => isInventoryRecord(value) && hasExactInventoryKeys(value, ['legalEntityId','branchId']) && isInventoryBranchScope(value),
+    handle: (context, input) => inventoryOpeningService.currencies(context, input)
+  }),
   defineRpcOperation({
     method: INVENTORY_OPENING_METHODS.OPTIONS,
     access: 'session',

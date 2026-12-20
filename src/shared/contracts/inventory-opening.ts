@@ -11,6 +11,8 @@ import {
   INVENTORY_INT64_MAX
 } from './inventory-validation'
 import type { InventoryWarehouseScope, InventoryPagedResult } from './inventory-validation'
+import { isCurrencyCode } from './money'
+import { isOpeningFx, isOpeningScale, type OpeningFx } from './inventory-opening-fx'
 import { normalizeMoneyDigits } from './money-input'
 import { isInventoryCountCreateRequest } from './inventory-count-workflow'
 import type { InventoryCountCreateRequest } from './inventory-count-workflow'
@@ -18,6 +20,7 @@ import type { StockCountRecord } from './stock-adjustments-counts'
 
 export const INVENTORY_OPENING_METHODS = {
   OPTIONS: 'inventory.opening.options',
+  CURRENCIES: 'inventory.opening.currencies',
   CREATE_BATCH: 'inventory.opening.create-batch'
 } as const
 
@@ -29,7 +32,8 @@ export interface InventoryOpeningRequest extends InventoryWarehouseScope {
   readonly type: 'OPENING'
   readonly productId: string
   readonly unitCostMinor: string
-  readonly costCurrencyCode: 'AFN' | 'USD'
+  readonly costCurrencyCode: string
+  readonly fx?: OpeningFx
   readonly quantity: string
   readonly description: string | null
   readonly ownerConfirmed?: true
@@ -61,7 +65,8 @@ export interface InventoryOpeningBatchLine {
   readonly unitId: string
   readonly quantityScale: number
   readonly unitCostMinor: string
-  readonly costCurrencyCode: 'AFN' | 'USD'
+  readonly costCurrencyCode: string
+  readonly fx?: OpeningFx
   readonly quantity: string
 }
 
@@ -78,16 +83,16 @@ export interface InventoryOpeningBatchResult {
 }
 
 export function isOpeningCost(value: unknown, currency: unknown): boolean {
-  return isInventoryPositiveInt64(value) && (currency === 'AFN' || currency === 'USD')
+  return isInventoryPositiveInt64(value) && isCurrencyCode(currency)
 }
 
-// AFN and USD both use two minor-unit decimal places.
-export function parseOpeningUnitCost(value: string): string | null {
-  if (!isInventoryText(value, 48, true)) return null
+export function parseOpeningUnitCost(value: string, scale = 2): string | null {
+  if (!isOpeningScale(scale) || !isInventoryText(value, 48, true)) return null
   const text = normalizeMoneyDigits(value.trim()).replace(/٫/g, '.')
-  if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?$/.test(text)) return null
+  if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/.test(text)) return null
   const [whole, fraction = ''] = text.split('.')
-  const minor = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))
+  if (fraction.length > scale) return null
+  const minor = BigInt(whole) * 10n ** BigInt(scale) + BigInt(fraction.padEnd(scale, '0') || '0')
   return minor > 0n && minor <= INVENTORY_INT64_MAX ? minor.toString() : null
 }
 
@@ -141,7 +146,8 @@ export function isInventoryOpeningRequest(value: unknown): value is InventoryOpe
   const explicit = Object.hasOwn(value, 'ownerConfirmed')
 
   return (
-    hasExactInventoryKeys(value, explicit ? [...keys, 'ownerConfirmed'] : keys) &&
+    hasExactInventoryKeys(value, [...keys, ...(explicit ? ['ownerConfirmed'] : []), ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]) &&
+    (!Object.hasOwn(value, 'fx') || isOpeningFx(value.fx)) &&
     (!explicit || value.ownerConfirmed === true) &&
     isInventoryWarehouseScope(value) &&
     value.type === 'OPENING' &&
@@ -201,7 +207,8 @@ export function isInventoryOpeningOption(
 function isBatchLine(value: unknown): value is InventoryOpeningBatchLine {
   return (
     isInventoryRecord(value) &&
-    hasExactInventoryKeys(value, ['productId', 'unitId', 'quantityScale', 'quantity', 'unitCostMinor', 'costCurrencyCode']) &&
+    hasExactInventoryKeys(value, ['productId', 'unitId', 'quantityScale', 'quantity', 'unitCostMinor', 'costCurrencyCode', ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]) &&
+    (!Object.hasOwn(value, 'fx') || isOpeningFx(value.fx)) &&
     isInventoryUuid(value.productId) &&
     isInventoryUuid(value.unitId) &&
     isInventoryScale(value.quantityScale) &&

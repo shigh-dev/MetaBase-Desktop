@@ -4,6 +4,7 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 
 import type { StockCountRecord } from '../../../shared/contracts/stock-adjustments-counts'
 
+import { decodeOpeningFx } from './inventory.opening.valuation'
 import type { CountDisplayLine } from '../../../shared/contracts/inventory-count-entry'
 
 export const countSelect = {
@@ -60,6 +61,7 @@ export const countLineSelect = {
 
   openingUnitCostMinor: true,
   openingCostCurrencyCode: true,
+  openingFxSnapshot: true,
   countAttemptNumber: true,
   requiresReview: true,
   version: true,
@@ -169,6 +171,7 @@ export function countLineToRecord(row: CountLineRow, blind: boolean, viewOpening
     throw new RpcFault('CONFLICT')
   }
 
+  const openingFx = viewOpeningCost && row.openingFxSnapshot !== null ? decodeOpeningFx(row.openingFxSnapshot) : null
   const internalBase =
     !row.product.hasVariants &&
     row.variant.sourceKey === 'METABASE:BASE_VARIANT_V1' &&
@@ -192,6 +195,8 @@ export function countLineToRecord(row: CountLineRow, blind: boolean, viewOpening
     lotId: row.lotId,
     serialNumberId: row.serialNumberId,
 
+    openingFx,
+    openingCostScale: viewOpeningCost && row.openingUnitCostMinor !== null ? (openingFx?.sourceScale ?? 2) : null,
     openingUnitCostMinor: viewOpeningCost ? row.openingUnitCostMinor?.toString() ?? null : null,
     openingCostCurrencyCode: viewOpeningCost ? row.openingCostCurrencyCode : null,
     productName: row.product.name,

@@ -616,6 +616,7 @@ model StockCountLine {
 
   openingUnitCostMinor BigInt?
   openingCostCurrencyCode String?
+  openingFxSnapshot String?
 
   countAttemptNumber Int @default(0)
 

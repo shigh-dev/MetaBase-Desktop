@@ -615,7 +615,8 @@ function CountContent({
                     <td className="px-3 py-2">
                       <bdi>{amount(row.countedQuantityScaled, row)}</bdi>
                       {row.openingUnitCostMinor !== null && <p className="text-xs text-content-secondary">
-                        {t('openingUnitCost')} <bdi>{amount(row.openingUnitCostMinor, { ...row, quantityScale: 2 })} {row.openingCostCurrencyCode}</bdi>
+                        {t('openingUnitCost')} <bdi>{amount(row.openingUnitCostMinor, { ...row, quantityScale: row.openingCostScale ?? 2 })} {row.openingCostCurrencyCode}</bdi>
+                        {row.openingFx && row.openingFx.baseCurrencyCode !== row.openingCostCurrencyCode && <span className="block">{t('openingExchangeRate')} <bdi>1 {row.openingCostCurrencyCode} = {row.openingFx.rate} {row.openingFx.baseCurrencyCode}</bdi></span>}
                       </p>}
                     </td>
 

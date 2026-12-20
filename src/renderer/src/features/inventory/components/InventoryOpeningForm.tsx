@@ -39,6 +39,8 @@ import {
   useInventoryPage
 } from '../hooks/useInventoryResources'
 import type { InventoryScope } from '../hooks/useInventoryResources'
+import OpeningCostCurrencyField, { useOpeningCurrencies } from './OpeningCostCurrencyField'
+import { makeOpeningFx, calculateOpeningFx, formatOpeningMinor } from '../../../../../shared/contracts/inventory-opening-fx'
 import InventoryWorkflowFeedback from './InventoryWorkflowFeedback'
 
 interface Props {
@@ -53,7 +55,8 @@ interface Props {
 interface Entry {
   readonly product: InventoryOpeningOption
   readonly unitCost: string
-  readonly costCurrencyCode: 'AFN' | 'USD'
+  readonly costCurrencyCode: string
+  readonly rate: string
   readonly quantity: string
 }
 
@@ -242,7 +245,7 @@ export default function InventoryOpeningForm({
         old.some((row) => row.product.id === exact.id) ||
         old.length >= MAX_OPENING_PRODUCTS
           ? old
-          : [...old, { product: exact, quantity: '', unitCost: '', costCurrencyCode: 'AFN' }]
+          : [...old, { product: exact, quantity: '', unitCost: '', costCurrencyCode: '', rate: '' }]
       )
     }
   }, [
@@ -260,7 +263,20 @@ export default function InventoryOpeningForm({
 
   const disabled = !canManage || mutation.saving
 
-  const ready = entries.length > 0 && entries.every(entry => validQuantity(entry) && parseOpeningUnitCost(entry.unitCost) !== null)
+  const currencyResource = useOpeningCurrencies(identityKey, scope, canManage)
+  const codeFor = (entry: Entry) => entry.costCurrencyCode || currencyResource.config?.baseCurrencyCode || ''
+  const fxFor = (entry: Entry) => makeOpeningFx(currencyResource.config, codeFor(entry), entry.rate)
+  const minorFor = (entry: Entry) => {
+    const currency = currencyResource.config?.currencies.find(c => c.code === codeFor(entry))
+    return currency ? parseOpeningUnitCost(entry.unitCost, currency.minorUnits) : null
+  }
+  const totalFor = (entry: Entry) => {
+    const fx = fxFor(entry), minor = minorFor(entry), quantity = parseOpeningQuantity(entry.quantity, entry.product.quantityScale)
+    if (!fx || minor === null || quantity === null) return null
+    const cost = calculateOpeningFx(BigInt(minor), BigInt(quantity), entry.product.quantityScale, fx)
+    return cost ? formatOpeningMinor(cost.total, fx.baseScale) : null
+  }
+  const ready = entries.length > 0 && entries.every(entry => validQuantity(entry) && totalFor(entry) !== null)
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -272,11 +288,11 @@ export default function InventoryOpeningForm({
 
       description: description.trim() || null,
 
-      items: entries.map(({ product, quantity, unitCost, costCurrencyCode }) => ({
-        productId: product.id,
-        unitId: product.unitId,
-        quantityScale: product.quantityScale,
-        quantity: quantity.trim(), unitCostMinor: parseOpeningUnitCost(unitCost) ?? '', costCurrencyCode
+      items: entries.map(entry => ({
+        productId: entry.product.id,
+        unitId: entry.product.unitId,
+        quantityScale: entry.product.quantityScale,
+        quantity: entry.quantity.trim(), unitCostMinor: minorFor(entry) ?? '', costCurrencyCode: codeFor(entry), fx: fxFor(entry)
       }))
     }
 
@@ -417,7 +433,7 @@ export default function InventoryOpeningForm({
                         old.some((row) => row.product.id === product.id) ||
                         old.length >= MAX_OPENING_PRODUCTS
                           ? old
-                          : [...old, { product, quantity: '', unitCost: '', costCurrencyCode: 'AFN' }]
+                          : [...old, { product, quantity: '', unitCost: '', costCurrencyCode: '', rate: '' }]
                       )
                     }}
                   >
@@ -568,12 +584,10 @@ export default function InventoryOpeningForm({
 
                     <td className="px-3 py-2">
                       <input className={inventoryUiControl} inputMode="decimal" dir="ltr" maxLength={48} required
-                        aria-label={t('openingUnitCost')} aria-invalid={parseOpeningUnitCost(entry.unitCost) === null} value={entry.unitCost}
+                        aria-label={t('openingUnitCost')} aria-invalid={minorFor(entry) === null} value={entry.unitCost}
                         onChange={event => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, unitCost: event.target.value } : row))}/>
-                      <select className={inventoryUiControl} aria-label={t('openingCostCurrency')} value={entry.costCurrencyCode}
-                        onChange={event => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, costCurrencyCode: event.target.value === 'USD' ? 'USD' : 'AFN' } : row))}>
-                        <option value="AFN">AFN</option><option value="USD">USD</option>
-                      </select>
+                      <OpeningCostCurrencyField resource={currencyResource} code={entry.costCurrencyCode} rate={entry.rate} disabled={disabled}
+                        equivalent={totalFor(entry)} onChange={(code, rate) => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, costCurrencyCode: code, rate } : row))}/>
                     </td>
                     <td className="px-3 py-2">
                       <button

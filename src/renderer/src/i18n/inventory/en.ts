@@ -2,7 +2,11 @@
 const en = {
   openingFinancialPolicy: "Saving records actual opening costs. Eligible sole-owner posting initializes empty accounting setup and posts a balanced opening journal.",
   openingUnitCost: "Actual cost per unit",
-  openingCostCurrency: "Functional currency",
+  openingExchangeRate: "Exchange rate",
+  openingEquivalent: "Total equivalent",
+  openingCurrencyLoading: "Loading currencies…",
+  openingCurrencyRetry: "Retry",
+  openingCostCurrency: "Cost currency",
   title: 'Inventory',
   subtitle: 'Stock, movements, counts and transfers',
   navigation: 'Inventory',
@@ -157,6 +161,11 @@ const en = {
       'Inventory or access changed. Run a new check for an up-to-date result.'
   },
   errors: {
+    PRODUCT_OPENING_CURRENCY_INVALID: "The currency, precision or exchange rate is invalid.",
+    PRODUCT_OPENING_COST_INVALID: "The cost or converted amount is invalid.",
+    PRODUCT_OPENING_PERIOD_REQUIRED: "An open accounting period is required.",
+    PRODUCT_OPENING_ACCOUNTS_REQUIRED: "Opening ledger accounts are not ready.",
+
     INVALID_REQUEST: 'Invalid request.',
     INVALID_PAYLOAD: 'Invalid request payload.',
     ACCESS_DENIED: 'You do not have permission.',

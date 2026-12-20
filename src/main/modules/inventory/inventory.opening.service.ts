@@ -1,6 +1,6 @@
 // src/main/modules/inventory/inventory.opening.service.ts
 import { OperationFault } from '../../platform/ipc/operation-fault'
-import { authorizeOpeningAccounting, openingCost, postOpeningJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
+import { authorizeOpeningAccounting, decodeOpeningFx, openingCost, postOpeningJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -23,8 +23,9 @@ import { applyInventoryMovementProjection } from './inventory.balances.projectio
 import { isStockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import { listOpeningOptions } from './inventory.opening.options'
+import type { OpeningFx } from '../../../shared/contracts/inventory-opening-fx'
 import { isInventoryScale } from '../../../shared/contracts/inventory-validation'
-import type { InventoryWarehouseScope } from '../../../shared/contracts/inventory-validation'
+import type { InventoryBranchScope, InventoryWarehouseScope } from '../../../shared/contracts/inventory-validation'
 import {
   isInventoryOpeningRequest,
   isInventoryOpeningOptionsRequest,
@@ -438,6 +439,8 @@ async function createOpening(
           lines[0].quantityScale !== expected.quantityScale)) ||
       lines[0].openingUnitCostMinor !== BigInt(input.unitCostMinor) ||
       lines[0].openingCostCurrencyCode !== input.costCurrencyCode ||
+      (lines[0].openingFxSnapshot === null ? input.fx !== undefined : !input.fx ||
+        Object.entries(decodeOpeningFx(lines[0].openingFxSnapshot)).some(([key, value]) => input.fx?.[key as keyof OpeningFx] !== value)) ||
       lines[0].countedQuantityScaled === null ||
       parseOpeningQuantity(input.quantity, lines[0].quantityScale) !==
         lines[0].countedQuantityScaled.toString()
@@ -475,7 +478,7 @@ async function createOpening(
         movement.quantityScale !== line.quantityScale
       )
         conflict()
-      await verifyOpeningMovementCost(tx, movement, input.costCurrencyCode, Date.now())
+      await verifyOpeningMovementCost(tx, movement, movement.costCurrencyCode ?? '', Date.now())
     }
 
     return countToRecord(previous)
@@ -515,7 +518,7 @@ async function createOpening(
     invalid()
 
   const amount = BigInt(scaled)
-  const cost = await openingCost(tx, scope, BigInt(input.unitCostMinor), input.costCurrencyCode, amount, dimension.quantityScale)
+  const cost = await openingCost(tx, scope, BigInt(input.unitCostMinor), input.costCurrencyCode, amount, dimension.quantityScale, input.fx)
 
   const code = allocateCode ? await allocateCode() : await openingCodeAllocator(tx, scope)()
 
@@ -569,8 +572,9 @@ async function createOpening(
       countedBaseQuantityScaled: amount,
       varianceQuantityScaled: amount,
       varianceBaseQuantityScaled: amount,
-      openingUnitCostMinor: cost.unitCostScaled,
-      openingCostCurrencyCode: cost.costCurrencyCode,
+      openingUnitCostMinor: BigInt(input.unitCostMinor),
+      openingCostCurrencyCode: input.costCurrencyCode,
+      openingFxSnapshot: cost.snapshot,
       countAttemptNumber: 1,
       isUnexpectedItem: true,
       requiresReview: !direct,
@@ -615,7 +619,7 @@ async function createOpening(
     const inserted = await tx.stockMovement.create({
       data: {
         ...dimension,
-        ...cost,
+        ...cost.movement,
         postedAt: now,
         movementType: 'OPENING',
         sourceType: 'OPENING',
@@ -725,7 +729,7 @@ async function assertOpeningWarehouse(tx: Tx, scope: Scope): Promise<void> {
 
 async function authorizeOpening(
   context: RpcContext,
-  input: InventoryWarehouseScope
+  input: InventoryBranchScope
 ): Promise<AuthorizedInventoryActor> {
   const tenantId = await inventoryReadTenant(context)
 
@@ -868,6 +872,7 @@ export async function prepareProductOpening(
       quantity: input.quantity,
       unitCostMinor: input.unitCostMinor,
       costCurrencyCode: input.costCurrencyCode,
+      ...(input.fx ? { fx: input.fx } : {}),
       description: null,
       ...(direct ? { ownerConfirmed: true as const } : {})
     }
@@ -890,6 +895,16 @@ export async function prepareProductOpening(
 }
 
 export const inventoryOpeningService = {
+  async currencies(context: RpcContext, input: InventoryBranchScope) {
+    const actor = await authorizeOpening(context, input)
+    const db = await connectDatabase()
+    const settings = await db.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: input.legalEntityId }, select: { functionalCurrencyCode: true } })
+    if (!settings) throw new RpcFault('PRODUCT_OPENING_CURRENCY_INVALID')
+    const currencies = await db.currency.findMany({ where: { status: 'ACTIVE', minorUnits: { gte: 0, lte: 6 } }, select: { code: true, minorUnits: true }, orderBy: { code: 'asc' } })
+    if (!currencies.some(c => c.code === settings.functionalCurrencyCode)) throw new RpcFault('PRODUCT_OPENING_CURRENCY_INVALID')
+    return { baseCurrencyCode: settings.functionalCurrencyCode, currencies }
+  },
+
   async options(
     context: RpcContext,
     input: InventoryOpeningOptionsRequest
@@ -967,6 +982,7 @@ export const inventoryOpeningService = {
                 quantity: row.quantity,
                 unitCostMinor: row.unitCostMinor,
                 costCurrencyCode: row.costCurrencyCode,
+                ...(row.fx ? { fx: row.fx } : {}),
                 description: input.description,
                 ...(direct ? { ownerConfirmed: true as const } : {})
               },

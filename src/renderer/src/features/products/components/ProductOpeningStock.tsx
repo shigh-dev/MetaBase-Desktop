@@ -10,6 +10,8 @@ import type { InventoryBranchScope } from '../../../../../shared/contracts/inven
 import type { WarehouseListRequest } from '../../../../../shared/contracts/warehouses'
 import { isZeroProductOpeningQuantity } from '../../../../../shared/contracts/products'
 import { parseOpeningQuantity, parseOpeningUnitCost } from '../../../../../shared/contracts/inventory-opening'
+import OpeningCostCurrencyField, { type useOpeningCurrencies } from '../../inventory/components/OpeningCostCurrencyField'
+import { makeOpeningFx, calculateOpeningFx, formatOpeningMinor } from '../../../../../shared/contracts/inventory-opening-fx'
 import { productErrorKey } from '../hooks/useProducts'
 
 interface Props {
@@ -19,9 +21,11 @@ interface Props {
   disabled: boolean
   unitCode: PresetUnitCode
   unitCost: string
-  costCurrencyCode: 'AFN' | 'USD'
+  costCurrencyCode: string
+  rate: string
+  currencyResource: ReturnType<typeof useOpeningCurrencies>
   onUnitCost: (value: string) => void
-  onCostCurrency: (value: 'AFN' | 'USD') => void
+  onCostCurrency: (value: string, rate: string) => void
   quantity: string
   warehouseId: string
   confirmed: boolean
@@ -34,7 +38,7 @@ const fieldClass = 'min-h-10 w-full rounded-app-md border border-line bg-field p
 const buttonClass = 'inline-flex min-h-9 items-center gap-1 rounded-app-sm border border-line px-3 text-xs font-semibold text-content hover:bg-surface-hover disabled:opacity-50'
 const pageSize = 25
 
-export default function ProductOpeningStock({ identityKey, scope, allowed, disabled, unitCode, unitCost, costCurrencyCode, onUnitCost, onCostCurrency, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
+export default function ProductOpeningStock({ identityKey, scope, allowed, disabled, unitCode, unitCost, costCurrencyCode, rate, currencyResource, onUnitCost, onCostCurrency, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('products')
   const language: PresetLanguage = i18n.language.startsWith('en') ? 'en' : i18n.language.startsWith('ps') ? 'ps' : 'fa'
   const [page, setPage] = useState(1)
@@ -45,7 +49,13 @@ export default function ProductOpeningStock({ identityKey, scope, allowed, disab
   const warehouses = useWarehouses(identityKey, query)
   const eligible = warehouses.items.filter(row => row.status === 'ACTIVE' && row.allowReceiving && !row.isVirtualWarehouse && !row.isQuarantineWarehouse && !row.requireLocationTracking && !row.requireBinTracking)
   const selected = eligible.some(row => row.id === warehouseId)
-  const ready = !!query && !warehouses.loading && !warehouses.error && selected && parseOpeningUnitCost(unitCost) !== null
+  const fx = makeOpeningFx(currencyResource.config, costCurrencyCode, rate)
+  const source = currencyResource.config?.currencies.find(c => c.code === costCurrencyCode)
+  const minor = source ? parseOpeningUnitCost(unitCost, source.minorUnits) : null
+  const scale = unit?.fractional ? 6 : 0
+  const scaled = parseOpeningQuantity(quantity, scale)
+  const cost = fx && minor !== null && scaled !== null ? calculateOpeningFx(BigInt(minor), BigInt(scaled), scale, fx) : null
+  const ready = !!query && !warehouses.loading && !warehouses.error && selected && cost !== null
 
   useEffect(() => {
     if (confirmed && !ready) onConfirmed(false)
@@ -67,14 +77,13 @@ export default function ProductOpeningStock({ identityKey, scope, allowed, disab
     {query && <>
       <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.unitCost')} *</span>
         <input className={fieldClass} inputMode="decimal" dir="ltr" maxLength={48} value={unitCost} disabled={disabled}
-          aria-invalid={parseOpeningUnitCost(unitCost) === null} onChange={event => onUnitCost(event.target.value)} />
-        {unitCost && parseOpeningUnitCost(unitCost) === null && <span role="alert" className="mt-1 block text-xs text-danger">{t('opening.costInvalid')}</span>}
+          aria-invalid={minor === null} onChange={event => onUnitCost(event.target.value)} />
+        {unitCost && minor === null && <span role="alert" className="mt-1 block text-xs text-danger">{t('opening.costInvalid')}</span>}
       </label>
-      <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.costCurrency')} *</span>
-        <select className={fieldClass} value={costCurrencyCode} disabled={disabled} onChange={event => onCostCurrency(event.target.value === 'USD' ? 'USD' : 'AFN')}>
-          <option value="AFN">AFN</option><option value="USD">USD</option>
-        </select>
-      </label>
+      <div className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.costCurrency')} *</span>
+        <OpeningCostCurrencyField resource={currencyResource} code={costCurrencyCode} rate={rate} disabled={disabled}
+          onChange={onCostCurrency} equivalent={cost && fx ? formatOpeningMinor(cost.total, fx.baseScale) : null}/>
+      </div>
       <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.warehouse')} *</span>
         <select className={fieldClass} value={selected ? warehouseId : ''} disabled={disabled || warehouses.loading || !!warehouses.error} onChange={event => onWarehouse(event.target.value)}>
           <option value="">{t('opening.selectWarehouse')}</option>

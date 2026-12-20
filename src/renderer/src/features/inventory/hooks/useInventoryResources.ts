@@ -29,7 +29,7 @@ export interface InventoryPanelProps {
 }
 
 const errorCodes = ['INVALID_REQUEST', 'INVALID_PAYLOAD', 'ACCESS_DENIED', 'AUTH_REQUIRED',
-  'CONFLICT', 'BUSY', 'RATE_LIMITED', 'LICENSE_UNAVAILABLE', 'METHOD_NOT_FOUND',
+  'PRODUCT_OPENING_CURRENCY_INVALID', 'PRODUCT_OPENING_COST_INVALID', 'PRODUCT_OPENING_PERIOD_REQUIRED', 'PRODUCT_OPENING_ACCOUNTS_REQUIRED', 'CONFLICT', 'BUSY', 'RATE_LIMITED', 'LICENSE_UNAVAILABLE', 'METHOD_NOT_FOUND',
   'UNAVAILABLE', 'INTERNAL_ERROR', 'SETUP_REQUIRED'] as const
 export function inventoryErrorKey(error: unknown): string {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null

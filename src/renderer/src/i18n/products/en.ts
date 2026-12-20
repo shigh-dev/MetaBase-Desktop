@@ -3,8 +3,8 @@
 const en = {
   opening: {
     unitCost: "Actual cost per unit",
-    costInvalid: "Enter a positive unit cost with at most two decimals.",
-    costCurrency: "Functional currency",
+    costInvalid: "Enter a positive cost using the currency precision.",
+    costCurrency: "Cost currency",
     title: "Opening inventory",
     quantity: "Initial quantity",
     warehouse: "Warehouse",
@@ -15,6 +15,9 @@ const en = {
     warehouseRequired: "Select a warehouse for opening inventory.",
     confirmRequired: "Confirm opening inventory before saving.",
     warehouseInvalid: "The selected warehouse is not active or cannot receive opening inventory.",
+    currencyInvalid: "The currency, precision or exchange rate is invalid.",
+    periodRequired: "An open accounting period is required.",
+    accountsRequired: "Opening ledger accounts are not ready.",
     conflict: "Opening inventory changed or conflicts with existing records. Nothing was saved.",
     notEligible: "The product, unit or warehouse is not eligible for opening inventory. Nothing was saved.",
     posted: "Product created and opening inventory posted.",

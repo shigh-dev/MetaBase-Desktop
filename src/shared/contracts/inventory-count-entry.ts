@@ -10,6 +10,8 @@ import {
   isInventoryText
 } from './inventory-validation'
 
+import { isCurrencyCode } from './money'
+import { isOpeningFx, isOpeningScale, type OpeningFx } from './inventory-opening-fx'
 import { normalizeMoneyDigits } from './money-input'
 
 import {
@@ -22,6 +24,8 @@ import type {
 } from './stock-adjustments-counts'
 
 export interface CountDisplayLine extends StockCountLineRecord {
+  readonly openingFx: OpeningFx | null
+  readonly openingCostScale: number | null
   readonly openingUnitCostMinor: string | null
   readonly openingCostCurrencyCode: string | null
   readonly productName: string
@@ -102,7 +106,8 @@ export function isMatchingCountLine(
     ) ||
     ((value.openingUnitCostMinor !== null || value.openingCostCurrencyCode !== null) &&
       (!isInventoryUnsignedInt64(value.openingUnitCostMinor) || value.openingUnitCostMinor === '0' ||
-        !['AFN','USD'].some(currency => currency === value.openingCostCurrencyCode))) ||
+        !isCurrencyCode(value.openingCostCurrencyCode) || !isOpeningScale(value.openingCostScale))) ||
+    (value.openingFx !== null && (!isOpeningFx(value.openingFx) || value.openingFx.sourceScale !== value.openingCostScale || value.openingCostCurrencyCode === null)) ||
     !isInventoryText(value.productName, 300, true) ||
     !isInventoryText(value.productCode, 64, true) ||
     !isInventoryText(value.unitName, 300, true) ||

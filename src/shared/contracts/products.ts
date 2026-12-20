@@ -1,5 +1,6 @@
 // src/shared/contracts/products.ts
 
+import { isOpeningFx, type OpeningFx } from './inventory-opening-fx'
 import { findPresetUnit } from './product-presets'
 import type { PresetUnitCode } from './product-presets'
 import { parseOpeningQuantity, isOpeningCost } from './inventory-opening'
@@ -146,7 +147,8 @@ export interface CreateProductRequest extends ProductBasicValues {
 export interface ProductOpeningStockRequest extends InventoryWarehouseScope {
   quantity: string
   unitCostMinor: string
-  costCurrencyCode: 'AFN' | 'USD'
+  costCurrencyCode: string
+  fx?: OpeningFx
   confirmed: true
 }
 
@@ -166,7 +168,8 @@ export function isZeroProductOpeningQuantity(value: string): boolean {
 export function isProductOpeningStockRequest(value: unknown, unitCode: PresetUnitCode): value is ProductOpeningStockRequest {
   const preset = findPresetUnit(unitCode)
   return !!preset && isProductObject(value) &&
-    hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'unitCostMinor', 'costCurrencyCode', 'confirmed']) &&
+    hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'unitCostMinor', 'costCurrencyCode', 'confirmed', ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]) &&
+    (!Object.hasOwn(value, 'fx') || isOpeningFx(value.fx)) &&
     isInventoryWarehouseScope(value) && value.confirmed === true && isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
     typeof value.quantity === 'string' && parseOpeningQuantity(value.quantity, preset.fractional ? 6 : 0) !== null
 }

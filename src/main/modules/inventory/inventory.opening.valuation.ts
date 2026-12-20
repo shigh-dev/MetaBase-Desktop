@@ -1,4 +1,5 @@
 // src/main/modules/inventory/inventory.opening.valuation.ts
+import { calculateOpeningFx, isOpeningFx, isOpeningScale, type OpeningFx } from '../../../shared/contracts/inventory-opening-fx'
 import { createHash } from 'node:crypto'
 import type { Prisma, StockMovement, LedgerAccount } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -12,7 +13,7 @@ import type { AuthorizedInventoryActor } from './inventory.permission-definition
 type Tx = Prisma.TransactionClient
 type Scope = { tenantId: string; legalEntityId: string; branchId: string }
 const max = 9223372036854775807n
-const fail = (reason: string): never => { throw new OperationFault('CONFLICT', reason) }
+const fail = (reason: string): never => { throw new OperationFault(reason === 'OPENING_CURRENCY_OR_VALUATION_INVALID' ? 'PRODUCT_OPENING_CURRENCY_INVALID' : reason === 'OPENING_COST_INVALID' ? 'PRODUCT_OPENING_COST_INVALID' : reason === 'OPENING_PERIOD_REQUIRED' ? 'PRODUCT_OPENING_PERIOD_REQUIRED' : reason === 'OPENING_ACCOUNTS_REQUIRED' ? 'PRODUCT_OPENING_ACCOUNTS_REQUIRED' : 'CONFLICT', reason) }
 const setupKey = 'METABASE:PURCHASE_ACCOUNTING_V1'
 const equityKey = 'METABASE:OPENING_ACCOUNTING_V1'
 const digest = (values: readonly unknown[]) => createHash('sha256').update(JSON.stringify(values, (_, value) =>
@@ -39,16 +40,49 @@ export function openingValue(unitCostMinor: bigint, quantity: bigint, scale: num
   return total
 }
 
-export async function openingCost(tx: Tx, scope: Scope, unitCostMinor: bigint, currencyCode: string,
-  quantity: bigint, scale: number) {
-  const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId } })
-  if (!settings || settings.functionalCurrencyCode !== currencyCode || !['AFN','USD'].includes(currencyCode) ||
-    settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' || settings.moneyRoundingMode !== 'HALF_UP' ||
-    !await tx.currency.findFirst({ where: { code: currencyCode, status: 'ACTIVE', minorUnits: 2 }, select: { id: true } }))
+export function decodeOpeningFx(snapshot: string): OpeningFx {
+  let value: unknown
+  try { value = JSON.parse(snapshot) } catch { return fail('OPENING_SOURCE_INVALID') }
+  if (!isOpeningFx(value)) return fail('OPENING_SOURCE_INVALID')
+  return value
+}
+
+function movementCost(unit: bigint, code: string, quantity: bigint, scale: number, fx: OpeningFx) {
+  if (code === fx.baseCurrencyCode && (fx.rate !== '1' || fx.sourceScale !== fx.baseScale))
     return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
-  return { unitCostScaled: unitCostMinor, unitCostScale: 2,
-    totalCostMinor: openingValue(unitCostMinor, quantity, scale), costCurrencyCode: currencyCode,
+  const calculated = calculateOpeningFx(unit, quantity, scale, fx)
+  if (!calculated) return fail('OPENING_COST_INVALID')
+  return { unitCostScaled: calculated.unit, unitCostScale: fx.baseScale,
+    totalCostMinor: calculated.total, costCurrencyCode: fx.baseCurrencyCode,
     valuationMethodSnapshot: 'WEIGHTED_AVERAGE' as const }
+}
+
+export async function openingCost(tx: Tx, scope: Scope, unitCostMinor: bigint, currencyCode: string,
+  quantity: bigint, scale: number, requested?: OpeningFx) {
+  const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId } })
+  if (!settings || settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' || settings.moneyRoundingMode !== 'HALF_UP')
+    return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
+  const currencies = await tx.currency.findMany({ where: { code: { in: [currencyCode, settings.functionalCurrencyCode] }, status: 'ACTIVE' },
+    select: { code: true, minorUnits: true } })
+  const source = currencies.find(c => c.code === currencyCode)
+  const base = currencies.find(c => c.code === settings.functionalCurrencyCode)
+  if (!source || !base || !isOpeningScale(source.minorUnits) || !isOpeningScale(base.minorUnits))
+    return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
+  const fx = requested ?? (source.code === base.code && source.minorUnits === 2
+    ? { baseCurrencyCode: base.code, sourceScale: 2, baseScale: 2, rate: '1' } : null)
+  if (!fx || !isOpeningFx(fx) || fx.baseCurrencyCode !== base.code || fx.sourceScale !== source.minorUnits || fx.baseScale !== base.minorUnits)
+    return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
+  const snapshot = JSON.stringify({ baseCurrencyCode: fx.baseCurrencyCode, sourceScale: fx.sourceScale, baseScale: fx.baseScale, rate: fx.rate })
+  return { movement: movementCost(unitCostMinor, currencyCode, quantity, scale, fx), snapshot: requested ? snapshot : null }
+}
+
+export function storedOpeningMovementCost(line: { openingUnitCostMinor: bigint | null; openingCostCurrencyCode: string | null; openingFxSnapshot: string | null },
+  quantity: bigint, scale: number) {
+  if (line.openingUnitCostMinor === null || !line.openingCostCurrencyCode) return fail('OPENING_SOURCE_INVALID')
+  const fx = line.openingFxSnapshot === null
+    ? { baseCurrencyCode: line.openingCostCurrencyCode, sourceScale: 2, baseScale: 2, rate: '1' }
+    : decodeOpeningFx(line.openingFxSnapshot)
+  return movementCost(line.openingUnitCostMinor, line.openingCostCurrencyCode, quantity, scale, fx)
 }
 
 async function prepareAccounts(tx: Tx, actor: AuthorizedInventoryActor, scope: Scope, currency: string, now: Date, setup: boolean) {
@@ -128,7 +162,13 @@ export async function postOpeningJournal(tx: Tx, actor: AuthorizedInventoryActor
       count.status !== 'APPROVED' || !count.requiresApproval || !count.approvalReference || !count.approvedById || !count.approvedAt))
     return fail('OPENING_SOURCE_INVALID')
   const { period, inventory, equity } = await prepareAccounts(tx, actor, scope, currency, now, setup)
-  const hash = digest([movement.id, movement.eventId, movement.stockCountId, movement.quantityDeltaScaled, amount, currency, inventory.id, equity.id])
+  const line = await tx.stockCountLine.findFirst({ where: { ...scope, stockCountId: count.id, lineKey: movement.sourceLineKey } })
+  if (!line) return fail('OPENING_SOURCE_INVALID')
+  const expected = storedOpeningMovementCost(line, movement.quantityDeltaScaled, movement.quantityScale)
+  if (expected.totalCostMinor !== amount || expected.unitCostScaled !== movement.unitCostScaled ||
+    expected.unitCostScale !== movement.unitCostScale || expected.costCurrencyCode !== currency) return fail('OPENING_SOURCE_INVALID')
+  const hash = digest([movement.id, movement.eventId, movement.stockCountId, movement.quantityDeltaScaled, amount, currency, inventory.id, equity.id,
+    ...(line.openingFxSnapshot === null ? [] : [line.openingUnitCostMinor, line.openingCostCurrencyCode, line.openingFxSnapshot])])
   const journal = await tx.journalEntry.create({ data: { ...scope, accountingPeriodId: period.id, baseCurrencyCode: currency,
     entryCode: `OPJ-${movement.id}`, type: 'OPENING', status: 'POSTED', sourceType: 'OPENING_BALANCE',
     sourceDocumentId: movement.id, sourceLineKey: movement.sourceLineKey, sourceEventId: movement.eventId,
@@ -163,8 +203,7 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
   if (movement.movementType !== 'OPENING' || movement.reversesMovementId || !amount || !movement.stockCountId || movement.sourceDocumentId !== movement.stockCountId ||
     !['OPENING','STOCK_COUNT'].includes(movement.sourceType) || movement.costCurrencyCode !== currency ||
     movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE' || movement.unitCostScaled === null ||
-    movement.unitCostScale !== 2 || movement.reasonCode !== 'OPENING_BALANCE' ||
-    amount !== openingValue(movement.unitCostScaled, movement.quantityDeltaScaled, movement.quantityScale))
+    movement.reasonCode !== 'OPENING_BALANCE')
     return fail('OPENING_VALUATION_REQUIRED')
   const scope = { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId, branchId: movement.branchId }
   const count = await tx.stockCount.findFirst({ where: { ...scope, id: movement.stockCountId, warehouseId: movement.warehouseId, type: 'OPENING', status: 'POSTED' } })
@@ -176,8 +215,11 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
     line.countedQuantityScaled !== movement.quantityDeltaScaled || line.countedBaseQuantityScaled !== movement.baseQuantityDeltaScaled ||
     line.expectedBaseQuantityScaled !== 0n || line.varianceQuantityScaled !== movement.quantityDeltaScaled ||
     line.quantityScale !== movement.quantityScale || line.baseQuantityScale !== movement.baseQuantityScale ||
-    line.openingUnitCostMinor !== movement.unitCostScaled || line.openingCostCurrencyCode !== currency)
+    line.openingUnitCostMinor === null || line.openingCostCurrencyCode === null)
     return fail('OPENING_SOURCE_INVALID')
+  const expected = storedOpeningMovementCost(line, movement.quantityDeltaScaled, movement.quantityScale)
+  if (expected.costCurrencyCode !== currency || expected.unitCostScale !== movement.unitCostScale ||
+    expected.unitCostScaled !== movement.unitCostScaled || expected.totalCostMinor !== amount) return fail('OPENING_VALUATION_REQUIRED')
   const direct = movement.sourceType === 'OPENING'
   if (direct ? count.requiresApproval || count.version !== movement.sourceAggregateVersion || movement.stockAdjustmentId !== null ||
     movement.sourceEventId !== `opening:${count.id}:owner` :
@@ -203,7 +245,8 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
   if (!inv || !equity || inv.ledgerAccountId === equity.ledgerAccountId || inv.accountCodeSnapshot !== 'PUR-INV' ||
     inv.accountTypeSnapshot !== 'ASSET' || inv.normalBalanceSnapshot !== 'DEBIT' || equity.normalBalanceSnapshot !== 'CREDIT' || inv.partyAccountId || equity.partyAccountId || equity.accountCodeSnapshot !== 'OPN-EQUITY' || equity.accountTypeSnapshot !== 'EQUITY' ||
     inv.debitMinor !== amount || inv.creditMinor !== 0n || equity.creditMinor !== amount || equity.debitMinor !== 0n ||
-    journal.postingHash !== digest([movement.id, movement.eventId, movement.stockCountId, movement.quantityDeltaScaled, amount, currency, inv.ledgerAccountId, equity.ledgerAccountId]))
+    journal.postingHash !== digest([movement.id, movement.eventId, movement.stockCountId, movement.quantityDeltaScaled, amount, currency, inv.ledgerAccountId, equity.ledgerAccountId,
+      ...(line.openingFxSnapshot === null ? [] : [line.openingUnitCostMinor, line.openingCostCurrencyCode, line.openingFxSnapshot])]))
     return fail('OPENING_JOURNAL_INVALID')
   const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: 'JOURNAL_ENTRY', resourceId: journal.id,
     actionCode: 'OPENING_JOURNAL_POST', outcome: 'SUCCESS', isFinancialEvent: true }, take: 2 })
@@ -232,7 +275,8 @@ async function openingJournal(tx: Tx, movement: StockMovement) {
 export async function prepareOpeningReversalJournal(tx: Tx, actor: AuthorizedInventoryActor, movement: StockMovement, now: Date) {
   const amount = await verifyOpeningMovementCost(tx, movement, movement.costCurrencyCode ?? '', now.getTime())
   const original = await openingJournal(tx, movement)
-  await openingCost(tx, movement, movement.unitCostScaled!, movement.costCurrencyCode!, movement.quantityDeltaScaled, movement.quantityScale)
+  const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId } })
+  if (!settings || settings.functionalCurrencyCode !== movement.costCurrencyCode || settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' || settings.moneyRoundingMode !== 'HALF_UP') return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
   if (await tx.journalEntry.count({ where: { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId,
     id: { not: original.id }, OR: [{ stockMovementId: movement.id }, { sourceDocumentId: movement.id }] } }))
     return fail('OPENING_JOURNAL_INVALID')
