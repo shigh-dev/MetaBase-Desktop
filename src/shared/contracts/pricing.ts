@@ -8,8 +8,12 @@ import {
   isMoneyScale,
   isNonNegativeScaledIntegerString} from './money'
 import type { MoneyRoundingMode } from './money'
+import { hasExactInventoryKeys, isInventoryUuid } from './inventory-validation'
+import { openingRateFraction } from './inventory-opening-fx'
 
 export const PRICING_METHODS = {
+  CURRENCIES_RATES: 'pricing.currencies.rates',
+  CURRENCIES_SET_RATE: 'pricing.currencies.set-rate',
   CURRENCIES_LIST: 'pricing.currencies.list',
   CURRENCIES_GET: 'pricing.currencies.get',
   CURRENCIES_CREATE: 'pricing.currencies.create',
@@ -23,6 +27,31 @@ export const PRICING_METHODS = {
   ITEMS_UPDATE: 'pricing.items.update',
   ITEMS_STATUS: 'pricing.items.status'
 } as const
+
+export interface CurrencyRatesRequest {
+  readonly legalEntityId: string
+}
+
+export interface SetCurrencyRateRequest extends CurrencyRatesRequest {
+  readonly currencyCode: string
+  readonly functionalCurrencyCode: string
+  readonly previousRateId: string | null
+  readonly rate: string
+}
+
+export function isCurrencyRatesRequest(value: unknown): value is CurrencyRatesRequest {
+  return isMoneyRecord(value) && hasExactInventoryKeys(value, ['legalEntityId']) &&
+    isInventoryUuid(value.legalEntityId)
+}
+
+export function isSetCurrencyRateRequest(value: unknown): value is SetCurrencyRateRequest {
+  return isMoneyRecord(value) &&
+    hasExactInventoryKeys(value, ['legalEntityId', 'currencyCode', 'functionalCurrencyCode', 'previousRateId', 'rate']) &&
+    isInventoryUuid(value.legalEntityId) && isCurrencyCode(value.currencyCode) &&
+    isCurrencyCode(value.functionalCurrencyCode) && value.currencyCode !== value.functionalCurrencyCode &&
+    (value.previousRateId === null || isInventoryUuid(value.previousRateId)) &&
+    typeof value.rate === 'string' && openingRateFraction(value.rate)?.rate === value.rate
+}
 
 export const PRICE_LIST_TYPES = [
   'RETAIL', 'WHOLESALE', 'CONTRACT', 'PURCHASE_REFERENCE', 'OTHER'

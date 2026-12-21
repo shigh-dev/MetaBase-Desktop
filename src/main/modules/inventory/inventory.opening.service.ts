@@ -1,6 +1,8 @@
 // src/main/modules/inventory/inventory.opening.service.ts
 import { OperationFault } from '../../platform/ipc/operation-fault'
-import { authorizeOpeningAccounting, decodeOpeningFx, openingCost, postOpeningJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
+import { authorizeOpeningAccounting, decodeOpeningFx, nextOpeningTime, openingCost, postOpeningJournal, postOwnerReductionJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
+import { inspectOpeningPurge, purgeVerifiedOpening } from './inventory.opening.reversal.service'
+import { isStockResetRequest, type StockResetRequest, isStockReductionRequest, type StockReductionRequest } from '../../../shared/contracts/inventory-opening'
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -19,7 +21,10 @@ import type { AuthorizedInventoryActor } from './inventory.permission-definition
 import { countSelect, countToRecord } from './inventory.counts.data'
 import { appendInventoryDocumentAudit } from './inventory.documents.audit'
 import { assertCountVariancePostingEligibility } from './inventory.adjustments.eligibility'
-import { applyInventoryMovementProjection } from './inventory.balances.projection'
+import { applyInventoryMovementProjection, assertInventoryInt64, rescaleStockQuantity } from './inventory.balances.projection'
+import { readVerifiedWeightedAverageStock, allocateWeightedAverageIssueCost } from './inventory.weighted-average-cost.service'
+import { readOpeningCurrencies } from '../pricing/pricing.exchange-rate.service'
+import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
 import { isStockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import { listOpeningOptions } from './inventory.opening.options'
@@ -132,7 +137,8 @@ async function resolveDimension(
   tx: Tx,
   scope: Scope,
   productId: string,
-  owner?: AuthorizedInventoryActor
+  owner?: AuthorizedInventoryActor,
+  allowExisting = false
 ) {
   const product = await tx.product.findFirst({
     where: {
@@ -161,11 +167,27 @@ async function resolveDimension(
 
   const history = { ...scope, productId }
 
-  if (
-    await tx.stockMovement.findFirst({ where: history, select: { id: true } }) ||
-    await tx.stockBalance.findFirst({ where: history, select: { id: true } })
-  )
-    conflict()
+  const [movement, balances] = await Promise.all([
+    tx.stockMovement.findFirst({ where: history, select: { id: true } }),
+    tx.stockBalance.findMany({ where: history, take: 2 })
+  ])
+  const balance = balances[0]
+  if (movement || balance) {
+    if (!allowExisting || !owner || balances.length !== 1 || balance.status !== 'CURRENT' ||
+      balance.failureReasonCode !== null || balance.inventoryValueMinor !== null ||
+      balance.valuationCurrencyCode !== null || balance.valuationMethodSnapshot !== null ||
+      balance.sourceLedgerHash !== null || balance.reservedQuantityScaled < 0n ||
+      balance.availableQuantityScaled < 0n ||
+      balance.onHandQuantityScaled !== balance.availableQuantityScaled + balance.reservedQuantityScaled)
+      conflict()
+    if (!movement && (balance.onHandQuantityScaled !== 0n || balance.sourceMovementCount !== 0n ||
+      balance.damagedQuantityScaled !== 0n || balance.quarantinedQuantityScaled !== 0n ||
+      balance.lastMovementId || balance.lastMovementEventId || balance.lastMovementPostedAt ||
+      balance.sourceEventWatermark)) conflict()
+  }
+  if (!movement && await tx.stockCountLine.findFirst({
+    where: { ...history, stockCount: { type: 'OPENING', status: 'POSTED' } }, select: { id: true }
+  })) conflict()
 
   const variants = await tx.productVariant.findMany({
     where: {
@@ -185,7 +207,7 @@ async function resolveDimension(
 
   let productVariantId: string
 
-  if (variants.length === 0 && owner) {
+  if (variants.length === 0 && owner && !movement) {
     const created = await tx.productVariant.create({
       data: {
         tenantId: scope.tenantId,
@@ -285,10 +307,14 @@ async function resolveDimension(
     baseQuantityScale: assignment.quantityScale
   }
 
+  if (balance && (balance.balanceKey !== deriveStockBalanceKey(dimension) ||
+    balance.productVariantId !== productVariantId || balance.unitId !== unit.id ||
+    balance.storageLocationId || balance.storageBinId || balance.lotId)) conflict()
   await assertCountVariancePostingEligibility(tx, dimension, 1n)
 
   return {
     dimension,
+    hasStockHistory: Boolean(movement),
     fractional:
       product.allowFractionalQuantity &&
       unit.allowsFractionalQuantity &&
@@ -390,7 +416,8 @@ async function createOpening(
   expected?: InventoryOpeningBatchLine,
   allocateCode?: () => Promise<string>,
   ownerChecked = false,
-  newProduct = false
+  newProduct = false,
+  operationId?: string
 ) {
   const direct = input.ownerConfirmed === true
 
@@ -405,7 +432,10 @@ async function createOpening(
     warehouseId: input.warehouseId
   }
 
-  const key = `opening:${scope.warehouseId}:${input.productId}`
+  const batch = direct && operationId !== undefined
+  const key = batch
+    ? `opening-add:${operationId}:${input.productId}`
+    : `opening:${scope.warehouseId}:${input.productId}`
   const description = input.description?.trim() ?? null
 
   const previous = await tx.stockCount.findFirst({
@@ -442,8 +472,9 @@ async function createOpening(
       (lines[0].openingFxSnapshot === null ? input.fx !== undefined : !input.fx ||
         Object.entries(decodeOpeningFx(lines[0].openingFxSnapshot)).some(([key, value]) => input.fx?.[key as keyof OpeningFx] !== value)) ||
       lines[0].countedQuantityScaled === null ||
+      lines[0].varianceQuantityScaled === null ||
       parseOpeningQuantity(input.quantity, lines[0].quantityScale) !==
-        lines[0].countedQuantityScaled.toString()
+        lines[0].varianceQuantityScaled.toString()
     )
       conflict()
 
@@ -474,7 +505,7 @@ async function createOpening(
         movement.productId !== line.productId ||
         movement.productVariantId !== line.productVariantId ||
         movement.unitId !== line.unitId ||
-        movement.quantityDeltaScaled !== line.countedQuantityScaled ||
+        movement.quantityDeltaScaled !== line.varianceQuantityScaled ||
         movement.quantityScale !== line.quantityScale
       )
         conflict()
@@ -489,21 +520,19 @@ async function createOpening(
       where: {
         ...scope,
         productId: input.productId,
-        stockCount: {
-          type: 'OPENING',
-          status: { not: 'CANCELLED' }
-        }
+        stockCount: { status: { notIn: ['CANCELLED', 'POSTED'] } }
       },
       select: { id: true }
     })
   )
     conflict()
 
-  const { dimension, fractional, step } = await resolveDimension(
+  const { dimension, fractional, step, hasStockHistory } = await resolveDimension(
     tx,
     scope,
     input.productId,
-    direct || newProduct ? actor : undefined
+    direct || newProduct ? actor : undefined,
+    batch
   )
 
   if (
@@ -518,12 +547,27 @@ async function createOpening(
     invalid()
 
   const amount = BigInt(scaled)
-  const cost = await openingCost(tx, scope, BigInt(input.unitCostMinor), input.costCurrencyCode, amount, dimension.quantityScale, input.fx)
+  // A manual receipt is an additive owner contribution. Keep the prior quantity
+  // on the count line and value only the delta at this operation's rate.
+  const cost = await openingCost(tx, scope, BigInt(input.unitCostMinor), input.costCurrencyCode,
+    amount, dimension.quantityScale, input.fx, 'current')
+  let before = 0n
+  let lastPostedAt = -1
+  if (hasStockHistory) {
+    const stock = await readVerifiedWeightedAverageStock(tx, actor, {
+      ...dimension, conversionNumerator: '1', conversionDenominator: '1', effectiveAt: new Date().toISOString()
+    })
+    if (stock.currencyCode !== cost.movement.costCurrencyCode || stock.movementCount >= 100000) conflict()
+    lastPostedAt = stock.lastMovementPostedAt.getTime()
+    before = rescaleStockQuantity(stock.quantityScaled, stock.quantityScale, dimension.quantityScale)
+    assertInventoryInt64(stock.valueMinor + cost.movement.totalCostMinor)
+  }
+  const after = assertInventoryInt64(before + amount)
 
   const code = allocateCode ? await allocateCode() : await openingCodeAllocator(tx, scope)()
 
   const hash = snapshotHash(dimension)
-  const now = new Date()
+  const now = await nextOpeningTime(lastPostedAt)
 
   const count = await tx.stockCount.create({
     data: {
@@ -566,17 +610,17 @@ async function createOpening(
       lineKey: `OPEN-${input.productId}`,
       lineNumber: 1,
       status: direct ? 'POSTED' : 'REVIEW_REQUIRED',
-      expectedQuantityScaled: 0n,
-      expectedBaseQuantityScaled: 0n,
-      countedQuantityScaled: amount,
-      countedBaseQuantityScaled: amount,
+      expectedQuantityScaled: before,
+      expectedBaseQuantityScaled: before,
+      countedQuantityScaled: after,
+      countedBaseQuantityScaled: after,
       varianceQuantityScaled: amount,
       varianceBaseQuantityScaled: amount,
       openingUnitCostMinor: BigInt(input.unitCostMinor),
       openingCostCurrencyCode: input.costCurrencyCode,
       openingFxSnapshot: cost.snapshot,
       countAttemptNumber: 1,
-      isUnexpectedItem: true,
+      isUnexpectedItem: !hasStockHistory,
       requiresReview: !direct,
       reasonCode: 'OPENING_BALANCE',
       varianceReasonCode: 'OPENING_BALANCE',
@@ -895,14 +939,139 @@ export async function prepareProductOpening(
 }
 
 export const inventoryOpeningService = {
+  async reduce(context: RpcContext, input: StockReductionRequest) {
+    if (!isStockReductionRequest(input)) invalid()
+    const actor = await authorizeOpening(context, input)
+    await authorizeDirect(context, input, actor)
+    const scope: Scope = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
+      branchId: input.branchId, warehouseId: input.warehouseId }
+    const db = await connectDatabase()
+    try {
+      return await db.$transaction(async tx => {
+        await assertSingleOwner(tx, actor)
+        await assertOpeningWarehouse(tx, scope)
+        const key = `owner-reduce:${input.operationId.toLowerCase()}`
+        const prior = await tx.stockCount.findFirst({ where: { tenantId: actor.tenantId, branchId: scope.branchId, idempotencyKey: key } })
+        if (prior) {
+          const line = await tx.stockCountLine.findFirst({ where: { ...scope, stockCountId: prior.id, productId: input.productId } })
+          if (!line || prior.status !== 'POSTED' || prior.type !== 'CYCLE' || prior.createdById !== actor.userId ||
+              line.expectedQuantityScaled === null || line.varianceQuantityScaled === null ||
+              rescaleStockQuantity(line.expectedQuantityScaled, line.quantityScale, input.expectedScale).toString() !== input.expectedQuantity ||
+              parseOpeningQuantity(input.quantity, line.quantityScale) !== (-line.varianceQuantityScaled).toString()) conflict()
+          return { performed: true, productId: input.productId, operationId: input.operationId }
+        }
+        const { dimension, fractional, step, hasStockHistory } = await resolveDimension(tx, scope, input.productId, actor, true)
+        if (!hasStockHistory || await tx.stockCountLine.findFirst({ where: { ...scope, productId: input.productId,
+          stockCount: { status: { notIn: ['POSTED', 'CANCELLED'] } } } })) conflict()
+        const parsed = parseOpeningQuantity(input.quantity, dimension.quantityScale)
+        if (parsed === null || !validOpeningQuantity(parsed, dimension.quantityScale, fractional, step)) invalid()
+        const amount = BigInt(parsed)
+        const stock = await readVerifiedWeightedAverageStock(tx, actor, {
+          ...dimension, conversionNumerator: '1', conversionDenominator: '1', effectiveAt: new Date().toISOString()
+        })
+        if (stock.quantityScale !== input.expectedScale || stock.quantityScaled.toString() !== input.expectedQuantity) conflict()
+        const before = rescaleStockQuantity(stock.quantityScaled, stock.quantityScale, dimension.quantityScale)
+        const available = rescaleStockQuantity(stock.availableQuantityScaled, stock.quantityScale, dimension.quantityScale)
+        if (amount > available || amount > before) invalid()
+        await assertCountVariancePostingEligibility(tx, dimension, -amount)
+        const cost = allocateWeightedAverageIssueCost(stock.valueMinor, before, amount)
+        const now = await nextOpeningTime(stock.lastMovementPostedAt.getTime())
+        const code = await openingCodeAllocator(tx, scope)()
+        const count = await tx.stockCount.create({ data: { ...scope, countCode: code, type: 'CYCLE', status: 'POSTED',
+          idempotencyKey: key, description: 'Owner stock reduction', freezeExpectedBalance: true,
+          requiresApproval: false, includeZeroStockProducts: false, allowRecount: false, snapshotAt: now,
+          startedAt: now, startedById: actor.userId, postedAt: now, completedAt: now, postedById: actor.userId,
+          expectedLineCount: 1, countedLineCount: 1, varianceLineCount: 1,
+          sourceMovementWatermark: `owner-reduce:${stock.lastMovementPostedAt.toISOString()}`,
+          sourceLedgerHash: snapshotHash(dimension), createdById: actor.userId, originDeviceId: actor.deviceId },
+          select: countSelect })
+        const line = await tx.stockCountLine.create({ data: { ...dimension, stockCountId: count.id,
+          lineKey: `REDUCE-${input.productId}`, lineNumber: 1, status: 'POSTED',
+          expectedQuantityScaled: before, expectedBaseQuantityScaled: before, countedQuantityScaled: before - amount,
+          countedBaseQuantityScaled: before - amount, varianceQuantityScaled: -amount, varianceBaseQuantityScaled: -amount,
+          countAttemptNumber: 1, isUnexpectedItem: false, requiresReview: false, reasonCode: 'COUNT_VARIANCE',
+          varianceReasonCode: 'COUNT_VARIANCE', countedById: actor.userId, firstCountedAt: now, lastCountedAt: now,
+          postedAt: now, createdById: actor.userId, originDeviceId: actor.deviceId } })
+        const adjustment = await tx.stockAdjustment.create({ data: { ...scope, stockCountId: count.id,
+          adjustmentCode: `COUNT-${count.id}`, reason: 'COUNT_VARIANCE', status: 'POSTED', requiresApproval: false,
+          description: 'Owner stock reduction', expectedMovementCount: 1, postedMovementCount: 1,
+          sourceDocumentType: 'STOCK_COUNT', sourceDocumentId: count.id, sourceEventId: `stock-count:${count.id}:variance`,
+          idempotencyKey: `stock-count:${count.id}:variance`, requestedById: actor.userId, requestedAt: now,
+          postedById: actor.userId, postedAt: now, effectiveAt: now, createdById: actor.userId, originDeviceId: actor.deviceId } })
+        const draft: StockMovementDraft = { ...dimension, movementType: 'COUNT_LOSS', sourceType: 'STOCK_COUNT',
+          sourceEventId: `count:${count.id}:owner:${count.version}`, sourceDocumentId: count.id, sourceLineKey: line.lineKey,
+          movementIndex: 0, sourceAggregateVersion: count.version, quantityDeltaScaled: (-amount).toString(),
+          baseQuantityDeltaScaled: (-amount).toString(), conversionNumerator: '1', conversionDenominator: '1',
+          occurredAt: now.toISOString(), effectiveAt: now.toISOString(), reasonCode: 'COUNT_VARIANCE' }
+        if (!isStockMovementDraft(draft)) conflict()
+        const movement = await tx.stockMovement.create({ data: { ...dimension, movementType: draft.movementType,
+          sourceType: draft.sourceType, sourceEventId: draft.sourceEventId, sourceDocumentId: count.id,
+          sourceLineKey: line.lineKey, movementIndex: 0, sourceAggregateVersion: count.version,
+          sourceDocumentNumber: code, stockCountId: count.id, stockAdjustmentId: adjustment.id,
+          quantityDeltaScaled: -amount, baseQuantityDeltaScaled: -amount, conversionNumerator: 1n, conversionDenominator: 1n,
+          totalCostMinor: cost, costCurrencyCode: stock.currencyCode, valuationMethodSnapshot: 'WEIGHTED_AVERAGE',
+          occurredAt: now, effectiveAt: now, postedAt: now, reasonCode: 'COUNT_VARIANCE',
+          actorUserId: actor.userId, originDeviceId: actor.deviceId, originBranchId: scope.branchId } })
+        await postOwnerReductionJournal(tx, actor, movement)
+        await applyInventoryMovementProjection(tx, draft, movement)
+        await appendInventoryDocumentAudit(tx, actor, { legalEntityId: scope.legalEntityId, branchId: scope.branchId,
+          actionCode: 'COUNT_OWNER_ADJUSTMENT_POST', resourceType: 'STOCK_ADJUSTMENT', before: null,
+          after: adjustment, fields: ['status', 'requiresApproval', 'postedMovementCount', 'description'] })
+        await appendInventoryDocumentAudit(tx, actor, { legalEntityId: scope.legalEntityId, branchId: scope.branchId,
+          actionCode: 'COUNT_CREATE', resourceType: 'STOCK_COUNT', before: null, after: count,
+          fields: ['type', 'status', 'countCode', 'expectedLineCount', 'requiresApproval'] })
+        await appendInventoryDocumentAudit(tx, actor, { legalEntityId: scope.legalEntityId, branchId: scope.branchId,
+          actionCode: 'COUNT_LINE_MEASURE', resourceType: 'STOCK_COUNT_LINE', before: null, after: line,
+          fields: ['status', 'countedQuantityScaled', 'varianceQuantityScaled', 'requiresReview'] })
+        return { performed: true, productId: input.productId, operationId: input.operationId }
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 })
+    } catch (error) { return transactionError(error) }
+  },
+
+  async reset(context: RpcContext, input: StockResetRequest) {
+    if (!isStockResetRequest(input)) invalid()
+    const actor = await authorizeOpening(context, input)
+    await authorizeDirect(context, input, actor)
+    const { legalEntityId, branchId, warehouseId, productId } = input
+    const warehouse = { legalEntityId, branchId, warehouseId }
+    const scope = { tenantId: actor.tenantId, ...warehouse }
+    const db = await connectDatabase()
+    return db.$transaction(async tx => {
+      await assertSingleOwner(tx, actor)
+      const targetWarehouse = await tx.warehouse.findFirst({ where: {
+        tenantId: actor.tenantId, legalEntityId, branchId, id: warehouseId, status: 'ACTIVE', archivedAt: null
+      }, select: { id: true } })
+      if (!targetWarehouse) invalid()
+      const product = await tx.product.findFirst({
+        where: { id: productId, tenantId: actor.tenantId, isSystemProtected: false },
+        select: { version: true }
+      })
+      if (!product || await tx.stockReservation.count({ where: { ...scope, productId } }) ||
+        await tx.stockAllocation.count({ where: { ...scope, productId } })) conflict()
+      const plan = await inspectOpeningPurge(tx, context, actor, productId, warehouse)
+      if (plan.balances.length > 1) conflict()
+      const balance = plan.balances[0]
+      const fingerprint = createHash('sha256').update(JSON.stringify([
+        scope, productId, product.version, actor.userId, plan.evidence
+      ])).digest('hex')
+      const preview = { productId, warehouseId, fingerprint, count: plan.lines.length,
+        quantity: balance?.onHandQuantityScaled.toString() ?? '0', scale: balance?.quantityScale ?? 0 }
+      if (input.fingerprint === null) return { ...preview, performed: false }
+      if (input.fingerprint !== fingerprint) conflict()
+      await purgeVerifiedOpening(tx, actor, plan)
+      if (await tx.stockBalance.count({ where: { ...scope, productId } }) ||
+        await tx.stockMovement.count({ where: { ...scope, productId } }) ||
+        await tx.stockCountLine.count({ where: { ...scope, productId } })) conflict()
+      return { ...preview, performed: true }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 })
+  },
+
   async currencies(context: RpcContext, input: InventoryBranchScope) {
     const actor = await authorizeOpening(context, input)
     const db = await connectDatabase()
-    const settings = await db.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: input.legalEntityId }, select: { functionalCurrencyCode: true } })
-    if (!settings) throw new RpcFault('PRODUCT_OPENING_CURRENCY_INVALID')
-    const currencies = await db.currency.findMany({ where: { status: 'ACTIVE', minorUnits: { gte: 0, lte: 6 } }, select: { code: true, minorUnits: true }, orderBy: { code: 'asc' } })
-    if (!currencies.some(c => c.code === settings.functionalCurrencyCode)) throw new RpcFault('PRODUCT_OPENING_CURRENCY_INVALID')
-    return { baseCurrencyCode: settings.functionalCurrencyCode, currencies }
+    return db.$transaction(tx => readOpeningCurrencies(tx, {
+      tenantId: actor.tenantId, legalEntityId: input.legalEntityId
+    }))
   },
 
   async options(
@@ -965,6 +1134,23 @@ export const inventoryOpeningService = {
           await assertOpeningWarehouse(tx, scope)
 
           const direct = await directOwner(tx, actor, allowed)
+          const operationId = input.operationId?.toLowerCase()
+          if (operationId) {
+            // Bind an operation to the entire set of products and the warehouse.
+            // Replaying a subset or changing product IDs must never insert another line.
+            const prefix = `opening-add:${operationId}:`
+            const existing = await tx.stockCount.findMany({
+              where: { tenantId: actor.tenantId, branchId: scope.branchId, idempotencyKey: { startsWith: prefix } },
+              select: { idempotencyKey: true, legalEntityId: true, warehouseId: true },
+              take: input.items.length + 1
+            })
+            if (existing.length) {
+              const keys = new Set(input.items.map(item => prefix + item.productId))
+              if (!direct || existing.length !== keys.size || existing.some(count =>
+                count.legalEntityId !== scope.legalEntityId || count.warehouseId !== scope.warehouseId ||
+                !count.idempotencyKey || !keys.has(count.idempotencyKey))) conflict()
+            }
+          }
           const allocateCode = openingCodeAllocator(tx, scope)
 
           const items: InventoryOpeningBatchResult['items'][number][] = []
@@ -988,7 +1174,9 @@ export const inventoryOpeningService = {
               },
               row,
               allocateCode,
-              direct
+              direct,
+              false,
+              operationId
             )
 
             items.push({

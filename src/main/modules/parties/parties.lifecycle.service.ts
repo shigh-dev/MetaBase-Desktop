@@ -376,7 +376,112 @@ async function deactivateRetiredRoles(
   }
 }
 
+// Delete only sales drafts with no posting evidence; never delete another
+// party's documents just because they reference the same invoice or product.
+async function purgeCustomerDrafts(tx: Tx, actor: PartiesActor, partyId: string): Promise<void> {
+  const scope = { tenantId: actor.tenantId, customerPartyId: partyId }
+  const [orders, deliveries, invoices, returns] = await Promise.all([
+    tx.salesOrder.findMany({ where: scope, include: { lines: true }, take: 201 }),
+    tx.deliveryNote.findMany({ where: scope, include: { lines: true }, take: 201 }),
+    tx.salesInvoice.findMany({ where: scope, include: { lines: true }, take: 201 }),
+    tx.salesReturn.findMany({ where: scope, include: { lines: true }, take: 201 })
+  ])
+  if ([orders, deliveries, invoices, returns].some(rows => rows.length > 200)) denied()
+  if (orders.some(r => r.status !== 'DRAFT' || r.confirmedAt || r.firstReservedAt || r.firstDeliveredAt ||
+    r.firstInvoicedAt || r.confirmedLineCount || r.reservedLineCount || r.deliveredLineCount || r.invoicedLineCount ||
+    r.lines.some(l => l.status !== 'DRAFT' || l.confirmedQuantityScaled || l.reservedQuantityScaled ||
+      l.allocatedQuantityScaled || l.deliveredQuantityScaled || l.invoicedQuantityScaled)) ||
+    deliveries.some(r => r.status !== 'DRAFT' || r.firstPostedAt || r.postedAt || r.deliveredAt || r.postedLineCount ||
+      r.lines.some(l => l.status !== 'DRAFT' || l.postedAt || l.sourceStockMovementId || l.postedQuantityScaled)) ||
+    invoices.some(r => r.status !== 'DRAFT' || r.postedAt || r.postedById || r.postedLineCount || r.firstPaymentAt ||
+      r.lastPaymentAt || r.lastReturnAt || r.lastReconciledAt || r.lines.some(l => l.status !== 'DRAFT' || l.postedAt || l.reversedAt)) ||
+    returns.some(r => r.status !== 'DRAFT' || r.postedAt || r.postedById || r.postedLineCount || r.lastRefundAt ||
+      r.lastSettledAt || r.lastReconciledAt || r.lines.some(l => l.status !== 'DRAFT' || l.postedAt || l.reversedAt))) denied()
+  const orderIds = orders.map(r => r.id), deliveryIds = deliveries.map(r => r.id),
+    invoiceIds = invoices.map(r => r.id), returnIds = returns.map(r => r.id)
+  const ids = [...orderIds, ...deliveryIds, ...invoiceIds, ...returnIds]
+  const tenant = { tenantId: actor.tenantId }
+  if (ids.length) {
+    const [movements, journals, payments, allocations, reservations, stockAllocations] = await Promise.all([
+      tx.stockMovement.count({ where: { ...tenant, OR: [
+        { sourceDocumentId: { in: ids } }, { salesInvoiceId: { in: invoiceIds } }, { salesReturnId: { in: returnIds } }
+      ] } }),
+      tx.journalEntry.count({ where: { ...tenant, OR: [
+        { sourceDocumentId: { in: ids } }, { salesInvoiceId: { in: invoiceIds } }, { salesReturnId: { in: returnIds } }
+      ] } }),
+      tx.payment.count({ where: { ...tenant, sourceDocumentId: { in: ids } } }),
+      tx.paymentAllocation.count({ where: { ...tenant, OR: [
+        { sourceDocumentId: { in: ids } }, { salesInvoiceId: { in: invoiceIds } }, { salesReturnId: { in: returnIds } }
+      ] } }),
+      tx.stockReservation.count({ where: { ...tenant, sourceDocumentId: { in: ids } } }),
+      tx.stockAllocation.count({ where: { ...tenant, sourceDocumentId: { in: ids } } })
+    ])
+    if (movements || journals || payments || allocations || reservations || stockAllocations) denied()
+  }
+  // Deletes in dependency order; unexpected foreign references fail the transaction.
+  await tx.salesReturnLine.deleteMany({ where: { ...tenant, salesReturnId: { in: returnIds } } })
+  await tx.salesReturn.deleteMany({ where: { ...scope, id: { in: returnIds } } })
+  await tx.salesInvoiceCurrencyTotal.deleteMany({ where: { ...tenant, salesInvoiceId: { in: invoiceIds } } })
+  await tx.salesInvoiceLine.deleteMany({ where: { ...tenant, salesInvoiceId: { in: invoiceIds } } })
+  await tx.salesInvoice.deleteMany({ where: { ...scope, id: { in: invoiceIds } } })
+  await tx.deliveryNoteLine.deleteMany({ where: { ...tenant, deliveryNoteId: { in: deliveryIds } } })
+  await tx.deliveryNote.deleteMany({ where: { ...scope, id: { in: deliveryIds } } })
+  await tx.salesOrderLine.deleteMany({ where: { ...tenant, salesOrderId: { in: orderIds } } })
+  await tx.salesOrder.deleteMany({ where: { ...scope, id: { in: orderIds } } })
+}
+
 export class PartyLifecycleService {
+  // Unused or draft-only customers may be erased; posted ledgers require a separate replay workflow.
+  async deleteCustomer(context: RpcContext, request: PartyArchiveRequest) {
+    if (!isPartyArchiveRequest(request)) invalid()
+    const actor = await writeActor(context)
+    const db = await connectDatabase()
+    try {
+      return await db.$transaction(async tx => {
+        const row = await findParty(tx, actor.tenantId, request.partyId)
+        requireVersion(row, request.version)
+        if (row.isSystemProtected || row.roles.length || row.verificationStatus === 'PENDING' ||
+          row.mergedIntoPartyId !== null || row.mergedAt !== null || row.status === 'MERGED') denied()
+        const scope = { tenantId: actor.tenantId, partyId: row.id }
+        const roles = await tx.partyRole.findMany({ where: scope, select: { roleType: true } })
+        if (!roles.some(role => role.roleType === 'CUSTOMER')) denied()
+        const localRelations: readonly PartyDependencyKey[] = [
+          'contacts', 'addresses', 'roles', 'outgoingRelationships',
+          'incomingRelationships', 'accounts', 'creditTerms',
+          'salesOrders', 'salesInvoices', 'salesReturns', 'deliveryNotes'
+        ]
+        if (blockers(row).some(key => !localRelations.includes(key))) denied()
+        await purgeCustomerDrafts(tx, actor, row.id)
+        const accounts = await tx.partyAccount.findMany({
+          where: scope,
+          select: { isSystemProtected: true, openingBalanceMinor: true,
+            openingBalanceDate: true, openingBalanceReference: true,
+            lastActivityAt: true, lastReconciledAt: true, lastReconciliationReference: true,
+            _count: { select: { balanceSnapshots: true, statementSnapshots: true,
+              payments: true, paymentAllocations: true, refunds: true, journalLines: true } } }
+        })
+        if (accounts.some(a => a.isSystemProtected || a.openingBalanceMinor !== 0n ||
+          a.openingBalanceDate || a.openingBalanceReference || a.lastActivityAt ||
+          a.lastReconciledAt || a.lastReconciliationReference ||
+          Object.values(a._count).some(n => n !== 0))) denied()
+        await tx.partyCreditTerm.deleteMany({ where: scope })
+        await tx.partyAccount.deleteMany({ where: scope })
+        await tx.partyRelationship.deleteMany({ where: { tenantId: actor.tenantId,
+          OR: [{ sourcePartyId: row.id }, { targetPartyId: row.id }] } })
+        await tx.partyContact.deleteMany({ where: scope })
+        await tx.partyAddress.deleteMany({ where: scope })
+        await tx.partyRole.deleteMany({ where: scope })
+        const changed = await tx.party.deleteMany({ where: { id: row.id,
+          tenantId: actor.tenantId, version: request.version, isSystemProtected: false } })
+        if (changed.count !== 1) conflict()
+        const after = { id: row.id, tenantId: actor.tenantId, version: row.version + 1, status: 'DELETED' }
+        await appendPartyDataAudit(tx, actor, { actionCode: 'PARTY_DELETE', resourceType: 'PARTY',
+          before: row, after, partyId: row.id, changedFields: ['status', 'version'] })
+        return { partyId: row.id, version: after.version, status: 'DELETED' as const }
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 })
+    } catch (error: unknown) { return mapFailure(error) }
+  }
+
   async get(
     context: RpcContext,
     request: PartyLifecycleGetRequest

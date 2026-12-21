@@ -85,8 +85,9 @@ const partySelect = {
     orderBy: {
       roleType: 'asc'
     },
-    take: 2
   },
+
+  _count: { select: { roles: { where: { roleType: 'CUSTOMER' } } } },
 
   contacts: {
     where: {
@@ -245,6 +246,7 @@ function toRecord(row: PartyRow, canReadSensitive: boolean): PartyRecord {
     sensitiveDetailsVisible: canReadSensitive,
 
     activeRoles: row.roles.map((role) => role.roleType),
+    hasCustomerRole: row._count.roles > 0,
 
     primaryPhone: row.contacts[0]?.value ?? null,
 

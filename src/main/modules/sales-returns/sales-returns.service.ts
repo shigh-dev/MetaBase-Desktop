@@ -9,6 +9,7 @@ import { isSalesReturnCreateRequest, isSalesReturnIdRequest,
 import type { SalesReturnCreateRequest, SalesReturnIdRequest, SalesReturnListRequest,
   SalesReturnDraftRecord, SalesReturnDraftListResult, SalesReturnReasonCode } from
   '../../../shared/contracts/sales/sales-returns/sales-returns'
+import { inspectSalesReturnHistory } from './sales-returns.history'
 import { authorizeSalesReturn } from './sales-returns.access'
 import { appendSalesReturnDraftAudit } from './sales-returns.audit'
 import { verifySalesScope, verifySalesCustomer } from '../sales/sales.orders.eligibility'
@@ -65,11 +66,12 @@ function record(row: FullReturn): SalesReturnDraftRecord {
     }))
   }
 }
-function sourceSignature(input: SalesReturnCreateRequest, legacyCode = false): string {
+function sourceSignature(input: SalesReturnCreateRequest, format: 'operation' | 'content' | 'legacy' = 'operation'): string {
   const stable = [...input.lines].sort((a, b) =>
     a.originalSalesInvoiceLineId.localeCompare(b.originalSalesInvoiceLineId))
   return createHash('sha256').update(JSON.stringify({
-    invoiceId: input.originalSalesInvoiceId, ...(legacyCode ? { returnCode: input.returnCode } : {}),
+    invoiceId: input.originalSalesInvoiceId, ...(format === 'legacy' ? { returnCode: input.returnCode } : {}),
+    ...(format === 'operation' ? { operationId: input.idempotencyKey } : {}),
     reason: input.reason, lines: stable
   })).digest('hex')
 }
@@ -120,7 +122,8 @@ export const salesReturnsService = {
     const actor = await authorizeSalesReturn(context, input, true)
     const db = await connectDatabase()
     const digest = sourceSignature(input)
-    const legacyDigest = sourceSignature(input, true)
+    const contentDigest = sourceSignature(input, 'content')
+    const legacyDigest = sourceSignature(input, 'legacy')
     try {
       return await db.$transaction(async (tx) => {
         await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
@@ -131,18 +134,17 @@ export const salesReturnsService = {
         if (replay) {
           if (replay.legalEntityId !== input.legalEntityId ||
             replay.originalSalesInvoiceId !== input.originalSalesInvoiceId ||
-            (replay.sourceEventId !== digest && replay.sourceEventId !== legacyDigest) || replay.createdById !== actor.userId ||
+            (replay.sourceEventId !== digest && replay.sourceEventId !== contentDigest && replay.sourceEventId !== legacyDigest) || replay.createdById !== actor.userId ||
             replay.originDeviceId !== actor.deviceId || replay.status !== 'DRAFT') {
             throw new RpcFault('CONFLICT')
           }
           if (replay.customerPartyId) await verifySalesCustomer(tx, actor, replay.customerPartyId, true)
           return record(replay)
         }
-        const alreadyActive = await tx.salesReturn.findFirst({ where: {
+        const alreadyActive = await inspectSalesReturnHistory(tx, {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-          branchId: input.branchId, originalSalesInvoiceId: input.originalSalesInvoiceId,
-          status: { notIn: ['VOIDED', 'CANCELLED'] }
-        }, select: { id: true } })
+          branchId: input.branchId, originalSalesInvoiceId: input.originalSalesInvoiceId
+        })
         if (alreadyActive) throw new RpcFault('CONFLICT')
         const invoice = await tx.salesInvoice.findFirst({ where: {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,

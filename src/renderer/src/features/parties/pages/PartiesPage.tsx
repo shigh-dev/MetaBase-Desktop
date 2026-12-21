@@ -43,6 +43,7 @@ import type {
   UpdatePartyRequest
 } from '../../../../../shared/contracts/parties'
 
+import { PARTY_LIFECYCLE_METHODS } from '../../../../../shared/contracts/party-lifecycle'
 import { PARTY_ROLE_TYPES } from '../../../../../shared/contracts/party-roles'
 
 import type { PartyRoleType } from '../../../../../shared/contracts/party-roles'
@@ -476,6 +477,35 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
     )
   }
 
+  const deleteText = {
+    en: ['Delete customer', 'Permanently delete this customer and their eligible dependent records? Posted transactions are protected.', 'Customer has protected or financial records and cannot be deleted.'],
+    fa: ['حذف مشتری', 'این مشتری و اطلاعات وابسته قابل حذف، برای همیشه حذف شود؟ معاملات ثبت‌شده محافظت می‌شوند.', 'مشتری دارای سوابق مالی یا محافظت‌شده است و حذف نمی‌شود.'],
+    ps: ['پېرودونکی ړنګول', 'دا پېرودونکی او د ړنګولو وړ اړوند معلومات یې د تل لپاره ړنګ شي؟ ثبت شوې معاملې خوندي دي.', 'پېرودونکی مالي یا خوندي ریکارډونه لري او نه ړنګېږي.']
+  }[language]
+  const [deleteBlocked, setDeleteBlocked] = useState(false)
+  function canDelete(party: PartyRecord): boolean {
+    return canManage && canChangeStatus && canViewSensitive && canManageSensitive &&
+      (party.hasCustomerRole === true || party.activeRoles?.includes('CUSTOMER') === true)
+  }
+  async function deleteCustomer(party: PartyRecord): Promise<void> {
+    if (!canDelete(party) || mutation.saving) return
+    if (!window.confirm(`${deleteText[1]}\n${party.displayName} · ${party.code}`)) return
+    setDeleteBlocked(false)
+    setNotice(null)
+    try {
+      await mutation.execute(async () => {
+        const result = await window.api.rpc.invoke<{partyId:string;version:number;status:string}>(
+          PARTY_LIFECYCLE_METHODS.DELETE, { partyId: party.id, version: party.version })
+        if (result.partyId !== party.id || result.version !== party.version + 1 || result.status !== 'DELETED')
+          throw new Error('INVALID_REQUEST')
+        return result
+      })
+    } catch (error) {
+      if (partiesErrorKey(error) === 'errors.ACCESS_DENIED') setDeleteBlocked(true)
+      list.refresh()
+    }
+  }
+
   async function openDetails(partyId: string, edit = false): Promise<void> {
     if (mutation.saving) return
 
@@ -900,7 +930,8 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
         {notice ? t(notice) : ''}
       </div>
 
-      {mutation.error && (
+      {deleteBlocked && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{deleteText[2]}</p>}
+      {mutation.error && !deleteBlocked && (
         <p
           role="alert"
           className="rounded-app-md border border-line bg-surface p-3 text-sm text-danger"
@@ -1209,7 +1240,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </div>
             )}
 
-            <PartyListTable items={visibleItems} onOpen={party=>{void openDetails(party.id)}} canEdit={isEditable} onEdit={party=>{void openDetails(party.id,true)}}/>
+            <PartyListTable items={visibleItems} onOpen={party=>{void openDetails(party.id)}} canEdit={isEditable} onEdit={party=>{void openDetails(party.id,true)}} canDelete={canDelete} onDelete={party=>{void deleteCustomer(party)}} deleteLabel={deleteText[0]} deleteDisabled={mutation.saving}/>
 
             {list.loading && visibleItems.length === 0 && (
               <div

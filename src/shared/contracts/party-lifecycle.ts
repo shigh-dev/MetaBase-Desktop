@@ -4,7 +4,8 @@ export const PARTY_LIFECYCLE_METHODS = {
   GET: 'parties.lifecycle.get',
   VERIFICATION: 'parties.lifecycle.verification',
   ARCHIVE: 'parties.lifecycle.archive',
-  MERGE: 'parties.lifecycle.merge'
+  MERGE: 'parties.lifecycle.merge',
+  DELETE: 'parties.lifecycle.delete'
 } as const
 
 export const PARTY_VERIFICATION_ACTIONS = [

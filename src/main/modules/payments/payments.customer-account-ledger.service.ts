@@ -9,14 +9,14 @@ import { calculateCustomerAccountBalance } from '../../../shared/contracts/payme
 import type { DebtScope, DebtAccount, DebtReceipt } from '../../../shared/contracts/payments/customer-debts'
 type Tx=Prisma.TransactionClient
 const fail=():never=>{throw new RpcFault('CONFLICT')}
-export async function readAccountLedger(tx:Tx,actor:SalesActor,q:DebtScope, pendingReturnInvoiceId?:string) {
+export async function readAccountLedger(tx:Tx,actor:SalesActor,q:DebtScope) {
   const entity={tenantId:actor.tenantId,legalEntityId:q.legalEntityId}, branch={...entity,branchId:q.branchId}
   const account=await tx.partyAccount.findFirst({where:{...entity,id:q.accountId,accountType:'RECEIVABLE',status:'ACTIVE',archivedAt:null}})
   if(!account||!account.ledgerAccountId||account.openingBalanceMinor!==0n)return fail()
   const invoices=await tx.salesInvoice.findMany({where:{...branch,customerPartyId:account.partyId,status:'POSTED',currencyTotals:{some:{currencyCode:account.currencyCode}}},select:{id:true},orderBy:[{invoiceDate:'asc'},{id:'asc'}]})
   const states:Awaited<ReturnType<typeof loadInvoice>>[]=[]
   for(const invoice of invoices){
-    const state=await loadInvoice(tx,actor,{...branch,invoiceId:invoice.id},invoice.id===pendingReturnInvoiceId?async()=>0n:readVerifiedSalesReturnCredits)
+    const state=await loadInvoice(tx,actor,{...branch,invoiceId:invoice.id},readVerifiedSalesReturnCredits)
     if(state.account.id!==account.id)return fail()
     states.push(state)
   }

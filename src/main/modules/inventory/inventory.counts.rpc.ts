@@ -22,6 +22,8 @@ import {
 import {
   INVENTORY_OPENING_METHODS,
   isInventoryCountIntakeRequest,
+  isStockResetRequest,
+  isStockReductionRequest,
   isInventoryOpeningRequest,
   isInventoryOpeningOptionsRequest,
   isInventoryOpeningBatchRequest
@@ -36,6 +38,15 @@ import { isInventoryBranchScope, hasExactInventoryKeys, isInventoryRecord, type 
 const policy = INVENTORY_RPC_GATE_PERMISSION
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({
+    method: INVENTORY_OPENING_METHODS.REDUCE, access: 'session', policy, validate: isStockReductionRequest,
+    handle: (context, input) => inventoryOpeningService.reduce(context, input)
+  }),
+  defineRpcOperation({
+    method: INVENTORY_OPENING_METHODS.RESET,
+    access: 'session', policy, validate: isStockResetRequest,
+    handle: (context, input) => inventoryOpeningService.reset(context, input)
+  }),
   defineRpcOperation({
     method: INVENTORY_OPENING_METHODS.CURRENCIES,
     access: 'session',

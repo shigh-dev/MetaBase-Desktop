@@ -188,6 +188,10 @@ export async function listOpeningOptions(
             AND m.branchId = ${branchId}
             AND m.warehouseId = ${warehouseId}
             AND m.productId = p.id
+            AND (${direct ? 1 : 0} = 0 OR m.productVariantId <> v.id OR m.unitId <> u.id
+              OR m.storageLocationId IS NOT NULL OR m.storageBinId IS NOT NULL
+              OR m.lotId IS NOT NULL OR m.serialNumberId IS NOT NULL
+              OR m.movementType NOT IN ('OPENING','REVERSAL','PURCHASE_RECEIPT','SALES_ISSUE','SALES_RETURN_RECEIPT','TRANSFER_ISSUE','TRANSFER_RECEIPT','COUNT_LOSS'))
         )
 
         AND NOT EXISTS (
@@ -198,6 +202,15 @@ export async function listOpeningOptions(
             AND b.branchId = ${branchId}
             AND b.warehouseId = ${warehouseId}
             AND b.productId = p.id
+            AND (${direct ? 1 : 0} = 0 OR b.status <> 'CURRENT' OR b.productVariantId <> v.id
+              OR b.unitId <> u.id OR b.storageLocationId IS NOT NULL OR b.storageBinId IS NOT NULL
+              OR b.lotId IS NOT NULL OR b.sourceLedgerHash IS NOT NULL
+              OR b.inventoryValueMinor IS NOT NULL OR b.valuationCurrencyCode IS NOT NULL
+              OR b.valuationMethodSnapshot IS NOT NULL OR b.failureReasonCode IS NOT NULL
+              OR b.sourceMovementCount < 0 OR b.sourceMovementCount >= 100000
+              OR (b.sourceMovementCount = 0 AND (b.onHandQuantityScaled <> 0 OR b.lastMovementId IS NOT NULL
+                OR b.lastMovementEventId IS NOT NULL OR b.lastMovementPostedAt IS NOT NULL OR b.sourceEventWatermark IS NOT NULL))
+              OR b.damagedQuantityScaled <> 0 OR b.quarantinedQuantityScaled <> 0)
         )
 
         AND NOT EXISTS (
@@ -216,7 +229,8 @@ export async function listOpeningOptions(
             AND l.branchId = ${branchId}
             AND l.warehouseId = ${warehouseId}
             AND l.productId = p.id
-            AND c.type = 'OPENING'
+            AND (c.status NOT IN ('CANCELLED', 'POSTED')
+              OR (${direct ? 1 : 0} = 0 AND c.type = 'OPENING' AND c.status = 'POSTED'))
         )
 
         AND (

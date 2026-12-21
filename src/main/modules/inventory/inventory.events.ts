@@ -21,6 +21,10 @@ function record(value: unknown, idKey = 'id', status?: string): boolean {
 const manifest: BusinessEventManifest = {
   id: 'inventory',
   rules: [
+    { method: INVENTORY_OPENING_METHODS.REDUCE, topics: ['inventory', 'accounting', 'pricing'],
+      didCommit: result => object(result) && result.performed === true },
+    { method: INVENTORY_OPENING_METHODS.RESET, topics: ['inventory', 'accounting', 'pricing'],
+      didCommit: result => object(result) && result.performed === true },
     { method: INVENTORY_OPENING_METHODS.CREATE_BATCH,
       topics: ['inventory', 'accounting'],
       didCommit: (result) => object(result) && Array.isArray(result.items) && result.items.length > 0 && result.items.every((item: unknown) => object(item) && record(item.record)) },

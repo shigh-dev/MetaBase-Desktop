@@ -1,4 +1,7 @@
 // src/main/modules/inventory/inventory.transfers.posting.ts
+import { allocateWeightedAverageIssueCost, readVerifiedWeightedAverageStock, transferReceiptValue } from './inventory.weighted-average-cost.service'
+import { rescaleStockQuantity } from './inventory.balances.projection'
+import { nextOpeningTime } from './inventory.opening.valuation'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { convertInventoryQuantityExact, isInventoryPositiveInt64 } from '../../../shared/contracts/inventory-validation'
@@ -31,7 +34,31 @@ async function appendVerifiedTransferMovement(
   if (exists) throw new RpcFault('CONFLICT')
   await verifyInventoryMovementSource(tx, draft)
   await assertInventoryPostingEligibility(tx, draft)
+  // The simple base-unit inventory flow carries the exact functional-currency
+  // value through transit. Tracked/bin/conversion flows retain their existing policy.
+  let cost: { totalCostMinor: bigint; costCurrencyCode: string; valuationMethodSnapshot: 'WEIGHTED_AVERAGE' } | undefined
+  let postedAt: Date | undefined
+  if (!draft.storageLocationId && !draft.storageBinId && !draft.lotId &&
+      draft.conversionNumerator === '1' && draft.conversionDenominator === '1') {
+    const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: draft.legalEntityId } })
+    if (settings?.inventoryValuationMethod === 'WEIGHTED_AVERAGE' && settings.moneyRoundingMode === 'HALF_UP') {
+      const last = await tx.stockMovement.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: draft.legalEntityId,
+        branchId: draft.branchId, warehouseId: draft.warehouseId, productId: draft.productId,
+        productVariantId: draft.productVariantId }, orderBy: { postedAt: 'desc' }, select: { postedAt: true } })
+      postedAt = await nextOpeningTime(last?.postedAt.getTime())
+      const current = { ...draft, effectiveAt: postedAt.toISOString() }
+      const currency = settings.functionalCurrencyCode
+      let value: bigint
+      if (draft.movementType === 'TRANSFER_ISSUE') {
+        const stock = await readVerifiedWeightedAverageStock(tx, actor, current)
+        value = allocateWeightedAverageIssueCost(stock.valueMinor, stock.quantityScaled,
+          rescaleStockQuantity(-BigInt(draft.quantityDeltaScaled), draft.quantityScale, stock.quantityScale))
+      } else value = await transferReceiptValue(tx, actor, current, currency)
+      cost = { totalCostMinor: value, costCurrencyCode: currency, valuationMethodSnapshot: 'WEIGHTED_AVERAGE' }
+    }
+  }
   const created = await tx.stockMovement.create({ data: {
+    ...cost, ...(postedAt ? { postedAt } : {}),
     tenantId: draft.tenantId, legalEntityId: draft.legalEntityId,
     branchId: draft.branchId, warehouseId: draft.warehouseId,
     storageLocationId: draft.storageLocationId ?? null,

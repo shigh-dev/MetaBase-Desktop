@@ -144,8 +144,8 @@ async function planProductDeletion(tx: Prisma.TransactionClient, tenantId: strin
   }
   // Archived records may only be repaired through an explicitly authorized pristine opening reversal.
   if (row.status === 'ARCHIVED' && (!authorization || !opening?.posted.length)) throw new RpcFault('PRODUCT_READ_ONLY')
-  if ((opening?.posted.length ?? 0) !== c.stockMovements ||
-    (opening?.posted.length ?? 0) + (opening?.pending.length ?? 0) !== c.stockCountLines ||
+  if ((opening?.movementCount ?? 0) !== c.stockMovements ||
+    (opening?.lineCount ?? 0) !== c.stockCountLines ||
     emptyBalances.length + (opening?.balanceIds.length ?? 0) !== c.stockBalances) throw new RpcFault('PRODUCT_DELETE_INVENTORY')
   if (await tx.expenseLine.findFirst({ where: scope, select: { id: true } })) throw new RpcFault('PRODUCT_DELETE_COMMERCIAL')
   if (await tx.taxExemption.findFirst({ where: scope, select: { id: true } })) throw new RpcFault('PRODUCT_DELETE_FISCAL')
@@ -207,7 +207,7 @@ async function planProductDeletion(tx: Prisma.TransactionClient, tenantId: strin
     priceHistory, opening?.evidence ?? []])
   return {
     opening,
-    preview: { mode: opening?.posted.length ? 'REVERSE_OPENING' : 'DELETE', openingCount: c.stockCountLines, productId: row.id, version: row.version, fingerprint, mediaCount: media.length,
+    preview: { mode: opening?.movementCount ? 'REVERSE_OPENING' : 'DELETE', openingCount: c.stockCountLines, productId: row.id, version: row.version, fingerprint, mediaCount: media.length,
       priceCount: listPrices.length + branchPrices.length, variantCount: c.variants, barcodeCount: c.barcodes },
     emptyBalanceCount: emptyBalances.length,
     priceHistory

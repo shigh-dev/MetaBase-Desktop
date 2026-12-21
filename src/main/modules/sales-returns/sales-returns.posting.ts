@@ -15,6 +15,7 @@ import type { SalesSettlementScope } from '../../../shared/contracts/sales/sales
 import { verifyPostedSalesJournal } from '../sales/sales.invoices.posting'
 import { accountingFailure } from '../accounting/accounting.access'
 import { inspectJournalIntegrityTotals } from '../accounting/accounting.journals.integrity.logic'
+import { inspectSalesReturnHistory } from './sales-returns.history'
 import { planSalesReturnCredit } from './sales-returns.credit-plan'
 import { allocateReturnCost, isSalesReturnCreditScope } from '../../../shared/contracts/sales/sales-returns/sales-return-credit'
 import type { SalesReturnCreditScope, SalesReturnCreditPreview } from '../../../shared/contracts/sales/sales-returns/sales-return-credit'
@@ -106,12 +107,14 @@ async function verifyPostedReturn(tx:Tx,actor:SalesActor,doc:ReturnDoc,invoice:I
 
 export async function readVerifiedSalesReturnCredits(tx:Tx,actor:SalesActor,q:SalesSettlementScope):Promise<bigint>{
   const scope={tenantId:actor.tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId}
-  const docs=await tx.salesReturn.findMany({where:{...scope,originalSalesInvoiceId:q.invoiceId,status:{notIn:['VOIDED','CANCELLED']}},include:{lines:true},take:2})
-  if(!docs.length)return 0n
-  if(docs.length!==1||docs[0].status!=='POSTED')return fail()
-  const invoice=await tx.salesInvoice.findFirst({where:{...scope,id:q.invoiceId,status:'POSTED'},include:{lines:true,currencyTotals:true}})
-  if(!invoice)return fail()
-  return (await verifyPostedReturn(tx,actor,docs[0],invoice)).source.credit
+  const current=await inspectSalesReturnHistory(tx,{...scope,originalSalesInvoiceId:q.invoiceId})
+  if(!current||current.status!=='POSTED')return 0n
+  const [invoice,doc]=await Promise.all([
+    tx.salesInvoice.findFirst({where:{...scope,id:q.invoiceId,status:'POSTED'},include:{lines:true,currencyTotals:true}}),
+    tx.salesReturn.findFirst({where:{...scope,id:current.id,status:'POSTED'},include:{lines:true}})
+  ])
+  if(!invoice||!doc)return fail()
+  return (await verifyPostedReturn(tx,actor,doc,invoice)).source.credit
 }
 
 export async function verifySalesReturnMovementCost(tx:Tx,actor:SalesActor,scope:SalesReturnCreditScope,movementId:string,currencyCode:string):Promise<bigint>{
@@ -147,7 +150,7 @@ async function prepare(tx:Tx,actor:SalesActor,q:SalesReturnCreditScope,now:Date)
   if(accounts.length!==4||!source.accounting.every(r=>{const a=accounts.find(a=>a.id===r.original.ledgerAccountId);return !!a&&a.status==='ACTIVE'&&!a.archivedAt&&a.isPostable&&a.allowAutomaticPosting&&a.version<MAX_VERSION&&!a.isCashAccount&&!a.isBankAccount&&!a.isTaxAccount&&!a.requiresBankReconciliation&&a.type===r.original.accountTypeSnapshot&&a.normalBalance===r.original.normalBalanceSnapshot&&a.requiresPartyAccount===(r.key==='RECEIVABLE')&&(a.currencyPolicy==='BASE_ONLY'||a.currencyPolicy==='MULTI_CURRENCY'||(a.currencyPolicy==='SPECIFIC_CURRENCY'&&a.currencyCode===preview.currencyCode))}))return blocked('RETURN_ACCOUNTS_NOT_READY')
   if(await tx.payment.count({where:{...scope,partyAccountId:state.account.id,sourceDocumentType:'CUSTOMER_ACCOUNT',status:'POSTED'}})){
     const {readAccountLedger}=await import('../payments/payments.customer-account-ledger.service')
-    const ledger=await readAccountLedger(tx,actor,{...scope,accountId:state.account.id},state.invoice.id)
+    const ledger=await readAccountLedger(tx,actor,{...scope,accountId:state.account.id})
     if(ledger.balance-source.credit<0n&&!accounts.find(a=>a.id===state.account.ledgerAccountId)?.allowNegativeBalance)return blocked('CUSTOMER_CREDIT_ACCOUNT_REVIEW_REQUIRED')
   }else if(BigInt(preview.customerCreditAfterMinor)>0n&&!accounts.find(a=>a.id===state.account.ledgerAccountId)?.allowNegativeBalance)return blocked('CUSTOMER_CREDIT_ACCOUNT_REVIEW_REQUIRED')
   const balances:unknown[]=[]

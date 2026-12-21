@@ -1,16 +1,19 @@
 // src/renderer/src/features/inventory/components/InventoryOverviewPanel.tsx
 import {
   Boxes,
+  Trash2,
   Eye,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   PackagePlus,
+  PackageMinus,
   RefreshCw,
   Search,
   X
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { INVENTORY_OPENING_METHODS, parseOpeningQuantity } from '../../../../../shared/contracts/inventory-opening'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   INVENTORY_OVERVIEW_METHOD,
@@ -33,6 +36,8 @@ import {
 import type { InventoryPanelProps } from '../hooks/useInventoryResources'
 
 export interface InventoryOverviewPanelProps extends InventoryPanelProps {
+  readonly canAddStock?: boolean
+  readonly canDeleteStock?: boolean
   readonly onOpenStock?: (row: InventoryOverviewRow) => void
   readonly onCountProduct?: (row: InventoryOverviewRow) => void
 }
@@ -51,6 +56,7 @@ const labels = {
     held: 'غیرقابل استفاده',
     review: 'نیازمند بررسی',
     opening: 'ثبت موجودی',
+    addStock: 'افزودن موجودی',
     count: 'شمارش',
     unit: 'واحد',
     damaged: 'آسیب‌دیده',
@@ -78,6 +84,7 @@ const labels = {
     held: 'د کارولو وړ نه ده',
     review: 'کتنې ته اړتیا لري',
     opening: 'زېرمه ثبتول',
+    addStock: 'زېرمه زیاتول',
     count: 'شمېرنه',
     unit: 'واحد',
     damaged: 'زیانمن',
@@ -105,6 +112,7 @@ const labels = {
     held: 'Unavailable',
     review: 'Review needed',
     opening: 'Record stock',
+    addStock: 'Add stock',
     count: 'Count',
     unit: 'Unit',
     damaged: 'Damaged',
@@ -127,6 +135,8 @@ function Content({
   canView,
   revision = 0,
   onOpenStock,
+  canAddStock = false,
+  canDeleteStock = false,
   onCountProduct
 }: InventoryOverviewPanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation('inventory')
@@ -138,6 +148,22 @@ function Content({
       : 'fa'
 
   const text = labels[lang]
+  const resetText = {
+    fa: ['حذف موجودی', 'تمام ورودی‌های اولیه مستقل این محصول در گدام انتخابی برای همیشه حذف شود؟', 'حذف انجام نشد. گردش، رزرو، دوره مالی و آخرین مانده را بررسی کنید.'],
+    ps: ['زېرمه پاکول', 'په ټاکلي ګودام کې د دې توکي خپلواک لومړني ثبتونه د تل لپاره ړنګ شي؟', 'ثبت بدل شوی یا تړلی دی. زېرمه، رزرو او مالي دوره وګورئ.'],
+    en: ['Reset stock', 'Permanently delete all isolated opening entries for this product in the selected warehouse?', 'No reset confirmed. Refresh and check movements, reservations and the accounting period.']
+  }[lang]
+  const reductionText = {
+    fa: { title: 'کاهش موجودی', quantity: 'تعداد کسرشده', remaining: 'موجودی پس از کاهش', save: 'ثبت کاهش', error: 'کاهش تأیید نشد. مقدار و مانده را بررسی کنید؛ برای تکرار همان درخواست را ثبت کنید.' },
+    ps: { title: 'زېرمه کمول', quantity: 'د کمولو شمېر', remaining: 'پاتې زېرمه', save: 'کمول ثبتول', error: 'کمول تایید نه شول. شمېر او زېرمه وګورئ؛ همدا غوښتنه بیا ثبت کړئ.' },
+    en: { title: 'Reduce stock', quantity: 'Quantity to remove', remaining: 'Remaining stock', save: 'Confirm reduction', error: 'Reduction not confirmed. Check quantity and balance; retry the same request.' }
+  }[lang]
+  const [reduction, setReduction] = useState<{ row: InventoryOverviewRow; operationId: string; quantity: string } | null>(null)
+  const [reductionError, setReductionError] = useState(false)
+  const [reductionAttempted, setReductionAttempted] = useState(false)
+  const lock = useRef(false)
+  const [resetting, setResetting] = useState(false)
+  const [resetError, setResetError] = useState(false)
   const tenantId = identityKey.split(':')[0]
 
   const [search, setSearch] = useState('')
@@ -200,8 +226,54 @@ function Content({
 
   const pages = Math.max(1, Math.ceil(state.total / 25))
 
+  async function resetStock(row: InventoryOverviewRow) {
+    if (!scope || !canDeleteStock || lock.current || scope.warehouseId !== row.warehouseId) return
+    lock.current = true
+    setResetting(true)
+    setResetError(false)
+    const request = { ...scope, productId: row.id }
+    try {
+      const preview = await inventoryRpc<{ productId: string; warehouseId: string; fingerprint: string;
+        quantity: string; scale: number; performed: boolean }>(INVENTORY_OPENING_METHODS.RESET, { ...request, fingerprint: null })
+      if (preview.performed !== false || preview.productId !== row.id || preview.warehouseId !== scope.warehouseId ||
+        !/^[a-f0-9]{64}$/.test(preview.fingerprint) || (row.summary.state === 'CURRENT' &&
+          (preview.quantity !== row.summary.onHand || preview.scale !== row.summary.scale))) throw new Error('STALE')
+      const amount = inventoryFormatScaled(preview.quantity, preview.scale)
+      if (!window.confirm(`${resetText[1]}\n${row.name} · ${row.code}\n${amount} ${row.unit?.name ?? ''}`)) return
+      const result = await inventoryRpc<typeof preview>(INVENTORY_OPENING_METHODS.RESET, { ...request, fingerprint: preview.fingerprint })
+      if (!result.performed || result.fingerprint !== preview.fingerprint) throw new Error('INVALID_RESPONSE')
+      setDetailId(null)
+    } catch { setResetError(true) }
+    finally { lock.current = false; setResetting(false); state.refresh() }
+  }
+
+  const reductionSummary = reduction?.row.summary
+  const reductionAmount = reduction && reductionSummary?.state === 'CURRENT'
+    ? parseOpeningQuantity(reduction.quantity, reductionSummary.scale) : null
+  const validReduction = reductionAmount !== null && reductionSummary?.state === 'CURRENT' &&
+    BigInt(reductionAmount) <= BigInt(reductionSummary.available)
+  async function reduceStock() {
+    if (!scope || !canAddStock || !reduction || reductionSummary?.state !== 'CURRENT' || !validReduction ||
+        lock.current || reduction.row.warehouseId !== scope.warehouseId) return
+    lock.current = true
+    setResetting(true)
+    setReductionError(false)
+    setReductionAttempted(true)
+    try {
+      const result = await inventoryRpc<{ performed: boolean; productId: string; operationId: string }>(
+        INVENTORY_OPENING_METHODS.REDUCE, { ...scope, productId: reduction.row.id,
+          operationId: reduction.operationId, quantity: reduction.quantity,
+          expectedQuantity: reductionSummary.onHand, expectedScale: reductionSummary.scale })
+      if (result.performed !== true || result.productId !== reduction.row.id || result.operationId !== reduction.operationId)
+        throw new Error('INVALID_RESPONSE')
+      setReduction(null)
+      setReductionAttempted(false)
+    } catch { setReductionError(true) }
+    finally { lock.current = false; setResetting(false); state.refresh() }
+  }
+
   const blocked =
-    state.loading || !!state.error || query.search !== search.trim()
+    resetting || state.loading || !!state.error || query.search !== search.trim()
 
   const detail = state.items.find((row) => row.id === detailId)
 
@@ -248,6 +320,7 @@ function Content({
       className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
       aria-busy={state.loading}
     >
+      {resetError && <p role="alert" className="text-sm text-danger">{resetText[2]}</p>}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
           <Boxes
@@ -276,6 +349,24 @@ function Content({
         <p>{t('messages.selectWarehouse')}</p>
       ) : (
         <>
+          {reduction && reductionSummary?.state === 'CURRENT' && (
+            <form className="rounded-app-md border border-line p-4 space-y-3" onSubmit={event => { event.preventDefault(); void reduceStock() }}>
+              <header className="flex items-center justify-between gap-2">
+                <h3 className="font-semibold flex items-center gap-2"><PackageMinus size={18}/>{reductionText.title} · {reduction.row.name}</h3>
+                <button type="button" className={inventoryUiButton} disabled={resetting} onClick={() => setReduction(null)}
+                  aria-label={t('actions.close')}><X size={16}/></button>
+              </header>
+              <p className="text-sm">{t('fields.available')}: <bdi>{inventoryFormatScaled(reductionSummary.available, reductionSummary.scale)}</bdi></p>
+              <label className="block text-sm">{reductionText.quantity}
+                <input className={inventoryUiControl} value={reduction.quantity} inputMode="decimal" maxLength={48}
+                  disabled={resetting || reductionAttempted} onChange={event => setReduction(old => old ? { ...old, quantity: event.target.value } : old)} />
+              </label>
+              {validReduction && reductionAmount !== null && <p className="text-sm">{reductionText.remaining}: <bdi>{
+                inventoryFormatScaled((BigInt(reductionSummary.onHand) - BigInt(reductionAmount)).toString(), reductionSummary.scale)}</bdi></p>}
+              {reductionError && <p role="alert" className="text-sm text-danger">{reductionText.error}</p>}
+              <button type="submit" className={inventoryUiButton} disabled={resetting || !validReduction}>{reductionText.save}</button>
+            </form>
+          )}
           <div className="grid gap-2 md:grid-cols-[2fr_1fr_1fr]">
             <div className="relative">
               <Search
@@ -359,7 +450,7 @@ function Content({
                     t('fields.available'),
                     t('fields.status'),
                     ...(query.scopeMode === 'WAREHOUSE' &&
-                    (onOpenStock || onCountProduct)
+                    (onOpenStock || onCountProduct || canDeleteStock)
                       ? [t('fields.actions')]
                       : [])
                   ].map((v, i) => (
@@ -425,15 +516,24 @@ function Content({
                     </td>
 
                     {query.scopeMode === 'WAREHOUSE' &&
-                      (onOpenStock || onCountProduct) && (
+                      (onOpenStock || onCountProduct || canDeleteStock) && (
                         <td className="px-3 py-2">
                           <div className="flex flex-wrap gap-1">
+                            {canDeleteStock && row.warehouseId === scope.warehouseId && (
+                              <button type="button" className={`${inventoryUiButton} text-danger`}
+                                disabled={blocked}
+                                title={resetText[0]} aria-label={`${resetText[0]} ${row.name}`}
+                                onClick={() => void resetStock(row)}>
+                                <Trash2 size={16} aria-hidden="true" />
+                              </button>
+                            )}
                             {query.scopeMode === 'WAREHOUSE' &&
                               row.warehouseId === scope.warehouseId &&
                               row.productStatus === 'ACTIVE' &&
                               row.unit && (
                                 <>
-                                  {row.summary.state === 'UNREGISTERED' &&
+                                  {(row.summary.state === 'UNREGISTERED' ||
+                                    (canAddStock && row.summary.state === 'CURRENT')) &&
                                     !row.hasVariants &&
                                     onOpenStock && (
                                       <button
@@ -446,10 +546,19 @@ function Content({
                                           size={16}
                                           aria-hidden="true"
                                         />
-                                        {text.opening}
+                                        {row.summary.state === 'CURRENT' ? text.addStock : text.opening}
                                       </button>
                                     )}
 
+                                  {canAddStock && !row.hasVariants && row.summary.state === 'CURRENT' && row.summary.available !== '0' && (
+                                    <button type="button" className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
+                                      disabled={blocked || reduction !== null} onClick={() => {
+                                        setReductionError(false); setReductionAttempted(false)
+                                        setReduction({ row, operationId: crypto.randomUUID(), quantity: '' })
+                                      }}>
+                                      <PackageMinus size={16} aria-hidden="true"/>{reductionText.title}
+                                    </button>
+                                  )}
                                   {row.summary.state === 'CURRENT' &&
                                     onCountProduct && (
                                       <button
@@ -478,7 +587,7 @@ function Content({
                     <td
                       colSpan={
                         query.scopeMode === 'WAREHOUSE' &&
-                        (onOpenStock || onCountProduct)
+                        (onOpenStock || onCountProduct || canDeleteStock)
                           ? 7
                           : 6
                       }

@@ -127,7 +127,7 @@ const BASELINE: Readonly<Record<string,readonly [BackupPolicyMode,string]>> = Ob
   StockAllocation: ['INCLUDE_CANDIDATE', '6c67fc0cc44587365b4606f6bfb2e5958b8c23f90ab1df21ae24203e02474d7d'],
   StockBalance: ['INCLUDE_CANDIDATE', '42ccb6378e1221e4b775851550aac965a1b5ac0ec22c8d3d80a45ea4b8968767'],
   StockCount: ['INCLUDE_CANDIDATE', '57a2ae44a6b3be1a1567f37c4086a9928a1e2bf8842f424f18a0674de677bad2'],
-  StockCountLine: ['INCLUDE_CANDIDATE', '23b9c174cb309e0f3ac788224173424898184393e95628eeb6f1b689ccea4ce6'],
+  StockCountLine: ['INCLUDE_CANDIDATE', '8b2013fdc676bc93394e4ba66b1d4a041c0a4691cb4e361766af8d1c7e207ea3'],
   StockLot: ['INCLUDE_CANDIDATE', '808842af34a1e6bfcd25e263f3c74f8011fed0b42b6a5a9a1d87679e42091e46'],
   StockMovement: ['INCLUDE_CANDIDATE', 'a231abe2ff4d119274855d7f86aece9585820161d3697262f8eb2827976f7396'],
   StockReservation: ['INCLUDE_CANDIDATE', '20ba675f0cddd5ebcb5cc9c5dd63cf8766da445f8fd9a0e959fe5e31be6d3844'],
@@ -171,7 +171,17 @@ const BASELINE: Readonly<Record<string,readonly [BackupPolicyMode,string]>> = Ob
 export function classifyTable(table: BackupTable): BackupPolicyMode {
   if (!Object.hasOwn(BASELINE,table.name)) throw new BackupError('SCHEMA_UNCLASSIFIED')
   const [mode,hash] = BASELINE[table.name]
-  if (tableSchemaHash(table) !== hash) throw new BackupError('SCHEMA_MISMATCH')
+  const actualHash = tableSchemaHash(table)
+
+  if (actualHash !== hash) {
+    console.error('[Backup] Schema mismatch:', {
+      table: table.name,
+      expectedHash: hash,
+      actualHash
+    })
+
+    throw new BackupError('SCHEMA_MISMATCH')
+  }
   return mode
 }
 export function inspectPolicyCoverage(tables: readonly BackupTable[]): Readonly<Record<string,BackupPolicyMode>> {

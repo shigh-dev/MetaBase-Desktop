@@ -7,12 +7,16 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 
 import {
+  isCurrencyRatesRequest,
+  isSetCurrencyRateRequest,
   isCreateCurrencyRequest,
   isCurrencyGetRequest,
   isCurrencyListRequest
 } from '../../../shared/contracts/pricing'
 
 import type {
+  CurrencyRatesRequest,
+  SetCurrencyRateRequest,
   CreateCurrencyRequest,
   CurrencyGetRequest,
   CurrencyListRequest,
@@ -34,6 +38,7 @@ import {
   PRICING_PERMISSIONS
 } from './pricing.permissions'
 
+import { readOpeningCurrencies, saveOpeningRate } from './pricing.exchange-rate.service'
 import type { PricingActor } from './pricing.permissions'
 
 const currencySelect = {
@@ -120,7 +125,11 @@ function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex')
 }
 
-async function appendCurrencyAudit(tx: Prisma.TransactionClient, actor: PricingActor, row: CurrencyRecord): Promise<void> {
+async function appendCurrencyAudit(
+  tx: Prisma.TransactionClient, actor: PricingActor, row: { id: string; code: string; version: number },
+  afterSnapshot: Prisma.InputJsonObject, actionCode: 'CURRENCY_CREATE' | 'EXCHANGE_RATE_APPROVE',
+  legalEntityId?: string
+): Promise<void> {
   const originNodeKey = `desktop:${actor.deviceId}`
   const chainKey = `pricing.currencies.v1:${originNodeKey}`
   const previous = await tx.auditEvent.findFirst({
@@ -132,16 +141,15 @@ async function appendCurrencyAudit(tx: Prisma.TransactionClient, actor: PricingA
   const eventId = randomUUID()
   const occurredAt = new Date()
   const previousEventHash = previous?.eventHash ?? null
-  const afterSnapshot = { code: row.code, minorUnits: row.minorUnits, status: row.status,
-    isCustom: row.isCustom, isIso4217: row.isIso4217, version: row.version }
   const envelope = { eventId, tenantId: actor.tenantId, actorUserId: actor.userId,
     actorMembershipId: actor.membershipId, actorDeviceId: actor.deviceId, originNodeKey, chainKey,
-    chainSequence: chainSequence.toString(), previousEventHash, actionCode: 'CURRENCY_CREATE',
+    chainSequence: chainSequence.toString(), previousEventHash, actionCode,
     resourceId: row.id, occurredAt: occurredAt.toISOString(), afterSnapshot }
   await tx.auditEvent.create({ data: {
     eventId, tenantId: actor.tenantId, actorUserId: actor.userId, actorMembershipId: actor.membershipId,
     actorDeviceId: actor.deviceId, actorKind: 'USER', category: 'CONFIGURATION', outcome: 'SUCCESS',
-    origin: 'DESKTOP', actionCode: 'CURRENCY_CREATE', resourceType: 'CURRENCY', resourceId: row.id,
+    origin: 'DESKTOP', actionCode, resourceType: actionCode === 'CURRENCY_CREATE' ? 'CURRENCY' : 'EXCHANGE_RATE',
+    ...(legalEntityId ? { legalEntityId } : {}), resourceId: row.id,
     resourceCodeSnapshot: row.code, resourceVersionAfter: row.version, afterSnapshot,
     afterStateHash: digest(afterSnapshot), hasFieldChanges: true, isSecurityRelevant: true,
     sensitivity: 'INTERNAL', retentionClass: 'BUSINESS', redactionPolicyKey: 'pricing.currencies.v1',
@@ -150,7 +158,52 @@ async function appendCurrencyAudit(tx: Prisma.TransactionClient, actor: PricingA
   }, select: { id: true } })
 }
 
+async function requireActiveEntity(tx: Prisma.TransactionClient, actor: PricingActor, legalEntityId: string) {
+  const entity = await tx.legalEntity.findFirst({
+    where: { tenantId: actor.tenantId, id: legalEntityId, status: 'ACTIVE', archivedAt: null },
+    select: { id: true }
+  })
+  if (!entity) throw new RpcFault('ACCESS_DENIED')
+}
+
 export class PricingCurrencyService {
+  async rates(context: RpcContext, request: CurrencyRatesRequest) {
+    if (!isCurrencyRatesRequest(request)) throw new RpcFault('INVALID_PAYLOAD')
+    const actor = await authorizePricingOperation(context, PRICING_PERMISSIONS.CURRENCIES_VIEW)
+    const db = await connectDatabase()
+    return db.$transaction(async tx => {
+      await requireActiveEntity(tx, actor, request.legalEntityId)
+      return readOpeningCurrencies(tx, { tenantId: actor.tenantId, legalEntityId: request.legalEntityId })
+    })
+  }
+
+  async setRate(context: RpcContext, request: SetCurrencyRateRequest) {
+    if (!isSetCurrencyRateRequest(request)) throw new RpcFault('INVALID_PAYLOAD')
+    const actor = await authorizePricingOperation(context, PRICING_PERMISSIONS.CURRENCIES_CREATE)
+    const db = await connectDatabase()
+    try {
+      return await db.$transaction(async tx => {
+        await requireInstallationOwner(tx, actor)
+        await requireActiveEntity(tx, actor, request.legalEntityId)
+        const result = await saveOpeningRate(tx, actor, request)
+        if (result.changed) {
+          await appendCurrencyAudit(tx, actor, { id: result.id, code: request.currencyCode, version: 1 }, {
+            legalEntityId: request.legalEntityId, currencyCode: request.currencyCode,
+            functionalCurrencyCode: request.functionalCurrencyCode, previousRateId: request.previousRateId,
+            rate: request.rate, status: 'APPROVED'
+          }, 'EXCHANGE_RATE_APPROVE', request.legalEntityId)
+        }
+        return { ...result, ...request }
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2002') throw new RpcFault('CONFLICT')
+        if (error.code === 'P2034') throw new RpcFault('BUSY')
+      }
+      throw error
+    }
+  }
+
   async create(context: RpcContext, request: CreateCurrencyRequest): Promise<CurrencyRecord> {
     if (!isCreateCurrencyRequest(request)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizePricingOperation(context, PRICING_PERMISSIONS.CURRENCIES_CREATE)
@@ -166,7 +219,10 @@ export class PricingCurrencyService {
             nativeName: normalize(request.nativeName), symbol: normalize(request.symbol), minorUnits: request.minorUnits,
             status: 'ACTIVE', isIso4217: false, isCustom: true }, select: currencySelect
         }))
-        await appendCurrencyAudit(tx, actor, record)
+        await appendCurrencyAudit(tx, actor, record, {
+          code: record.code, minorUnits: record.minorUnits, status: record.status,
+          isCustom: record.isCustom, isIso4217: record.isIso4217, version: record.version
+        }, 'CURRENCY_CREATE')
         return record
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
     } catch (error: unknown) {

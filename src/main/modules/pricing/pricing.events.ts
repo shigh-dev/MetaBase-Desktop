@@ -1,7 +1,7 @@
 // src/main/modules/pricing/pricing.events.ts
 
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
-import { PRICING_METHODS, isCreateCurrencyRequest } from '../../../shared/contracts/pricing'
+import { PRICING_METHODS, isSetCurrencyRateRequest, isCreateCurrencyRequest } from '../../../shared/contracts/pricing'
 import { isCurrencyReference } from '../../../shared/contracts/currency-reference'
 import { REGISTER_PRICE_LIST } from '../../../shared/contracts/price-list-registration'
 import { REGISTER_PRICE_ITEM } from '../../../shared/contracts/price-item-entry'
@@ -16,6 +16,14 @@ function committed(result: unknown): boolean {
 const manifest: BusinessEventManifest = {
   id: 'pricing',
   rules: [{
+    method: PRICING_METHODS.CURRENCIES_SET_RATE,
+    topics: ['pricing.currencies'],
+    didCommit: (result, payload) => isSetCurrencyRateRequest(payload) &&
+      typeof result === 'object' && result !== null && 'changed' in result && result.changed === true &&
+      'legalEntityId' in result && result.legalEntityId === payload.legalEntityId &&
+      'currencyCode' in result && result.currencyCode === payload.currencyCode &&
+      'rate' in result && result.rate === payload.rate
+  }, {
     method: PRICING_METHODS.CURRENCIES_CREATE,
     topics: ['pricing.currencies'],
     didCommit: (result, payload) => isCreateCurrencyRequest(payload) && isCurrencyReference(result) &&

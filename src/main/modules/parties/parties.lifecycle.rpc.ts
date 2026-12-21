@@ -12,6 +12,13 @@ import { partyLifecycleService } from './parties.lifecycle.service'
 
 const operations: readonly RpcOperation[] = [
   defineRpcOperation({
+    method: PARTY_LIFECYCLE_METHODS.DELETE,
+    access: 'session',
+    policy: PARTIES_PERMISSIONS.SENSITIVE_MANAGE,
+    validate: isPartyArchiveRequest,
+    handle: (context, request) => partyLifecycleService.deleteCustomer(context, request)
+  }),
+  defineRpcOperation({
     method: PARTY_LIFECYCLE_METHODS.GET,
     access: 'session',
     policy: PARTIES_PERMISSIONS.SENSITIVE_VIEW,

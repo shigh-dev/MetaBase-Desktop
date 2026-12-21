@@ -99,7 +99,7 @@ export async function loadInvoice(tx: Tx, actor: SalesActor, q: SalesSettlementS
     tx.legalEntitySettings.findFirst({ where: scope, select: { functionalCurrencyCode: true } }),
     tx.currency.findFirst({ where: { code: currencyCode, status: 'ACTIVE' }, select: { minorUnits: true } }),
     tx.journalEntry.findFirst({ where: { ...branch, salesInvoiceId: invoice.id, status: 'POSTED' }, include: { lines: true } }),
-    tx.salesReturn.count({ where: { ...branch, originalSalesInvoiceId: invoice.id, status: { notIn: ['VOIDED','CANCELLED'] } } })
+    tx.salesReturn.count({ where: { ...branch, originalSalesInvoiceId: invoice.id, ...(readVerifiedCredits ? {} : { status: { notIn: ['VOIDED','CANCELLED'] } }) } })
   ])
   const receivable = journal?.lines.find(l => l.lineKey === 'RECEIVABLE')
   if (!journal || !receivable?.partyAccountId || !currency || currency.minorUnits < 0 || currency.minorUnits > 6 || settings?.functionalCurrencyCode !== currencyCode || total <= 0n || total > MAX) return fail()

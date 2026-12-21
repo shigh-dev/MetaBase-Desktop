@@ -33,6 +33,7 @@ import type { StockCountRecord } from '../../../../../shared/contracts/stock-adj
 import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
 import {
   inventoryRpc,
+  inventoryErrorKey,
   inventoryUiButton,
   inventoryUiControl,
   useInventoryMutation,
@@ -56,18 +57,18 @@ interface Entry {
   readonly product: InventoryOpeningOption
   readonly unitCost: string
   readonly costCurrencyCode: string
-  readonly rate: string
   readonly quantity: string
 }
 
 const labels = {
   fa: {
-    title: 'ثبت موجودی اولیه',
+    title: 'ثبت یا افزودن موجودی',
+    hint: 'فقط مقدار افزوده را وارد کنید. برای خرید از تأمین‌کننده، فاکتور خرید ثبت کنید.',
     search: 'جستجوی نام یا کد جنس...',
     add: 'افزودن',
     remove: 'حذف',
     unit: 'واحد',
-    quantity: 'مقدار',
+    quantity: 'مقدار افزوده‌شده',
     notes: 'توضیحات (اختیاری)',
     save: 'ذخیره موجودی',
     invalid: 'مقدار واردشده با واحد جنس سازگار نیست.',
@@ -80,12 +81,13 @@ const labels = {
   },
 
   ps: {
-    title: 'د لومړنۍ زېرمې ثبت',
+    title: 'د زېرمې ثبت یا زیاتول',
+    hint: 'یوازې نوی مقدار ولیکئ. له عرضه کوونکي څخه د پېرلو لپاره د پېرلو بل ثبت کړئ.',
     search: 'د جنس نوم یا کوډ ولټوئ...',
     add: 'زیاتول',
     remove: 'لرې کول',
     unit: 'واحد',
-    quantity: 'مقدار',
+    quantity: 'زیاتېدونکی مقدار',
     notes: 'توضیحات (اختیاري)',
     save: 'زېرمه ثبتول',
     invalid: 'مقدار د جنس له واحد سره سمون نه لري.',
@@ -98,12 +100,13 @@ const labels = {
   },
 
   en: {
-    title: 'Opening inventory',
+    title: 'Record or add stock',
+    hint: 'Enter only the quantity added. Use a purchase invoice for stock bought from a supplier.',
     search: 'Search by product name or code...',
     add: 'Add',
     remove: 'Remove',
     unit: 'Unit',
-    quantity: 'Quantity',
+    quantity: 'Quantity to add',
     notes: 'Description (optional)',
     save: 'Save inventory',
     invalid: 'Enter a valid quantity for this unit.',
@@ -159,6 +162,8 @@ export default function InventoryOpeningForm({
     page: 1
   })
 
+  // One ID per open form, including retries after a lost response.
+  const [operationId] = useState(() => crypto.randomUUID())
   const [entries, setEntries] = useState<Entry[]>([])
   const [description, setDescription] = useState('')
   const [completion, setCompletion] = useState(false)
@@ -245,7 +250,7 @@ export default function InventoryOpeningForm({
         old.some((row) => row.product.id === exact.id) ||
         old.length >= MAX_OPENING_PRODUCTS
           ? old
-          : [...old, { product: exact, quantity: '', unitCost: '', costCurrencyCode: '', rate: '' }]
+          : [...old, { product: exact, quantity: '', unitCost: '', costCurrencyCode: '' }]
       )
     }
   }, [
@@ -265,7 +270,7 @@ export default function InventoryOpeningForm({
 
   const currencyResource = useOpeningCurrencies(identityKey, scope, canManage)
   const codeFor = (entry: Entry) => entry.costCurrencyCode || currencyResource.config?.baseCurrencyCode || ''
-  const fxFor = (entry: Entry) => makeOpeningFx(currencyResource.config, codeFor(entry), entry.rate)
+  const fxFor = (entry: Entry) => makeOpeningFx(currencyResource.config, codeFor(entry))
   const minorFor = (entry: Entry) => {
     const currency = currencyResource.config?.currencies.find(c => c.code === codeFor(entry))
     return currency ? parseOpeningUnitCost(entry.unitCost, currency.minorUnits) : null
@@ -285,7 +290,7 @@ export default function InventoryOpeningForm({
 
     const input = {
       ...scope,
-
+      operationId,
       description: description.trim() || null,
 
       items: entries.map(entry => ({
@@ -321,8 +326,9 @@ export default function InventoryOpeningForm({
       } else {
         setCompletion(true)
       }
-    } catch {
-      return
+    } catch (error: unknown) {
+      if (mounted.current && inventoryErrorKey(error) === 'errors.PRODUCT_OPENING_CURRENCY_INVALID')
+        currencyResource.retry()
     }
   }
 
@@ -366,6 +372,7 @@ export default function InventoryOpeningForm({
         {text.title}
       </h2>
 
+      <p className="text-xs text-content-secondary">{text.hint}</p>
       <fieldset disabled={disabled} className="space-y-3">
         <input
           type="search"
@@ -433,7 +440,7 @@ export default function InventoryOpeningForm({
                         old.some((row) => row.product.id === product.id) ||
                         old.length >= MAX_OPENING_PRODUCTS
                           ? old
-                          : [...old, { product, quantity: '', unitCost: '', costCurrencyCode: '', rate: '' }]
+                          : [...old, { product, quantity: '', unitCost: '', costCurrencyCode: '' }]
                       )
                     }}
                   >
@@ -586,8 +593,15 @@ export default function InventoryOpeningForm({
                       <input className={inventoryUiControl} inputMode="decimal" dir="ltr" maxLength={48} required
                         aria-label={t('openingUnitCost')} aria-invalid={minorFor(entry) === null} value={entry.unitCost}
                         onChange={event => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, unitCost: event.target.value } : row))}/>
-                      <OpeningCostCurrencyField resource={currencyResource} code={entry.costCurrencyCode} rate={entry.rate} disabled={disabled}
-                        equivalent={totalFor(entry)} onChange={(code, rate) => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, costCurrencyCode: code, rate } : row))}/>
+                      <OpeningCostCurrencyField resource={currencyResource} code={entry.costCurrencyCode} disabled={disabled}
+                        equivalent={totalFor(entry)} onChange={code => {
+                          mutation.clearError()
+                          setEntries(old => old.map(row => row.product.id === entry.product.id
+                            ? { ...row, costCurrencyCode: code } : row))
+                        }}/>
+                      {validQuantity(entry) && fxFor(entry) && minorFor(entry) && totalFor(entry) === null && (
+                        <p role="alert" className="text-xs text-danger">{t('errors.PRODUCT_OPENING_COST_INVALID')}</p>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <button

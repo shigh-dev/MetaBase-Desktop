@@ -19,6 +19,8 @@ import type { InventoryCountCreateRequest } from './inventory-count-workflow'
 import type { StockCountRecord } from './stock-adjustments-counts'
 
 export const INVENTORY_OPENING_METHODS = {
+  RESET: 'inventory.opening.reset',
+  REDUCE: 'inventory.opening.reduce',
   OPTIONS: 'inventory.opening.options',
   CURRENCIES: 'inventory.opening.currencies',
   CREATE_BATCH: 'inventory.opening.create-batch'
@@ -71,6 +73,8 @@ export interface InventoryOpeningBatchLine {
 }
 
 export interface InventoryOpeningBatchRequest extends InventoryWarehouseScope {
+  /** A retry reuses this UUID. Legacy requests may only create the initial opening. */
+  readonly operationId?: string
   readonly items: readonly InventoryOpeningBatchLine[]
   readonly description: string | null
 }
@@ -223,7 +227,9 @@ export function isInventoryOpeningBatchRequest(
 ): value is InventoryOpeningBatchRequest {
   return (
     isInventoryRecord(value) &&
-    hasExactInventoryKeys(value, [...scopeKeys, 'items', 'description']) &&
+    hasExactInventoryKeys(value, [...scopeKeys, 'items', 'description',
+      ...(Object.hasOwn(value, 'operationId') ? ['operationId'] : [])]) &&
+    (!Object.hasOwn(value, 'operationId') || isInventoryUuid(value.operationId)) &&
     isInventoryWarehouseScope(value) &&
     validDescription(value.description) &&
     Array.isArray(value.items) &&
@@ -303,4 +309,30 @@ export function nextOpeningCode(codes: Iterable<string>): string | null {
   const code = `OPN-${(max + 1n).toString().padStart(6, '0')}`
 
   return code.length <= 64 ? code : null
+}
+
+export interface StockResetRequest extends InventoryWarehouseScope {
+  readonly productId: string
+  readonly fingerprint: string | null
+}
+
+export function isStockResetRequest(value: unknown): value is StockResetRequest {
+  return isInventoryRecord(value) && hasExactInventoryKeys(value, [...scopeKeys, 'productId', 'fingerprint']) &&
+    isInventoryWarehouseScope(value) && isInventoryUuid(value.productId) &&
+    (value.fingerprint === null || (typeof value.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.fingerprint)))
+}
+
+export interface StockReductionRequest extends InventoryWarehouseScope {
+  readonly operationId: string
+  readonly productId: string
+  readonly quantity: string
+  readonly expectedQuantity: string
+  readonly expectedScale: number
+}
+export function isStockReductionRequest(value: unknown): value is StockReductionRequest {
+  return isInventoryRecord(value) && hasExactInventoryKeys(value, [...scopeKeys, 'operationId', 'productId',
+    'quantity', 'expectedQuantity', 'expectedScale']) && isInventoryWarehouseScope(value) &&
+    isInventoryUuid(value.operationId) && isInventoryUuid(value.productId) &&
+    typeof value.quantity === 'string' && openingQuantityText(value.quantity) !== null &&
+    isInventoryPositiveInt64(value.expectedQuantity) && isInventoryScale(value.expectedScale)
 }

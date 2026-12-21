@@ -284,7 +284,7 @@ interface BranchProps {
 const copy = {
   fa: {
     warehouse: 'گدام',
-    opening: 'ثبت موجودی اولیه',
+    opening: 'ثبت یا افزودن موجودی',
     count: 'شمارش',
     advanced: 'عملیات بیشتر',
     success: 'موجودی ثبت شد.',
@@ -295,7 +295,7 @@ const copy = {
   },
   ps: {
     warehouse: 'ګدام',
-    opening: 'لومړنۍ زېرمه ثبتول',
+    opening: 'زېرمه ثبتول یا زیاتول',
     count: 'شمېرنه',
     advanced: 'نور عملیات',
     success: 'زېرمه ثبت شوه.',
@@ -306,7 +306,7 @@ const copy = {
   },
   en: {
     warehouse: 'Warehouse',
-    opening: 'Record opening stock',
+    opening: 'Record or add stock',
     count: 'Count',
     advanced: 'More operations',
     success: 'Inventory posted.',
@@ -556,6 +556,13 @@ function InventoryBranchWorkspace({
     !warehouse?.isQuarantineWarehouse &&
     warehouse?.allowReceiving === true
 
+  const canDeleteStock =
+    activeWarehouse && canManageCounts && canCounts && canAdjustments &&
+    productPermission('catalog.products.view') &&
+    productPermission('catalog.products.manage') &&
+    can('inventory.adjustments.manage') && can('inventory.movements.post') &&
+    context.roles.some(role => role.code === 'OWNER' && role.scope === 'TENANT')
+
   const canPostOpening =
     canCreateOpening &&
     productPermission('catalog.products.manage') &&
@@ -600,7 +607,8 @@ function InventoryBranchWorkspace({
         row.warehouseId !== scope.warehouseId ||
         row.productStatus !== 'ACTIVE' ||
         (initialType === 'OPENING'
-          ? row.summary.state !== 'UNREGISTERED' || row.hasVariants
+          ? row.hasVariants || (row.summary.state !== 'UNREGISTERED' &&
+            !(canPostOpening && row.summary.state === 'CURRENT'))
           : row.summary.state !== 'CURRENT'))
     )
       return
@@ -996,6 +1004,8 @@ function InventoryBranchWorkspace({
             scope={scope}
             canView={can(P.BALANCES_VIEW)}
             revision={revision}
+            canAddStock={canPostOpening}
+            canDeleteStock={canDeleteStock}
             onOpenStock={
               canCreateOpening ? (row) => openCount('OPENING', row) : undefined
             }

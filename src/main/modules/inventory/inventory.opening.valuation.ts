@@ -1,6 +1,9 @@
 // src/main/modules/inventory/inventory.opening.valuation.ts
 import { calculateOpeningFx, isOpeningFx, isOpeningScale, type OpeningFx } from '../../../shared/contracts/inventory-opening-fx'
+import { isInventoryUuid } from '../../../shared/contracts/inventory-validation'
+import { requireCurrentOpeningRate } from '../pricing/pricing.exchange-rate.service'
 import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Prisma, StockMovement, LedgerAccount } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { OperationFault } from '../../platform/ipc/operation-fault'
@@ -18,6 +21,19 @@ const setupKey = 'METABASE:PURCHASE_ACCOUNTING_V1'
 const equityKey = 'METABASE:OPENING_ACCOUNTING_V1'
 const digest = (values: readonly unknown[]) => createHash('sha256').update(JSON.stringify(values, (_, value) =>
   typeof value === 'bigint' ? value.toString() : value)).digest('hex')
+
+// Two posts for the same balance must have a strict ledger order. On clocks
+// with coarse resolution, wait only for a tie, never write a future timestamp.
+export async function nextOpeningTime(previous = -1): Promise<Date> {
+  const now = Date.now()
+  if (now > previous) return new Date(now)
+  if (now === previous) {
+    await delay(1)
+    const next = new Date()
+    if (next.getTime() > previous) return next
+  }
+  throw new RpcFault('BUSY')
+}
 
 export async function authorizeOpeningAccounting(context: RpcContext, actor: AuthorizedInventoryActor,
   legalEntityId: string, setup: boolean): Promise<void> {
@@ -58,7 +74,7 @@ function movementCost(unit: bigint, code: string, quantity: bigint, scale: numbe
 }
 
 export async function openingCost(tx: Tx, scope: Scope, unitCostMinor: bigint, currencyCode: string,
-  quantity: bigint, scale: number, requested?: OpeningFx) {
+  quantity: bigint, scale: number, requested?: OpeningFx, mode: 'current' | 'snapshot' = 'snapshot') {
   const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId } })
   if (!settings || settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' || settings.moneyRoundingMode !== 'HALF_UP')
     return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
@@ -72,6 +88,8 @@ export async function openingCost(tx: Tx, scope: Scope, unitCostMinor: bigint, c
     ? { baseCurrencyCode: base.code, sourceScale: 2, baseScale: 2, rate: '1' } : null)
   if (!fx || !isOpeningFx(fx) || fx.baseCurrencyCode !== base.code || fx.sourceScale !== source.minorUnits || fx.baseScale !== base.minorUnits)
     return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
+  // The approval path replays the original snapshot. Only new entries read today's rate.
+  if (mode === 'current') await requireCurrentOpeningRate(tx, scope, source.code, base.code, fx.rate)
   const snapshot = JSON.stringify({ baseCurrencyCode: fx.baseCurrencyCode, sourceScale: fx.sourceScale, baseScale: fx.baseScale, rate: fx.rate })
   return { movement: movementCost(unitCostMinor, currencyCode, quantity, scale, fx), snapshot: requested ? snapshot : null }
 }
@@ -149,6 +167,21 @@ async function prepareAccounts(tx: Tx, actor: AuthorizedInventoryActor, scope: S
   return { period, inventory: accounts[0], equity: accounts[2] }
 }
 
+type OpeningPosition = { quantityBefore: bigint; subsequent: boolean }
+
+function isOwnerBatch(key: string | null, movement: StockMovement) {
+  if (!key || movement.sourceType !== 'OPENING') return false
+  const parts = key.split(':')
+  return parts.length === 3 && parts[0] === 'opening-add' && isInventoryUuid(parts[1]) &&
+    parts[2] === movement.productId
+}
+
+// Preserve the digest of every legacy opening. New batches additionally bind
+// the request identity and the starting quantity to the journal.
+function batchEvidence(key: string | null, movement: StockMovement, before: bigint | null) {
+  return isOwnerBatch(key, movement) ? [key, before] : []
+}
+
 export async function postOpeningJournal(tx: Tx, actor: AuthorizedInventoryActor, movement: StockMovement, setup: boolean): Promise<void> {
   const { tenantId, legalEntityId, branchId } = movement
   const scope = { tenantId, legalEntityId, branchId }
@@ -168,11 +201,13 @@ export async function postOpeningJournal(tx: Tx, actor: AuthorizedInventoryActor
   if (expected.totalCostMinor !== amount || expected.unitCostScaled !== movement.unitCostScaled ||
     expected.unitCostScale !== movement.unitCostScale || expected.costCurrencyCode !== currency) return fail('OPENING_SOURCE_INVALID')
   const hash = digest([movement.id, movement.eventId, movement.stockCountId, movement.quantityDeltaScaled, amount, currency, inventory.id, equity.id,
-    ...(line.openingFxSnapshot === null ? [] : [line.openingUnitCostMinor, line.openingCostCurrencyCode, line.openingFxSnapshot])])
+    ...(line.openingFxSnapshot === null ? [] : [line.openingUnitCostMinor, line.openingCostCurrencyCode, line.openingFxSnapshot]),
+    ...batchEvidence(count.idempotencyKey, movement, line.expectedQuantityScaled)])
   const journal = await tx.journalEntry.create({ data: { ...scope, accountingPeriodId: period.id, baseCurrencyCode: currency,
     entryCode: `OPJ-${movement.id}`, type: 'OPENING', status: 'POSTED', sourceType: 'OPENING_BALANCE',
     sourceDocumentId: movement.id, sourceLineKey: movement.sourceLineKey, sourceEventId: movement.eventId,
-    description: 'Opening inventory valuation', accountingDate: now, documentDate: movement.effectiveAt, effectiveAt: now,
+    description: isOwnerBatch(count.idempotencyKey, movement) ? 'Owner inventory contribution' : 'Opening inventory valuation',
+    accountingDate: now, documentDate: movement.effectiveAt, effectiveAt: now,
     baseDebitMinor: amount, baseCreditMinor: amount, lineCount: 2, postedLineCount: 2,
     requiresApproval: count.requiresApproval, approvedById: count.approvedById, approvedAt: count.approvedAt,
     approvalReference: count.approvalReference, isSystemGenerated: true, calculationHash: hash, postingHash: hash, idempotencyKey: `opening-stock:${movement.id}`,
@@ -198,7 +233,7 @@ export async function postOpeningJournal(tx: Tx, actor: AuthorizedInventoryActor
     null, 1, true, branchId)
 }
 
-export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement, currency: string, effectiveTime: number, reversed = false): Promise<bigint> {
+export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement, currency: string, effectiveTime: number, reversed = false, position?: OpeningPosition): Promise<bigint> {
   const amount = movement.totalCostMinor
   if (movement.movementType !== 'OPENING' || movement.reversesMovementId || !amount || !movement.stockCountId || movement.sourceDocumentId !== movement.stockCountId ||
     !['OPENING','STOCK_COUNT'].includes(movement.sourceType) || movement.costCurrencyCode !== currency ||
@@ -211,9 +246,17 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
     lineKey: movement.sourceLineKey, productId: movement.productId, productVariantId: movement.productVariantId,
     unitId: movement.unitId, status: 'POSTED' }, take: 2 })
   const line = lines[0]
-  if (!count || !count.postedAt || count.postedAt.getTime() > effectiveTime || lines.length !== 1 || !line || line.expectedQuantityScaled !== 0n ||
-    line.countedQuantityScaled !== movement.quantityDeltaScaled || line.countedBaseQuantityScaled !== movement.baseQuantityDeltaScaled ||
-    line.expectedBaseQuantityScaled !== 0n || line.varianceQuantityScaled !== movement.quantityDeltaScaled ||
+  if (!count || !count.postedAt || count.postedAt.getTime() > effectiveTime || lines.length !== 1 || !line)
+    return fail('OPENING_SOURCE_INVALID')
+  const before = line.expectedQuantityScaled
+  const batch = isOwnerBatch(count.idempotencyKey, movement)
+  if (before === null || before < 0n || (!batch && (before !== 0n || position?.subsequent)) ||
+    (position && before !== position.quantityBefore) || line.expectedBaseQuantityScaled !== before ||
+    movement.quantityDeltaScaled <= 0n || movement.baseQuantityDeltaScaled !== movement.quantityDeltaScaled ||
+    line.countedQuantityScaled !== before + movement.quantityDeltaScaled ||
+    line.countedBaseQuantityScaled !== before + movement.baseQuantityDeltaScaled ||
+    line.varianceBaseQuantityScaled !== movement.baseQuantityDeltaScaled ||
+    line.varianceQuantityScaled !== movement.quantityDeltaScaled ||
     line.quantityScale !== movement.quantityScale || line.baseQuantityScale !== movement.baseQuantityScale ||
     line.openingUnitCostMinor === null || line.openingCostCurrencyCode === null)
     return fail('OPENING_SOURCE_INVALID')
@@ -246,7 +289,8 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
     inv.accountTypeSnapshot !== 'ASSET' || inv.normalBalanceSnapshot !== 'DEBIT' || equity.normalBalanceSnapshot !== 'CREDIT' || inv.partyAccountId || equity.partyAccountId || equity.accountCodeSnapshot !== 'OPN-EQUITY' || equity.accountTypeSnapshot !== 'EQUITY' ||
     inv.debitMinor !== amount || inv.creditMinor !== 0n || equity.creditMinor !== amount || equity.debitMinor !== 0n ||
     journal.postingHash !== digest([movement.id, movement.eventId, movement.stockCountId, movement.quantityDeltaScaled, amount, currency, inv.ledgerAccountId, equity.ledgerAccountId,
-      ...(line.openingFxSnapshot === null ? [] : [line.openingUnitCostMinor, line.openingCostCurrencyCode, line.openingFxSnapshot])]))
+      ...(line.openingFxSnapshot === null ? [] : [line.openingUnitCostMinor, line.openingCostCurrencyCode, line.openingFxSnapshot]),
+      ...batchEvidence(count.idempotencyKey, movement, before)]))
     return fail('OPENING_JOURNAL_INVALID')
   const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: 'JOURNAL_ENTRY', resourceId: journal.id,
     actionCode: 'OPENING_JOURNAL_POST', outcome: 'SUCCESS', isFinancialEvent: true }, take: 2 })
@@ -345,8 +389,8 @@ export async function postOpeningReversalJournal(tx: Tx, actor: AuthorizedInvent
 }
 
 export async function verifyOpeningReversalCost(tx: Tx, opening: StockMovement, reversal: StockMovement,
-  currency: string, effectiveTime: number): Promise<bigint> {
-  const amount = await verifyOpeningMovementCost(tx, opening, currency, effectiveTime, true)
+  currency: string, effectiveTime: number, position?: OpeningPosition): Promise<bigint> {
+  const amount = await verifyOpeningMovementCost(tx, opening, currency, effectiveTime, true, position)
   if (reversal.movementType !== 'REVERSAL' || reversal.sourceType !== 'OTHER' ||
     reversal.reasonCode !== OPENING_CORRECTION || reversal.reversalReasonCode !== OPENING_CORRECTION ||
     reversal.reversesMovementId !== opening.id || reversal.sourceDocumentId !== opening.id ||
@@ -395,4 +439,94 @@ export async function verifyOpeningReversalCost(tx: Tx, opening: StockMovement, 
   if (events.length !== 1 || events[0].afterStateHash !== expectedHash || events[0].actorUserId !== journal.postedById)
     return fail('OPENING_JOURNAL_INVALID')
   return amount
+}
+
+// Owner stock correction is an expense, not a negative opening or a sale.
+const reductionAccountKey = 'METABASE:INVENTORY_CORRECTION_V1'
+const reductionCode = 'INV-LOSS'
+export async function postOwnerReductionJournal(tx: Tx, actor: AuthorizedInventoryActor, movement: StockMovement): Promise<void> {
+  const amount = movement.totalCostMinor, currency = movement.costCurrencyCode
+  if (movement.tenantId !== actor.tenantId || movement.movementType !== 'COUNT_LOSS' ||
+      amount === null || amount < 0n || !currency || !movement.stockAdjustmentId || movement.quantityDeltaScaled >= 0n) conflictReduction()
+  // A rounded zero-value issue changes quantities but requires no zero-value journal.
+  if (amount === 0n) return
+  const scope = { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId, branchId: movement.branchId }
+  const entity = { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId }
+  const now = movement.postedAt
+  const { period, inventory } = await prepareAccounts(tx, actor, scope, currency, now, true)
+  let loss = await tx.ledgerAccount.findFirst({ where: { ...entity, code: reductionCode } })
+  if (!loss) {
+    loss = await tx.ledgerAccount.create({ data: { ...entity, code: reductionCode, name: 'Inventory correction loss',
+      normalizedName: 'inventory correction loss', type: 'EXPENSE', normalBalance: 'DEBIT', sourceKey: reductionAccountKey,
+      status: 'ACTIVE', activatedAt: now, currencyPolicy: 'BASE_ONLY', isPostable: true,
+      allowAutomaticPosting: true, allowManualPosting: false, createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId } })
+    await audit(tx, actor, scope.legalEntityId, 'LEDGER_ACCOUNT', loss.id, null,
+      { code: loss.code, type: loss.type, status: loss.status, normalBalance: loss.normalBalance }, null, 1, true, scope.branchId)
+  }
+  if (loss.sourceKey !== reductionAccountKey || loss.type !== 'EXPENSE' || loss.normalBalance !== 'DEBIT' ||
+      loss.status !== 'ACTIVE' || loss.archivedAt || !loss.isPostable || !loss.allowAutomaticPosting || loss.allowManualPosting ||
+      loss.currencyPolicy !== 'BASE_ONLY' || loss.currencyCode !== null || loss.requiresPartyAccount ||
+      loss.isCashAccount || loss.isBankAccount || loss.isTaxAccount || loss.requiresBankReconciliation ||
+      loss.version >= 2147483647) conflictReduction()
+  const hash = digest([movement.id, movement.eventId, movement.stockAdjustmentId, movement.quantityDeltaScaled, amount, currency, loss.id, inventory.id])
+  const journal = await tx.journalEntry.create({ data: { ...scope, accountingPeriodId: period.id, baseCurrencyCode: currency,
+    entryCode: `IRJ-${movement.id}`, type: 'ADJUSTMENT', status: 'POSTED', sourceType: 'STOCK_ADJUSTMENT',
+    sourceDocumentId: movement.stockAdjustmentId, sourceLineKey: movement.sourceLineKey, sourceEventId: movement.eventId,
+    description: 'Owner inventory reduction', accountingDate: now, documentDate: movement.effectiveAt, effectiveAt: now,
+    baseDebitMinor: amount, baseCreditMinor: amount, lineCount: 2, postedLineCount: 2, requiresApproval: false,
+    isSystemGenerated: true, calculationHash: hash, postingHash: hash, idempotencyKey: `owner-reduction:${movement.id}`,
+    postedAt: now, postedById: actor.userId, createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId } })
+  const inserted = await tx.journalLine.createMany({ data: [loss, inventory].map((account, index) => ({
+    ...entity, journalEntryId: journal.id, ledgerAccountId: account.id, currencyCode: currency,
+    lineKey: index === 0 ? 'INVENTORY_LOSS' : 'INVENTORY', lineNumber: index + 1, source: 'SYSTEM' as const,
+    debitMinor: index === 0 ? amount : 0n, creditMinor: index === 0 ? 0n : amount,
+    baseDebitMinor: index === 0 ? amount : 0n, baseCreditMinor: index === 0 ? 0n : amount,
+    accountCodeSnapshot: account.code, accountNameSnapshot: account.name, accountTypeSnapshot: account.type,
+    normalBalanceSnapshot: account.normalBalance, sourceDocumentType: 'STOCK_ADJUSTMENT' as const, sourceDocumentId: movement.stockAdjustmentId,
+    isSystemGenerated: true, originDeviceId: actor.deviceId, createdById: actor.userId })) })
+  if (inserted.count !== 2) conflictReduction()
+  if ((await tx.accountingPeriod.updateMany({ where: { ...entity, id: period.id, version: period.version, status: 'OPEN', allowAutomaticPosting: true },
+    data: { expectedEntryCount: { increment: 1n }, postedEntryCount: { increment: 1n }, lastJournalEntryId: journal.id,
+      lastJournalPostedAt: now, updatedById: actor.userId, version: { increment: 1 } } })).count !== 1) conflictReduction()
+  for (const account of [loss, inventory]) {
+    if ((await tx.ledgerAccount.updateMany({ where: { ...entity, id: account.id, version: account.version, status: 'ACTIVE', allowAutomaticPosting: true },
+      data: { lastPostedAt: now, updatedById: actor.userId, version: { increment: 1 } } })).count !== 1) conflictReduction()
+  }
+  await audit(tx, actor, scope.legalEntityId, 'JOURNAL_ENTRY', journal.id, null,
+    { status: 'POSTED', movementId: movement.id, totalCostMinor: amount.toString(), currencyCode: currency, postingHash: hash },
+    null, 1, true, scope.branchId)
+}
+function conflictReduction(): never { throw new RpcFault('CONFLICT') }
+
+export async function verifyOwnerReduction(tx: Tx, movement: StockMovement, currency: string, amount: bigint, expectedBefore: bigint): Promise<void> {
+  const scope = { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId, branchId: movement.branchId }
+  if (movement.totalCostMinor !== amount || movement.costCurrencyCode !== currency ||
+      movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE' || !movement.stockAdjustmentId || !movement.stockCountId ||
+      movement.stockCountId !== movement.sourceDocumentId || movement.quantityDeltaScaled >= 0n) conflictReduction()
+  const count = await tx.stockCount.findFirst({ where: { ...scope, id: movement.stockCountId, warehouseId: movement.warehouseId,
+    type: 'CYCLE', status: 'POSTED', idempotencyKey: { startsWith: 'owner-reduce:' } } })
+  const line = await tx.stockCountLine.findFirst({ where: { ...scope, stockCountId: movement.stockCountId,
+    warehouseId: movement.warehouseId, lineKey: movement.sourceLineKey, status: 'POSTED', productId: movement.productId,
+    productVariantId: movement.productVariantId, unitId: movement.unitId, varianceQuantityScaled: movement.quantityDeltaScaled,
+    quantityScale: movement.quantityScale } })
+  const adjustment = await tx.stockAdjustment.findFirst({ where: { ...scope, warehouseId: movement.warehouseId,
+    id: movement.stockAdjustmentId, stockCountId: movement.stockCountId, status: 'POSTED', reason: 'COUNT_VARIANCE' } })
+  if (!count || !line || !adjustment || line.countedQuantityScaled === null || line.expectedQuantityScaled === null ||
+      line.expectedQuantityScaled !== expectedBefore || line.expectedQuantityScaled + movement.quantityDeltaScaled !== line.countedQuantityScaled) conflictReduction()
+  const entries = await tx.journalEntry.findMany({ where: { ...scope, sourceType: 'STOCK_ADJUSTMENT', sourceDocumentId: movement.stockAdjustmentId },
+    include: { lines: true }, take: 2 })
+  if (amount === 0n) { if (entries.length) conflictReduction(); return }
+  const journal = entries[0]
+  const loss = journal?.lines.find(row => row.lineKey === 'INVENTORY_LOSS')
+  const inventory = journal?.lines.find(row => row.lineKey === 'INVENTORY')
+  if (entries.length !== 1 || !journal || !loss || !inventory || journal.lines.length !== 2 ||
+      journal.status !== 'POSTED' || journal.type !== 'ADJUSTMENT' || journal.sourceEventId !== movement.eventId ||
+      journal.baseCurrencyCode !== currency || journal.baseDebitMinor !== amount || journal.baseCreditMinor !== amount ||
+      loss.accountCodeSnapshot !== reductionCode || inventory.accountCodeSnapshot !== 'PUR-INV' ||
+      loss.currencyCode !== currency || inventory.currencyCode !== currency ||
+      loss.debitMinor !== amount || loss.creditMinor !== 0n || inventory.debitMinor !== 0n || inventory.creditMinor !== amount ||
+      loss.baseDebitMinor !== amount || loss.baseCreditMinor !== 0n || inventory.baseDebitMinor !== 0n || inventory.baseCreditMinor !== amount)
+    conflictReduction()
+  const hash = digest([movement.id, movement.eventId, movement.stockAdjustmentId, movement.quantityDeltaScaled, amount, currency, loss.ledgerAccountId, inventory.ledgerAccountId])
+  if (journal.calculationHash !== hash || journal.postingHash !== hash) conflictReduction()
 }

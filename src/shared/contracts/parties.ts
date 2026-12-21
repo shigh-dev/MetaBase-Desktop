@@ -142,6 +142,7 @@ export interface PartyRecord {
   readonly externalReference: string | null
   readonly sensitiveDetailsVisible: boolean
   readonly activeRoles?: readonly PartyRoleType[]
+  readonly hasCustomerRole?: boolean
   readonly primaryPhone?: string | null
   readonly version: number
   readonly createdAt: string
@@ -559,7 +560,8 @@ export function isPartyRecord(value: unknown): value is PartyRecord {
   if (!value.sensitiveDetailsVisible &&
       (value.isSensitive || value.privacyLevel !== 'TENANT' ||
         PARTY_SENSITIVE_FIELDS.some((field) => value[field] !== null))) return false
-  return (value.activeRoles === undefined || (Array.isArray(value.activeRoles) &&
+  return (value.hasCustomerRole === undefined || typeof value.hasCustomerRole === 'boolean') &&
+    (value.activeRoles === undefined || (Array.isArray(value.activeRoles) &&
       value.activeRoles.length <= PARTY_ROLE_TYPES.length &&
       value.activeRoles.every((role) => oneOf(role, PARTY_ROLE_TYPES)) &&
       new Set(value.activeRoles).size === value.activeRoles.length)) &&

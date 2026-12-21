@@ -2,18 +2,19 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Banknote, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
+import { Banknote, Check, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { CUSTOM_CURRENCY_MAX_MINOR_UNITS, isCreateCurrencyRequest } from '../../../../../shared/contracts/pricing'
 import type { CreateCurrencyRequest, CurrencyStatus } from '../../../../../shared/contracts/pricing'
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
 import { currencyDisplayName, currencyLanguage } from '../../../../../shared/contracts/currency-reference'
+import { openingRateFraction, type OpeningCurrency } from '../../../../../shared/contracts/inventory-opening-fx'
 import { formatExactMoney } from '../../../../../shared/contracts/money-input'
 import { hasNavigationPermission } from '../../../app/navigation/registry'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
-import { pricingApi, pricingErrorKey, useCurrencies } from '../hooks/usePricing'
+import { pricingApi, pricingErrorKey, useCurrencies, useCurrencyRates } from '../hooks/usePricing'
 import { PRICING_UI_PERMISSIONS } from '../navigation'
 import { ensurePricingTranslations } from '../routes'
 
@@ -32,6 +33,111 @@ interface Props {
 
 const emptyForm = { code: '', name: '', nativeName: '', symbol: '', minorUnits: '2' }
 
+const rateLabels = {
+  fa: {
+    title: 'نرخ موجودی', base: 'ارز حسابداری', add: 'تعیین نرخ', edit: 'ویرایش نرخ',
+    saved: 'نرخ برای ثبت‌های بعدی ذخیره شد.', invalid: 'نرخ مثبت با حداکثر ۱۲ رقم اعشار وارد کنید.',
+    hint: 'تغییر نرخ فقط روی موجودی‌های جدید اثر دارد.', unavailable: 'برای تنظیم نرخ، شعبه را انتخاب کنید.'
+  },
+  ps: {
+    title: 'د زېرمې نرخ', base: 'د حسابدارۍ اسعار', add: 'نرخ ټاکل', edit: 'نرخ بدلول',
+    saved: 'نرخ د راتلونکو ثبتونو لپاره خوندي شو.', invalid: 'مثبت نرخ تر ۱۲ اعشاري رقمونو پورې ولیکئ.',
+    hint: 'د نرخ بدلون یوازې پر نوې ثبتېدونکې زېرمې اغېز لري.', unavailable: 'د نرخ ټاکلو لپاره څانګه وټاکئ.'
+  },
+  en: {
+    title: 'Stock rate', base: 'Accounting currency', add: 'Set rate', edit: 'Edit rate',
+    saved: 'Rate saved for future entries.', invalid: 'Enter a positive rate with up to 12 decimal places.',
+    hint: 'Changing a rate affects new stock entries only.', unavailable: 'Select a branch to set rates.'
+  }
+} as const
+
+interface RateCellProps {
+  currency: OpeningCurrency
+  functional: string
+  entityId: string
+  canEdit: boolean
+  refresh: () => void
+}
+
+function RateCell({ currency, functional, entityId, canEdit, refresh }: RateCellProps): React.JSX.Element {
+  const { t, i18n } = useTranslation('pricing')
+  const labels = rateLabels[currencyLanguage(i18n.language)]
+  const [value, setValue] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const locked = useRef(false)
+  const alive = useRef(false)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+
+  const { code, rate, rateId } = currency
+  if (code === functional) return <span className="text-xs text-content-secondary">{labels.base}</span>
+  const label = rate ? labels.edit : labels.add
+  const pair = `1 ${code} = ${rate ?? '…'} ${functional}`
+  const parsed = value === null ? null : openingRateFraction(value)
+  const close = () => {
+    if (!locked.current) { setValue(null); setError(null) }
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canEdit || locked.current || !parsed || parsed.rate === rate) return
+    locked.current = true
+    setSaving(true)
+    setError(null)
+    try {
+      await pricingApi.currencies.setRate({
+        legalEntityId: entityId, currencyCode: code, functionalCurrencyCode: functional,
+        previousRateId: rateId, rate: parsed.rate
+      })
+      if (alive.current) {
+        setValue(null)
+        toast.success(labels.saved)
+        refresh()
+      }
+    } catch (failure: unknown) {
+      if (alive.current) {
+        const key = pricingErrorKey(failure)
+        if (key === 'errors.conflict') { toast.error(t(key)); refresh() }
+        setError(t(key))
+      }
+    } finally {
+      locked.current = false
+      if (alive.current) setSaving(false)
+    }
+  }
+
+  if (!canEdit || value === null) return (
+    <div className="flex items-center gap-2 whitespace-nowrap">
+      {rate && <bdi dir="ltr" className="tabular-nums">{pair}</bdi>}
+      {canEdit ? <button type="button" className={buttonClass} title={label} aria-label={`${label} ${code}`}
+        onClick={() => setValue(rate ?? '')}>
+        <Pencil size={14} aria-hidden="true" />{!rate && label}
+      </button> : !rate && '—'}
+    </div>
+  )
+  return (
+    <form className="space-y-1" onSubmit={submit} onKeyDown={e => { if (e.key === 'Escape') close() }}>
+      <div className="flex items-center gap-1">
+        <label dir="ltr" className="inline-flex items-center gap-1 whitespace-nowrap">
+          1 {code} =
+          <input className={`${inputClass} min-w-24 max-w-36`} inputMode="decimal" autoComplete="off"
+            autoFocus required value={value} maxLength={32} disabled={saving} aria-label={`${labels.title} ${code} / ${functional}`}
+            aria-invalid={Boolean(value && !parsed)} onChange={event => { setValue(event.target.value); setError(null) }} />
+          {functional}
+        </label>
+        <button type="submit" className={primaryClass} aria-label={t('actions.save')}
+          disabled={saving || !parsed || parsed.rate === rate}><Check size={16} aria-hidden="true" /></button>
+        <button type="button" className={buttonClass} aria-label={t('actions.cancel')}
+          disabled={saving} onClick={close}><X size={16} aria-hidden="true" /></button>
+      </div>
+      {(error || (value && !parsed)) && <p role="alert" className="text-xs text-danger">{error ?? labels.invalid}</p>}
+      <p className="text-xs text-content-secondary">{labels.hint}</p>
+    </form>
+  )
+}
+
 function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('pricing')
   const settings = useSettings()
@@ -40,6 +146,9 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
     ? settings.snapshot : null
   const branch = workspace.branches.find((row) => row.id === workspace.activeBranchId)
   const entityId = branch?.legalEntityId ?? workspace.device.legalEntityId ?? null
+  const rates = useCurrencyRates(identityKey, entityId)
+  const rateText = rateLabels[language]
+  const byCode = new Map(rates.config?.currencies.map(row => [row.code, row] as const))
   const defaultCode = entityId === null ? snapshot?.configuration.defaultCurrencyCode ?? null
     : snapshot?.legalEntity?.id === entityId ? snapshot.legalEntityConfiguration?.defaultCurrencyCode ?? null : null
   const configuredSize = snapshot?.preferences.defaultPageSize ?? 25
@@ -110,6 +219,7 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
       setOpen(false)
       setForm(emptyForm)
       refresh()
+      rates.refresh()
       void settings.reload()
       toast.success(t('currencyEditor.success'))
     } catch (error: unknown) {
@@ -134,7 +244,7 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
           <div><h1 className="tracking-tight text-xl font-semibold text-content">{t('sections.currencies')}</h1><p className="text-xs text-content-secondary">{t('currencyEditor.description')}</p></div>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" className={buttonClass} disabled={currencies.loading || currencies.refreshing || saving} onClick={() => { refresh(); void settings.reload() }} aria-label={t('actions.refresh')} title={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true" /></button>
+          <button type="button" className={buttonClass} disabled={currencies.loading || currencies.refreshing || saving} onClick={() => { refresh(); rates.refresh(); void settings.reload() }} aria-label={t('actions.refresh')} title={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true" /></button>
           {canCreate && <button type="button" className={primaryClass} disabled={open || saving} onClick={() => setOpen(true)}><Plus size={16} aria-hidden="true" />{t('currencyEditor.add')}</button>}
         </div>
       </header>
@@ -163,17 +273,29 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
           <div className="relative min-w-40 flex-1"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-content-muted" aria-hidden="true" /><input className={`${inputClass} ps-9`} type="search" maxLength={120} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('actions.search')} aria-label={t('actions.search')} /></div>
           <select aria-label={t('fields.status')} className={`${inputClass} max-w-44`} value={currencies.query.status ?? 'ALL'} onChange={(event) => setQuery((previous) => ({ ...previous, page: 1, status: event.target.value as CurrencyStatus | 'ALL' }))}>{(['ALL', 'ACTIVE', 'INACTIVE', 'HISTORICAL'] as const).map((status) => <option key={status} value={status}>{t(`statuses.${status}`)}</option>)}</select>
         </div>
+        {!entityId && <p className="px-3 py-2 text-xs text-content-secondary">{rateText.unavailable}</p>}
+        {rates.error && <div role="alert" className="flex items-center justify-between gap-2 border-b border-line p-3">
+          <span className="text-sm text-danger">{rateText.title} · {t(rates.error)}</span>
+          <button type="button" className={buttonClass} onClick={rates.refresh}>{t('actions.retry')}</button>
+        </div>}
         {currencies.error && <div role="alert" className="flex items-center justify-between gap-2 border-b border-line p-3"><p className="text-sm text-danger">{t(currencies.error)}</p><button type="button" className={buttonClass} onClick={refresh}>{t('actions.retry')}</button></div>}
         <div className="overflow-x-auto">
           <table className="text-start w-full min-w-[560px] text-[13px]">
             <caption className="sr-only">{t('sections.currencies')}</caption>
-            <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary"><tr>{[t('fields.currencyCode'), t('fields.currencyName'), t('fields.currencySymbol'), t('currencyEditor.example'), t('fields.status')].map((heading) => <th key={heading} scope="col" className="font-semibold text-xs px-3 py-2 text-start font-medium">{heading}</th>)}</tr></thead>
+            <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary"><tr>{[t('fields.currencyCode'), t('fields.currencyName'), t('fields.currencySymbol'), t('currencyEditor.example'), rateText.title, t('fields.status')].map((heading) => <th key={heading} scope="col" className="font-semibold text-xs px-3 py-2 text-start font-medium">{heading}</th>)}</tr></thead>
             <tbody className="divide-y divide-line">{currencies.items.map((row) => (
               <tr key={row.code} className="hover:bg-surface-secondary">
                 <td className="px-3 py-2"><bdi className="font-semibold text-content">{row.code}</bdi></td>
                 <td className="px-3 py-2"><div className="flex items-center gap-2 text-content">{currencyDisplayName(row, language)}{(row.code === 'AFN' || row.code === 'USD') && <span title={t('currencyEditor.standard')} aria-label={t('currencyEditor.standard')}><ShieldCheck size={15} className="text-content-secondary" aria-hidden="true" /></span>}</div><span className="text-xs text-content-secondary">{row.code === defaultCode ? t('currencyEditor.defaultCurrency') : row.isCustom ? t('currencyEditor.custom') : row.name}</span></td>
                 <td className="px-3 py-2 text-content"><bdi>{row.symbol ?? '—'}</bdi></td>
                 <td className="px-3 py-2 text-content"><bdi className="tabular-nums">{formatExactMoney((100n * 10n ** BigInt(row.minorUnits)).toString(), row.minorUnits, row.minorUnits) ?? '—'}</bdi><div className="text-xs text-content-secondary">{t('currencyEditor.precision')}: {row.minorUnits}</div></td>
+                <td className="px-3 py-2 text-content">
+                  {entityId && rates.config && row.status === 'ACTIVE' && byCode.has(row.code)
+                    ? <RateCell key={JSON.stringify([entityId, rates.config.baseCurrencyCode, byCode.get(row.code)?.rateId])}
+                        currency={byCode.get(row.code)!} functional={rates.config.baseCurrencyCode} entityId={entityId}
+                        canEdit={canCreate} refresh={rates.refresh} />
+                    : '—'}
+                </td>
                 <td className="px-3 py-2 text-content-secondary">{t(`statuses.${row.status}`)}</td>
               </tr>
             ))}</tbody>

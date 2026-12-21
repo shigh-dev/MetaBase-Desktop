@@ -12,6 +12,8 @@ import { allocateReturnCost, calculateReturnCredit, isSalesReturnCreditScope } f
 import type { SalesReturnCreditPreview, SalesReturnCreditScope } from '../../../shared/contracts/sales/sales-returns/sales-return-credit'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
 
+import { inspectSalesReturnHistory } from './sales-returns.history'
+
 type Tx=Prisma.TransactionClient
 const MAX=9223372036854775807n
 const conflict=():never=>{throw new RpcFault('CONFLICT')}
@@ -23,18 +25,16 @@ export async function planSalesReturnCredit(tx:Tx,actor:SalesActor,q:SalesReturn
  const hash=(value:unknown):string=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
  const stable=doc.lines.map(line=>({originalSalesInvoiceLineId:line.originalSalesInvoiceLineId,returnedQuantityScaled:line.returnedQuantityScaled.toString()})).sort((a,b)=>a.originalSalesInvoiceLineId.localeCompare(b.originalSalesInvoiceLineId))
  const expectedDigest=hash({invoiceId:doc.originalSalesInvoiceId,reason:doc.reason,lines:stable})
+ const operationDigest=hash({invoiceId:doc.originalSalesInvoiceId,operationId:doc.idempotencyKey,reason:doc.reason,lines:stable})
  const legacyDigest=hash({invoiceId:doc.originalSalesInvoiceId,returnCode:doc.returnCode,reason:doc.reason,lines:stable})
  const audits=await tx.auditEvent.findMany({where:{...scope,resourceType:'SALES_RETURN',resourceId:doc.id,actionCode:'SALES_RETURN_CREATE_DRAFT',outcome:'SUCCESS'},take:2})
  const event=audits[0],snapshot=event?.afterSnapshot
- if(audits.length!==1||!event||!isInventoryRecord(snapshot)||event.resourceVersionAfter!==1||event.actorUserId!==doc.createdById||event.afterStateHash!==hash(snapshot)||snapshot.sourceDigest!==doc.sourceEventId||(doc.sourceEventId!==expectedDigest&&doc.sourceEventId!==legacyDigest)||snapshot.originalSalesInvoiceId!==doc.originalSalesInvoiceId||snapshot.lineCount!==doc.lines.length||snapshot.status!=='DRAFT')return conflict()
+ if(audits.length!==1||!event||!isInventoryRecord(snapshot)||event.resourceVersionAfter!==1||event.actorUserId!==doc.createdById||event.afterStateHash!==hash(snapshot)||snapshot.sourceDigest!==doc.sourceEventId||(doc.sourceEventId!==expectedDigest&&doc.sourceEventId!==legacyDigest&&doc.sourceEventId!==operationDigest)||snapshot.originalSalesInvoiceId!==doc.originalSalesInvoiceId||snapshot.lineCount!==doc.lines.length||snapshot.status!=='DRAFT')return conflict()
  const invoiceScope={legalEntityId:q.legalEntityId,branchId:q.branchId,invoiceId:doc.originalSalesInvoiceId}
  await requireScope(tx,actor,invoiceScope)
  const s=await loadInvoice(tx,actor,invoiceScope,async (t)=>{
-   const other=await t.salesReturn.count({where:{...scope,originalSalesInvoiceId:doc.originalSalesInvoiceId,id:{not:docId}}})
-   const stock=await t.stockMovement.count({where:{...scope,OR:[{salesReturnId:docId},{sourceType:'SALES_RETURN',sourceDocumentId:docId}]}})
-   const journals=await t.journalEntry.count({where:{...scope,OR:[{salesReturnId:docId},{sourceType:'SALES_RETURN',sourceDocumentId:docId}]}})
-   if(other||stock||journals)return conflict()
-   if(await t.refund.count({where:{...scope,salesReturnId:docId}}))return conflict()
+   const active=await inspectSalesReturnHistory(t,{...scope,originalSalesInvoiceId:doc.originalSalesInvoiceId})
+   if(active?.id!==docId||active.status!=='DRAFT')return conflict()
    return 0n
  })
  if(doc.customerPartyId!==s.customerId||!s.invoice.deliveryNoteId||s.credited!==0n)return conflict()

@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 
-import { PRICING_METHODS, isCreateCurrencyRequest } from '../../../../../shared/contracts/pricing'
+import { isOpeningCurrencyConfig, type OpeningCurrencyConfig } from '../../../../../shared/contracts/inventory-opening-fx'
+import { isInventoryRecord, isInventoryUuid } from '../../../../../shared/contracts/inventory-validation'
+import { PRICING_METHODS, isCreateCurrencyRequest, isCurrencyRatesRequest, isSetCurrencyRateRequest } from '../../../../../shared/contracts/pricing'
 
 import type {
   CreateCurrencyRequest,
+  SetCurrencyRateRequest,
   CurrencyGetRequest,
   CurrencyListRequest,
   CurrencyListResult,
@@ -26,6 +29,24 @@ function cleanQuery(request: CurrencyListRequest): CurrencyListRequest {
 
 export const pricingApi = {
   currencies: {
+    async rates(legalEntityId: string): Promise<OpeningCurrencyConfig> {
+      const request = { legalEntityId }
+      if (!isCurrencyRatesRequest(request)) throw new Error('INVALID_PAYLOAD')
+      const result = await window.api.rpc.invoke<unknown>(PRICING_METHODS.CURRENCIES_RATES, request)
+      if (!isOpeningCurrencyConfig(result)) throw new Error('INVALID_RPC_RESPONSE')
+      return result
+    },
+
+    async setRate(request: SetCurrencyRateRequest): Promise<void> {
+      if (!isSetCurrencyRateRequest(request)) throw new Error('INVALID_PAYLOAD')
+      const result = await window.api.rpc.invoke<unknown>(PRICING_METHODS.CURRENCIES_SET_RATE, request)
+      if (!isInventoryRecord(result) || !isInventoryUuid(result.id) || typeof result.changed !== 'boolean' ||
+        result.legalEntityId !== request.legalEntityId || result.currencyCode !== request.currencyCode ||
+        result.functionalCurrencyCode !== request.functionalCurrencyCode ||
+        result.previousRateId !== request.previousRateId || result.rate !== request.rate)
+        throw new Error('INVALID_RPC_RESPONSE')
+    },
+
     async create(request: CreateCurrencyRequest): Promise<CurrencyRecord> {
       if (!isCreateCurrencyRequest(request)) throw new Error('INVALID_PAYLOAD')
       const result = await window.api.rpc.invoke<CurrencyRecord>(PRICING_METHODS.CURRENCIES_CREATE, request)
@@ -139,6 +160,40 @@ export function pricingErrorKey(error: unknown): string {
   }
 
   return 'errors.unknown'
+}
+
+export function useCurrencyRates(identityKey: string, legalEntityId: string | null) {
+  const [revision, setRevision] = useState(0)
+  const [state, setState] = useState<{
+    key: string; config: OpeningCurrencyConfig | null; error: string | null
+  } | null>(null)
+  const refresh = useCallback(() => setRevision(n => n + 1), [])
+  const key = JSON.stringify([identityKey, legalEntityId])
+
+  useEffect(() => {
+    if (!legalEntityId) return
+    const unsubscribe = window.api.businessEvents.subscribe(({ topics }) => {
+      if (topics.some(topic => ['*', 'auth', 'permissions', 'license', 'settings'].includes(topic))) {
+        setState(null)
+        refresh()
+      } else if (topics.includes('pricing.currencies')) refresh()
+    })
+    return () => { unsubscribe() }
+  }, [key, legalEntityId, refresh])
+
+  useEffect(() => {
+    if (!legalEntityId) return
+    let cancelled = false
+    void pricingApi.currencies.rates(legalEntityId).then(config => {
+      if (!cancelled) setState({ key, config, error: null })
+    }).catch((error: unknown) => {
+      if (!cancelled) setState({ key, config: null, error: pricingErrorKey(error) })
+    })
+    return () => { cancelled = true }
+  }, [key, legalEntityId, revision])
+
+  const current = state?.key === key ? state : null
+  return { config: current?.config ?? null, error: current?.error ?? null, refresh }
 }
 
 export const DEFAULT_CURRENCY_QUERY: CurrencyListRequest = {

@@ -2,6 +2,7 @@
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
+import { inspectSalesReturnHistory } from './sales-returns.history'
 import { authorizeSalesReturn } from './sales-returns.access'
 import { verifySalesScope, verifySalesCustomer } from '../sales/sales.orders.eligibility'
 import { verifyPostedSalesJournal } from '../sales/sales.invoices.posting'
@@ -73,6 +74,7 @@ export const salesReturnSourcesService = {
         throw new RpcFault('CONFLICT')
       }
       await verifySalesCustomer(tx, actor, invoice.customerPartyId, true)
+      await inspectSalesReturnHistory(tx, {...scope, originalSalesInvoiceId: invoice.id})
       const history = await tx.salesReturnLine.findMany({
         where: { ...scope, originalSalesInvoiceId: invoice.id },
         select: {

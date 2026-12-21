@@ -46,10 +46,9 @@ export default function ProductForm({ product = null, identityKey, canManage, op
   const [quantity, setQuantity] = useState('0')
   const [unitCost, setUnitCost] = useState('')
   const [costCurrencyCode, setCostCurrencyCode] = useState('')
-  const [rate, setRate] = useState('')
   const currencyResource = useOpeningCurrencies(identityKey, openingScope, !product && canOpenStock && !isZeroProductOpeningQuantity(quantity))
   const selectedCurrency = costCurrencyCode || currencyResource.config?.baseCurrencyCode || ''
-  const openingFx = makeOpeningFx(currencyResource.config, selectedCurrency, rate)
+  const openingFx = makeOpeningFx(currencyResource.config, selectedCurrency)
   const [warehouseId, setWarehouseId] = useState('')
   const [openingConfirmed, setOpeningConfirmed] = useState(false)
   const readOnly = !canManage || product?.isSystemProtected === true || product?.status === 'ARCHIVED'
@@ -103,8 +102,9 @@ export default function ProductForm({ product = null, identityKey, canManage, op
           if (!preset || parseOpeningQuantity(quantity, preset.fractional ? 6 : 0) === null) { fail('opening.quantityInvalid'); return }
           if (!openingScope || !canOpenStock) { fail('opening.permission'); return }
           if (!warehouseId) { fail('opening.warehouseRequired'); return }
-          const unitCostMinor = openingFx ? parseOpeningUnitCost(unitCost, openingFx.sourceScale) : null
-          if (!openingFx || unitCostMinor === null || !calculateOpeningFx(BigInt(unitCostMinor), BigInt(parseOpeningQuantity(quantity, preset.fractional ? 6 : 0)!), preset.fractional ? 6 : 0, openingFx)) { fail('opening.costInvalid'); return }
+          if (!openingFx) { fail('opening.currencyInvalid'); return }
+          const unitCostMinor = parseOpeningUnitCost(unitCost, openingFx.sourceScale)
+          if (unitCostMinor === null || !calculateOpeningFx(BigInt(unitCostMinor), BigInt(parseOpeningQuantity(quantity, preset.fractional ? 6 : 0)!), preset.fractional ? 6 : 0, openingFx)) { fail('opening.costInvalid'); return }
           if (!openingConfirmed) { fail('opening.confirmRequired'); return }
           openingStock = { ...openingScope, warehouseId, quantity: quantity.trim(), unitCostMinor, costCurrencyCode: selectedCurrency, fx: openingFx, confirmed: true }
           if (!isProductOpeningStockRequest(openingStock, presetCode)) { fail('opening.quantityInvalid'); return }
@@ -123,7 +123,14 @@ export default function ProductForm({ product = null, identityKey, canManage, op
       setBaseVersion(saved.version)
       setDirty(false)
       onSaved(saved, openingResult)
-    } catch (error: unknown) { fail(productErrorKey(error)) }
+    } catch (error: unknown) {
+      const key = productErrorKey(error)
+      if (key === 'opening.currencyInvalid') {
+        setOpeningConfirmed(false)
+        currencyResource.retry()
+      }
+      fail(key)
+    }
   }
 
   return <form onSubmit={event => void save(event)} noValidate className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4">
@@ -141,9 +148,9 @@ export default function ProductForm({ product = null, identityKey, canManage, op
         <label><span className={labelClass}>{t('fields.modelName')} <span className="font-normal">({t('simpleForm.optional')})</span></span><input maxLength={160} value={model} placeholder={t('simpleForm.modelExample')} onChange={event => { setModel(event.target.value); changed() }} className={fieldClass}/></label>
       </div>
       {!product && <ProductOpeningStock identityKey={identityKey} scope={openingScope} allowed={canOpenStock} disabled={readOnly || mutation.saving}
-        unitCode={presetCode} unitCost={unitCost} costCurrencyCode={selectedCurrency} rate={rate} currencyResource={currencyResource}
+        unitCode={presetCode} unitCost={unitCost} costCurrencyCode={selectedCurrency} currencyResource={currencyResource}
         onUnitCost={value => { setUnitCost(value); setOpeningConfirmed(false); changed() }}
-        onCostCurrency={(value, nextRate) => { setCostCurrencyCode(value); setRate(nextRate); setOpeningConfirmed(false); changed() }} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
+        onCostCurrency={value => { setCostCurrencyCode(value); setOpeningConfirmed(false); changed() }} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
         onQuantity={value => { setQuantity(value); setOpeningConfirmed(false); changed() }}
         onWarehouse={value => { setWarehouseId(value); setOpeningConfirmed(false); changed() }}
         onConfirmed={value => { setOpeningConfirmed(value); changed() }}/>}

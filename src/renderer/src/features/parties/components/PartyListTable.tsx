@@ -1,5 +1,5 @@
 // src/renderer/src/features/parties/components/PartyListTable.tsx
-import { Building2, Eye, Pencil, UserRound, Users } from 'lucide-react'
+import { Building2, Eye, Pencil, Trash2, UserRound, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PartyRecord, PartyStatus } from '../../../../../shared/contracts/parties'
 
@@ -56,7 +56,7 @@ export function PartyRoleLabels({ party }: { party: PartyListPresentation }): Re
   )
 }
 
-export default function PartyListTable<T extends PartyListPresentation>({items,onOpen,onEdit,canEdit}:{items:readonly T[];onOpen:(party:T)=>void;onEdit?:(party:T)=>void;canEdit?:(party:T)=>boolean}):React.JSX.Element {
+export default function PartyListTable<T extends PartyListPresentation>({items,onOpen,onEdit,canEdit,onDelete,canDelete,deleteLabel,deleteDisabled}:{items:readonly T[];onOpen:(party:T)=>void;onEdit?:(party:T)=>void;canEdit?:(party:T)=>boolean;onDelete?:(party:T)=>void;canDelete?:(party:T)=>boolean;deleteLabel?:string;deleteDisabled?:boolean}):React.JSX.Element {
  const {t}=useTranslation('parties')
  return (
             <div className="mb-table-scroll overflow-x-auto">
@@ -145,6 +145,13 @@ export default function PartyListTable<T extends PartyListPresentation>({items,o
                                 onClick={() => onEdit?.(party)}
                               >
                                 <Pencil size={16} />
+                              </button>
+                            )}
+                            {onDelete && canDelete?.(party) && (
+                              <button type="button" className={iconButton + ' hover:text-red-600'}
+                                title={deleteLabel} aria-label={`${deleteLabel}: ${party.displayName}`}
+                                disabled={deleteDisabled} onClick={() => onDelete(party)}>
+                                <Trash2 size={16} aria-hidden="true" />
                               </button>
                             )}
                           </div>

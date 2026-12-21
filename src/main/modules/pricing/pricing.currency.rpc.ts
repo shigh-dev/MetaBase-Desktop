@@ -6,6 +6,8 @@ import {
 import type { RpcOperation } from '../../platform/ipc/rpc-router'
 import {
   PRICING_METHODS,
+  isCurrencyRatesRequest,
+  isSetCurrencyRateRequest,
   isCreateCurrencyRequest,
   isCurrencyGetRequest,
   isCurrencyListRequest
@@ -14,6 +16,20 @@ import { PRICING_PERMISSIONS } from './pricing.permissions'
 import { pricingCurrencyService } from './pricing.currency.service'
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({
+    method: PRICING_METHODS.CURRENCIES_RATES,
+    access: 'session',
+    policy: PRICING_PERMISSIONS.CURRENCIES_VIEW,
+    validate: isCurrencyRatesRequest,
+    handle: (context, request) => pricingCurrencyService.rates(context, request)
+  }),
+  defineRpcOperation({
+    method: PRICING_METHODS.CURRENCIES_SET_RATE,
+    access: 'session',
+    policy: PRICING_PERMISSIONS.CURRENCIES_CREATE,
+    validate: isSetCurrencyRateRequest,
+    handle: (context, request) => pricingCurrencyService.setRate(context, request)
+  }),
   defineRpcOperation({
     method: PRICING_METHODS.CURRENCIES_CREATE,
     access: 'session',
