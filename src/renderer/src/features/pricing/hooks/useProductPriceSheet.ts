@@ -1,5 +1,6 @@
 // src/renderer/src/features/pricing/hooks/useProductPriceSheet.ts
 
+import { PRODUCT_CENTER_METHODS } from '../../../../../shared/contracts/product-center'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isPriceSheetOptionsResult, isPriceSheetResult, isPriceSheetPrintRequest, PRICE_SHEET_METHODS } from '../../../../../shared/contracts/pricing/product-price-sheet'
 import type { PriceSheetOptionsRequest, PriceSheetOptionsResult, PriceSheetRequest, PriceSheetResult, PriceSheetPrintRequest } from '../../../../../shared/contracts/pricing/product-price-sheet'
@@ -125,7 +126,7 @@ export function usePriceSheetOptions(identityKey: string, tenantId: string, requ
 export function useProductPriceSheet(identityKey: string, tenantId: string, request: PriceSheetRequest | null) {
   return useSheetRead<PriceSheetResult>(request ? JSON.stringify([identityKey, tenantId, request]) : null, async () => {
     if (!request) throw new Error('INVALID_REQUEST')
-    const response = await window.api.rpc.invoke<unknown>(PRICE_SHEET_METHODS.READ, request)
+    const response = await window.api.rpc.invoke<unknown>(PRODUCT_CENTER_METHODS.PRICES, request)
     if (!isPriceSheetResult(response, request, tenantId)) throw new Error('INVALID_REQUEST')
     return response
   }, SHEET_TOPICS)

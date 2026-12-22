@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
+  Link,
   useLocation,
   useNavigate,
   useParams
@@ -20,6 +21,7 @@ import {
   Ruler,
   SlidersHorizontal,
   PackagePlus,
+  Tags,
   Trash2,
   Warehouse
 } from 'lucide-react'
@@ -48,8 +50,14 @@ import {
 import { useSettings } from '../settings/SettingsProvider'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
 
-import { useProductDetails } from './hooks/useProducts'
+import { useProductMutation, useProductDetails } from './hooks/useProducts'
 
+import { setProductMinimum } from './hooks/useProductCenter'
+import { inventoryFormatScaled } from '../inventory/hooks/useInventoryResources'
+import ProductCenterActions from './components/ProductCenterActions'
+import ProductPriceBatchDialog from './components/ProductPriceBatchDialog'
+import ProductCenterHistory from './components/ProductCenterHistory'
+import ProductStockActionDialog from './components/ProductStockActionDialog'
 import ProductDetails from './components/ProductDetails'
 import ProductDeleteDialog from './components/ProductDeleteDialog'
 import ProductForm from './components/ProductForm'
@@ -167,7 +175,14 @@ function ProductEditorContent({
   const [purchaseNotice,setPurchaseNotice]=useState<string|null>(null)
   const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null)
   const tr=(fa:string,ps:string,en:string)=>i18n.language.startsWith('ps')?ps:i18n.language.startsWith('en')?en:fa
-  const branch=workspace.branches.find(row=>row.id===workspace.activeBranchId)
+  const branch=workspace.branches.find(row=>row.id===(new URLSearchParams(location.search).get('branchId')??workspace.activeBranchId))
+  const [stockOpen,setStockOpen]=useState(false)
+  const [historyOpen,setHistoryOpen]=useState(false)
+  const [priceOpen,setPriceOpen]=useState(false)
+  const canPrice=!!branch&&['pricing.view','pricing.items.manage'].every(code=>workspace.permissions.some(p=>p.code===code&&(p.scope==='TENANT'||p.scope==='LEGAL_ENTITY'&&p.legalEntityId===branch.legalEntityId)))
+  const requestedWarehouseId=new URLSearchParams(location.search).get('warehouseId')??''
+  const branchSuffix='?'+new URLSearchParams({branchId:branch?.id??'',...(requestedWarehouseId&&branch?{warehouseId:requestedWarehouseId}:{})}).toString()
+
   const branchCan=(code:string)=>!!branch&&workspace.permissions.some(p=>p.code===code&&(p.scope==='TENANT'||p.legalEntityId===branch.legalEntityId&&(p.scope==='LEGAL_ENTITY'||p.scope==='BRANCH'&&p.branchId===branch.id)))
   const canReplenish = !!branch && ['purchasing.orders.manage','purchasing.receipts.manage','purchasing.invoices.manage','purchasing.invoices.view','purchasing.receipts.local','purchasing.invoices.local','purchasing.invoices.post','inventory.balances.view','accounting.posting.manage'].every(branchCan) && workspace.permissions.some(p=>p.code==='settings.manage'&&p.scope==='TENANT') && workspace.roles.some(role=>role.code==='OWNER'&&role.scope==='TENANT')
   function deleteProduct(record: ProductRecord): void {
@@ -191,6 +206,9 @@ function ProductEditorContent({
     setTab('general')
     setAdvanced(false)
     setReplenish(false)
+    setStockOpen(false)
+    setHistoryOpen(false)
+    setPriceOpen(false)
     setDeleteTarget(null)
     setPurchaseNotice(null)
 
@@ -260,7 +278,7 @@ function ProductEditorContent({
 
     toast.success(t(isCreate ? opening?.status === 'POSTED' ? 'opening.posted' : opening?.status === 'IN_PROGRESS' ? 'opening.pending' : 'messages.created' : 'messages.updated'))
     if (isCreate) {
-      navigate(`/products/${record.id}`, {
+      navigate(`/products/${record.id}`+branchSuffix, {
         replace: true,
 
         state: {
@@ -279,8 +297,8 @@ function ProductEditorContent({
   function cancel(): void {
     navigate(
       isCreate || !productId
-        ? '/products'
-        : `/products/${productId}`
+        ? '/products'+branchSuffix
+        : `/products/${productId}`+branchSuffix
     )
   }
 
@@ -439,7 +457,7 @@ function ProductEditorContent({
           <button
             type="button"
             className={buttonClass}
-            onClick={() => navigate('/products')}
+            onClick={() => navigate('/products'+branchSuffix)}
           >
             {t('actions.back')}
           </button>
@@ -460,11 +478,12 @@ function ProductEditorContent({
       className="space-y-3"
       aria-busy={details.refreshing}
     >
+      <ProductCenterActions workspace={workspace}/>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="min-w-0">
           <button
             type="button"
-            onClick={() => navigate('/products')}
+            onClick={() => navigate('/products'+branchSuffix)}
             className="mb-2 inline-flex items-center gap-1.5 text-xs text-content-secondary hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
           >
             <ArrowLeft
@@ -488,7 +507,7 @@ function ProductEditorContent({
 
         {product && (
           <div className="flex flex-wrap gap-2">
-            {product.trackInventory && branchCan('inventory.view') && <button type="button" className={buttonClass} title={tr('موجودی گدام','د ګدام زېرمه','Warehouse stock')} aria-label={tr('موجودی گدام','د ګدام زېرمه','Warehouse stock')} onClick={()=>navigate(`/inventory?branchId=${encodeURIComponent(branch?.id??'')}&tab=balances`)}><Warehouse size={17}/></button>}
+            {product.trackInventory && branchCan('inventory.balances.view')&&branchCan('warehouses.view') && <button type="button" className={buttonClass} title={tr('موجودی گدام','د ګدام زېرمه','Warehouse stock')} aria-label={tr('موجودی گدام','د ګدام زېرمه','Warehouse stock')} onClick={()=>setStockOpen(v=>!v)}><Warehouse size={17}/></button>}
             {!isEdit && product.trackInventory && product.isPurchasable && product.status==='ACTIVE' && !product.isSystemProtected && canReplenish && <button type="button" className={buttonClass} title={tr('افزایش موجودی از خرید','له پېرود څخه زېرمه زیاته کړئ','Replenish through purchasing')} onClick={()=>{setPurchaseNotice(null);setReplenish(true)}}><PackagePlus size={17}/>{tr('افزایش موجودی','زېرمه زیاتول','Replenish')}</button>}
             {canManage&&!product.isSystemProtected&&!isEdit&&<button type="button" disabled={!!deleteTarget||details.refreshing||!!details.error} className={`${buttonClass} text-danger`} title={tr('حذف دائمی','دایمي حذف','Delete permanently')} aria-label={tr('حذف دائمی','دایمي حذف','Delete permanently')} onClick={()=>deleteProduct(product)}><Trash2 size={17}/></button>}
             {isEdit ? (
@@ -496,7 +515,7 @@ function ProductEditorContent({
                 type="button"
                 className={buttonClass}
                 onClick={() =>
-                  navigate(`/products/${product.id}`)
+                  navigate(`/products/${product.id}`+branchSuffix)
                 }
               >
                 {t('actions.details')}
@@ -505,7 +524,7 @@ function ProductEditorContent({
               <button
                 type="button"
                 onClick={() =>
-                  navigate(`/products/${product.id}/edit`)
+                  navigate(`/products/${product.id}/edit`+branchSuffix)
                 }
                 className="inline-flex min-h-10 items-center gap-2 rounded-app-sm bg-brand px-4 text-sm font-semibold text-on-brand focus-visible:outline-2 focus-visible:outline-brand"
               >
@@ -545,11 +564,15 @@ function ProductEditorContent({
         </div>
       )}
 
+      {priceOpen&&branch&&product&&canPrice&&<ProductPriceBatchDialog key={branch.id+':'+product.id} identity={identityKey} entityId={branch.legalEntityId} products={[product]} onClose={()=>setPriceOpen(false)} onChanged={changed}/>}
+      {stockOpen&&branch&&product&&<ProductStockActionDialog key={branch.id+':'+product.id} identity={identityKey} workspace={workspace} branch={branch} product={product} initialWarehouseId={requestedWarehouseId} onClose={()=>setStockOpen(false)} onChanged={changed}/>}
       {isCreate ? (
         <ProductForm
           key={`${identityKey}:new:${branch?.id ?? 'none'}`}
           product={null}
           openingScope={branch ? { legalEntityId: branch.legalEntityId, branchId: branch.id } : null}
+          initialWarehouseId={requestedWarehouseId}
+          canPrice={canPrice}
           canOpenStock={branchCan('warehouses.view') && branchCan('inventory.counts.manage')}
           identityKey={identityKey}
           canManage={canManage}
@@ -623,11 +646,34 @@ function ProductEditorContent({
             className="min-w-0"
           >
             {renderSection(product)}
+            {selected==='general'&&<div className="mt-3 space-y-3">
+              {!isEdit&&branch&&permission('pricing.view')&&<section className="mb-panel flex flex-wrap items-center gap-2 p-3">
+                <Link className={buttonClass} to={'/products/prices?'+new URLSearchParams({branchId:branch.id,search:product.code})}><Tags size={16}/>{t('center.prices')}</Link>
+                {canPrice&&!product.hasVariants&&!readOnly&&product.status==='ACTIVE'&&<button type="button" className={buttonClass} aria-expanded={priceOpen} onClick={()=>{setStockOpen(false);setPriceOpen(v=>!v)}}>{t('center.newPrice')}</button>}
+                <Link className={buttonClass} to="/products/price-lists">{t('center.priceLists')}</Link>
+              </section>}
+              {!isEdit&&product.trackInventory&&<ProductMinimumField key={product.id+':'+product.version} identity={identityKey} product={product} canManage={canManage&&!readOnly&&!details.refreshing&&!details.error} onSaved={saved}/>}
+              {!isEdit&&branch&&branchCan('inventory.movements.view')&&branchCan('warehouses.view')&&<section className="mb-panel space-y-2 p-3"><button type="button" className={buttonClass} aria-expanded={historyOpen} onClick={()=>setHistoryOpen(v=>!v)}>{t('center.history')}</button>{historyOpen&&<ProductCenterHistory key={branch.id} identity={identityKey} productId={product.id} scope={{legalEntityId:branch.legalEntityId,branchId:branch.id}}/>}</section>}
+            </div>}
           </div>
         </>
       )}
     </div>
   )
+}
+
+function ProductMinimumField({identity,product,canManage,onSaved}:{identity:string;product:ProductRecord;canManage:boolean;onSaved:(product:ProductRecord)=>void}) {
+  const {t}=useTranslation('products')
+  const initial=product.minimumStock?inventoryFormatScaled(product.minimumStock.amount,product.minimumStock.scale):''
+  const [value,setValue]=useState(initial)
+  const mutation=useProductMutation()
+  return <section className="mb-panel space-y-2 p-3"><h3 className="text-sm font-semibold">{t('center.minimum')}</h3>
+    {canManage?<form className="flex flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();void mutation.execute(()=>setProductMinimum(identity,{productId:product.id,version:product.version,minimum:value.trim()||null})).then(onSaved).catch(()=>{})}}>
+      <input className="min-h-10 rounded-app-sm border border-line bg-field px-3" aria-label={t('center.minimum')} inputMode="decimal" maxLength={48} placeholder={t('center.branchMinimum')} value={value} disabled={mutation.saving} onChange={e=>setValue(e.target.value)}/>
+      <button className={buttonClass} type="submit" disabled={mutation.saving||value===initial}>{t('actions.save')}</button>
+    </form>:<p className="text-sm">{initial||t('center.branchMinimum')}</p>}
+    {mutation.error&&<p role="alert" className="text-sm text-danger">{t(mutation.error)}</p>}
+  </section>
 }
 
 export default function ProductEditorPage(): React.JSX.Element {

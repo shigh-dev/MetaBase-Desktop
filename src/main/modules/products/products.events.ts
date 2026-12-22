@@ -3,6 +3,8 @@
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
 import { PRODUCT_METHODS, isDeleteProductRequest, isDeleteProductResult } from '../../../shared/contracts/products'
 
+import { PRODUCT_CENTER_METHODS } from '../../../shared/contracts/product-center'
+
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -18,6 +20,9 @@ function record(value: unknown, idKey = 'id', status?: string): boolean {
 const manifest: BusinessEventManifest = {
   id: 'products',
   rules: [
+    { method: PRODUCT_CENTER_METHODS.CREATE, topics: ['products', 'pricing', 'inventory', 'accounting'],
+      didCommit: result => object(result) && record(result.product) },
+    { method: PRODUCT_CENTER_METHODS.MINIMUM, topics: ['products', 'inventory'], didCommit: result => record(result) },
     { method: PRODUCT_METHODS.CREATE,
       topics: ['products', 'inventory', 'accounting'],
       didCommit: (result) => record(result) },

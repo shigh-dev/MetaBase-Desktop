@@ -1,4 +1,4 @@
-// src/renderer/src/features/pricing/pages/PriceListDetailsPage.tsx
+// src/renderer/src/features/pricing/components/ProductPriceListDetailPanel.tsx
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
@@ -27,13 +27,14 @@ import type {
   PriceListItemStatus
 } from '../../../../../shared/contracts/pricing'
 
+import ProductCenterActions from '../../products/components/ProductCenterActions'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
 
 import { hasNavigationPermission } from '../../../app/navigation/registry'
 
 import { ensurePricingTranslations } from '../routes'
-import { PRICING_UI_PERMISSIONS } from '../navigation'
+import { PRICING_UI_PERMISSIONS } from '../ui-policy'
 
 import {
   isExpectedPriceList,
@@ -523,7 +524,7 @@ function ItemsContent({
           <button
             type="button"
             disabled={busy}
-            onClick={() => navigate('/pricing/price-lists')}
+            onClick={() => navigate('/products/price-lists')}
             className={secondaryButton}
           >
             <Back size={17} aria-hidden="true" />
@@ -1070,7 +1071,7 @@ function PriceListDetailContent({
 
           <button
             type="button"
-            onClick={() => navigate('/pricing/price-lists')}
+            onClick={() => navigate('/products/price-lists')}
             className={secondaryButton}
           >
             {t('actions.back')}
@@ -1105,11 +1106,11 @@ export default function PriceListDetailsPage(): React.JSX.Element {
         const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}:${JSON.stringify([workspace.activeBranchId, workspace.permissions, workspace.moduleAccess])}`
 
         return (
-          <PriceListDetailContent
+          <div className="space-y-3"><ProductCenterActions workspace={workspace}/><PriceListDetailContent
             key={identityKey}
             identityKey={identityKey}
             workspace={workspace}
-          />
+          /></div>
         )
       }}
     </WorkspaceLayout>

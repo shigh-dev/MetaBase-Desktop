@@ -33,7 +33,8 @@ import type {
 
 import {
   PRODUCT_PERMISSIONS,
-  authorizeProductOperation
+  authorizeProductOperation,
+  type ProductActor
 } from './products.permissions'
 
 import {
@@ -44,13 +45,13 @@ import {
 
 import { isDeleteProductRequest, isProductDeletePreviewRequest, isProductStockRequest } from '../../../shared/contracts/products'
 import type { DeleteProductRequest, DeleteProductResult, ProductDeletePreview, ProductDeletePreviewRequest, ProductStockRequest, ProductStockResult } from '../../../shared/contracts/products'
-import { summarizeInventoryProduct, OVERVIEW_MAX_BALANCES } from '../../../shared/contracts/inventory-overview'
+import { readProductStock } from '../inventory/inventory.product-stock.read'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
 import { authorizeWarehouseOperation, WAREHOUSE_PERMISSIONS } from '../warehouses/warehouses.permission-definitions'
 
 type Transaction = Prisma.TransactionClient
 
-const productInclude = {
+export const productInclude = {
   category: {
     select: {
       id: true,
@@ -192,6 +193,8 @@ export function toProductRecord(
 
     sortOrder: product.sortOrder,
     version: product.version,
+    minimumStock: product.minimumStockQuantityScaled !== null && product.minimumStockQuantityScale !== null
+      ? { amount: product.minimumStockQuantityScaled.toString(), scale: product.minimumStockQuantityScale } : null,
 
     variantCount: product._count.variants,
     barcodeCount: product._count.barcodes,
@@ -393,6 +396,207 @@ function productData(values: ProductValues) {
   }
 }
 
+/** Shared transaction-aware product catalog query. */
+export async function listProductsInTransaction(tx: Transaction, tenantId: string, request: ProductListRequest): Promise<ProductListResult> {
+  const search = request.search?.trim()
+
+  const where: Prisma.ProductWhereInput = {
+    tenantId,
+
+    ...(request.status === 'VISIBLE' ? { status: { not: 'ARCHIVED' }, archivedAt: null } : request.status && request.status !== 'ALL'
+      ? { status: request.status }
+      : {}),
+
+    ...(request.kind && request.kind !== 'ALL'
+      ? { kind: request.kind }
+      : {}),
+
+    ...(request.categoryId !== undefined
+      ? { categoryId: request.categoryId }
+      : {}),
+
+    ...(request.brandId !== undefined
+      ? { brandId: request.brandId }
+      : {}),
+
+    ...(search
+      ? {
+          OR: [
+            {
+              code: {
+                contains: search.toUpperCase()
+              }
+            },
+            {
+              normalizedName: {
+                contains: normalizeProductName(search)
+              }
+            },
+            {
+              variants: {
+                some: {
+                  skuNormalized: {
+                    contains: search.toUpperCase()
+                  }
+                }
+              }
+            },
+            {
+              barcodes: {
+                some: {
+                  normalizedValue: {
+                    contains: search.toUpperCase()
+                  }
+                }
+              }
+            }
+          ]
+        }
+      : {})
+  }
+
+  const [items, total] = await Promise.all([
+    tx.product.findMany({
+      where,
+      include: productInclude,
+
+      orderBy: [
+        { sortOrder: 'asc' },
+        { name: 'asc' },
+        { id: 'asc' }
+      ],
+
+      skip:
+        (request.page - 1) * request.pageSize,
+
+      take: request.pageSize
+    }),
+
+    tx.product.count({
+      where
+    })
+  ])
+
+  return {
+    items: items.map(toProductRecord),
+    total,
+    page: request.page,
+    pageSize: request.pageSize
+  }
+}
+
+export function minimumStockData(minimum: string | null, scale: number, fractional: boolean) {
+  if (minimum === null) return { minimumStockQuantityScaled: null, minimumStockQuantityScale: null }
+  const amount = parseOpeningQuantity(minimum, scale)
+  if (amount === null || !validOpeningQuantity(amount, scale, fractional, null)) productError('PRODUCT_INVALID_REQUEST')
+  return { minimumStockQuantityScaled: BigInt(amount), minimumStockQuantityScale: scale }
+}
+
+/** Caller authorizes the operation and owns the transaction. */
+export async function createProductInTransaction(
+  tx: Transaction, actor: ProductActor, request: CreateProductRequest,
+  opening: Awaited<ReturnType<typeof prepareProductOpening>> | null,
+  productId?: string, minimum: string | null = null
+): Promise<CreateProductResult> {
+  const unit = await resolvePresetUnit(
+    tx,
+    request.presetUnitCode
+  )
+
+  if (request.openingStock) {
+    const quantity = parseOpeningQuantity(request.openingStock.quantity, unit.quantityScale)
+    if (quantity === null || !validOpeningQuantity(quantity, unit.quantityScale, unit.allowsFractionalQuantity, null)) {
+      productError('PRODUCT_OPENING_QUANTITY_INVALID')
+    }
+  }
+
+  const code = await allocateProductCode(
+    tx,
+    actor.tenantId
+  )
+
+  const values: ProductValues = {
+    code,
+    name: request.name,
+    description: request.description,
+    modelName: request.modelName,
+    categoryId: request.categoryId,
+    defaultLocale: request.defaultLocale,
+    shortName: null,
+    internalNotes: null,
+    kind: 'STOCK_ITEM',
+    brandId: null,
+    baseUnitId: unit.id,
+    hasVariants: false,
+    isSellable: true,
+    isPurchasable: true,
+    isReturnable: true,
+    trackInventory: true,
+    trackLots: false,
+    trackSerialNumbers: false,
+    requiresExpiryDate: false,
+    allowFractionalQuantity: unit.allowsFractionalQuantity,
+    isFeatured: false,
+    manufacturerName: null,
+    manufacturerProductCode: null,
+    countryOfOriginCode: null,
+    searchKeywords: null,
+    tags: [],
+    sortOrder: 0
+  }
+
+  await validateProductReferences(
+    tx,
+    actor.tenantId,
+    values
+  )
+
+  const created = await tx.product.create({
+    data: {
+      tenantId: actor.tenantId,
+      ...(productId ? { id: productId } : {}),
+
+      ...productData(values),
+      ...minimumStockData(minimum, unit.quantityScale, unit.allowsFractionalQuantity),
+
+      status: 'ACTIVE',
+      activatedAt: new Date(),
+      isSystemProtected: false,
+
+      createdById: actor.userId,
+      updatedById: actor.userId,
+      originDeviceId: actor.deviceId
+    },
+    select: {
+      id: true
+    }
+  })
+
+  await createDefaultProductUnit(
+    tx,
+    actor,
+    created.id,
+    unit,
+    values
+  )
+
+  const openingStock = opening ? await opening(tx, created.id) : null
+
+  const record = await tx.product.findFirst({
+    where: {
+      id: created.id,
+      tenantId: actor.tenantId
+    },
+    include: productInclude
+  })
+
+  if (!record) {
+    productError('PRODUCT_NOT_FOUND')
+  }
+
+  return { ...toProductRecord(record), openingStock }
+}
+
 export class ProductsService {
   async stock(context: RpcContext, request: ProductStockRequest): Promise<ProductStockResult> {
     if (!isProductStockRequest(request)) productError('PRODUCT_INVALID_REQUEST')
@@ -405,16 +609,10 @@ export class ProductsService {
     const scope = { tenantId: actor.tenantId, legalEntityId: request.legalEntityId, branchId: request.branchId }
     const db = await connectDatabase()
     return db.$transaction(async tx => {
-      const products = await tx.product.findMany({ where: { tenantId: actor.tenantId, id: { in: [...request.productIds] } }, select: {
-        id: true, baseUnitId: true,
-        _count: { select: { stockBalances: { where: scope }, stockMovements: { where: scope } } },
-        stockBalances: { where: scope, orderBy: { id: 'asc' }, take: OVERVIEW_MAX_BALANCES, select: {
-          unitId: true, status: true, quantityScale: true, onHandQuantityScaled: true, reservedQuantityScaled: true,
-          availableQuantityScaled: true, quarantinedQuantityScaled: true, damagedQuantityScaled: true, sourceMovementCount: true
-        } }
-      } })
+      const products = await tx.product.findMany({ where: { tenantId: actor.tenantId, id: { in: [...request.productIds] } }, select: { id: true, baseUnitId: true } })
       if (products.length !== request.productIds.length) productError('PRODUCT_NOT_FOUND')
-      return { ...scope, items: products.map(p=>({productId:p.id,summary:summarizeInventoryProduct(p.baseUnitId,p._count.stockBalances,p._count.stockMovements,p.stockBalances)})) }
+      const stock = await readProductStock(tx, scope, products)
+      return { ...scope, items: products.map(p => ({ productId: p.id, summary: stock.get(p.id)!.summary })) }
     })
   }
 
@@ -458,91 +656,7 @@ export class ProductsService {
     )
 
     const prisma = await connectDatabase()
-    const search = request.search?.trim()
-
-    const where: Prisma.ProductWhereInput = {
-      tenantId: actor.tenantId,
-
-      ...(request.status === 'VISIBLE' ? { status: { not: 'ARCHIVED' }, archivedAt: null } : request.status && request.status !== 'ALL'
-        ? { status: request.status }
-        : {}),
-
-      ...(request.kind && request.kind !== 'ALL'
-        ? { kind: request.kind }
-        : {}),
-
-      ...(request.categoryId !== undefined
-        ? { categoryId: request.categoryId }
-        : {}),
-
-      ...(request.brandId !== undefined
-        ? { brandId: request.brandId }
-        : {}),
-
-      ...(search
-        ? {
-            OR: [
-              {
-                code: {
-                  contains: search.toUpperCase()
-                }
-              },
-              {
-                normalizedName: {
-                  contains: normalizeProductName(search)
-                }
-              },
-              {
-                variants: {
-                  some: {
-                    skuNormalized: {
-                      contains: search.toUpperCase()
-                    }
-                  }
-                }
-              },
-              {
-                barcodes: {
-                  some: {
-                    normalizedValue: {
-                      contains: search.toUpperCase()
-                    }
-                  }
-                }
-              }
-            ]
-          }
-        : {})
-    }
-
-    const [items, total] = await Promise.all([
-      prisma.product.findMany({
-        where,
-        include: productInclude,
-
-        orderBy: [
-          { sortOrder: 'asc' },
-          { name: 'asc' },
-          { id: 'asc' }
-        ],
-
-        skip:
-          (request.page - 1) * request.pageSize,
-
-        take: request.pageSize
-      }),
-
-      prisma.product.count({
-        where
-      })
-    ])
-
-    return {
-      items: items.map(toProductRecord),
-      total,
-      page: request.page,
-      pageSize: request.pageSize
-    }
+    return prisma.$transaction(tx => listProductsInTransaction(tx, actor.tenantId, request))
   }
 
   async get(
@@ -583,101 +697,7 @@ export class ProductsService {
     try {
       return await prisma.$transaction(
         async (tx) => {
-          const unit = await resolvePresetUnit(
-            tx,
-            request.presetUnitCode
-          )
-
-          if (request.openingStock) {
-            const quantity = parseOpeningQuantity(request.openingStock.quantity, unit.quantityScale)
-            if (quantity === null || !validOpeningQuantity(quantity, unit.quantityScale, unit.allowsFractionalQuantity, null)) {
-              productError('PRODUCT_OPENING_QUANTITY_INVALID')
-            }
-          }
-
-          const code = await allocateProductCode(
-            tx,
-            actor.tenantId
-          )
-
-          const values: ProductValues = {
-            code,
-            name: request.name,
-            description: request.description,
-            modelName: request.modelName,
-            categoryId: request.categoryId,
-            defaultLocale: request.defaultLocale,
-            shortName: null,
-            internalNotes: null,
-            kind: 'STOCK_ITEM',
-            brandId: null,
-            baseUnitId: unit.id,
-            hasVariants: false,
-            isSellable: true,
-            isPurchasable: true,
-            isReturnable: true,
-            trackInventory: true,
-            trackLots: false,
-            trackSerialNumbers: false,
-            requiresExpiryDate: false,
-            allowFractionalQuantity: unit.allowsFractionalQuantity,
-            isFeatured: false,
-            manufacturerName: null,
-            manufacturerProductCode: null,
-            countryOfOriginCode: null,
-            searchKeywords: null,
-            tags: [],
-            sortOrder: 0
-          }
-
-          await validateProductReferences(
-            tx,
-            actor.tenantId,
-            values
-          )
-
-          const created = await tx.product.create({
-            data: {
-              tenantId: actor.tenantId,
-
-              ...productData(values),
-
-              status: 'ACTIVE',
-              activatedAt: new Date(),
-              isSystemProtected: false,
-
-              createdById: actor.userId,
-              updatedById: actor.userId,
-              originDeviceId: actor.deviceId
-            },
-            select: {
-              id: true
-            }
-          })
-
-          await createDefaultProductUnit(
-            tx,
-            actor,
-            created.id,
-            unit,
-            values
-          )
-
-          const openingStock = opening ? await opening(tx, created.id) : null
-
-          const record = await tx.product.findFirst({
-            where: {
-              id: created.id,
-              tenantId: actor.tenantId
-            },
-            include: productInclude
-          })
-
-          if (!record) {
-            productError('PRODUCT_NOT_FOUND')
-          }
-
-          return { ...toProductRecord(record), openingStock }
+          return createProductInTransaction(tx, actor, request, opening)
         },
         {
           isolationLevel:

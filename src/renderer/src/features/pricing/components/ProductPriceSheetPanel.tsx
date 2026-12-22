@@ -1,14 +1,16 @@
-// src/renderer/src/features/pricing/pages/ProductPricesPage.tsx
+// src/renderer/src/features/pricing/components/ProductPriceSheetPanel.tsx
 
+import { useSearchParams } from 'react-router'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, RefreshCw, ClipboardList, Search, Lock, X, Printer } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import ProductCenterActions, {centerBranchPermission} from '../../products/components/ProductCenterActions'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { hasNavigationPermission } from '../../../app/navigation/registry'
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
 import { PRICE_SHEET_LIST_PAGE_SIZE, PRICE_SHEET_PAGE_SIZE, PRICE_SHEET_PRINT_LIMIT, formatSheetAmount } from '../../../../../shared/contracts/pricing/product-price-sheet'
 import type { PriceSheetList, PriceSheetRequest, SheetPrice } from '../../../../../shared/contracts/pricing/product-price-sheet'
-import { PRICING_UI_PERMISSIONS } from '../navigation'
+import { PRICING_UI_PERMISSIONS } from '../ui-policy'
 import { ensurePricingTranslations } from '../routes'
 import { usePriceSheetOptions, useProductPriceSheet, printProductPriceSheet } from '../hooks/useProductPriceSheet'
 
@@ -91,18 +93,16 @@ function PriceCell({ price, currency }: { price: SheetPrice; currency: string })
 
 function PageContent({ identityKey, workspace }: PageProps) {
   const { t, i18n } = useTranslation('pricing')
-  const branch = workspace.branches.find(row => row.id === workspace.activeBranchId)
-  const canRead = !!branch && [
-    { code: 'catalog.products.view', scope: 'TENANT' as const },
-    { code: 'inventory.balances.view', scope: 'BRANCH' as const },
-    { code: 'warehouses.view', scope: 'BRANCH' as const }
-  ].every(permission => hasNavigationPermission(workspace, permission))
+  const [params]=useSearchParams()
+  const branch = workspace.branches.find(row => row.id === (params.get('branchId')??workspace.activeBranchId))
+  const canRead = !!branch && hasNavigationPermission(workspace,{code:'catalog.products.view',scope:'TENANT'}) &&
+    ['inventory.balances.view','warehouses.view'].every(code=>centerBranchPermission(workspace,branch,code))
   const canPurchase = hasNavigationPermission(workspace, { code: PRICING_UI_PERMISSIONS.ITEMS_MANAGE, scope: 'TENANT' })
   const [sale, setSale] = useState<PriceSheetList | null>(null)
   const [purchase, setPurchase] = useState<PriceSheetList | null>(null)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState((params.get('search')??'').slice(0,120))
   const [category, setCategory] = useState('')
-  const [filters, setFilters] = useState({ search: '', category: '' })
+  const [filters, setFilters] = useState({ search: search.trim(), category: '' })
   const [page, setPage] = useState(1)
   const [securityRevision, setSecurityRevision] = useState(0)
   const [printing, setPrinting] = useState(false)
@@ -162,7 +162,7 @@ function PageContent({ identityKey, workspace }: PageProps) {
     <fieldset disabled={printing} className="min-w-0 rounded-app-md border border-line bg-surface p-3 space-y-3">
       <div className="grid gap-3 md:grid-cols-2">
         <ListSelector key={`sale:${securityRevision}`} identityKey={identityKey} workspace={workspace} scope={scope} kind="SALE" currency={null} selected={sale} onSelect={selectSale} />
-        {canPurchase && sale && <ListSelector key={`purchase:${sale.id}:${securityRevision}`} identityKey={identityKey} workspace={workspace} scope={scope} kind="PURCHASE" currency={sale.currencyCode} selected={purchase} onSelect={value => { setPurchase(value); setPage(1) }} />}
+        {canPurchase && sale && <ListSelector key={`purchase:${sale.id}:${securityRevision}`} identityKey={identityKey} workspace={workspace} scope={scope} kind="PURCHASE" currency={null} selected={purchase} onSelect={value => { setPurchase(value); setPage(1) }} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <label className="space-y-1.5 text-xs font-medium text-content-secondary"><span className="flex gap-1 items-center"><Search size={14} aria-hidden="true" />{t('sheet.search')}</span><input className={inputClass} value={search} maxLength={120} onChange={event => setSearch(event.target.value)} /></label>
@@ -210,10 +210,11 @@ function PageContent({ identityKey, workspace }: PageProps) {
 }
 
 export default function ProductPricesPage() {
+  const [params]=useSearchParams()
   return <WorkspaceLayout requiredPermission={{ code: PRICING_UI_PERMISSIONS.VIEW, scope: 'TENANT' }}>
     {({ auth, workspace }) => {
-      const identityKey = JSON.stringify([auth.identity.tenantId, auth.identity.userId, workspace.device.id, workspace.activeBranchId, workspace.permissions, workspace.moduleAccess])
-      return <PageContent key={identityKey} identityKey={identityKey} workspace={workspace} />
+      const identityKey = JSON.stringify([auth.identity.tenantId, auth.identity.userId, workspace.device.id, workspace.activeBranchId, workspace.permissions, workspace.moduleAccess, params.toString()])
+      return <div className="space-y-3"><ProductCenterActions workspace={workspace}/><PageContent key={identityKey} identityKey={identityKey} workspace={workspace} /></div>
     }}
   </WorkspaceLayout>
 }

@@ -379,7 +379,10 @@ export async function applyInventoryMovementProjection(
       sourceLedgerHash: true,
       quantityScale: true,
       onHandQuantityScaled: true,
-      projectionVersion: true
+      projectionVersion: true,
+      reservedQuantityScaled: true, availableQuantityScaled: true,
+      quarantinedQuantityScaled: true, damagedQuantityScaled: true,
+      lastMovementId: true, lastMovementEventId: true, lastMovementPostedAt: true, sourceEventWatermark: true
     }
   })
 
@@ -394,6 +397,16 @@ export async function applyInventoryMovementProjection(
       ? before.status !== 'CURRENT' || before.sourceMovementCount !== BigInt(movementCount - 1)
       : movementCount !== 1)
   ) {
+    throw new RpcFault('CONFLICT')
+  }
+
+  if (before && ([before.onHandQuantityScaled, before.reservedQuantityScaled, before.availableQuantityScaled,
+    before.quarantinedQuantityScaled, before.damagedQuantityScaled].some(value => value < 0n) ||
+    before.onHandQuantityScaled !== before.reservedQuantityScaled + before.availableQuantityScaled +
+      before.quarantinedQuantityScaled + before.damagedQuantityScaled)) throw new RpcFault('CONFLICT')
+
+  if (before?.sourceMovementCount === 0n && (before.onHandQuantityScaled !== 0n ||
+    before.lastMovementId || before.lastMovementEventId || before.lastMovementPostedAt || before.sourceEventWatermark)) {
     throw new RpcFault('CONFLICT')
   }
 

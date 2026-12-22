@@ -17,9 +17,7 @@ import {
 } from '../../../shared/contracts/products'
 import { normalizeMoneyDigits } from '../../../shared/contracts/money-input'
 import {
-  isInventoryOverviewRequest,
-  summarizeInventoryProduct,
-  OVERVIEW_MAX_BALANCES
+  isInventoryOverviewRequest
 } from '../../../shared/contracts/inventory-overview'
 import type {
   InventoryOverviewRequest,
@@ -30,6 +28,8 @@ import {
   authorizeInventoryOperation,
   INVENTORY_PERMISSIONS
 } from './inventory.permission-definitions'
+
+import { readProductStock } from './inventory.product-stock.read'
 
 export const inventoryOverviewService = {
   async list(
@@ -199,45 +199,9 @@ export const inventoryOverviewService = {
           () => tx.product.count({ where })
         )
 
-        const productIds = products.map(row => row.id)
-        const pageScope = { ...scope, productId: { in: productIds } }
-        const balanceCounts = productIds.length === 0 ? [] : await tx.stockBalance.groupBy({
-          by: ['productId'],
-          where: pageScope,
-          _count: { _all: true }
-        })
-        const movementCounts = productIds.length === 0 ? [] : await tx.stockMovement.groupBy({
-          by: ['productId'],
-          where: pageScope,
-          _count: { _all: true }
-        })
-
-        const balanceCountByProduct = new Map(balanceCounts.map(row => [row.productId, row._count._all] as const))
-        const movementCountByProduct = new Map(movementCounts.map(row => [row.productId, row._count._all] as const))
-        const detailIds = balanceCounts.filter(row => row._count._all <= OVERVIEW_MAX_BALANCES)
-          .map(row => row.productId)
-
-        const balances = detailIds.length === 0 ? [] : await tx.stockBalance.findMany({
-          where: { ...scope, productId: { in: detailIds } },
-          select: {
-            productId: true,
-            unitId: true,
-            status: true,
-            quantityScale: true,
-            onHandQuantityScaled: true,
-            reservedQuantityScaled: true,
-            availableQuantityScaled: true,
-            quarantinedQuantityScaled: true,
-            damagedQuantityScaled: true,
-            sourceMovementCount: true
-          }
-        })
-        const balancesByProduct = new Map<string, typeof balances>()
-        for (const row of balances) {
-          const group = balancesByProduct.get(row.productId)
-          if (group) group.push(row)
-          else balancesByProduct.set(row.productId, [row])
-        }
+        const stock = await readProductStock(tx, scope, products.map(row => ({
+          id: row.id, baseUnitId: row.baseUnit && (row.baseUnit.tenantId === null || row.baseUnit.tenantId === tenantId) ? row.baseUnit.id : null
+        })))
 
         const items = products.map(row => {
           const base = row.baseUnit
@@ -251,8 +215,8 @@ export const inventoryOverviewService = {
                 }
               : null
 
-          const balanceCount = balanceCountByProduct.get(row.id) ?? 0
-          const movementCount = movementCountByProduct.get(row.id) ?? 0
+          const projection = stock.get(row.id)
+          if (!projection) throw new RpcFault('CONFLICT')
 
           return {
             ...branchScope,
@@ -266,15 +230,7 @@ export const inventoryOverviewService = {
             hasVariants: row.hasVariants,
 
             unit,
-            balanceCount,
-            movementCount,
-
-            summary: summarizeInventoryProduct(
-              unit?.id ?? null,
-              balanceCount,
-              movementCount,
-              balancesByProduct.get(row.id) ?? []
-            )
+            ...projection
           }
         })
 

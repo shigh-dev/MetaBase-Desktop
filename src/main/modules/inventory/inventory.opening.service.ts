@@ -1,3 +1,5 @@
+import { valueAvailableIssue } from './inventory.adjustment.valuation'
+import { appendStockLedgerMovement } from './inventory.stock-ledger.service'
 // src/main/modules/inventory/inventory.opening.service.ts
 import { OperationFault } from '../../platform/ipc/operation-fault'
 import { authorizeOpeningAccounting, decodeOpeningFx, nextOpeningTime, openingCost, postOpeningJournal, postOwnerReductionJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
@@ -21,8 +23,8 @@ import type { AuthorizedInventoryActor } from './inventory.permission-definition
 import { countSelect, countToRecord } from './inventory.counts.data'
 import { appendInventoryDocumentAudit } from './inventory.documents.audit'
 import { assertCountVariancePostingEligibility } from './inventory.adjustments.eligibility'
-import { applyInventoryMovementProjection, assertInventoryInt64, rescaleStockQuantity } from './inventory.balances.projection'
-import { readVerifiedWeightedAverageStock, allocateWeightedAverageIssueCost } from './inventory.weighted-average-cost.service'
+import { assertInventoryInt64, rescaleStockQuantity } from './inventory.balances.projection'
+import { readVerifiedWeightedAverageStock } from './inventory.weighted-average-cost.service'
 import { readOpeningCurrencies } from '../pricing/pricing.exchange-rate.service'
 import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
 import { isStockMovementDraft } from '../../../shared/contracts/stock-movements'
@@ -660,8 +662,7 @@ async function createOpening(
 
     if (!isStockMovementDraft(draft)) conflict()
 
-    const inserted = await tx.stockMovement.create({
-      data: {
+    await appendStockLedgerMovement(tx, draft, {
         ...dimension,
         ...cost.movement,
         postedAt: now,
@@ -684,11 +685,7 @@ async function createOpening(
         actorUserId: actor.userId,
         originDeviceId: actor.deviceId,
         originBranchId: scope.branchId
-      }
-    })
-
-    await postOpeningJournal(tx, actor, inserted, true)
-    await applyInventoryMovementProjection(tx, draft, inserted)
+      }, async inserted => postOpeningJournal(tx, actor, inserted, true))
   }
 
   await appendInventoryDocumentAudit(tx, actor, {
@@ -954,7 +951,7 @@ export const inventoryOpeningService = {
         const prior = await tx.stockCount.findFirst({ where: { tenantId: actor.tenantId, branchId: scope.branchId, idempotencyKey: key } })
         if (prior) {
           const line = await tx.stockCountLine.findFirst({ where: { ...scope, stockCountId: prior.id, productId: input.productId } })
-          if (!line || prior.status !== 'POSTED' || prior.type !== 'CYCLE' || prior.createdById !== actor.userId ||
+          if (!line || prior.legalEntityId !== scope.legalEntityId || prior.warehouseId !== scope.warehouseId || prior.status !== 'POSTED' || prior.type !== 'CYCLE' || prior.createdById !== actor.userId ||
               line.expectedQuantityScaled === null || line.varianceQuantityScaled === null ||
               rescaleStockQuantity(line.expectedQuantityScaled, line.quantityScale, input.expectedScale).toString() !== input.expectedQuantity ||
               parseOpeningQuantity(input.quantity, line.quantityScale) !== (-line.varianceQuantityScaled).toString()) conflict()
@@ -974,7 +971,7 @@ export const inventoryOpeningService = {
         const available = rescaleStockQuantity(stock.availableQuantityScaled, stock.quantityScale, dimension.quantityScale)
         if (amount > available || amount > before) invalid()
         await assertCountVariancePostingEligibility(tx, dimension, -amount)
-        const cost = allocateWeightedAverageIssueCost(stock.valueMinor, before, amount)
+        const cost = valueAvailableIssue(stock, amount, dimension.quantityScale).totalCostMinor
         const now = await nextOpeningTime(stock.lastMovementPostedAt.getTime())
         const code = await openingCodeAllocator(tx, scope)()
         const count = await tx.stockCount.create({ data: { ...scope, countCode: code, type: 'CYCLE', status: 'POSTED',
@@ -1004,16 +1001,14 @@ export const inventoryOpeningService = {
           baseQuantityDeltaScaled: (-amount).toString(), conversionNumerator: '1', conversionDenominator: '1',
           occurredAt: now.toISOString(), effectiveAt: now.toISOString(), reasonCode: 'COUNT_VARIANCE' }
         if (!isStockMovementDraft(draft)) conflict()
-        const movement = await tx.stockMovement.create({ data: { ...dimension, movementType: draft.movementType,
+        await appendStockLedgerMovement(tx, draft, { ...dimension, movementType: draft.movementType,
           sourceType: draft.sourceType, sourceEventId: draft.sourceEventId, sourceDocumentId: count.id,
           sourceLineKey: line.lineKey, movementIndex: 0, sourceAggregateVersion: count.version,
           sourceDocumentNumber: code, stockCountId: count.id, stockAdjustmentId: adjustment.id,
           quantityDeltaScaled: -amount, baseQuantityDeltaScaled: -amount, conversionNumerator: 1n, conversionDenominator: 1n,
           totalCostMinor: cost, costCurrencyCode: stock.currencyCode, valuationMethodSnapshot: 'WEIGHTED_AVERAGE',
           occurredAt: now, effectiveAt: now, postedAt: now, reasonCode: 'COUNT_VARIANCE',
-          actorUserId: actor.userId, originDeviceId: actor.deviceId, originBranchId: scope.branchId } })
-        await postOwnerReductionJournal(tx, actor, movement)
-        await applyInventoryMovementProjection(tx, draft, movement)
+          actorUserId: actor.userId, originDeviceId: actor.deviceId, originBranchId: scope.branchId }, async movement => postOwnerReductionJournal(tx, actor, movement))
         await appendInventoryDocumentAudit(tx, actor, { legalEntityId: scope.legalEntityId, branchId: scope.branchId,
           actionCode: 'COUNT_OWNER_ADJUSTMENT_POST', resourceType: 'STOCK_ADJUSTMENT', before: null,
           after: adjustment, fields: ['status', 'requiresApproval', 'postedMovementCount', 'description'] })

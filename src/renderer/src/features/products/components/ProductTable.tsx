@@ -1,6 +1,7 @@
 // src/renderer/src/features/products/components/ProductTable.tsx
 
 import {
+  Boxes,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -18,6 +19,7 @@ import type {
 } from '../../../../../shared/contracts/products'
 
 import { productUnitLabel, type ProductUnitPresentation } from '../product-presentation'
+import type { StockLevel } from '../../../../../shared/contracts/product-center'
 import type { ProductStockRow } from '../../../../../shared/contracts/products'
 import { inventoryFormatScaled } from '../../inventory/hooks/useInventoryResources'
 
@@ -27,6 +29,9 @@ export interface ProductTableProps<T extends ProductTableRow = ProductRecord> {
   title?: string
   stock?: readonly ProductStockRow[]
   stockLoading?: boolean
+  stockScope?: 'warehouse'|'branch'
+  levels?: readonly {productId:string;level:StockLevel|null}[]
+  onStockAction?: (product:T)=>void
   items: readonly T[]
   loading: boolean
   error: string | null
@@ -54,6 +59,9 @@ export default function ProductTable<T extends ProductTableRow>({
   title,
   stock,
   stockLoading = false,
+  stockScope = 'branch',
+  levels,
+  onStockAction,
   items,
   loading,
   error,
@@ -183,7 +191,7 @@ export default function ProductTable<T extends ProductTableRow>({
                     scope="col"
                     className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                   >
-                    {key === 'stock.available' ? (i18n.language.startsWith('en') ? 'Free stock (branch)' : i18n.language.startsWith('ps') ? 'ازاده زېرمه (څانګه)' : 'موجودی آزاد (شعبه)') : t(key)}
+                    {key === 'stock.available' ? t(stockScope==='warehouse'?'center.warehouseStock':'center.branchStock') : t(key)}
                   </th>
                 ))}
               </tr>
@@ -192,6 +200,7 @@ export default function ProductTable<T extends ProductTableRow>({
             <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
               {items.map((product) => {
                 const summary = stock?.find(row=>row.productId===product.id)?.summary
+                const level = levels?.find(row=>row.productId===product.id)?.level
                 const selected =
                   selectedProductId === product.id
 
@@ -236,6 +245,8 @@ export default function ProductTable<T extends ProductTableRow>({
 
                     <td className={`${cellClass} whitespace-nowrap tabular-nums`}>
                       {!product.trackInventory ? '—' : stockLoading ? '…' : summary?.state === 'CURRENT' ? <bdi className={summary.available === '0' ? 'text-danger' : 'font-medium'}>{inventoryFormatScaled(summary.available,summary.scale)}</bdi> : summary?.state === 'UNREGISTERED' ? <bdi className="text-danger">0</bdi> : <span title={summary?.reason ?? ''}>—</span>}
+                      {level==='LOW'&&<span className="ms-2 text-xs text-amber-600 dark:text-amber-300">{t('center.low')}</span>}
+                      {level==='REVIEW'&&<span className="ms-2 text-xs text-danger">{t('center.review')}</span>}
                     </td>
                     <td className={`${cellClass} min-w-28 text-xs text-content-secondary`}>
                       <div className="break-words text-content">
@@ -256,6 +267,7 @@ export default function ProductTable<T extends ProductTableRow>({
                           <Eye size={16} aria-hidden="true" />
                         </button>
 
+                        {onStockAction && product.trackInventory && product.status==='ACTIVE' && <button type="button" className={actionClass} title={t('center.stockActions')} aria-label={`${t('center.stockActions')}: ${product.name}`} onClick={()=>onStockAction(product)}><Boxes size={16} aria-hidden="true"/></button>}
                         {editable && onEdit && (
                           <button
                             type="button"

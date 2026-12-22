@@ -1,9 +1,9 @@
 // src/main/modules/purchase-returns/purchase-returns.posting.ledger.ts
+import { appendStockLedgerMovement } from '../inventory/inventory.stock-ledger.service'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isStockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
-import { applyInventoryMovementProjection } from '../inventory/inventory.balances.projection'
 import { assertPurchaseReturnStockIssueEligibility } from './purchase-returns.posting.eligibility'
 import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
 
@@ -45,7 +45,7 @@ export async function postPurchaseReturnIssueLine(
   }
   if (!isStockMovementDraft(draft)) throw new RpcFault('INVALID_REQUEST')
   await assertPurchaseReturnStockIssueEligibility(tx, draft)
-  const inserted = await tx.stockMovement.create({ data: {
+  const { movement: inserted } = await appendStockLedgerMovement(tx, draft, {
     tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
     branchId: document.branchId, warehouseId: line.warehouseId,
     storageLocationId: null, storageBinId: null,
@@ -65,7 +65,6 @@ export async function postPurchaseReturnIssueLine(
     occurredAt: at, effectiveAt: at, actorUserId: actor.userId,
     originDeviceId: actor.deviceId, originBranchId: document.branchId,
     reasonCode: line.reason
-  }, select: { id: true, eventId: true, postedAt: true } })
-  await applyInventoryMovementProjection(tx, draft, inserted)
+  })
   return inserted.id
 }

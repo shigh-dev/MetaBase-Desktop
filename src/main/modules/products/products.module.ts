@@ -47,6 +47,7 @@ import { defineBackendModule } from '../../platform/modules/registry'
 import { PRODUCT_PERMISSIONS } from './products.permissions'
 
 import { productsService } from './products.service'
+import { productCenterOperations } from './products.center.rpc'
 import { productsVariantsService } from './products.variants.service'
 import { productsBarcodesService } from './products.barcodes.service'
 import { productsAttributesService } from './products.attributes.service'
@@ -59,6 +60,7 @@ export default defineBackendModule({
   id: 'products',
 
   operations: [
+    ...productCenterOperations,
     defineRpcOperation({ method: PRODUCT_METHODS.DELETE_PREVIEW, access: 'session', policy: PRODUCT_PERMISSIONS.MANAGE,
       validate: isProductDeletePreviewRequest, handle: (context, payload) => productsService.deletePreview(context, payload) }),
     defineRpcOperation({ method: PRODUCT_METHODS.DELETE, access: 'session', policy: PRODUCT_PERMISSIONS.MANAGE,

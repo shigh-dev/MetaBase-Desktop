@@ -111,7 +111,7 @@ export function isInventoryOverviewRequest(value: unknown): value is InventoryOv
   )
 }
 
-interface BalancePart {
+export interface BalancePart {
   readonly unitId: string
   readonly status: string
   readonly quantityScale: number

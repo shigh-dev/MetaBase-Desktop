@@ -1,3 +1,4 @@
+import FactoryResetPanel from './components/FactoryResetPanel'
 // src/renderer/src/features/settings/SettingsPage.tsx
 import PasswordRecoveryPanel from '../password-recovery/PasswordRecoveryPanel'
 import { ensureRecoveryTranslations } from '../password-recovery/translations'
@@ -140,6 +141,7 @@ function SettingsContent({
         canManageOrganization={canManageOrganization}
         canManageSettings={canManageSettings}
       />
+      {workspace.roles.some(r=>r.code==="OWNER"&&r.scope==="TENANT")&&<FactoryResetPanel/>}
     </div>
   )
 }

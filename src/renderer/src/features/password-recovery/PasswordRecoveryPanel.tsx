@@ -312,7 +312,7 @@ export default function PasswordRecoveryPanel(): React.JSX.Element {
 
   async function submitPassword(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (busyRef.current || !isAuthPasswordInput(password) || mode === 'idle' || mode === 'scan') return
+    if (busyRef.current || !isAuthPasswordInput(password) || mode === 'idle' || mode === 'scan' || (mode === 'disable' && !isRecoveryCode(code))) return
     busyRef.current = true
     setBusy(true)
     setError(null)
@@ -320,8 +320,9 @@ export default function PasswordRecoveryPanel(): React.JSX.Element {
     setPassword('')
     try {
       if (mode === 'disable') {
-        const result = await invokeRecovery<RecoveryStatus>(M.DISABLE, { password: current })
+        const result = await invokeRecovery<RecoveryStatus>(M.DISABLE, { password: current, code })
         if (!mounted.current) return
+        setCode('')
         if (!result.ok) {
           setError(result.error)
           return
@@ -408,18 +409,12 @@ export default function PasswordRecoveryPanel(): React.JSX.Element {
             <button ref={trigger} type="button" className={secondary} onClick={() => open('disable')}>
               <KeyRound size={16} aria-hidden />{t('disable')}
             </button>
-          ) : status !== 'CHECKING' && (
-            <>
-              <button ref={trigger} type="button" className={primary} onClick={() => open('activate')}>
-                <Smartphone size={16} aria-hidden />{t(status === 'UNAVAILABLE' ? 'reconnect' : 'activate')}
-              </button>
-              {status === 'UNAVAILABLE' && (
-                <>
-                  <button type="button" className={secondary} onClick={() => open('disable')}>{t('disable')}</button>
-                  <button type="button" className={secondary} onClick={() => setRefresh(value => value + 1)}>{t('retry')}</button>
-                </>
-              )}
-            </>
+          ) : status === 'DISABLED' ? (
+            <button ref={trigger} type="button" className={primary} onClick={() => open('activate')}>
+              <Smartphone size={16} aria-hidden />{t('activate')}
+            </button>
+          ) : status === 'UNAVAILABLE' && (
+            <button type="button" className={secondary} onClick={() => setRefresh(value => value + 1)}>{t('retry')}</button>
           )}
         </div>
       ) : (
@@ -445,8 +440,10 @@ export default function PasswordRecoveryPanel(): React.JSX.Element {
                 <input ref={passwordRef} type="password" dir="ltr" autoComplete="current-password" maxLength={512}
                   disabled={busy} value={password} onChange={event => { setPassword(event.target.value); setError(null) }} className={inputClass} />
               </label>
+              {mode === 'disable' && <RecoveryCodeInput label={t('code')} value={code}
+                onChange={value => { setCode(value); setError(null) }} disabled={busy} invalid={error === 'INVALID_CODE'} />}
               <div className="flex flex-wrap gap-2">
-                <button type="submit" className={primary} disabled={busy || !isAuthPasswordInput(password)}>
+                <button type="submit" className={primary} disabled={busy || !isAuthPasswordInput(password) || (mode === 'disable' && !isRecoveryCode(code))}>
                   <ChevronDown size={16} aria-hidden />{t(busy ? 'working' : mode === 'disable' ? 'disable' : 'continue')}
                 </button>
                 <button type="button" className={secondary} disabled={busy} onClick={close}><X size={16} aria-hidden />{t('cancel')}</button>

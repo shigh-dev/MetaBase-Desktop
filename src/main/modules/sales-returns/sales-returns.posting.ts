@@ -1,4 +1,5 @@
 // src/main/modules/sales-returns/sales-returns.posting.ts
+import { appendStockLedgerMovement } from '../inventory/inventory.stock-ledger.service'
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -7,7 +8,7 @@ import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
 import { authorizeSalesReturn, SALES_RETURNS_PERMISSIONS } from './sales-returns.access'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
-import { applyInventoryMovementProjection, balanceIdentityWhere } from '../inventory/inventory.balances.projection'
+import { balanceIdentityWhere } from '../inventory/inventory.balances.projection'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import { authorize, requireScope, loadInvoice } from '../sales/sales.settlement.service'
 import type { SalesActor } from '../sales/sales.permission-definitions'
@@ -211,8 +212,7 @@ export const salesReturnPostingService={
       if(changed.count!==1)return fail()
       for(const {line,warehouseId,cost} of source.rows){
         const draft:StockMovementDraft={...scope,warehouseId,storageLocationId:null,storageBinId:null,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,lotId:null,serialNumberId:null,movementType:'SALES_RETURN_RECEIPT',sourceType:'SALES_RETURN',sourceEventId:doc.id,sourceDocumentId:doc.id,sourceLineKey:line.lineKey,movementIndex:0,sourceAggregateVersion:doc.version+1,quantityDeltaScaled:line.returnedQuantityScaled.toString(),quantityScale:line.quantityScale,baseQuantityDeltaScaled:line.returnedBaseQuantityScaled.toString(),baseQuantityScale:line.baseQuantityScale,conversionNumerator:'1',conversionDenominator:'1',occurredAt:now.toISOString(),effectiveAt:now.toISOString()}
-        const inserted=await tx.stockMovement.create({data:{...scope,warehouseId,storageLocationId:null,storageBinId:null,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,lotId:null,serialNumberId:null,movementType:'SALES_RETURN_RECEIPT',sourceType:'SALES_RETURN',sourceEventId:doc.id,sourceDocumentId:doc.id,sourceLineKey:line.lineKey,movementIndex:0,sourceAggregateVersion:doc.version+1,sourceDocumentNumber:doc.returnCode,salesReturnId:doc.id,quantityDeltaScaled:line.returnedQuantityScaled,quantityScale:line.quantityScale,baseQuantityDeltaScaled:line.returnedBaseQuantityScaled,baseQuantityScale:line.baseQuantityScale,conversionNumerator:1n,conversionDenominator:1n,totalCostMinor:cost,costCurrencyCode:plan.preview.currencyCode,valuationMethodSnapshot:'WEIGHTED_AVERAGE',occurredAt:now,effectiveAt:now,postedAt:now,actorUserId:actor.userId,originDeviceId:actor.deviceId,originBranchId:q.branchId},select:{id:true,eventId:true,postedAt:true}})
-        await applyInventoryMovementProjection(tx,draft,inserted)
+        await appendStockLedgerMovement(tx, draft, {...scope,warehouseId,storageLocationId:null,storageBinId:null,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,lotId:null,serialNumberId:null,movementType:'SALES_RETURN_RECEIPT',sourceType:'SALES_RETURN',sourceEventId:doc.id,sourceDocumentId:doc.id,sourceLineKey:line.lineKey,movementIndex:0,sourceAggregateVersion:doc.version+1,sourceDocumentNumber:doc.returnCode,salesReturnId:doc.id,quantityDeltaScaled:line.returnedQuantityScaled,quantityScale:line.quantityScale,baseQuantityDeltaScaled:line.returnedBaseQuantityScaled,baseQuantityScale:line.baseQuantityScale,conversionNumerator:1n,conversionDenominator:1n,totalCostMinor:cost,costCurrencyCode:plan.preview.currencyCode,valuationMethodSnapshot:'WEIGHTED_AVERAGE',occurredAt:now,effectiveAt:now,postedAt:now,actorUserId:actor.userId,originDeviceId:actor.deviceId,originBranchId:q.branchId})
         if((await tx.salesReturnLine.updateMany({where:{...scope,id:line.id,salesReturnId:doc.id,status:'DRAFT',version:line.version},data:{status:'POSTED',requiresStockMovement:true,approvedAt:now,postedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()
       }
       const codes=await tx.$queryRaw<{maximum:string}[]>(Prisma.sql`SELECT CAST(COALESCE(MAX(CAST(substr(entryCode,6) AS INTEGER)),0) AS TEXT) AS maximum FROM JournalEntry WHERE tenantId=${entity.tenantId} AND legalEntityId=${entity.legalEntityId} AND entryCode GLOB 'SRTJ-*' AND length(substr(entryCode,6)) BETWEEN 1 AND 12 AND substr(entryCode,6) NOT GLOB '*[^0-9]*'`)

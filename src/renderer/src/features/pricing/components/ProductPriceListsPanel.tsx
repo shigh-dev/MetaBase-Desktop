@@ -1,4 +1,4 @@
-// src/renderer/src/features/pricing/pages/PriceListsPage.tsx
+// src/renderer/src/features/pricing/components/ProductPriceListsPanel.tsx
 
 import { useEffect, useRef, useState } from 'react'
 
@@ -14,6 +14,7 @@ import type {
   PriceListRecord,
   PriceListStatus} from '../../../../../shared/contracts/pricing'
 
+import ProductCenterActions from '../../products/components/ProductCenterActions'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 
 import { useSettings } from '../../settings/SettingsProvider'
@@ -22,7 +23,7 @@ import { hasNavigationPermission } from '../../../app/navigation/registry'
 
 import { ensurePricingTranslations } from '../routes'
 
-import { PRICING_UI_PERMISSIONS } from '../navigation'
+import { PRICING_UI_PERMISSIONS } from '../ui-policy'
 
 import CurrencyPicker from '../components/CurrencyPicker'
 import PriceListForm from '../components/PriceListForm'
@@ -565,7 +566,7 @@ export default function PriceListsPage(): React.JSX.Element {
       {({ auth, workspace }) => {
         const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}:${JSON.stringify([workspace.activeBranchId, workspace.permissions, workspace.moduleAccess])}`
 
-        return <PageContent key={identityKey} identityKey={identityKey} workspace={workspace} />
+        return <div className="space-y-3"><ProductCenterActions workspace={workspace}/><PageContent key={identityKey} identityKey={identityKey} workspace={workspace} /></div>
       }}
     </WorkspaceLayout>
   )

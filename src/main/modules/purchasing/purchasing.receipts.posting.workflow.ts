@@ -32,7 +32,10 @@ export async function postGoodsReceipt(
     branchId: receipt.branchId, goodsReceiptId: receipt.id
   }, select: { id: true, movementType: true, sourceType: true,
     sourceEventId: true, sourceDocumentId: true, movementIndex: true,
-    sourceLineKey: true, quantityDeltaScaled: true, baseQuantityDeltaScaled: true },
+    sourceLineKey: true, quantityDeltaScaled: true, baseQuantityDeltaScaled: true,
+    warehouseId: true, productId: true, productVariantId: true, unitId: true,
+    storageLocationId: true, storageBinId: true, quantityScale: true, baseQuantityScale: true,
+    conversionNumerator: true, conversionDenominator: true, sourceAggregateVersion: true },
   orderBy: { sourceLineKey: 'asc' }, take: 101 })
   const movementByKey = new Map(existing.map(row => [row.sourceLineKey, row]))
   if (receipt.status === 'POSTED' && receipt.version === request.version + 1 &&
@@ -46,6 +49,12 @@ export async function postGoodsReceipt(
       return line.status === 'POSTED' && movement?.movementType === 'PURCHASE_RECEIPT' &&
         movement.sourceType === 'GOODS_RECEIPT' && movement.sourceEventId === receipt.id &&
         movement.sourceDocumentId === receipt.id && movement.movementIndex === 0 &&
+        movement.sourceAggregateVersion === receipt.version && movement.warehouseId === receipt.warehouseId &&
+        movement.productId === line.productId && movement.productVariantId === line.productVariantId &&
+        movement.unitId === line.unitId && movement.storageLocationId === line.storageLocationId &&
+        movement.storageBinId === line.storageBinId && movement.quantityScale === line.quantityScale &&
+        movement.baseQuantityScale === line.baseQuantityScale && movement.conversionNumerator === line.conversionNumerator &&
+        movement.conversionDenominator === line.conversionDenominator &&
         movement.quantityDeltaScaled === line.acceptedQuantityScaled &&
         movement.baseQuantityDeltaScaled === line.acceptedBaseQuantityScaled
     })) {

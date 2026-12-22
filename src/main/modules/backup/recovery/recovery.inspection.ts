@@ -29,6 +29,7 @@ import { takeRecoveryFile } from './recovery.selection'
 import { verifyPreloginOwner,type PreloginOwner } from '../backup.prelogin'
 
 let busy=false
+export const inspectionBusy = (): boolean => busy
 const WINDOW_MS=300_000
 const RESERVE=256n*1024n*1024n
 

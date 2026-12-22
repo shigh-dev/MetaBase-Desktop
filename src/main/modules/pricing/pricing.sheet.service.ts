@@ -11,10 +11,8 @@ import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory
 import { normalizeProductName, normalizeProductCode } from '../../../shared/contracts/products'
 import { normalizeMoneyDigits } from '../../../shared/contracts/money-input'
 import { isCurrencyMinorUnits, isMoneyScale } from '../../../shared/contracts/money'
-import { INVENTORY_INT64_MAX } from '../../../shared/contracts/inventory-validation'
 import type { InventoryBranchScope } from '../../../shared/contracts/inventory-validation'
-import { summarizeInventoryProduct, OVERVIEW_MAX_BALANCES } from '../../../shared/contracts/inventory-overview'
-import { comparePriceTiers, eligiblePriceTier, validPriceQuantity } from '../../../shared/contracts/price-selection'
+import { validPriceQuantity } from '../../../shared/contracts/price-selection'
 import type { PriceQuoteRequest } from '../../../shared/contracts/pricing'
 import {
   isPriceSheetOptionsRequest, isPriceSheetOptionsResult, isPriceSheetRequest, isPriceSheetResult,
@@ -23,6 +21,9 @@ import {
 import type {
   PriceSheetList, PriceSheetOptionsRequest, PriceSheetOptionsResult, PriceSheetRequest, PriceSheetResult, SheetPrice, SheetStock, PriceSheetRow, PriceSheetPrintRequest
 } from '../../../shared/contracts/pricing/product-price-sheet'
+
+import { chooseProductPrice } from './pricing.product-prices.service'
+import { readProductStock } from '../inventory/inventory.product-stock.read'
 
 type Tx = Prisma.TransactionClient
 const listSelect = { id: true, code: true, name: true, type: true, currencyCode: true, legalEntityId: true, unitPriceScale: true, effectiveUntil: true, currency: { select: { minorUnits: true } } } as const
@@ -39,11 +40,6 @@ const itemSelect = {
   effectiveFrom: true, effectiveUntil: true, unitPriceScale: true, unitPriceScaled: true,
   minimumAllowedPriceScaled: true, maximumAllowedPriceScaled: true, taxIncluded: true
 } as const
-const balanceSelect = {
-  unitId: true, status: true, quantityScale: true, onHandQuantityScaled: true, reservedQuantityScaled: true,
-  availableQuantityScaled: true, quarantinedQuantityScaled: true, damagedQuantityScaled: true, sourceMovementCount: true
-} as const
-
 type ListRow = Prisma.PriceListGetPayload<{ select: typeof listSelect }>
 type Assignment = Prisma.ProductUnitGetPayload<{ select: typeof assignmentSelect }>
 type Item = Prisma.PriceListItemGetPayload<{ select: typeof itemSelect }>
@@ -109,12 +105,11 @@ function sheetPrice(tenantId: string, entity: string, at: Date, list: ListRow, p
   const request: PriceQuoteRequest = { productId: product.id, productVariantId: null, unitId: unit.id, unitOwnerKey: unit.ownerKey,
     currencyCode: list.currencyCode, quantityScaled: quantity.toString(), quantityScale: unit.quantityScale, at: at.toISOString(),
     legalEntityId: entity, priceListId: list.id, type: list.type }
-  const item = product.priceListItems.filter(row => row.priceListId === list.id && row.currencyCode === list.currencyCode && row.unitId === unit.id &&
-    row.unitOwnerKey === unit.ownerKey && eligiblePriceTier(row, request, quantity, at)).sort(comparePriceTiers)[0]
-  if (!item) return noPrice('MISSING')
-  if (!isMoneyScale(item.unitPriceScale) || item.unitPriceScale !== list.unitPriceScale || item.unitPriceScaled < 0n || item.unitPriceScaled > INVENTORY_INT64_MAX ||
-    (item.minimumAllowedPriceScaled !== null && item.unitPriceScaled < item.minimumAllowedPriceScaled) ||
-    (item.maximumAllowedPriceScaled !== null && item.unitPriceScaled > item.maximumAllowedPriceScaled)) return noPrice('REVIEW')
+  const choice = chooseProductPrice(product.priceListItems.filter(row => row.priceListId === list.id &&
+    row.currencyCode === list.currencyCode && row.unitId === unit.id && row.unitOwnerKey === unit.ownerKey),
+    request, quantity, at, list.unitPriceScale)
+  if (choice.state !== 'CURRENT' || !('item' in choice)) return noPrice(choice.state === 'MISSING' ? 'MISSING' : 'REVIEW')
+  const item = choice.item
   return { state: 'CURRENT', amount: item.unitPriceScaled.toString(), scale: item.unitPriceScale, unit: unit.name, taxIncluded: item.taxIncluded }
 }
 
@@ -124,8 +119,8 @@ function nextBoundary(at: Date, ...dates: (Date | null | undefined)[]): string |
   return times.length ? new Date(Math.min(...times)).toISOString() : null
 }
 
-function currentSheetItemsWhere(tenantId: string, currencyCode: string, at: Date): Prisma.PriceListItemWhereInput {
-  return { tenantId, currencyCode, status: 'ACTIVE', archivedAt: null, effectiveFrom: { lte: at },
+function currentSheetItemsWhere(tenantId: string, at: Date): Prisma.PriceListItemWhereInput {
+  return { tenantId, status: 'ACTIVE', archivedAt: null, effectiveFrom: { lte: at },
     OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: at } }] }
 }
 
@@ -133,18 +128,17 @@ async function prepareSheet(tx: Tx, tenantId: string, request: PriceSheetRequest
   const sale = await tx.priceList.findFirst({ where: { ...listWhere(tenantId, request, at, 'SALE'), id: request.saleListId }, select: listSelect })
   if (!sale) throw new RpcFault('CONFLICT')
   const purchase = request.purchaseListId === null ? null : await tx.priceList.findFirst({
-    where: { ...listWhere(tenantId, request, at, 'PURCHASE'), id: request.purchaseListId, currencyCode: sale.currencyCode }, select: listSelect })
+    where: { ...listWhere(tenantId, request, at, 'PURCHASE'), id: request.purchaseListId }, select: listSelect })
   if (request.purchaseListId !== null && !purchase) throw new RpcFault('CONFLICT')
   const saleList = listRecord(sale)
   const purchaseList = purchase ? listRecord(purchase) : null
   const scope = { tenantId, legalEntityId: request.legalEntityId, branchId: request.branchId }
   const term = request.search.trim()
   const category = request.category.trim()
-  const productWhere: Prisma.ProductWhereInput = { tenantId, archivedAt: null,
+  const productWhere: Prisma.ProductWhereInput = { tenantId, archivedAt: null, status: { not: 'ARCHIVED' },
     ...(term ? { OR: [{ normalizedName: { contains: normalizeProductName(term) } }, { code: { contains: normalizeProductCode(normalizeMoneyDigits(term)) } }, { modelName: { contains: term } }] } : {}),
     ...(category ? { category: { tenantId, name: { contains: category } } } : {}) }
-  const where: Prisma.ProductWhereInput = { ...productWhere,
-    priceListItems: { some: { ...currentSheetItemsWhere(tenantId, sale.currencyCode, at), priceListId: sale.id } } }
+  const where: Prisma.ProductWhereInput = productWhere
   const total = await tx.product.count({ where })
   return { sale, purchase, saleList, purchaseList, scope, productWhere, where, total }
 }
@@ -159,15 +153,18 @@ async function readPage(tx: Tx, tenantId: string, request: PriceSheetRequest, at
       category: { select: { name: true, tenantId: true } }, baseUnit: { select: unitSelect },
       productUnits: { where: { tenantId, productVariantId: null, status: 'ACTIVE', archivedAt: null },
         orderBy: { id: 'asc' }, take: PRICE_SHEET_REFERENCE_LIMIT + 1, select: assignmentSelect },
-      priceListItems: { where: { ...currentSheetItemsWhere(tenantId, sale.currencyCode, at),
-        priceListId: { in: purchase ? [sale.id, purchase.id] : [sale.id] }, productVariantId: null },
-        orderBy: { id: 'asc' }, take: PRICE_SHEET_REFERENCE_LIMIT + 1, select: itemSelect },
-      _count: { select: { stockBalances: { where: scope }, stockMovements: { where: scope } } },
-      stockBalances: { where: scope, orderBy: { id: 'asc' }, take: OVERVIEW_MAX_BALANCES, select: balanceSelect }
+      priceListItems: { where: { ...currentSheetItemsWhere(tenantId, at),
+        AND: [{ OR: [{ priceListId: sale.id, currencyCode: sale.currencyCode },
+          ...(purchase ? [{ priceListId: purchase.id, currencyCode: purchase.currencyCode }] : [])] }], productVariantId: null },
+        orderBy: { id: 'asc' }, take: PRICE_SHEET_REFERENCE_LIMIT + 1, select: itemSelect }
     } })
+  const stockByProduct = await readProductStock(tx, scope, rows.map(row => ({ id: row.id,
+    baseUnitId: row.baseUnit && (row.baseUnit.tenantId === null || row.baseUnit.tenantId === tenantId) ? row.baseUnit.id : null })))
   const items = rows.map(row => {
     const unit = row.baseUnit && (row.baseUnit.tenantId === null || row.baseUnit.tenantId === tenantId) ? row.baseUnit : null
-    const summary = summarizeInventoryProduct(unit?.id ?? null, row._count.stockBalances, row._count.stockMovements, row.stockBalances)
+    const projection = stockByProduct.get(row.id)
+    if (!projection) throw new RpcFault('CONFLICT')
+    const summary = projection.summary
     const stock: SheetStock = row.kind !== 'STOCK_ITEM' || !row.trackInventory ? { state: 'NOT_TRACKED', amount: null, scale: null } :
       summary.state === 'CURRENT' ? { state: 'CURRENT', amount: summary.available, scale: summary.scale } : { state: summary.state, amount: null, scale: null }
     return { id: row.id, code: row.code, name: row.name, category: row.category?.tenantId === tenantId ? row.category.name : null,
@@ -177,10 +174,10 @@ async function readPage(tx: Tx, tenantId: string, request: PriceSheetRequest, at
 
   let refreshAt = nextBoundary(at, sale.effectiveUntil, purchase?.effectiveUntil)
   if (schedule) {
-    const candidates: Prisma.PriceListItemWhereInput = { tenantId, currencyCode: sale.currencyCode, status: 'ACTIVE', archivedAt: null,
+    const candidates: Prisma.PriceListItemWhereInput = { tenantId, status: 'ACTIVE', archivedAt: null,
       product: productWhere, OR: [
-        { priceListId: sale.id },
-        ...(purchase && rows.length ? [{ priceListId: purchase.id, productVariantId: null, productId: { in: rows.map(row => row.id) } }] : [])
+        { priceListId: sale.id, currencyCode: sale.currencyCode },
+        ...(purchase && rows.length ? [{ priceListId: purchase.id, currencyCode: purchase.currencyCode, productVariantId: null, productId: { in: rows.map(row => row.id) } }] : [])
       ] }
     const start = await tx.priceListItem.findFirst({ where: { ...candidates, effectiveFrom: { gt: at } }, orderBy: { effectiveFrom: 'asc' }, select: { effectiveFrom: true } })
     const end = await tx.priceListItem.findFirst({ where: { ...candidates, effectiveUntil: { gt: at } }, orderBy: { effectiveUntil: 'asc' }, select: { effectiveUntil: true } })

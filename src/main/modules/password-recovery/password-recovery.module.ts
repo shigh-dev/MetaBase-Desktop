@@ -2,7 +2,7 @@
 
 import {
   RECOVERY_METHODS as M, RECOVERY_SETTINGS_POLICY as POLICY,
-  isEmptyRecoveryRequest, isRecoveryCodeRequest, isRecoveryConfirmRequest,
+  isEmptyRecoveryRequest, isRecoveryDisableRequest, isRecoveryCodeRequest, isRecoveryConfirmRequest,
   isRecoveryPasswordRequest, isRecoveryResetRequest, isRecoveryTokenRequest
 } from '../../../shared/contracts/password-recovery'
 import type { RecoveryError, RecoveryResult } from '../../../shared/contracts/password-recovery'
@@ -51,7 +51,7 @@ export default defineBackendModule({
       handle: (context, input) => execute(() => service.confirmEnrollment(context.senderId, input)) }),
     defineRpcOperation({ method: M.ENROLL_CANCEL, access: 'session', policy: POLICY, validate: isRecoveryTokenRequest,
       handle: (context, input) => execute(() => service.cancelEnrollment(context.senderId, input.token)) }),
-    defineRpcOperation({ method: M.DISABLE, access: 'session', policy: POLICY, validate: isRecoveryPasswordRequest,
-      handle: (context, input) => execute(() => service.disable(context.senderId, input.password)) })
+    defineRpcOperation({ method: M.DISABLE, access: 'session', policy: POLICY, validate: isRecoveryDisableRequest,
+      handle: (context, input) => execute(() => service.disable(context.senderId, input.password, input.code)) })
   ]
 })

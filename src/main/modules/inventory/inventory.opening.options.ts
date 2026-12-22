@@ -12,6 +12,8 @@ import type {
   InventoryOpeningOptionsResult
 } from '../../../shared/contracts/inventory-opening'
 
+import { WEIGHTED_AVERAGE_MOVEMENT_TYPES } from '../../../shared/contracts/stock-movements'
+
 type RawOption = {
   id: string
   name: string
@@ -191,7 +193,7 @@ export async function listOpeningOptions(
             AND (${direct ? 1 : 0} = 0 OR m.productVariantId <> v.id OR m.unitId <> u.id
               OR m.storageLocationId IS NOT NULL OR m.storageBinId IS NOT NULL
               OR m.lotId IS NOT NULL OR m.serialNumberId IS NOT NULL
-              OR m.movementType NOT IN ('OPENING','REVERSAL','PURCHASE_RECEIPT','SALES_ISSUE','SALES_RETURN_RECEIPT','TRANSFER_ISSUE','TRANSFER_RECEIPT','COUNT_LOSS'))
+              OR m.movementType NOT IN (${Prisma.join(WEIGHTED_AVERAGE_MOVEMENT_TYPES)}))
         )
 
         AND NOT EXISTS (

@@ -1,4 +1,5 @@
 // src/main/modules/sales/sales.orders.pricing.ts
+import { validPriceQuantity } from '../../../shared/contracts/price-selection'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { resolvePriceQuote } from '../pricing/pricing.resolver'
@@ -47,24 +48,11 @@ export async function resolveSalesOrderLine(
     unitId: unit.id, unitOwnerKey: unit.ownerKey, status: 'ACTIVE',
     archivedAt: null, isSalesUnit: true,
     OR: [{ productVariantId: variant.id }, { productVariantId: null }]
-  }, select: { productVariantId: true, quantityScale: true,
-    quantityStepScaled: true, minimumSaleQuantityScaled: true,
-    maximumSaleQuantityScaled: true, allowFractionalQuantity: true }, take: 3 })
-  const exact = units.filter((row) => row.productVariantId === variant.id)
-  const applicable = exact.length ? exact : units.filter((row) => row.productVariantId === null)
-  const quantity = BigInt(input.orderedQuantityScaled)
-  if (applicable.length !== 1) throw new RpcFault('INVALID_REQUEST')
-  const salesUnit = applicable[0]
-  const whole = 10n ** BigInt(input.quantityScale)
-  if (salesUnit.quantityScale !== input.quantityScale ||
-    (salesUnit.quantityStepScaled !== null &&
-      (salesUnit.quantityStepScaled <= 0n || quantity % salesUnit.quantityStepScaled !== 0n)) ||
-    (salesUnit.minimumSaleQuantityScaled !== null && quantity < salesUnit.minimumSaleQuantityScaled) ||
-    (salesUnit.maximumSaleQuantityScaled !== null && quantity > salesUnit.maximumSaleQuantityScaled) ||
-    ((!product.allowFractionalQuantity || !unit.allowsFractionalQuantity ||
-      !salesUnit.allowFractionalQuantity) && quantity % whole !== 0n)) {
-    throw new RpcFault('INVALID_REQUEST')
-  }
+  }, select: { productVariantId: true, quantityScale: true, isSalesUnit: true, isPurchaseUnit: true,
+    quantityStepScaled: true, minimumSaleQuantityScaled: true, maximumSaleQuantityScaled: true,
+    minimumPurchaseQuantityScaled: true, maximumPurchaseQuantityScaled: true, allowFractionalQuantity: true }, take: 3 })
+  if (!validPriceQuantity(units, variant.id, false, BigInt(input.orderedQuantityScaled), input.quantityScale,
+    product.allowFractionalQuantity && unit.allowsFractionalQuantity)) throw new RpcFault('INVALID_REQUEST')
   if (unit.id === base.id) {
     if (BigInt(input.conversionNumerator) !== BigInt(input.conversionDenominator)) {
       throw new RpcFault('INVALID_REQUEST')

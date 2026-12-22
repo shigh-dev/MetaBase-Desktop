@@ -1,6 +1,8 @@
 // src/main/modules/dashboard/dashboard-alerts.service.ts
 
 import type { Prisma } from '../../../../generated/prisma/client'
+import { effectiveStockMinimum, stockLevel } from '../../../shared/contracts/product-center'
+import { readProductStock } from '../inventory/inventory.product-stock.read'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
@@ -22,33 +24,37 @@ async function overdue(tx: Prisma.TransactionClient, actor: AuthorizedFeatureAct
 
 const DAY_MS = 86_400_000
 const MAX_BALANCE_ROWS = 10_000
-const QUANTITY_SCALE_FACTORS = Array.from({ length: 19 }, (_, scale) => 10n ** BigInt(18 - scale))
 
 async function stockAlerts(tx: Prisma.TransactionClient, scope: DashboardReadScope, now: Date, tracking: boolean, config: DashboardAlertConfiguration | null): Promise<{ out: DashboardCount; low: DashboardCount; expired: DashboardCount; expiring: DashboardCount; nextRefreshAtUtc: string | null }> {
   const where = { ...scope, product: { status: 'ACTIVE' as const, trackInventory: true, isSellable: true }, variant: { status: 'ACTIVE' as const, isSellable: true } }
   let out: DashboardCount = dashboardUnavailable('INCOMPLETE_SOURCE')
-  let low: DashboardCount = config?.lowStockUnits == null ? dashboardUnavailable('CONFIGURATION_REQUIRED') : dashboardUnavailable('INCOMPLETE_SOURCE')
+  let low: DashboardCount = dashboardUnavailable('INCOMPLETE_SOURCE')
   const rows = await tx.stockBalance.findMany({ where, take: MAX_BALANCE_ROWS + 1, orderBy: { id: 'asc' }, select: {
-    productVariantId: true, unitId: true, quantityScale: true, availableQuantityScaled: true, status: true,
-    product: { select: { baseUnitId: true } }
+    productId: true, product: { select: { id: true, baseUnitId: true, minimumStockQuantityScaled: true, minimumStockQuantityScale: true } }
   } })
   if (rows.length > MAX_BALANCE_ROWS) {
-    out = dashboardUnavailable('UNSUPPORTED_SCOPE')
-    if (config?.lowStockUnits != null) low = dashboardUnavailable('UNSUPPORTED_SCOPE')
-  } else if (rows.every(row => row.status === 'CURRENT' && row.product.baseUnitId !== null && row.product.baseUnitId === row.unitId && Number.isInteger(row.quantityScale) && row.quantityScale >= 0 && row.quantityScale <= 18)) {
-    const totals = new Map<string, bigint>()
-    for (const row of rows) {
-      const amount = row.availableQuantityScaled * QUANTITY_SCALE_FACTORS[row.quantityScale]
-      totals.set(row.productVariantId, (totals.get(row.productVariantId) ?? 0n) + amount)
+    out = low = dashboardUnavailable('UNSUPPORTED_SCOPE')
+  } else {
+    const products = [...new Map(rows.map(row => [row.productId, row.product])).values()]
+    let outCount = 0, lowCount = 0, incomplete = false
+    // Same scoped balance interpretation as the product center; no variant-level
+    // double-counting and no floating-point conversion of quantity.
+    for (let offset = 0; offset < products.length; offset += 200) {
+      const batch = products.slice(offset, offset + 200)
+      const stock = await readProductStock(tx, scope, batch)
+      for (const product of batch) {
+        const minimum = product.minimumStockQuantityScaled !== null && product.minimumStockQuantityScale !== null
+          ? { amount: product.minimumStockQuantityScaled.toString(), scale: product.minimumStockQuantityScale } : null
+        const level = stockLevel(stock.get(product.id)!.summary, effectiveStockMinimum(minimum, config?.lowStockUnits))
+        if (level === 'REVIEW' || level === 'UNREGISTERED') incomplete = true
+        else if (level === 'OUT') outCount++
+        else if (level === 'LOW') lowCount++
+      }
     }
-    let outCount = 0, lowCount = 0
-    const threshold = config?.lowStockUnits == null ? null : BigInt(config.lowStockUnits) * 10n ** 18n
-    for (const value of totals.values()) {
-      if (value <= 0n) outCount++
-      else if (threshold !== null && value <= threshold) lowCount++
+    if (!incomplete) {
+      out = dashboardReady(outCount)
+      low = dashboardReady(lowCount)
     }
-    out = dashboardReady(outCount)
-    if (threshold !== null) low = dashboardReady(lowCount)
   }
   let expired: DashboardCount = dashboardDenied()
   let expiring: DashboardCount = dashboardDenied()

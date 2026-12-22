@@ -29,8 +29,9 @@ import {
   selectDefaultPriceUnit
 } from '../../../shared/contracts/price-item-entry'
 
-import type { RegisterPriceItemRequest } from '../../../shared/contracts/price-item-entry'
+import type { RegisterPriceItemRequest, RegisteredProductPrices } from '../../../shared/contracts/price-item-entry'
 
+import { isCurrencyMinorUnits } from '../../../shared/contracts/money'
 import { parseScaledInteger } from '../../platform/money/money'
 import { authorizePricingOperation, PRICING_PERMISSIONS } from './pricing.permissions'
 import type { PricingActor } from './pricing.permissions'
@@ -415,14 +416,15 @@ const allowed: Record<PriceListItemStatus, readonly PriceListItemStatus[]> = {
   ARCHIVED: []
 }
 
-async function registerInTransaction(
+export async function registerPriceItemInTransaction(
   tx: Tx,
   actor: PricingActor,
   request: RegisterPriceItemRequest,
   legalEntityId: string | null,
   at: Date,
-  expectedPurchase?: { currencyCode: string }
+  expectedPurchase = false
 ): Promise<PriceListItemRecord> {
+  if (!isRegisterPriceItemRequest(request) || !Number.isFinite(at.getTime())) invalid()
   const list = await tx.priceList.findFirst({
     where: {
       tenantId: actor.tenantId,
@@ -442,12 +444,12 @@ async function registerInTransaction(
 
   const currency = await tx.currency.findUnique({
     where: { code: list.currencyCode },
-    select: { status: true }
+    select: { status: true, minorUnits: true }
   })
 
-  if (!currency || currency.status !== 'ACTIVE') invalid()
+  if (!currency || currency.status !== 'ACTIVE' || !isCurrencyMinorUnits(currency.minorUnits)) invalid()
 
-  if (expectedPurchase && (list.type !== 'PURCHASE_REFERENCE' || list.currencyCode !== expectedPurchase.currencyCode ||
+  if (expectedPurchase && (list.type !== 'PURCHASE_REFERENCE' ||
       list.customerGroupKey !== null || list.contractReference !== null)) invalid()
   if (request.purchaseReference && list.type !== 'RETAIL' && list.type !== 'WHOLESALE') invalid()
 
@@ -723,15 +725,8 @@ class PricingItemsService {
       return await db.$transaction(
         async (tx: Tx) => {
           const at = new Date()
-          const sale = await registerInTransaction(tx, actor, request, parent.legalEntityId, at)
-          if (request.purchaseReference) {
-            await registerInTransaction(tx, actor, {
-              ...request.purchaseReference,
-              productId: request.productId,
-              productVariantId: request.productVariantId
-            }, parent.legalEntityId, at, { currencyCode: sale.currencyCode })
-          }
-          return sale
+          const result = await registerProductPricesInTransaction(tx, actor, request, parent.legalEntityId, at)
+          return result.primary
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable
@@ -987,6 +982,19 @@ class PricingItemsService {
       return mapWriteFailure(error)
     }
   }
+}
+
+/** The caller must authorize the price-list scope and supply its live transaction. */
+export async function registerProductPricesInTransaction(
+  tx: Tx, actor: PricingActor, request: RegisterPriceItemRequest, legalEntityId: string | null, at: Date
+): Promise<RegisteredProductPrices> {
+  const primary = await registerPriceItemInTransaction(tx, actor, request, legalEntityId, at)
+  const purchaseReference = request.purchaseReference
+    ? await registerPriceItemInTransaction(tx, actor, {
+        ...request.purchaseReference, productId: request.productId, productVariantId: request.productVariantId
+      }, legalEntityId, at, true)
+    : null
+  return { primary, purchaseReference }
 }
 
 export const pricingItemsService = new PricingItemsService()

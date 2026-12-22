@@ -10,6 +10,8 @@ import { readVerifiedWeightedAverageStock } from '../inventory/inventory.weighte
 import { addDashboardAmount, dashboardMoneyFromAmounts } from './dashboard-commerce.service'
 import type { DashboardReadScope } from './dashboard-commerce.service'
 
+import { WEIGHTED_AVERAGE_MOVEMENT_TYPES } from '../../../shared/contracts/stock-movements'
+
 const MAX_BALANCES = 128
 const MAX_MOVEMENTS = 1000
 const SCAN_BUDGET_MS = 1200
@@ -59,7 +61,7 @@ export async function readDashboardInventoryValue(
     if (projectedCount !== BigInt(movementCount)) return dashboardUnavailable('INCOMPLETE_SOURCE')
 
     const unsupported = await tx.stockMovement.findFirst({ select: { id: true }, where: { ...scope, OR: [
-      { movementType: { notIn: ['OPENING', 'REVERSAL', 'PURCHASE_RECEIPT', 'SALES_ISSUE', 'SALES_RETURN_RECEIPT'] } },
+      { movementType: { notIn: [...WEIGHTED_AVERAGE_MOVEMENT_TYPES] } },
       { reversesMovementId: { not: null }, movementType: { not: 'REVERSAL' } },
       { reversalMovements: { some: {} }, movementType: { not: 'OPENING' } },
       { postedAt: { gt: now } }, { effectiveAt: { gt: now } }

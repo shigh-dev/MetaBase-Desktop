@@ -25,12 +25,12 @@ const digest = (values: readonly unknown[]) => createHash('sha256').update(JSON.
 // Two posts for the same balance must have a strict ledger order. On clocks
 // with coarse resolution, wait only for a tie, never write a future timestamp.
 export async function nextOpeningTime(previous = -1): Promise<Date> {
-  const now = Date.now()
-  if (now > previous) return new Date(now)
-  if (now === previous) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const now = Date.now()
+    if (now > previous) return new Date(now)
+    // A regressed clock cannot be corrected by manufacturing a future timestamp.
+    if (now < previous) break
     await delay(1)
-    const next = new Date()
-    if (next.getTime() > previous) return next
   }
   throw new RpcFault('BUSY')
 }

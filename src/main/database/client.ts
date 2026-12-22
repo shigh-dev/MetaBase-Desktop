@@ -53,6 +53,9 @@ const REQUIRED_TABLES = [
   'AuditEvent'
 ] as const
 
+let resetPending = false
+export function fenceDatabaseForReset(): void { resetPending = true }
+
 let client: PrismaClient | null = null
 let connecting: Promise<PrismaClient> | null = null
 let disconnecting: Promise<void> | null = null
@@ -142,9 +145,11 @@ async function initializeDatabase(): Promise<PrismaClient> {
 }
 
 export async function connectDatabase(): Promise<PrismaClient> {
+  if (resetPending) throw new Error('FACTORY_RESET_PENDING')
   if (disconnecting) {
     await disconnecting
   }
+  if (resetPending) throw new Error('FACTORY_RESET_PENDING')
 
   if (client) {
     return client
@@ -164,7 +169,7 @@ export async function connectDatabase(): Promise<PrismaClient> {
 }
 
 export function getPrismaClient(): PrismaClient {
-  if (!client) {
+  if (resetPending || !client) {
     throw new Error('DATABASE_NOT_CONNECTED')
   }
 

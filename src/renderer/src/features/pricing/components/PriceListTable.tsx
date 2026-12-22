@@ -190,7 +190,7 @@ export default function PriceListTable({
 
           <tbody className="divide-y divide-line">
             {items.map((row) => {
-              const detailPath = `/pricing/price-lists/${row.id}`
+              const detailPath = `/products/price-lists/${row.id}`
 
               const editable =
                 canManage &&

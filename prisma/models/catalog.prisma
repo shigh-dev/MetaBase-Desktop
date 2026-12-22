@@ -154,6 +154,8 @@ model Product {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  minimumStockQuantityScaled BigInt?
+  minimumStockQuantityScale Int?
 
   tenant Tenant @relation("ProductTenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   category Category? @relation("ProductCategory", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)

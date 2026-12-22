@@ -54,6 +54,12 @@ export default defineRendererFeature({
   id: 'products',
 
   routes: [
+    { path: '/products/stock', access: 'session', load: () => import('../inventory/pages/InventoryPage') },
+    { path: '/products/prices', access: 'session', load: () => import('../pricing/components/ProductPriceSheetPanel') },
+    { path: '/products/price-lists', access: 'session', load: () => import('../pricing/components/ProductPriceListsPanel') },
+    { path: '/products/price-lists/:priceListId', access: 'session', load: () => import('../pricing/components/ProductPriceListDetailPanel') },
+    { path: '/products/currencies', access: 'session', load: () => import('../pricing/pages/CurrenciesPage') },
+
     {
       path: '/products',
       access: 'session',

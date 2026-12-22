@@ -1,4 +1,5 @@
 // src/main/modules/inventory/inventory.opening.reversal.service.ts
+import { appendStockLedgerMovement } from './inventory.stock-ledger.service'
 // Cancel only pristine opening stock; never erase a posted movement or journal.
 import { appendInventoryDocumentAudit } from './inventory.documents.audit'
 import type { AuthorizedInventoryActor } from './inventory.permission-definitions'
@@ -11,7 +12,7 @@ import type { ProductActor } from '../products/products.permissions'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from './inventory.permission-definitions'
 import { authorizeWarehouseOperation, WAREHOUSE_PERMISSIONS } from '../warehouses/warehouses.permission-definitions'
 import { authorizeOpeningAccounting, OPENING_CORRECTION, nextOpeningTime, prepareOpeningReversalJournal, postOpeningReversalJournal, verifyOpeningReversalCost } from './inventory.opening.valuation'
-import { applyInventoryMovementProjection, rescaleStockQuantity } from './inventory.balances.projection'
+import { rescaleStockQuantity } from './inventory.balances.projection'
 import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
 import { isStockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
@@ -197,7 +198,7 @@ export async function cancelProductOpening(tx: Tx, context: RpcContext, actor: P
       conversionNumerator: '1', conversionDenominator: '1', occurredAt: now.toISOString(), effectiveAt: now.toISOString(),
       reversesMovementId: opening.id, reasonCode: OPENING_CORRECTION, reversalReasonCode: OPENING_CORRECTION }
     if (!isStockMovementDraft(draft)) return blocked()
-    const reversal = await tx.stockMovement.create({ data: {
+    const { movement: reversal, evidence: journalId } = await appendStockLedgerMovement(tx, draft, {
       ...dimension, movementType: draft.movementType, sourceType: draft.sourceType, sourceDocumentId: draft.sourceDocumentId,
       sourceEventId: draft.sourceEventId, sourceLineKey: draft.sourceLineKey, movementIndex: 0,
       quantityDeltaScaled: -opening.quantityDeltaScaled, quantityScale: opening.quantityScale,
@@ -207,9 +208,8 @@ export async function cancelProductOpening(tx: Tx, context: RpcContext, actor: P
       unitCostScaled: opening.unitCostScaled, unitCostScale: opening.unitCostScale, totalCostMinor: opening.totalCostMinor,
       costCurrencyCode: opening.costCurrencyCode, valuationMethodSnapshot: opening.valuationMethodSnapshot,
       occurredAt: now, effectiveAt: now, postedAt: now, actorUserId: actor.userId, originDeviceId: actor.deviceId, originBranchId: opening.branchId
-    } })
-    const journalId = await postOpeningReversalJournal(tx, authorized, opening, reversal, prepared)
-    await applyInventoryMovementProjection(tx, draft, reversal)
+    }, async reversal => postOpeningReversalJournal(tx, authorized, opening, reversal, prepared))
+    if (journalId === undefined) return blocked()
     await verifyOpeningReversalCost(tx, opening, reversal, opening.costCurrencyCode!, now.getTime())
     const balance = await tx.stockBalance.findFirst({ where: { ...dimension, balanceKey: deriveStockBalanceKey(dimension) } })
     group.reversed += 1

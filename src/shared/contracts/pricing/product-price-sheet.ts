@@ -132,7 +132,7 @@ export function isPriceSheetResult(value: unknown, request: PriceSheetRequest, t
   if (!isInventoryRecord(value) || !hasExactInventoryKeys(value, ['tenantId', 'legalEntityId', 'branchId', 'asOf', 'refreshAt', 'page', 'pageSize', 'total', 'totalPages', 'items', 'saleList', 'purchaseList']) || !pageMatches(value, request, tenantId) || !Array.isArray(value.items) ||
     !validList(value.saleList, request.legalEntityId, 'SALE') || value.saleList.id !== request.saleListId) return false
   if (request.purchaseListId === null ? value.purchaseList !== null :
-    !validList(value.purchaseList, request.legalEntityId, 'PURCHASE') || value.purchaseList.id !== request.purchaseListId || value.purchaseList.currencyCode !== value.saleList.currencyCode) return false
+    !validList(value.purchaseList, request.legalEntityId, 'PURCHASE') || value.purchaseList.id !== request.purchaseListId) return false
   const ids = new Set<string>()
   return value.items.every((row: unknown) => {
     if (!isInventoryRecord(row) || !hasExactInventoryKeys(row, ['id', 'code', 'name', 'category', 'model', 'stockUnit', 'stock', 'sale', 'purchase']) ||

@@ -41,7 +41,7 @@ import type {
 import InventoryWorkflowFeedback, {
   InventoryExplicitConfirmation
 } from './InventoryWorkflowFeedback'
-import { transferText } from '../navigation'
+import { transferText } from '../ui-policy'
 
 export interface InventoryTransferWorkflowFormProps {
   readonly identityKey: string

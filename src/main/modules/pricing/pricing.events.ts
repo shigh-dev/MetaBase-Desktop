@@ -4,7 +4,7 @@ import type { BusinessEventManifest } from '../../platform/events/business-event
 import { PRICING_METHODS, isSetCurrencyRateRequest, isCreateCurrencyRequest } from '../../../shared/contracts/pricing'
 import { isCurrencyReference } from '../../../shared/contracts/currency-reference'
 import { REGISTER_PRICE_LIST } from '../../../shared/contracts/price-list-registration'
-import { REGISTER_PRICE_ITEM } from '../../../shared/contracts/price-item-entry'
+import { REGISTER_PRICE_ITEM, isRegisterPriceItemRequest } from '../../../shared/contracts/price-item-entry'
 
 function committed(result: unknown): boolean {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return false
@@ -29,9 +29,16 @@ const manifest: BusinessEventManifest = {
     didCommit: (result, payload) => isCreateCurrencyRequest(payload) && isCurrencyReference(result) &&
       result.code === payload.code && result.minorUnits === payload.minorUnits && result.status === 'ACTIVE' &&
       result.isCustom && !result.isIso4217 && result.version === 1
+  }, {
+    method: REGISTER_PRICE_ITEM,
+    topics: ['pricing', 'products'],
+    didCommit: (result, payload) => committed(result) && isRegisterPriceItemRequest(payload) &&
+      (result as Record<string, unknown>).priceListId === payload.priceListId &&
+      (result as Record<string, unknown>).productId === payload.productId &&
+      (result as Record<string, unknown>).status === 'ACTIVE'
   }, ...[
     REGISTER_PRICE_LIST, PRICING_METHODS.LISTS_CREATE, PRICING_METHODS.LISTS_UPDATE,
-    PRICING_METHODS.LISTS_STATUS, REGISTER_PRICE_ITEM, PRICING_METHODS.ITEMS_CREATE,
+    PRICING_METHODS.LISTS_STATUS, PRICING_METHODS.ITEMS_CREATE,
     PRICING_METHODS.ITEMS_UPDATE, PRICING_METHODS.ITEMS_STATUS
   ].map(method => ({ method, topics: ['pricing'], didCommit: committed }))]
 }

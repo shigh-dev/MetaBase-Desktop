@@ -33,7 +33,7 @@ export async function allocateProductCode(
       SELECT "code" FROM "Product" WHERE "tenantId" = ${tenantId} AND "code" LIKE 'PRD-%'
       UNION ALL
       SELECT "resourceCodeSnapshot" FROM "AuditEvent"
-      WHERE "tenantId" = ${tenantId} AND "resourceType" = 'PRODUCT' AND "actionCode" = 'PRODUCT_DELETE'
+      WHERE "tenantId" = ${tenantId} AND "resourceType" = 'PRODUCT' AND "actionCode" IN ('PRODUCT_DELETE', 'PRODUCT_DELETE_OPENING_REVERSAL')
         AND "resourceCodeSnapshot" LIKE 'PRD-%'
     )
     SELECT code FROM candidates

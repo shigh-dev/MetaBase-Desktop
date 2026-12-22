@@ -19,6 +19,7 @@ import {
 
 import {maintenance,beginQuit} from './platform/lifecycle/maintenance.gate'
 import {installerExiting} from './modules/update/update.install'
+import { completeFactoryResetAtStartup } from './modules/factory-reset/factory-reset.service'
 import { finishPendingLocalRecovery } from './modules/backup/recovery/recovery.local-journal'
 import { finishPendingFreshRecovery } from './modules/backup/recovery/recovery.journal'
 import { backupRuntime } from './modules/backup/backup.runtime'
@@ -265,6 +266,7 @@ app.on('before-quit', (event) => {
 
 if (hasInstanceLock) app.whenReady()
   .then(async () => {
+    await completeFactoryResetAtStartup()
     await finishPendingLocalRecovery()
     await finishPendingFreshRecovery()
     electronApp.setAppUserModelId('af.metabase.app')

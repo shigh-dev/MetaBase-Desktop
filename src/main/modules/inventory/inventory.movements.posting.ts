@@ -1,3 +1,4 @@
+import { appendStockLedgerMovement } from './inventory.stock-ledger.service'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -8,7 +9,6 @@ import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from './inventory.
 import { assertInventoryPostingEligibility } from './inventory.movements.eligibility'
 import { verifyInventoryMovementSource } from './inventory.movements.sources'
 import { movementToRecord } from './inventory.movements.data'
-import { applyInventoryMovementProjection } from './inventory.balances.projection'
 
 const MAX_SOURCE_BATCH = 50
 
@@ -94,8 +94,7 @@ export async function postInventoryMovementsFromSource(
         }
         await verifyInventoryMovementSource(tx, item)
         await assertInventoryPostingEligibility(tx, item)
-        const created = await tx.stockMovement.create({
-          data: {
+        const { movement: created } = await appendStockLedgerMovement(tx, item, {
             tenantId: actor.tenantId, legalEntityId: item.legalEntityId,
             branchId: item.branchId, warehouseId: item.warehouseId,
             storageLocationId: item.storageLocationId ?? null,
@@ -120,9 +119,7 @@ export async function postInventoryMovementsFromSource(
             reasonCode: item.reasonCode ?? null, description: item.description ?? null,
             actorUserId: actor.userId, originDeviceId: actor.deviceId,
             originBranchId: item.branchId
-          }
-        })
-        await applyInventoryMovementProjection(tx, item, created)
+          })
         results.push(movementToRecord(created))
       }
       return results

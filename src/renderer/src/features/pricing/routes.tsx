@@ -17,9 +17,9 @@ export function ensurePricingTranslations(): void {
 export default defineRendererFeature({
   id: 'pricing',
   routes: [
-    { path: '/pricing/currencies', access: 'session', load: () => import('./pages/CurrenciesPage') },
-    { path: '/pricing/price-lists', access: 'session', load: () => import('./pages/PriceListsPage') },
-    { path: '/pricing/price-lists/:priceListId', access: 'session', load: () => import('./pages/PriceListDetailsPage') },
-    { path: '/pricing/product-prices', access: 'session', load: () => import('./pages/ProductPricesPage') }
+    { path: '/pricing/currencies', access: 'session', load: () => import('../products/components/ProductCenterLegacyRedirect') },
+    { path: '/pricing/price-lists', access: 'session', load: () => import('../products/components/ProductCenterLegacyRedirect') },
+    { path: '/pricing/price-lists/:priceListId', access: 'session', load: () => import('../products/components/ProductCenterLegacyRedirect') },
+    { path: '/pricing/product-prices', access: 'session', load: () => import('../products/components/ProductCenterLegacyRedirect') }
   ]
 })

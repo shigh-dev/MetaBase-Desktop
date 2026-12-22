@@ -1,11 +1,11 @@
 // src/main/modules/purchasing/purchasing.receipts.posting.ledger.ts
+import { appendStockLedgerMovement } from '../inventory/inventory.stock-ledger.service'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { isStockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { PurchasingActor } from './purchasing.permission-definitions'
 import { assertPurchaseReceiptStockEligibilityBatch } from './purchasing.receipts.stock-eligibility'
-import { applyInventoryMovementProjection } from '../inventory/inventory.balances.projection'
 
 export interface ReceiptPostingSource {
   readonly id: string
@@ -74,7 +74,7 @@ export async function postPurchaseReceiptLedgerLines(
   const result: string[] = []
   for (const [index, line] of lines.entries()) {
     const draft = drafts[index]
-    const inserted = await tx.stockMovement.create({ data: {
+    const { movement: inserted } = await appendStockLedgerMovement(tx, draft, {
       tenantId: draft.tenantId, legalEntityId: draft.legalEntityId,
       branchId: draft.branchId, warehouseId: draft.warehouseId,
       storageLocationId: draft.storageLocationId ?? null,
@@ -95,8 +95,7 @@ export async function postPurchaseReceiptLedgerLines(
       occurredAt: new Date(draft.occurredAt), effectiveAt: now,
       actorUserId: actor.userId, originDeviceId: actor.deviceId,
       originBranchId: receipt.branchId
-    }, select: { id: true, eventId: true, postedAt: true } })
-    await applyInventoryMovementProjection(tx, draft, inserted)
+    })
     result.push(inserted.id)
   }
   return result

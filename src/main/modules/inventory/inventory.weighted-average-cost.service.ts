@@ -11,10 +11,8 @@ import type { StockMovementDraft } from '../../../shared/contracts/stock-movemen
 import { inspectPurchaseInvoiceIntegrity } from '../purchasing/purchasing.invoices.integrity'
 import type { SalesActor } from '../sales/sales.permission-definitions'
 
-export function allocateWeightedAverageIssueCost(value: bigint, quantity: bigint, issue: bigint): bigint {
-  if (value < 0n || quantity <= 0n || issue <= 0n || issue > quantity) throw new RpcFault('CONFLICT')
-  return assertInventoryInt64((value * issue + quantity / 2n) / quantity)
-}
+import { allocateWeightedAverageIssueCost } from './inventory.adjustment.valuation'
+export { allocateWeightedAverageIssueCost } from './inventory.adjustment.valuation'
 
 type StockCostIdentity = Pick<StockMovementDraft, 'tenantId' | 'legalEntityId' | 'branchId' | 'warehouseId' |
   'productId' | 'productVariantId' | 'unitId' | 'storageLocationId' | 'storageBinId' | 'lotId' |
@@ -178,7 +176,9 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
     if (timestamp <= lastTime || movement.unitId !== draft.unitId || movement.storageLocationId !== null ||
       movement.storageBinId !== null || movement.lotId !== null || movement.serialNumberId !== null ||
       (movement.reversesMovementId !== null && movement.movementType !== 'REVERSAL') || movement.conversionNumerator !== 1n || movement.conversionDenominator !== 1n ||
-      movement.effectiveAt.getTime() !== movement.occurredAt.getTime() ||
+      (movement.movementType === 'PURCHASE_RECEIPT'
+        ? movement.occurredAt.getTime() > movement.effectiveAt.getTime()
+        : movement.effectiveAt.getTime() !== movement.occurredAt.getTime()) ||
       movement.effectiveAt.getTime() > timestamp || timestamp > effectiveTime) throw new RpcFault('CONFLICT')
     lastTime = timestamp
     const delta = rescaleStockQuantity(movement.quantityDeltaScaled, movement.quantityScale, scale)
@@ -225,10 +225,11 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       const line = lines[0]
       if (line.currencyCode !== currency || line.unitId !== movement.unitId || line.productId !== movement.productId ||
         line.productVariantId !== movement.productVariantId || line.invoicedQuantityScaled !== movement.quantityDeltaScaled ||
-        line.quantityScale !== movement.quantityScale || line.taxMinor !== 0n || line.isTaxIncluded ||
-        line.grossAmountMinor <= 0n || line.discountMinor < 0n || line.discountMinor >= line.grossAmountMinor) throw new RpcFault('CONFLICT')
+        line.quantityScale !== movement.quantityScale || line.taxMinor < 0n ||
+        line.lineTotalMinor < line.taxMinor || line.grossAmountMinor < 0n || line.discountMinor < 0n ||
+        line.discountMinor > line.grossAmountMinor || line.taxableAmountMinor !== line.lineTotalMinor - line.taxMinor) throw new RpcFault('CONFLICT')
       latestInvoiceTime = Math.max(latestInvoiceTime, invoice.postedAt.getTime())
-      const cost = line.grossAmountMinor - line.discountMinor
+      const cost = line.lineTotalMinor - line.taxMinor
       if (movement.totalCostMinor !== null && (movement.totalCostMinor !== cost || movement.costCurrencyCode !== currency ||
         movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE')) throw new RpcFault('CONFLICT')
       value = assertInventoryInt64(value + cost)
@@ -272,7 +273,23 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
         quantityDeltaScaled: movement.quantityDeltaScaled.toString() }, currency, checkBudget, replay, movement)
       value = assertInventoryInt64(value + cost)
       quantity = assertInventoryInt64(quantity + delta)
+    } else if (movement.movementType === 'PURCHASE_RETURN_ISSUE' && delta < 0n) {
+      if (latestInvoiceTime > timestamp) throw new RpcFault('CONFLICT')
+      const { readVerifiedPurchaseReturnValue } = await import('../purchase-returns/purchase-returns.credit.ledger')
+      const evidence = await readVerifiedPurchaseReturnValue(tx, actor, movement, currency)
+      const cost = allocateWeightedAverageIssueCost(value, quantity, -delta)
+      // The current credit journal uses the original invoice value. Until price
+      // variance accounting exists, do not invent a variance or misstate stock.
+      if (evidence.cost !== cost || evidence.recognizedAt.getTime() > effectiveTime ||
+        (movement.totalCostMinor !== null && (movement.totalCostMinor !== cost ||
+          movement.costCurrencyCode !== currency || movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE'))) {
+        throw new RpcFault('CONFLICT')
+      }
+      latestInvoiceTime = Math.max(latestInvoiceTime, evidence.recognizedAt.getTime())
+      value -= cost
+      quantity += delta
     } else if (movement.movementType === 'COUNT_LOSS' && movement.sourceType === 'STOCK_COUNT' && delta < 0n) {
+      if (latestInvoiceTime > timestamp) throw new RpcFault('CONFLICT')
       const cost = allocateWeightedAverageIssueCost(value, quantity, -delta)
       const { verifyOwnerReduction } = await import('./inventory.opening.valuation')
       await verifyOwnerReduction(tx, movement, currency, cost, rescaleStockQuantity(quantity, scale, movement.quantityScale))
@@ -295,7 +312,8 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       throw new OperationFault('CONFLICT', reason)
     }
   }
-  if (pendingReversals.size || (!through && (balance.lastMovementId !== movements[movements.length - 1].id ||
+  if (quantity < 0n || value < 0n || (quantity === 0n && value !== 0n) ||
+    pendingReversals.size || (!through && (balance.lastMovementId !== movements[movements.length - 1].id ||
     balance.lastMovementEventId !== movements[movements.length - 1].eventId || quantity !== balance.onHandQuantityScaled ||
     balance.quarantinedQuantityScaled !== 0n || balance.damagedQuantityScaled !== 0n))) throw new RpcFault('CONFLICT')
   checkBudget()

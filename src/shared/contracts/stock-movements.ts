@@ -369,3 +369,12 @@ export function stockMovementSourceIdentity(
     command.movementIndex
   ])
 }
+
+
+/** Candidate types for the simple weighted-average base-unit flow.
+ * Individual source evidence must still be verified by the backend.
+ */
+export const WEIGHTED_AVERAGE_MOVEMENT_TYPES = [
+  'OPENING', 'REVERSAL', 'PURCHASE_RECEIPT', 'SALES_ISSUE', 'SALES_RETURN_RECEIPT',
+  'TRANSFER_ISSUE', 'TRANSFER_RECEIPT', 'COUNT_LOSS', 'PURCHASE_RETURN_ISSUE'
+] as const satisfies readonly StockMovementType[]

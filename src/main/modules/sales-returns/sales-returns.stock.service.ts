@@ -1,3 +1,4 @@
+import { appendStockLedgerMovement } from '../inventory/inventory.stock-ledger.service'
 // src\main\modules\sales-returns\sales-returns.stock.service.ts
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
@@ -7,7 +8,6 @@ import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from
   '../inventory/inventory.permission-definitions'
-import { applyInventoryMovementProjection } from '../inventory/inventory.balances.projection'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import { isSalesReturnStockRequest } from
   '../../../shared/contracts/sales/sales-returns/sales-return-inspection'
@@ -323,7 +323,7 @@ export const salesReturnStockService = {
             conversionDenominator: line.conversionDenominator.toString(),
             occurredAt: now.toISOString(), effectiveAt: now.toISOString()
           }
-          const inserted = await tx.stockMovement.create({ data: {
+          const { movement: inserted } = await appendStockLedgerMovement(tx, draft, {
             tenantId: actor.tenantId, legalEntityId: doc.legalEntityId,
             branchId: doc.branchId, warehouseId,
             storageLocationId: null, storageBinId: null,
@@ -343,8 +343,7 @@ export const salesReturnStockService = {
             occurredAt: now, effectiveAt: now,
             actorUserId: actor.userId, originDeviceId: actor.deviceId,
             originBranchId: doc.branchId
-          }, select: { id: true, eventId: true, postedAt: true } })
-          await applyInventoryMovementProjection(tx, draft, inserted)
+          })
           const updated = await tx.salesReturnLine.updateMany({ where: {
             ...scope, salesReturnId: doc.id, id: line.id,
             version: line.version, status: 'APPROVED'

@@ -2,6 +2,7 @@
 
 import { isPositiveScaledIntegerString } from './money'
 import { parseLocalizedMoney } from './money-input'
+import type { PriceListItemRecord } from './pricing'
 
 export const REGISTER_PRICE_ITEM = 'pricing.items.register'
 
@@ -22,6 +23,12 @@ export interface RegisterPriceItemRequest {
   readonly productUnitVersion: number
   readonly unitPriceScaled: string
   readonly purchaseReference?: PurchaseReferenceEntry
+}
+
+/** Returned by the internal atomic registration workflow; the old RPC still returns primary. */
+export interface RegisteredProductPrices {
+  readonly primary: PriceListItemRecord
+  readonly purchaseReference: PriceListItemRecord | null
 }
 
 const UUID =

@@ -15,7 +15,7 @@ import { hasNavigationPermission } from '../../../app/navigation/registry'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
 import { pricingApi, pricingErrorKey, useCurrencies, useCurrencyRates } from '../hooks/usePricing'
-import { PRICING_UI_PERMISSIONS } from '../navigation'
+import { PRICING_UI_PERMISSIONS } from '../ui-policy'
 import { ensurePricingTranslations } from '../routes'
 
 ensurePricingTranslations()

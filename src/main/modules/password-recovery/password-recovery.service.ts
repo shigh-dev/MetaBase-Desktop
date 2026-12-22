@@ -17,6 +17,7 @@ import type {
   EnrollmentResult, RecoveryConfirmRequest, RecoveryError, RecoveryGrant,
   RecoveryResetRequest, RecoveryResetResult, RecoveryStatus
 } from '../../../shared/contracts/password-recovery'
+import { assertResetCooldown, type ResetBinding } from '../factory-reset/factory-reset.security'
 import { createRecoveryEnrollment, verifyRecoveryCode } from './password-recovery.totp'
 import {
   acceptRecoveryStep, matchesRecoveryBinding, readRecoveryRecord, RECOVERY_STORAGE_REF,
@@ -81,7 +82,7 @@ async function resolveOwner() {
     where: ownerWhere(claims.tenantId, new Date()),
     select: {
       id: true, username: true, usernameNormalized: true,
-      credential: { select: { passwordHash: true, credentialVersion: true } }
+      credential: { select: { passwordHash: true, credentialVersion: true, passwordSetAt: true, passwordChangedAt: true } }
     },
     take: 2
   })
@@ -91,7 +92,8 @@ async function resolveOwner() {
   return {
     db, userId: user.id, tenantId: claims.tenantId, deviceId,
     username: user.username, key: normalizeAuthUsername(user.usernameNormalized),
-    passwordHash: user.credential.passwordHash, credentialVersion: user.credential.credentialVersion
+    passwordHash: user.credential.passwordHash, credentialVersion: user.credential.credentialVersion,
+    passwordAt: new Date(Math.max(user.credential.passwordSetAt.getTime(), user.credential.passwordChangedAt?.getTime() ?? 0))
   }
 }
 type Owner = Awaited<ReturnType<typeof resolveOwner>>
@@ -174,7 +176,7 @@ class PasswordRecoveryService {
   private async activeFactor(owner: Owner) {
     const rows = await owner.db.userAuthenticator.findMany({
       where: { userId: owner.userId, ...FACTOR_FILTER },
-      select: { id: true, lastUsedAt: true, version: true },
+      select: { id: true, lastUsedAt: true, version: true, activatedAt: true },
       take: 2
     })
     if (rows.length > 1) fail('UNAVAILABLE')
@@ -217,7 +219,7 @@ class PasswordRecoveryService {
     return this.withOwner(senderId, true, async (owner, context) => {
       if (!context) fail('ACCESS_DENIED')
       await this.confirmPassword(senderId, owner, password)
-      if ((await this.statusFor(owner)).state === 'ACTIVE') fail('ALREADY_ENABLED')
+      if (await this.activeFactor(owner)) fail('ALREADY_ENABLED')
       if (!await safeStorage.isAsyncEncryptionAvailable()) fail('UNAVAILABLE')
       const { secret, qr } = createRecoveryEnrollment()
       const token = newToken()
@@ -253,7 +255,7 @@ class PasswordRecoveryService {
       const freshContext = await this.assertSession(senderId, owner)
       if (freshContext.sessionId !== pending.sessionId || this.enrollment !== pending ||
           performance.now() >= pending.deadline) fail('EXPIRED')
-      if ((await this.statusFor(owner)).state === 'ACTIVE') fail('ALREADY_ENABLED')
+      if (await this.activeFactor(owner)) fail('ALREADY_ENABLED')
       const factorId = randomUUID()
       const record: RecoveryRecord = {
         format: 1, userId: owner.userId, tenantId: owner.tenantId, deviceId: owner.deviceId,
@@ -315,10 +317,71 @@ class PasswordRecoveryService {
     })
   }
 
-  async disable(senderId: number, password: string): Promise<RecoveryStatus> {
+  private async consumeOwnerCode(owner: Owner, code: string): Promise<void> {
+    const { factor, record } = await this.activeRecord(owner)
+    const now = Date.now()
+    const reserved = reserveRecoveryAttempt(record, now)
+    if (!reserved) fail('RATE_LIMITED')
+    await writeRecoveryRecord(reserved)
+    const previous = factor.lastUsedAt ? Math.floor(factor.lastUsedAt.getTime() / (RECOVERY_LIMITS.periodSeconds * 1000)) : -1
+    const step = await verifyRecoveryCode(record.secret, code, now, Math.max(record.lastStep, previous))
+    if (step === null) fail('INVALID_CODE')
+    await writeRecoveryRecord(acceptRecoveryStep(reserved, step, now))
+    const used = new Date(step * RECOVERY_LIMITS.periodSeconds * 1000)
+    const changed = await owner.db.userAuthenticator.updateMany({
+      where: { id: factor.id, userId: owner.userId, ...FACTOR_FILTER, version: factor.version,
+        OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: used } }] },
+      data: { lastUsedAt: used, lastVerifiedAt: new Date(now), version: { increment: 1 } }
+    })
+    if (changed.count !== 1) fail('EXPIRED')
+  }
+
+  private async resetBinding(senderId: number, owner: Owner, context: AuthenticatedContext): Promise<ResetBinding> {
+    const { factor } = await this.activeRecord(owner)
+    assertResetCooldown(owner.passwordAt, factor.activatedAt)
+    return { ...binding(owner), senderId, sessionId: context.sessionId, factorId: factor.id, factorVersion: factor.version }
+  }
+
+  async beginFactoryReset(senderId: number, password: string): Promise<ResetBinding> {
     return this.withOwner(senderId, true, async (owner, context) => {
       if (!context) fail('ACCESS_DENIED')
       await this.confirmPassword(senderId, owner, password)
+      const current = await this.assertSession(senderId, owner)
+      if (current.sessionId !== context.sessionId) fail('ACCESS_DENIED')
+      return this.resetBinding(senderId, owner, current)
+    })
+  }
+
+  async authorizeFactoryReset<T>(senderId: number, code: string, claim: (binding: ResetBinding) => void,
+      work: (binding: ResetBinding, reauthorize: () => Promise<void>) => Promise<T>): Promise<T> {
+    return this.withOwner(senderId, true, async (owner, context) => {
+      if (!context) fail('ACCESS_DENIED')
+      const proof = await this.resetBinding(senderId, owner, context)
+      claim(proof)
+      await this.consumeOwnerCode(owner, code)
+      const current = await this.assertSession(senderId, owner)
+      if (current.sessionId !== context.sessionId) fail('ACCESS_DENIED')
+      this.clearEnrollment()
+      this.clearGrant()
+      return work(proof, async () => {
+        const latest = await resolveOwner()
+        if (!sameOwner(owner, latest)) fail('ACCESS_DENIED')
+        const verified = await this.assertSession(senderId, latest)
+        if (verified.sessionId !== context.sessionId) fail('ACCESS_DENIED')
+        const { factor } = await this.activeRecord(latest)
+        if (factor.id !== proof.factorId || factor.version !== proof.factorVersion + 1) fail('EXPIRED')
+        assertResetCooldown(latest.passwordAt, factor.activatedAt)
+      })
+    })
+  }
+
+  async disable(senderId: number, password: string, code: string): Promise<RecoveryStatus> {
+    return this.withOwner(senderId, true, async (owner, context) => {
+      if (!context) fail('ACCESS_DENIED')
+      await this.confirmPassword(senderId, owner, password)
+      await this.consumeOwnerCode(owner, code)
+      const current = await this.assertSession(senderId, owner)
+      if (current.sessionId !== context.sessionId) fail('ACCESS_DENIED')
       this.clearEnrollment()
       this.clearGrant()
       // Unlink first: restoring an old database cannot make the deleted key usable.

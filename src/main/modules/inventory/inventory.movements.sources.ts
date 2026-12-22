@@ -72,7 +72,7 @@ export async function verifyInventoryMovementSource(
       acceptedQuantityScaled: true, acceptedBaseQuantityScaled: true,
       quantityScale: true, baseQuantityScale: true,
       conversionNumerator: true, conversionDenominator: true,
-      sourceShipmentId: true, lotId: true, serialNumberId: true,
+      sourceShipmentId: true, sourceShipmentEventId: true, lotId: true, serialNumberId: true,
       physicallyReceivedQuantityScaled: true, expectedQuantityScaled: true,
       damagedQuantityScaled: true, rejectedQuantityScaled: true,
       qualityInspectionRequired: true, qualityInspectionPassed: true }
@@ -87,10 +87,13 @@ export async function verifyInventoryMovementSource(
     tx.stockTransferShipment.findFirst({
       where: { ...scope, id: receipt.sourceShipmentId,
         stockTransferId: transfer.id, stockTransferLineId: receipt.stockTransferLineId },
-      select: { id: true, status: true, eventId: true, quantityScaled: true }
+      select: { id: true, status: true, eventId: true, shipmentLineKey: true,
+        sourceStockMovementId: true, sourceStockMovementEventId: true, quantityScaled: true,
+        baseQuantityScaled: true, quantityScale: true, baseQuantityScale: true }
     })
   ])
-  if (!line || !shipment || !['POSTED', 'IN_TRANSIT', 'DELIVERED'].includes(shipment.status) ||
+  if (!line || !shipment || receipt.sourceShipmentEventId !== shipment.eventId ||
+    !shipment.sourceStockMovementId || !shipment.sourceStockMovementEventId || !['POSTED', 'IN_TRANSIT', 'DELIVERED'].includes(shipment.status) ||
     ['DRAFT', 'REJECTED', 'CANCELLED'].includes(line.status) ||
     receipt.acceptedQuantityScaled <= 0n || receipt.physicallyReceivedQuantityScaled < 0n ||
     receipt.damagedQuantityScaled < 0n || receipt.rejectedQuantityScaled < 0n ||
@@ -114,7 +117,12 @@ export async function verifyInventoryMovementSource(
     where: { tenantId: item.tenantId, legalEntityId: item.legalEntityId,
       branchId: transfer.fromBranchId, warehouseId: transfer.fromWarehouseId,
       sourceType: 'STOCK_TRANSFER', movementType: 'TRANSFER_ISSUE',
-      sourceDocumentId: transfer.id, sourceEventId: shipment.eventId },
+      sourceDocumentId: transfer.id, stockTransferId: transfer.id, sourceEventId: shipment.eventId,
+      sourceLineKey: shipment.shipmentLineKey, id: shipment.sourceStockMovementId,
+      eventId: shipment.sourceStockMovementEventId, productId: item.productId,
+      productVariantId: item.productVariantId, unitId: item.unitId,
+      quantityDeltaScaled: -shipment.quantityScaled, baseQuantityDeltaScaled: -shipment.baseQuantityScaled,
+      quantityScale: shipment.quantityScale, baseQuantityScale: shipment.baseQuantityScale },
     select: { id: true }
   })
   if (!postedIssue) throw new RpcFault('CONFLICT')

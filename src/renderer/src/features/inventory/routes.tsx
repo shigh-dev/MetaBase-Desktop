@@ -15,5 +15,5 @@ export function ensureInventoryTranslations(): void {
 export default defineRendererFeature({
   id: 'inventory',
   routes: [{ path: '/inventory', access: 'session',
-    load: () => import('./pages/InventoryPage') }]
+    load: () => import('../products/components/ProductCenterLegacyRedirect') }]
 })

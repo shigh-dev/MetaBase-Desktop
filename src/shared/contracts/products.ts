@@ -237,6 +237,8 @@ export interface ProductRecord {
 
   sortOrder: number
   version: number
+  /** Null means no product-specific minimum is configured. */
+  minimumStock?: { readonly amount: string; readonly scale: number } | null
 
   variantCount: number
   barcodeCount: number

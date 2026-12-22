@@ -61,6 +61,7 @@ export interface RecoveryGrant {
 export type RecoveryResetResult = { username: string }
 
 export interface RecoveryPasswordRequest { password: string }
+export type RecoveryDisableRequest = RecoveryPasswordRequest & RecoveryCodeRequest
 export interface RecoveryCodeRequest { code: string }
 export interface RecoveryTokenRequest { token: string }
 export type RecoveryConfirmRequest = RecoveryTokenRequest & RecoveryCodeRequest
@@ -97,6 +98,9 @@ export function isEmptyRecoveryRequest(value: unknown): value is null {
 }
 export function isRecoveryPasswordRequest(value: unknown): value is RecoveryPasswordRequest {
   return exact(value, ['password']) && isAuthPasswordInput(value.password)
+}
+export function isRecoveryDisableRequest(value: unknown): value is RecoveryDisableRequest {
+  return exact(value, ['password', 'code']) && isAuthPasswordInput(value.password) && isRecoveryCode(value.code)
 }
 export function isRecoveryCodeRequest(value: unknown): value is RecoveryCodeRequest {
   return exact(value, ['code']) && isRecoveryCode(value.code)

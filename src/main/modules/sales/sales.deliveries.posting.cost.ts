@@ -2,12 +2,12 @@
 
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
-import { rescaleStockQuantity } from '../inventory/inventory.balances.projection'
-import { allocateWeightedAverageIssueCost, readVerifiedWeightedAverageStock } from '../inventory/inventory.weighted-average-cost.service'
+import { readVerifiedWeightedAverageStock } from '../inventory/inventory.weighted-average-cost.service'
+import { valueAvailableIssue } from '../inventory/inventory.adjustment.valuation'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { SalesActor } from './sales.permission-definitions'
 
-export { allocateWeightedAverageIssueCost as allocateSalesIssueCost }
+export { allocateWeightedAverageIssueCost as allocateSalesIssueCost } from '../inventory/inventory.weighted-average-cost.service'
 
 export async function resolveSalesIssueCost(tx: Prisma.TransactionClient, actor: SalesActor,
   draft: StockMovementDraft): Promise<{ totalCostMinor: bigint; costCurrencyCode: string;
@@ -15,8 +15,5 @@ export async function resolveSalesIssueCost(tx: Prisma.TransactionClient, actor:
   const issueQuantity = -BigInt(draft.quantityDeltaScaled)
   if (issueQuantity <= 0n) throw new RpcFault('CONFLICT')
   const basis = await readVerifiedWeightedAverageStock(tx, actor, draft)
-  const issue = rescaleStockQuantity(issueQuantity, draft.quantityScale, basis.quantityScale)
-  if (issue > basis.availableQuantityScaled) throw new RpcFault('CONFLICT')
-  return { totalCostMinor: allocateWeightedAverageIssueCost(basis.valueMinor, basis.quantityScaled, issue),
-    costCurrencyCode: basis.currencyCode, valuationMethodSnapshot: 'WEIGHTED_AVERAGE' }
+  return valueAvailableIssue(basis, issueQuantity, draft.quantityScale)
 }

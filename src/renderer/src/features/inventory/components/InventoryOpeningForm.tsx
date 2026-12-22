@@ -49,6 +49,7 @@ interface Props {
   readonly scope: InventoryScope
   readonly canManage: boolean
   readonly initialSearch?: string
+  readonly initialProductId?: string
   readonly onSaved: (record: StockCountRecord) => void
   readonly onCancel: () => void
 }
@@ -141,6 +142,7 @@ export default function InventoryOpeningForm({
   scope,
   canManage,
   initialSearch = '',
+  initialProductId,
   onSaved,
   onCancel
 }: Props): React.JSX.Element {
@@ -223,6 +225,7 @@ export default function InventoryOpeningForm({
     true
   )
 
+  const eligibleItems = initialProductId ? picker.items.filter(item => item.id === initialProductId) : picker.items
   const pages = Math.max(1, Math.ceil(picker.total / 20))
 
   useEffect(() => {
@@ -242,7 +245,7 @@ export default function InventoryOpeningForm({
     prefilled.current = true
 
     const exact = picker.items.find(
-      (item) => item.code.toUpperCase() === initialSearch.trim().toUpperCase()
+      (item) => (!initialProductId || item.id === initialProductId) && item.code.toUpperCase() === initialSearch.trim().toUpperCase()
     )
 
     if (exact) {
@@ -260,6 +263,7 @@ export default function InventoryOpeningForm({
     search,
     query,
     initialSearch,
+    initialProductId,
     pages
   ])
 
@@ -379,6 +383,7 @@ export default function InventoryOpeningForm({
           className={inventoryUiControl}
           maxLength={120}
           value={search}
+          readOnly={!!initialProductId}
           placeholder={text.search}
           aria-label={text.search}
           onChange={(event) => setSearch(event.target.value)}
@@ -400,12 +405,12 @@ export default function InventoryOpeningForm({
             </p>
           )}
 
-          {!picker.loading && !picker.error && !picker.items.length && (
+          {!picker.loading && !picker.error && !eligibleItems.length && (
             <p className="p-3 text-sm">{text.empty}</p>
           )}
 
           <div className="max-h-56 overflow-y-auto divide-y divide-line">
-            {picker.items.map((product) => {
+            {eligibleItems.map((product) => {
               const selected = entries.some(
                 (row) => row.product.id === product.id
               )

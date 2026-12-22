@@ -41,7 +41,7 @@ import {
   useInventoryPage
 } from '../hooks/useInventoryResources'
 import type { InventoryScope } from '../hooks/useInventoryResources'
-import { transferText } from '../navigation'
+import { transferText, type InventoryProductTarget } from '../ui-policy'
 import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
 import InventoryWorkflowFeedback from './InventoryWorkflowFeedback'
 
@@ -49,6 +49,7 @@ export interface InventoryTransferCreateFormProps {
   readonly identityKey: string
   readonly source: InventoryScope
   readonly sourceName: string
+  readonly productTarget?: InventoryProductTarget
   readonly canManage: boolean
   readonly canLocal: boolean
   readonly localBranches: readonly WorkspaceBranch[]
@@ -145,6 +146,7 @@ function Content({
   identityKey,
   source,
   sourceName,
+  productTarget,
   canManage,
   canLocal,
   localBranches,
@@ -164,12 +166,12 @@ function Content({
   const unitName = (row: InventoryTransferOption) =>
     findPresetUnit(row.unitCode)?.names[language] ?? row.unitName
 
-  const [mode, setMode] = useState<Mode>(canLocal ? 'DIRECT' : 'DRAFT')
+  const [mode, setMode] = useState<Mode>(canLocal || productTarget ? 'DIRECT' : 'DRAFT')
   const [branchId, setBranchId] = useState('')
   const [warehouse, setWarehouse] = useState<WarehouseRecord | null>(null)
   const [warehousePage, setWarehousePage] = useState(1)
-  const [searchDraft, setSearchDraft] = useState('')
-  const [search, setSearch] = useState('')
+  const [searchDraft, setSearchDraft] = useState(productTarget?.code ?? '')
+  const [search, setSearch] = useState(productTarget?.code ?? '')
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState('')
   const [quantity, setQuantity] = useState('')
@@ -243,9 +245,10 @@ function Content({
     true
   )
 
+  const eligibleOptions = productTarget ? options.items.filter(row => row.productId === productTarget.id) : options.items
   const selected =
     !options.loading && !options.error
-      ? options.items.find((row) => row.balanceId === selectedId)
+      ? eligibleOptions.find((row) => row.balanceId === selectedId)
       : undefined
 
   const quantityScaled = selected
@@ -454,7 +457,7 @@ function Content({
               </button>
             ))}
 
-          {canManage && (
+          {canManage && !productTarget && (
             <button
               type="button"
               className={`${inventoryUiButton} ${
@@ -610,6 +613,7 @@ function Content({
               placeholder={text.search}
               maxLength={120}
               value={searchDraft}
+              readOnly={!!productTarget}
               onChange={(e) => {
                 setSearchDraft(e.target.value)
                 setSelectedId('')
@@ -637,7 +641,7 @@ function Content({
               >
                 <option value="">{text.selectProduct}</option>
 
-                {options.items.map((row) => (
+                {eligibleOptions.map((row) => (
                   <option key={row.balanceId} value={row.balanceId}>
                     {row.productName} · {row.productCode}
                     {row.variantName ? ` · ${row.variantName}` : ''}
@@ -655,7 +659,7 @@ function Content({
             {options.loading && <p role="status">{t('messages.loading')}</p>}
             {options.error && <p role="alert">{t(options.error)}</p>}
 
-            {!options.loading && !options.error && !options.items.length && (
+            {!options.loading && !options.error && !eligibleOptions.length && (
               <p>{text.emptyOptions}</p>
             )}
 
@@ -896,6 +900,7 @@ export default function InventoryTransferCreateForm(
       key={JSON.stringify([
         props.identityKey,
         props.source,
+        props.productTarget,
         props.canLocal,
         props.canManage
       ])}

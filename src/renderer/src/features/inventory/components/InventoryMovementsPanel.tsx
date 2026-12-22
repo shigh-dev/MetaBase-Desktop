@@ -43,6 +43,7 @@ import {
 import type { InventoryPanelProps } from '../hooks/useInventoryResources'
 
 export interface InventoryMovementsPanelProps extends InventoryPanelProps {
+  readonly productId?: string
   readonly onSelect?: (record: StockMovementRecord) => void
 }
 
@@ -170,6 +171,7 @@ function Content({
   scope,
   canView,
   revision = 0,
+  productId,
   onSelect
 }: InventoryMovementsPanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation('inventory')
@@ -229,6 +231,7 @@ function Content({
       ...scope,
       page,
       pageSize: 25,
+      ...(productId ? { productId } : {}),
       ...(term ? { search: term } : {}),
       ...(direction !== 'ALL' ? { direction } : {}),
       ...(movementType !== 'ALL' ? { movementType } : {}),
@@ -242,6 +245,7 @@ function Content({
     scope,
     canView,
     validDate,
+    productId,
     page,
     term,
     direction,
@@ -685,7 +689,7 @@ export default function InventoryMovementsPanel(
 ): React.JSX.Element {
   return (
     <Content
-      key={JSON.stringify([props.identityKey, props.scope, props.canView])}
+      key={JSON.stringify([props.identityKey, props.scope, props.canView, props.productId])}
       {...props}
     />
   )

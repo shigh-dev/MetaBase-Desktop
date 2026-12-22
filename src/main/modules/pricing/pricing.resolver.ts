@@ -3,13 +3,14 @@
 import type { Prisma } from '../../../../generated/prisma/client'
 import { isPriceQuoteRequest } from '../../../shared/contracts/pricing'
 import type { PriceQuoteRequest, PriceQuoteResult } from '../../../shared/contracts/pricing'
-import { isCurrencyMinorUnits, isMoneyScale } from '../../../shared/contracts/money'
+import { isCurrencyMinorUnits } from '../../../shared/contracts/money'
 import {
-  eligiblePriceList, comparePriceLists, eligiblePriceTier,
-  comparePriceTiers, validPriceQuantity
+  eligiblePriceList, comparePriceLists, validPriceQuantity
 } from '../../../shared/contracts/price-selection'
 import { calculateLineSubtotalMinor, parseScaledInteger } from '../../platform/money/money'
 import { RpcFault } from '../../platform/ipc/rpc-router'
+
+import { chooseProductPrice } from './pricing.product-prices.service'
 
 type Tx = Prisma.TransactionClient
 
@@ -124,19 +125,10 @@ export async function resolvePriceQuote(
       else byList.set(row.priceListId, [row])
     }
     for (const list of batch) {
-      // The same comparator selects the winner without sorting every eligible tier.
-      let item: typeof rows[number] | undefined
-      for (const row of byList.get(list.id) ?? []) {
-        if (eligiblePriceTier(row, request, quantity, at) &&
-          (!item || comparePriceTiers(row, item) < 0)) item = row
-      }
-      if (!item) continue
-      if (!isMoneyScale(item.unitPriceScale) || item.unitPriceScale !== list.unitPriceScale ||
-        item.unitPriceScaled < 0n ||
-        (item.minimumAllowedPriceScaled !== null && item.unitPriceScaled < item.minimumAllowedPriceScaled) ||
-        (item.maximumAllowedPriceScaled !== null && item.unitPriceScaled > item.maximumAllowedPriceScaled)) {
-        throw new RpcFault('CONFLICT')
-      }
+      const choice = chooseProductPrice(byList.get(list.id) ?? [], request, quantity, at, list.unitPriceScale)
+      if (choice.state === 'MISSING') continue
+      if (choice.state === 'REVIEW' || !('item' in choice)) throw new RpcFault('CONFLICT')
+      const item = choice.item
 
       const subtotalMinor = calculateLineSubtotalMinor({
         unitPriceScaled: item.unitPriceScaled.toString(), unitPriceScale: item.unitPriceScale,

@@ -1,7 +1,7 @@
 // src/main/modules/sales/sales.deliveries.posting.ledger.ts
+import { appendStockLedgerMovement } from '../inventory/inventory.stock-ledger.service'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
-import { applyInventoryMovementProjection } from '../inventory/inventory.balances.projection'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
 import type { SalesActor } from './sales.permission-definitions'
 import { verifySalesDeliveryIssueEligibility } from './sales.deliveries.posting.eligibility'
@@ -55,7 +55,7 @@ export async function postSalesDeliveryIssueLine(
   }
   await verifySalesDeliveryIssueEligibility(tx, draft)
   const cost = await resolveSalesIssueCost(tx, actor, draft)
-  const inserted = await tx.stockMovement.create({ data: {
+  const { movement: inserted } = await appendStockLedgerMovement(tx, draft, {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
     branchId: note.branchId, warehouseId: note.warehouseId,
     storageLocationId: null, storageBinId: null,
@@ -75,8 +75,7 @@ export async function postSalesDeliveryIssueLine(
     ...cost,
     occurredAt: now, effectiveAt: now, postedAt: now, actorUserId: actor.userId,
     originDeviceId: actor.deviceId, originBranchId: note.branchId
-  }, select: { id: true, eventId: true, postedAt: true } })
-  await applyInventoryMovementProjection(tx, draft, inserted)
+  })
   const changed = await tx.deliveryNoteLine.updateMany({ where: {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
     branchId: note.branchId, deliveryNoteId: note.id,

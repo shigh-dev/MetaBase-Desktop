@@ -1,4 +1,5 @@
 // src/main/modules/pricing/pricing.lists.service.ts
+import { isCurrencyMinorUnits } from '../../../shared/contracts/money'
 
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -163,7 +164,7 @@ async function validateReferences(
     }
   })
 
-  if (!currency || currency.status !== 'ACTIVE' || currency.minorUnits < 0) invalid()
+  if (!currency || currency.status !== 'ACTIVE' || !isCurrencyMinorUnits(currency.minorUnits)) invalid()
 
   if (values.legalEntityId !== null) {
     const legalEntity = await tx.legalEntity.findFirst({

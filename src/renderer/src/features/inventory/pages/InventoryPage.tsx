@@ -13,7 +13,7 @@ import {
   Warehouse
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { useTranslation } from 'react-i18next'
 import type {
@@ -25,6 +25,7 @@ import { isWarehouseUuid } from '../../../../../shared/contracts/warehouse-valid
 import type { StockCountRecord } from '../../../../../shared/contracts/stock-adjustments-counts'
 import type { InventoryTransferRecord } from '../../../../../shared/contracts/inventory-transfers'
 import type { InventoryOverviewRow } from '../../../../../shared/contracts/inventory-overview'
+import ProductCenterActions from '../../products/components/ProductCenterActions'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import {
   warehousesApi,
@@ -32,14 +33,13 @@ import {
 } from '../../warehouses/hooks/useWarehouseCore'
 import { useWarehouseDetail } from '../../warehouses/hooks/useWarehouseResources'
 import { ensureWarehouseTranslations } from '../../warehouses/routes'
-import InventoryOverviewPanel from '../components/InventoryOverviewPanel'
 import {
   inventoryUiButton,
   inventoryUiControl
 } from '../hooks/useInventoryResources'
 import type { InventoryScope } from '../hooks/useInventoryResources'
 import { ensureInventoryTranslations } from '../routes'
-import { INVENTORY_UI_PERMISSIONS as P, transferText } from '../navigation'
+import { INVENTORY_UI_PERMISSIONS as P, transferText } from '../ui-policy'
 
 const InventoryMovementsPanel = lazy(
   () => import('../components/InventoryMovementsPanel')
@@ -556,13 +556,6 @@ function InventoryBranchWorkspace({
     !warehouse?.isQuarantineWarehouse &&
     warehouse?.allowReceiving === true
 
-  const canDeleteStock =
-    activeWarehouse && canManageCounts && canCounts && canAdjustments &&
-    productPermission('catalog.products.view') &&
-    productPermission('catalog.products.manage') &&
-    can('inventory.adjustments.manage') && can('inventory.movements.post') &&
-    context.roles.some(role => role.code === 'OWNER' && role.scope === 'TENANT')
-
   const canPostOpening =
     canCreateOpening &&
     productPermission('catalog.products.manage') &&
@@ -998,23 +991,9 @@ function InventoryBranchWorkspace({
         }
       >
         {scope && !editor && selectedTab === 'balances' && (
-          <InventoryOverviewPanel
-            key={scopedKey}
-            identityKey={scopedKey}
-            scope={scope}
-            canView={can(P.BALANCES_VIEW)}
-            revision={revision}
-            canAddStock={canPostOpening}
-            canDeleteStock={canDeleteStock}
-            onOpenStock={
-              canCreateOpening ? (row) => openCount('OPENING', row) : undefined
-            }
-            onCountProduct={
-              canCreateCount && can(P.BALANCES_VIEW)
-                ? (row) => openCount('CYCLE', row)
-                : undefined
-            }
-          />
+          <Link className={inventoryUiButton} to={`/products?branchId=${scope.branchId}&warehouseId=${scope.warehouseId}`}>
+            {labels.stock}
+          </Link>
         )}
 
         {scope && !editor && selectedTab === 'movements' && (
@@ -1249,7 +1228,7 @@ export default function InventoryPage(): React.JSX.Element | null {
   return (
     <WorkspaceLayout>
       {({ auth, workspace }) => (
-        <InventoryWorkspace
+        <div className="space-y-3"><ProductCenterActions workspace={workspace}/><InventoryWorkspace
           key={JSON.stringify([
             auth.identity.tenantId,
             auth.identity.userId,
@@ -1265,7 +1244,7 @@ export default function InventoryPage(): React.JSX.Element | null {
           initialBranchId={initialBranchId}
           initialWarehouseId={initialWarehouseId}
           initialTab={initialTab}
-        />
+        /></div>
       )}
     </WorkspaceLayout>
   )

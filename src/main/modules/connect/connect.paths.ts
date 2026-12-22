@@ -1,5 +1,5 @@
 // src/main/modules/connect/connect.paths.ts
-import { createHash } from 'node:crypto'
+import { connectScope } from '../factory-reset/factory-reset.paths'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { getSecurityDirectory } from '../../database/paths'
@@ -9,7 +9,7 @@ export async function connectPaths(binding: ConnectBinding): Promise<{ identity:
   // Keep Connect metadata outside the active/retired vault: restore cannot revive a revoked trust file.
   const security = await safeDirectory(getSecurityDirectory())
   const parent = await safeDirectory(dirname(security))
-  const scope = createHash('sha256').update('metabase-connect-scope-v1\0').update(JSON.stringify([binding.tenantId,binding.deviceId])).digest('hex')
+  const scope = connectScope(binding.tenantId,binding.deviceId)
   const root = join(parent, 'connect-v1')
   const directory = join(root, scope)
   for (const path of [root,directory]) {

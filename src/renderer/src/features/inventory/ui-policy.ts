@@ -1,9 +1,5 @@
-// src/renderer/src/features/inventory/navigation.ts
-import { Boxes } from 'lucide-react'
-import {
-  defineNavigationFeature,
-  navigationLanguage
-} from '../../app/navigation/types'
+// src/renderer/src/features/inventory/ui-policy.ts
+import { navigationLanguage } from '../../app/navigation/types'
 
 export const INVENTORY_UI_PERMISSIONS = {
   VIEW: 'inventory.view',
@@ -21,25 +17,6 @@ export const INVENTORY_UI_PERMISSIONS = {
   INTEGRITY_VIEW: 'inventory.integrity.view',
   WAREHOUSES_VIEW: 'warehouses.view'
 } as const
-
-export default defineNavigationFeature({
-  id: 'inventory',
-  order: 49,
-  label: { fa: 'موجودی کالا', ps: 'د توکو زېرمه', en: 'Inventory' },
-  icon: Boxes,
-  items: [
-    {
-      id: 'inventory-operations',
-      path: '/inventory',
-      label: {
-        fa: 'موجودی',
-        ps: 'زېرمه',
-        en: 'Stock'
-      },
-      permission: { code: INVENTORY_UI_PERMISSIONS.VIEW, scope: 'BRANCH' }
-    }
-  ]
-})
 
 const transferCopy = {
   ps: {
@@ -168,3 +145,5 @@ const transferCopy = {
 export function transferText(language: string) {
   return transferCopy[navigationLanguage(language.toLowerCase())]
 }
+
+export interface InventoryProductTarget { readonly id: string; readonly code: string }

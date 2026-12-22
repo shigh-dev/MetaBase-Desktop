@@ -1,5 +1,6 @@
 // src/renderer/src/features/products/components/ProductForm.tsx
 
+import { Link } from 'react-router'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,7 +15,10 @@ import { productUnitLabel } from '../product-presentation'
 import ProductCategoryPicker from './ProductCategoryPicker'
 import { useOpeningCurrencies } from '../../inventory/components/OpeningCostCurrencyField'
 import { makeOpeningFx, calculateOpeningFx } from '../../../../../shared/contracts/inventory-opening-fx'
-import ProductOpeningStock from './ProductOpeningStock'
+import ProductStockFields from './ProductStockFields'
+import ProductPriceFields, { emptyPriceDraft, initialPriceFromDraft, type PriceDraft } from './ProductPriceFields'
+import { createCenterProduct } from '../hooks/useProductCenter'
+import type { ProductCenterCreateRequest } from '../../../../../shared/contracts/product-center'
 import type { InventoryBranchScope } from '../../../../../shared/contracts/inventory-validation'
 import { parseOpeningQuantity, parseOpeningUnitCost } from '../../../../../shared/contracts/inventory-opening'
 
@@ -24,6 +28,8 @@ export interface ProductFormProps {
   canManage: boolean
   openingScope?: InventoryBranchScope | null
   canOpenStock?: boolean
+  canPrice?: boolean
+  initialWarehouseId?:string
   onSaved: (product: ProductRecord, opening?: ProductOpeningStockResult | null) => void
   onCancel: () => void
 }
@@ -31,10 +37,15 @@ export interface ProductFormProps {
 const fieldClass = 'min-h-10 w-full rounded-app-md border border-line bg-field px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
-export default function ProductForm({ product = null, identityKey, canManage, openingScope = null, canOpenStock = false, onSaved, onCancel }: ProductFormProps): React.JSX.Element {
+export default function ProductForm({ product = null, identityKey, canManage, openingScope = null, canOpenStock = false, canPrice = false, initialWarehouseId='', onSaved, onCancel }: ProductFormProps): React.JSX.Element {
   const { t, i18n } = useTranslation('products')
   const language: PresetLanguage = i18n.language.startsWith('en') ? 'en' : i18n.language.startsWith('ps') ? 'ps' : 'fa'
   const mutation = useProductMutation()
+  const [requestId] = useState(() => crypto.randomUUID())
+  const [attempt, setAttempt] = useState<ProductCenterCreateRequest | null>(null)
+  const [sale,setSale] = useState<PriceDraft>(emptyPriceDraft)
+  const [purchase,setPurchase] = useState<PriceDraft>(emptyPriceDraft)
+  const [minimum,setMinimum] = useState('')
   const [name, setName] = useState(product?.name ?? '')
   const [category, setCategory] = useState<ProductReference | null>(product?.category ?? null)
   const [description, setDescription] = useState(product?.description ?? '')
@@ -49,7 +60,7 @@ export default function ProductForm({ product = null, identityKey, canManage, op
   const currencyResource = useOpeningCurrencies(identityKey, openingScope, !product && canOpenStock && !isZeroProductOpeningQuantity(quantity))
   const selectedCurrency = costCurrencyCode || currencyResource.config?.baseCurrencyCode || ''
   const openingFx = makeOpeningFx(currencyResource.config, selectedCurrency)
-  const [warehouseId, setWarehouseId] = useState('')
+  const [warehouseId, setWarehouseId] = useState(initialWarehouseId)
   const [openingConfirmed, setOpeningConfirmed] = useState(false)
   const readOnly = !canManage || product?.isSystemProtected === true || product?.status === 'ARCHIVED'
   const stale = product !== null && baseVersion !== product.version
@@ -111,9 +122,16 @@ export default function ProductForm({ product = null, identityKey, canManage, op
         }
         const request = { ...values, presetUnitCode: presetCode, defaultLocale: language === 'en' ? 'en-US' as const : language === 'ps' ? 'ps-AF' as const : 'fa-AF' as const, ...(openingStock ? { openingStock } : {}) }
         if (!isCreateProductRequest(request)) { fail('errors.invalidRequest'); return }
-        const created = await mutation.execute(() => productsApi.create(request))
-        saved = created
-        openingResult = created.openingStock
+        const salePrice=initialPriceFromDraft(sale), purchasePrice=initialPriceFromDraft(purchase)
+        if(salePrice===undefined || purchasePrice===undefined || ((salePrice||purchasePrice)&&(!canPrice||!openingScope))) {fail('center.invalidPrice');return}
+        const threshold=minimum.trim()||null
+        if(threshold!==null && parseOpeningQuantity(threshold,findPresetUnit(presetCode)?.fractional?6:0)===null) {fail('center.invalidMinimum');return}
+        const payload:ProductCenterCreateRequest={requestId,product:request,scope:openingScope,sale:salePrice,purchase:purchasePrice,minimum:threshold}
+        // Keep the operation UUID stable; a retry after uncertain IPC completion cannot duplicate the product.
+        setAttempt(payload)
+        const created = await mutation.execute(() => createCenterProduct(identityKey,payload))
+        saved = created.product
+        openingResult = created.product.openingStock
       }
       if (!saved || saved.tenantId !== identityKey.split(':')[0] || (product && saved.id !== product.id) || !Number.isSafeInteger(saved.version)) throw new Error('PRODUCT_INVALID_RESPONSE')
       setName(saved.name)
@@ -143,11 +161,13 @@ export default function ProductForm({ product = null, identityKey, canManage, op
       <div className="grid gap-3 sm:grid-cols-2">
         <ProductCategoryPicker identityKey={identityKey} value={category} label={t('fields.category')} emptyLabel={t('simpleForm.none')} disabled={readOnly || mutation.saving} onChange={item => { setCategory(item); changed() }}/>
         <label><span className={labelClass}>{t('fields.baseUnit')} *</span>{product ? <><input readOnly value={productUnitLabel(product, i18n.language)} className={fieldClass}/><span className="mt-1 block text-xs text-content-muted">{t('simpleForm.unitLocked')}</span></> : <select value={presetCode} className={fieldClass} onChange={event => { const unit = findPresetUnit(event.target.value); if (unit) { setPresetCode(unit.code); setOpeningConfirmed(false); changed() } }}>
-          {PRESET_UNIT_GROUPS.map(group => <optgroup key={group} label={t(`simpleForm.groups.${group}`)}>{PRESET_UNITS.filter(unit => unit.dimension === group).map(unit => <option key={unit.code} value={unit.code}>{unit.names[language]}</option>)}</optgroup>)}
+          {PRESET_UNIT_GROUPS.filter(group=>PRESET_UNITS.some(unit=>unit.dimension===group)).map(group => <optgroup key={group} label={t(`simpleForm.groups.${group}`)}>{PRESET_UNITS.filter(unit => unit.dimension === group).map(unit => <option key={unit.code} value={unit.code}>{unit.names[language]}</option>)}</optgroup>)}
         </select>}</label>
         <label><span className={labelClass}>{t('fields.modelName')} <span className="font-normal">({t('simpleForm.optional')})</span></span><input maxLength={160} value={model} placeholder={t('simpleForm.modelExample')} onChange={event => { setModel(event.target.value); changed() }} className={fieldClass}/></label>
       </div>
-      {!product && <ProductOpeningStock identityKey={identityKey} scope={openingScope} allowed={canOpenStock} disabled={readOnly || mutation.saving}
+      {!product && <label className="block"><span className={labelClass}>{t('center.minimum')} ({t('simpleForm.optional')})</span><input className={fieldClass} value={minimum} inputMode="decimal" maxLength={48} onChange={event=>{setMinimum(event.target.value);changed()}}/></label>}
+      {!product && canPrice && openingScope && <ProductPriceFields identity={identityKey} entityId={openingScope.legalEntityId} sale={sale} purchase={purchase} onSale={draft=>{setSale(draft);changed()}} onPurchase={draft=>{setPurchase(draft);changed()}} disabled={readOnly||mutation.saving}/>}
+      {!product && <ProductStockFields identityKey={identityKey} scope={openingScope} allowed={canOpenStock} disabled={readOnly || mutation.saving}
         unitCode={presetCode} unitCost={unitCost} costCurrencyCode={selectedCurrency} currencyResource={currencyResource}
         onUnitCost={value => { setUnitCost(value); setOpeningConfirmed(false); changed() }}
         onCostCurrency={value => { setCostCurrencyCode(value); setOpeningConfirmed(false); changed() }} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
@@ -157,6 +177,7 @@ export default function ProductForm({ product = null, identityKey, canManage, op
       <label className="block"><span className={labelClass}>{t('fields.description')} <span className="font-normal">({t('simpleForm.optional')})</span></span><textarea rows={3} maxLength={4000} value={description} placeholder={t('simpleForm.descriptionExample')} onChange={event => { setDescription(event.target.value); changed() }} className={`${fieldClass} py-3`}/></label>
     </fieldset>
     {stale && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">{t('errors.conflict')}<button type="button" onClick={reset} className="underline">{t('actions.refresh')}</button></div>}
+    {!product && attempt && (localError || mutation.error) && <Link className="text-sm text-brand underline" to={`/products/${requestId}`}>{t('center.checkRegistration')}</Link>}
     {(localError || mutation.error) && <p role="alert" className="text-sm text-danger">{t(localError ?? mutation.error ?? 'errors.unknown')}</p>}
     <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
       <button type="submit" disabled={readOnly || mutation.saving || stale} className="inline-flex min-h-10 items-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand disabled:opacity-50"><Save size={17} aria-hidden="true"/>{t(mutation.saving ? 'actions.saving' : 'actions.save')}</button>

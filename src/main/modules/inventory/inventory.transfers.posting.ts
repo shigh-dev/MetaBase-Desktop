@@ -1,4 +1,5 @@
 // src/main/modules/inventory/inventory.transfers.posting.ts
+import { appendStockLedgerMovement } from './inventory.stock-ledger.service'
 import { allocateWeightedAverageIssueCost, readVerifiedWeightedAverageStock, transferReceiptValue } from './inventory.weighted-average-cost.service'
 import { rescaleStockQuantity } from './inventory.balances.projection'
 import { nextOpeningTime } from './inventory.opening.valuation'
@@ -11,7 +12,6 @@ import type { InventoryTransferShipRequest, InventoryTransferReceiveRequest } fr
 import type { AuthorizedInventoryActor } from './inventory.permission-definitions'
 import { assertInventoryPostingEligibility } from './inventory.movements.eligibility'
 import { verifyInventoryMovementSource } from './inventory.movements.sources'
-import { applyInventoryMovementProjection } from './inventory.balances.projection'
 import { consumeTransferReservationInTransaction } from './inventory.reservations.actions'
 import { consumeTransferAllocationInTransaction } from './inventory.allocations.actions'
 import { appendInventoryTransferAudit } from './inventory.transfers.audit'
@@ -57,7 +57,7 @@ async function appendVerifiedTransferMovement(
       cost = { totalCostMinor: value, costCurrencyCode: currency, valuationMethodSnapshot: 'WEIGHTED_AVERAGE' }
     }
   }
-  const created = await tx.stockMovement.create({ data: {
+  const { movement: created } = await appendStockLedgerMovement(tx, draft, {
     ...cost, ...(postedAt ? { postedAt } : {}),
     tenantId: draft.tenantId, legalEntityId: draft.legalEntityId,
     branchId: draft.branchId, warehouseId: draft.warehouseId,
@@ -80,12 +80,12 @@ async function appendVerifiedTransferMovement(
     occurredAt: new Date(draft.occurredAt), effectiveAt: new Date(draft.effectiveAt),
     actorUserId: actor.userId, originDeviceId: actor.deviceId,
     originBranchId: draft.branchId
-  } })
-  if (draft.movementType === 'TRANSFER_ISSUE') {
-    await consumeTransferReservationInTransaction(tx, actor, created)
-    await consumeTransferAllocationInTransaction(tx, actor, created)
-  }
-  await applyInventoryMovementProjection(tx, draft, created)
+  }, async created => {
+    if (draft.movementType === 'TRANSFER_ISSUE') {
+      await consumeTransferReservationInTransaction(tx, actor, created)
+      await consumeTransferAllocationInTransaction(tx, actor, created)
+    }
+  })
   if (draft.movementType === 'TRANSFER_ISSUE') {
     const updated = await tx.stockTransferShipment.updateMany({ where: {
       tenantId: draft.tenantId, stockTransferId: draft.sourceDocumentId,

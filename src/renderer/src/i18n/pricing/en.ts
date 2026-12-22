@@ -173,7 +173,7 @@ const en = {
     list: "Purchase reference list",
     unit: "Purchase unit",
     unavailable: "No valid default purchase unit.",
-    missing: "First create an active purchase reference list in the same currency and scope.",
+    missing: "Create an active purchase reference list in the same scope; its currency may differ.",
     hint: "Reference price, not actual purchase cost or inventory valuation.",
     choose: "Select purchase list",
   },

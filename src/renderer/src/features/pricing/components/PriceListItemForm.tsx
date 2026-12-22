@@ -413,19 +413,19 @@ export default function PriceListItemForm({
   const buyValid = !wantsBuy || (buyUnit !== null && buyList !== null && !buyState?.error && buyScaled !== null && BigInt(buyScaled) > 0n)
 
   useEffect(() => {
-    if (!wantsBuy || !buyUnit) {
+    if (!showBuy || !buyUnit) {
       setBuyLists(null)
       return
     }
     let cancelled = false
     setBuyLists(null)
-    void priceListsApi.list({ page: buyPage, pageSize: 25, type: 'PURCHASE_REFERENCE', status: 'ACTIVE', currencyCode: priceList.currencyCode, legalEntityId: priceList.legalEntityId })
+    void priceListsApi.list({ page: buyPage, pageSize: 25, type: 'PURCHASE_REFERENCE', status: 'ACTIVE', legalEntityId: priceList.legalEntityId })
       .then(result => {
         if (!mounted.current || cancelled || buyKeyRef.current !== buyKey) return
         if (!result || !Array.isArray(result.items) || result.page !== buyPage || result.pageSize !== 25 ||
           result.items.length > 25 || !Number.isSafeInteger(result.total) || result.total < 0 ||
           !result.items.every(row => isExpectedPriceList(row, priceList.tenantId) && row.type === 'PURCHASE_REFERENCE' &&
-            row.status === 'ACTIVE' && row.currencyCode === priceList.currencyCode && row.legalEntityId === priceList.legalEntityId)) throw new Error('INVALID_REQUEST')
+            row.status === 'ACTIVE' && row.legalEntityId === priceList.legalEntityId)) throw new Error('INVALID_REQUEST')
         const rows = result.items.filter(row => !row.isSystemProtected && row.archivedAt === null && row.customerGroupKey === null && row.contractReference === null &&
           (row.effectiveUntil === null || Date.parse(row.effectiveUntil) > Date.now()))
         setBuyLists({ key: buyKey, rows, total: result.total, error: null })
@@ -434,7 +434,7 @@ export default function PriceListItemForm({
         if (mounted.current && !cancelled && buyKeyRef.current === buyKey) setBuyLists({ key: buyKey, rows: [], total: 0, error: priceListErrorKey(error) })
       })
     return () => { cancelled = true }
-  }, [wantsBuy, buyUnit, buyKey, buyPage, priceList.currencyCode, priceList.legalEntityId, priceList.tenantId])
+  }, [showBuy, buyUnit, buyKey, buyPage, priceList.legalEntityId, priceList.tenantId])
 
 
   const productPages = Math.max(1, Math.ceil((productState?.total ?? 0) / productPageSize))
@@ -945,19 +945,19 @@ export default function PriceListItemForm({
                 <input type="text" dir="ltr" inputMode="decimal" maxLength={48} value={buyAmount}
                   disabled={!buyUnit} placeholder="—" className={inputClass}
                   onChange={event => { setBuyAmount(event.target.value); clearFeedback() }} />
-                <bdi className="text-xs text-content-secondary">{priceList.currencyCode}</bdi>
+                <bdi className="text-xs text-content-secondary">{buyList?.currencyCode ?? "—"}</bdi>
               </div>
             </label>
             <p className="text-xs text-content-secondary">{buyUnit ? `${t('purchaseEditor.unit')}: ${buyUnit.unitName}` : t('purchaseEditor.unavailable')}</p>
-            {wantsBuy && buyUnit && (
+            {showBuy && buyUnit && (
               buyState === null ? <p role="status" className="text-xs text-content-secondary">{t('table.loading')}</p> :
               buyState.error ? <div role="alert" className="flex items-center gap-2 text-xs text-danger">
                 {t(buyState.error)} <button type="button" className={secondaryButton} onClick={() => setBuyRevision(v => v + 1)}>{t('actions.retry')}</button>
               </div> : <>
                 <label className="block"><span className={labelClass}>{t('purchaseEditor.list')}</span>
-                  <select className={inputClass} required value={buyListId} onChange={event => { setBuyListId(event.target.value); clearFeedback() }}>
+                  <select className={inputClass} required={wantsBuy} value={buyListId} onChange={event => { setBuyListId(event.target.value); clearFeedback() }}>
                     <option value="">{t('purchaseEditor.choose')}</option>
-                    {buyState.rows.map(row => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}
+                    {buyState.rows.map(row => <option key={row.id} value={row.id}>{row.name} · {row.currencyCode} · {row.code}</option>)}
                   </select>
                 </label>
                 {buyState.rows.length === 0 && <p role="alert" className="text-xs text-danger">{t('purchaseEditor.missing')}</p>}
@@ -966,7 +966,7 @@ export default function PriceListItemForm({
                   <span className="text-xs text-content-secondary">{buyPage} / {Math.max(1, Math.ceil(buyState.total / 25))}</span>
                   <button type="button" className={secondaryButton} disabled={buyPage * 25 >= buyState.total} onClick={() => {setBuyListId(''); setBuyPage(v => v + 1)}}>{t('table.next')}</button>
                 </div>}
-                {buyList && !buyValid && <p role="alert" className="text-xs text-danger">{t('errors.invalidAmount')}</p>}
+                {wantsBuy && buyList && !buyValid && <p role="alert" className="text-xs text-danger">{t('errors.invalidAmount')}</p>}
               </>
             )}
             <p className="text-xs text-content-secondary">{t('purchaseEditor.hint')}</p>

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { transferText } from '../navigation'
+import { transferText } from '../ui-policy'
 import { INVENTORY_TRANSFER_STATUSES } from '../../../../../shared/contracts/inventory-transfers'
 import type {
   InventoryTransferListRequest,

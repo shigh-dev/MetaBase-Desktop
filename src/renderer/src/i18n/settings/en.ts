@@ -1,6 +1,30 @@
 // src/renderer/src/i18n/settings/en.ts
 
 const en = {
+  factoryReset: {
+    "title": "Factory reset",
+    "subtitle": "Erase this installation and start over.",
+    "action": "Reset installation",
+    "warning": "This cannot be undone.",
+    "scope": "All local business data, accounts, licenses and authenticator settings will be deleted. You must register again and obtain a new license.",
+    "backup": "External backups and remote systems are untouched. Keep your backup recovery key separately before resetting.",
+    "password": "Current owner password",
+    "code": "Authenticator code",
+    "confirmation": "Type RESET to confirm permanent deletion",
+    "expires": "Code step expires in {{seconds}} seconds.",
+    "cancel": "Cancel",
+    "back": "Back",
+    "confirm": "Delete all local data",
+    "working": "Checking…",
+    "queued": "Reset authorized",
+    "reopen": "MetaBase will restart and complete the reset before opening registration.",
+    "errors": {
+      "COOLDOWN": "Wait 24 hours after setting or changing the password or activating the authenticator.",
+      "UNSAFE_STORAGE": "Unsafe or conflicting local files detected. No reset was authorized. Move external backups outside internal app folders and retry.",
+      "SCHEMA_MISMATCH": "The bundled database schema does not match the current database. Update and verify Prisma migrations before retrying."
+    },
+    "continue": "Continue"
+  },
   title: 'Settings',
   subtitle: 'Manage company information and personal preferences',
   personal: 'Personal preferences',

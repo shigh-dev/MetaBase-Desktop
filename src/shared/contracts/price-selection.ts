@@ -109,3 +109,15 @@ export function validPriceQuantity(
     (maximum === null || (maximum >= 0n && quantity <= maximum)) &&
     (step === null || (step > 0n && quantity % step === 0n))
 }
+
+/** One deterministic winner for invoice quotes and product displays. */
+export function selectPriceTier<T extends SelectionItem>(
+  rows: readonly T[], request: PriceQuoteRequest, quantity: bigint, at: Date
+): T | undefined {
+  let winner: T | undefined
+  for (const row of rows) {
+    if (eligiblePriceTier(row, request, quantity, at) &&
+        (!winner || comparePriceTiers(row, winner) < 0)) winner = row
+  }
+  return winner
+}

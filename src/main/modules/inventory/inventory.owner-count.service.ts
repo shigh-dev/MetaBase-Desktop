@@ -1,4 +1,5 @@
 // src/main/modules/inventory/inventory.owner-count.service.ts
+import { appendStockLedgerMovement } from './inventory.stock-ledger.service'
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -46,7 +47,6 @@ import { appendInventoryDocumentAudit } from './inventory.documents.audit'
 import { assertCountVariancePostingEligibility } from './inventory.adjustments.eligibility'
 
 import {
-  applyInventoryMovementProjection,
   assertInventoryInt64
 } from './inventory.balances.projection'
 
@@ -774,8 +774,7 @@ export const inventoryOwnerCountService = {
 
             if (!isStockMovementDraft(draft)) conflict()
 
-            const movement = await tx.stockMovement.create({
-              data: {
+            await appendStockLedgerMovement(tx, draft, {
                 ...dimension,
 
                 movementType: draft.movementType,
@@ -809,15 +808,7 @@ export const inventoryOwnerCountService = {
                 actorUserId: actor.userId,
                 originDeviceId: actor.deviceId,
                 originBranchId: count.branchId
-              },
-              select: {
-                id: true,
-                eventId: true,
-                postedAt: true
-              }
-            })
-
-            await applyInventoryMovementProjection(tx, draft, movement)
+              })
           }
 
           if (adjustment) {

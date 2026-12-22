@@ -124,19 +124,8 @@ export default function PriceListForm({
     new Set((snapshot?.activeCurrencies ?? []).filter((code) => /^[A-Z]{3}$/.test(code)))
   ).sort(), [snapshot?.activeCurrencies])
 
-  const configuredCurrency =
-    entity === TENANT_WIDE
-      ? snapshot?.configuration.defaultCurrencyCode
-      : snapshot?.legalEntity?.id === entity
-        ? snapshot.legalEntityConfiguration?.defaultCurrencyCode
-        : undefined
-
-  const automaticCurrency =
-    configuredCurrency && currencies.includes(configuredCurrency)
-      ? configuredCurrency
-      : currencies.length === 1
-        ? currencies[0]
-        : ''
+  // No implicit base currency when multiple currencies are available.
+  const automaticCurrency = currencies.length === 1 ? currencies[0] : ''
 
   const currencyCode = currencySelection ?? automaticCurrency
 

@@ -132,3 +132,44 @@ export async function verifyReturnCreditJournal(tx:Prisma.TransactionClient,docu
 export async function findReturnCreditJournals(tx:Prisma.TransactionClient,document:ReturnDocument):Promise<CreditJournal[]> {
   return tx.journalEntry.findMany({where:{tenantId:document.tenantId,legalEntityId:document.legalEntityId,OR:[{purchaseReturnId:document.id},{sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}]},include:{lines:{take:4}},take:2})
 }
+
+
+import { RpcFault } from '../../platform/ipc/rpc-router'
+import type { StockMovement } from '../../../../generated/prisma/client'
+import type { PurchaseReturnActor } from './purchase-returns.permission-definitions'
+import { findVerifiedPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
+
+/** A posted physical return becomes a valued issue only with verified credit evidence. */
+export async function readVerifiedPurchaseReturnValue(
+  tx: Prisma.TransactionClient, actor: PurchaseReturnActor, movement: StockMovement, currency: string
+): Promise<{ cost: bigint; recognizedAt: Date }> {
+  if (movement.tenantId !== actor.tenantId || movement.movementType !== 'PURCHASE_RETURN_ISSUE' ||
+    movement.sourceType !== 'PURCHASE_RETURN' || !movement.purchaseReturnId ||
+    movement.sourceDocumentId !== movement.purchaseReturnId ||
+    movement.sourceEventId !== movement.purchaseReturnId || movement.quantityDeltaScaled >= 0n) {
+    throw new RpcFault('CONFLICT')
+  }
+  const scope = { tenantId: movement.tenantId, legalEntityId: movement.legalEntityId, branchId: movement.branchId }
+  const document = await tx.purchaseReturn.findFirst({ where: { ...scope, id: movement.purchaseReturnId },
+    include: { lines: { take: 101 } } })
+  if (!document || !await verifyReturnCreditSource(tx, document)) throw new RpcFault('CONFLICT')
+  const line = document.lines.find(row => row.lineKey === movement.sourceLineKey)
+  if (!line || line.currencyCode !== currency || line.taxMinor < 0n || line.lineTotalMinor <= line.taxMinor ||
+    line.warehouseId !== movement.warehouseId || line.productId !== movement.productId ||
+    line.productVariantId !== movement.productVariantId || line.unitId !== movement.unitId ||
+    line.returnedQuantityScaled !== -movement.quantityDeltaScaled || line.quantityScale !== movement.quantityScale ||
+    document.originalPurchaseInvoiceId !== movement.purchaseInvoiceId) throw new RpcFault('CONFLICT')
+  const invoice = await tx.purchaseInvoice.findFirst({ where: { ...scope, id: document.originalPurchaseInvoiceId },
+    include: { lines: true } })
+  if (!invoice) throw new RpcFault('CONFLICT')
+  const original = await findVerifiedPurchaseInvoiceJournal(tx, actor, invoice)
+  const journals = await findReturnCreditJournals(tx, document)
+  if (!original || journals.length !== 1 || !journals[0].postedAt ||
+    !await verifyReturnCreditJournal(tx, document, original, journals[0]) ||
+    journals[0].baseCurrencyCode !== currency) throw new RpcFault('CONFLICT')
+  const cost = line.lineTotalMinor - line.taxMinor
+  const inventoryTotal = document.lines.reduce((acc, row) => acc + row.lineTotalMinor - row.taxMinor, 0n)
+  const credit = journals[0].lines.find(row => row.lineKey === 'INVENTORY')
+  if (!credit || credit.creditMinor !== inventoryTotal) throw new RpcFault('CONFLICT')
+  return { cost, recognizedAt: journals[0].postedAt }
+}

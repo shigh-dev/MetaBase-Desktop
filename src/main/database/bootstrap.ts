@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, linkSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
+import { discoverBackupSchema, databaseSchemaHash } from '../modules/backup/backup.schema'
 import {
   assertNoOrphanedDatabaseSidecars,
   ensureDatabaseDirectory,
@@ -177,7 +178,8 @@ function applyMigrations(db: Database.Database, migrations: Migration[]): boolea
 function initializeDatabaseFile(
   databasePath: string,
   fileMustExist: boolean,
-  migrations: Migration[]
+  migrations: Migration[],
+  inspect?: (db: Database.Database) => void
 ): void {
   const db = new Database(databasePath, {
     fileMustExist,
@@ -212,6 +214,7 @@ function initializeDatabaseFile(
     // Prisma independently verifies the reopened connection. Retain the post-commit
     // check here whenever schema or history changed.
     if (changed) verifyIntegrity(db)
+    inspect?.(db)
   } finally {
     db.close()
   }
@@ -243,4 +246,18 @@ export function bootstrapDatabase(): void {
       unlinkSync(temporaryPath)
     }
   }
+}
+
+/** Rehearse the bundled schema without writing any live data. */
+export function assertFreshResetSchema(): void {
+  const schema = (db: Database.Database) => databaseSchemaHash(discoverBackupSchema({
+    all: sql => db.prepare(sql).all() as Record<string, unknown>[]
+  }).filter(table => table.name !== '_prisma_migrations'))
+  const current = new Database(getDatabasePath(), { readonly: true, fileMustExist: true, timeout: 10000 })
+  try {
+    const expected = schema(current)
+    initializeDatabaseFile(':memory:', false, loadMigrations(), blank => {
+      if (schema(blank) !== expected) throw new Error('FACTORY_RESET_SCHEMA_MISMATCH')
+    })
+  } finally { current.close() }
 }

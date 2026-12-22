@@ -27,7 +27,7 @@ const en: TranslationDictionary = {
   activated: 'Password recovery activated.',
   disabled: 'Password recovery disabled.',
   disable: 'Disable',
-  disableHint: 'Enter your current password to disable password recovery.',
+  disableHint: 'Enter your current password and a fresh authenticator code to disable recovery.',
   activateHint: 'Confirm your current password to continue.',
   reconnect: 'Set up again',
   retry: 'Retry',

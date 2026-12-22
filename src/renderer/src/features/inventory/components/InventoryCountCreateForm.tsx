@@ -57,6 +57,7 @@ export interface InventoryCountCreateFormProps {
   readonly canManage: boolean
   readonly initialType?: 'OPENING' | 'CYCLE'
   readonly initialSearch?: string
+  readonly initialProductId?: string
   readonly allowLocationSelection?: boolean
   readonly canPostOpening?: boolean
   readonly canCreateOpening?: boolean
@@ -119,6 +120,7 @@ function CountForm({
   scope,
   canManage,
   initialSearch = '',
+  initialProductId,
   allowLocationSelection = true,
   initialBlind = true,
   initialSelectionMode = false,
@@ -142,7 +144,7 @@ function CountForm({
   const [blind, setBlind] = useState(initialBlind)
 
   const [selectionMode, setSelectionMode] = useState(
-    initialSelectionMode || !!initialSearch
+    initialSelectionMode || !!initialSearch || !!initialProductId
   )
 
   const [chosen, setChosen] = useState<InventoryOverviewRow[]>([])
@@ -229,6 +231,7 @@ function CountForm({
 
   const eligible = picker.items.filter(
     (row) =>
+      (!initialProductId || row.id === initialProductId) &&
       row.productStatus === 'ACTIVE' &&
       row.unit !== null &&
       row.summary.state === 'CURRENT'
@@ -249,6 +252,7 @@ function CountForm({
 
     const row = picker.items.find(
       (item) =>
+        (!initialProductId || item.id === initialProductId) &&
         item.code.toUpperCase() === initialSearch.trim().toUpperCase() &&
         item.productStatus === 'ACTIVE' &&
         item.unit !== null &&
@@ -265,6 +269,7 @@ function CountForm({
     picker.loading,
     picker.error,
     initialSearch,
+    initialProductId,
     query.search,
     search
   ])
@@ -321,7 +326,7 @@ function CountForm({
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
-    if (!canManage || mutation.saving || (selectionMode && chosen.length === 0))
+    if (!canManage || mutation.saving || (selectionMode && chosen.length === 0) || (initialProductId && (!selectionMode || chosen.length !== 1 || chosen[0].id !== initialProductId)))
       return
 
     const input = {
@@ -394,6 +399,7 @@ function CountForm({
           <select
             className={inventoryUiControl}
             value={type}
+            disabled={!!initialProductId}
             onChange={(event) => {
               const next = countTypes.find(
                 (value) => value === event.target.value
@@ -526,6 +532,7 @@ function CountForm({
             <select
               className={inventoryUiControl}
               value={selectionMode ? 'selected' : 'all'}
+              disabled={!!initialProductId}
               onChange={(event) => {
                 setSelectionMode(event.target.value === 'selected')
 
@@ -545,6 +552,7 @@ function CountForm({
               type="search"
               className={inventoryUiControl}
               value={search}
+              readOnly={!!initialProductId}
               maxLength={120}
               placeholder={text.search}
               aria-label={text.search}
@@ -742,6 +750,7 @@ export default function InventoryCountCreateForm(
     props.scope,
     props.initialType,
     props.initialSearch,
+    props.initialProductId,
     props.canManage,
     props.canCreateOpening,
     props.allowLocationSelection,
@@ -757,6 +766,7 @@ export default function InventoryCountCreateForm(
         scope={props.scope}
         canManage={props.canManage && props.canCreateOpening !== false}
         initialSearch={props.initialSearch}
+        initialProductId={props.initialProductId}
         onSaved={props.onSaved}
         onCancel={props.onCancel}
       />

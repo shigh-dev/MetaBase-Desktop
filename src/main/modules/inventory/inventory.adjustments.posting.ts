@@ -1,4 +1,5 @@
 // src/main/modules/inventory/inventory.adjustments.posting.ts
+import { appendStockLedgerMovement } from './inventory.stock-ledger.service'
 import { decodeOpeningFx, openingCost, postOpeningJournal } from './inventory.opening.valuation'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -19,9 +20,6 @@ import {
   assertCountVariancePostingEligibility
 } from './inventory.adjustments.eligibility'
 
-import {
-  applyInventoryMovementProjection
-} from './inventory.balances.projection'
 
 export async function postApprovedCountVarianceMovements(
   tx: Prisma.TransactionClient,
@@ -206,8 +204,7 @@ export async function postApprovedCountVarianceMovements(
       cost = (await openingCost(tx, count, line.openingUnitCostMinor, line.openingCostCurrencyCode,
         line.varianceQuantityScaled, line.quantityScale, line.openingFxSnapshot === null ? undefined : decodeOpeningFx(line.openingFxSnapshot))).movement
     }
-    const movement = await tx.stockMovement.create({
-      data: {
+    await appendStockLedgerMovement(tx, draft, {
         ...cost,
         ...(count.type === 'OPENING' ? { postedAt: new Date(now) } : {}),
         tenantId: draft.tenantId,
@@ -259,16 +256,9 @@ export async function postApprovedCountVarianceMovements(
         actorUserId: actor.userId,
         originDeviceId: actor.deviceId,
         originBranchId: count.branchId
-      }
+      }, async movement => {
+      if (count.type === 'OPENING') await postOpeningJournal(tx, actor, movement, false)
     })
-
-    if (count.type === 'OPENING') await postOpeningJournal(tx, actor, movement, false)
-
-    await applyInventoryMovementProjection(
-      tx,
-      draft,
-      movement
-    )
 
     posted += 1
   }
