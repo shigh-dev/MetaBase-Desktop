@@ -51,7 +51,7 @@ async function boundedRead(path: string, max: number): Promise<Buffer> {
   } finally { await file.close() }
 }
 // Inspect dimensions before decoding; reject unsupported or animated containers.
-function imageDimensions(bytes: Buffer): [number, number] {
+export function imageDimensions(bytes: Buffer): [number, number] {
   if (bytes.length >= 33 && bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && bytes.toString('ascii',12,16) === 'IHDR') {
     if (bytes.readUInt32BE(8) !== 13) invalid()
     let i = 8
@@ -96,7 +96,7 @@ function imageDimensions(bytes: Buffer): [number, number] {
   }
   return invalid()
 }
-function checkDimensions(w: number,h: number): void {
+export function checkDimensions(w: number,h: number): void {
   if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 1 || h < 1 || w > 8192 || h > 8192 || w*h > LIMITS.maxPixels) invalid()
 }
 interface Prepared { bytes: Buffer; width: number; height: number; quality: number }

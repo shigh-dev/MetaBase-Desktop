@@ -7,14 +7,15 @@ export interface PaymentWorkflowAuditInput {
   readonly legalEntityId: string
   readonly branchId: string
   readonly actionCode: 'PAYMENT_DISBURSEMENT_DRAFT' | 'PAYMENT_DRAFT_CANCEL' |
-    'PAYMENT_ALLOCATION_DRAFT'
-  readonly resourceType: 'PAYMENT' | 'PAYMENT_ALLOCATION'
+    'PAYMENT_ALLOCATION_DRAFT' | 'PARTY_SETTLEMENT_POST' | 'PARTY_SETTLEMENT_ALLOCATE' | 'PARTY_SETTLEMENT_JOURNAL' | 'PARTY_SETTLEMENT_SETUP' | 'PAPER_TRADE_RETURN_POST' | 'PAPER_TRADE_RETURN_CORRECT' | 'PARTY_EVIDENCE_ADD'
+  readonly resourceType: 'PAYMENT' | 'PAYMENT_ALLOCATION' | 'JOURNAL_ENTRY' | 'LEDGER_ACCOUNT' | 'PAYMENT_METHOD' | 'PARTY_EVIDENCE'
   readonly resourceId: string
   readonly beforeVersion: number | null
   readonly afterVersion: number
   readonly beforeStatus: string | null
   readonly afterStatus: string
   readonly fields: readonly string[]
+  readonly postingFingerprint?: string
 }
 function canonical(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
@@ -25,7 +26,7 @@ function canonical(value: unknown): string {
     .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`
   throw new Error('INVALID_PAYMENT_WORKFLOW_AUDIT_VALUE')
 }
-const digest = (value: unknown): string =>
+export const paymentWorkflowDigest = (value: unknown): string =>
   createHash('sha256').update(canonical(value)).digest('hex')
 export async function appendPaymentWorkflowAudit(tx: Tx, actor: AuthorizedFeatureActor,
   input: PaymentWorkflowAuditInput): Promise<void> {
@@ -48,7 +49,7 @@ export async function appendPaymentWorkflowAudit(tx: Tx, actor: AuthorizedFeatur
   const occurredAt = new Date()
   const before = input.beforeVersion === null ? null :
     { version: input.beforeVersion, status: input.beforeStatus }
-  const after = { version: input.afterVersion, status: input.afterStatus }
+  const after = { version: input.afterVersion, status: input.afterStatus, ...(input.postingFingerprint?{postingFingerprint:input.postingFingerprint}:{}) }
   const changes = { names: [...new Set(input.fields)].sort() }
   const previousEventHash = last?.eventHash ?? null
   const envelope = { eventId, tenantId: actor.tenantId,
@@ -68,13 +69,13 @@ export async function appendPaymentWorkflowAudit(tx: Tx, actor: AuthorizedFeatur
     resourceVersionBefore: input.beforeVersion, resourceVersionAfter: input.afterVersion,
     beforeSnapshot: before === null ? Prisma.DbNull : before, afterSnapshot: after,
     changedFieldsSnapshot: changes, hasFieldChanges: true,
-    beforeStateHash: before === null ? null : digest(before), afterStateHash: digest(after),
-    changeSetHash: digest(changes), containsPersonalData: false, containsSensitiveData: false,
+    beforeStateHash: before === null ? null : paymentWorkflowDigest(before), afterStateHash: paymentWorkflowDigest(after),
+    changeSetHash: paymentWorkflowDigest(changes), containsPersonalData: false, containsSensitiveData: false,
     isFinancialEvent: true, sensitivity: 'INTERNAL', retentionClass: 'BUSINESS',
     redactionPolicyKey: 'payments.state-only.v1', payloadRedacted: true,
     payloadOmitted: false, originNodeKey, originDeviceId: actor.deviceId,
-    chainKey, chainSequence, previousEventHash, eventHash: digest(envelope),
+    chainKey, chainSequence, previousEventHash, eventHash: paymentWorkflowDigest(envelope),
     hashAlgorithm: 'SHA-256', canonicalizationVersion: 1,
-    metadata: { format: 'payments.data.v1', postingPerformed: false }, occurredAt
+    metadata: { format: 'payments.data.v1', postingPerformed: input.actionCode!=='PARTY_EVIDENCE_ADD' && Boolean(input.postingFingerprint) }, occurredAt
   }, select: { id: true } })
 }

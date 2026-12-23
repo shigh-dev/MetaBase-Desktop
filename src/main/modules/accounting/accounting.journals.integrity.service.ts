@@ -28,7 +28,7 @@ export const accountingJournalsIntegrityService = {
         postingHash: true, reversedAt: true, reversedById: true, lines: { select: { lineKey: true, lineNumber: true,
           ledgerAccountId: true, currencyCode: true, debitMinor: true, creditMinor: true,
           baseDebitMinor: true, baseCreditMinor: true, fxRateNumerator: true,
-          fxRateDenominator: true, accountCodeSnapshot: true,
+          fxRateDenominator: true, fxRateSource:true, accountCodeSnapshot: true,
           accountTypeSnapshot: true, normalBalanceSnapshot: true
         }, orderBy: { lineNumber: 'asc' }, take: 10001 } } })
       const blockers: JournalIntegrityBlocker[] = ['AUDIT_CHAIN_UNVERIFIED',

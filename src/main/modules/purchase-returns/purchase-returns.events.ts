@@ -31,7 +31,7 @@ const manifest: BusinessEventManifest = {
       topics: ['purchase-returns', 'purchasing', 'inventory', 'accounting', 'parties', 'payments'],
       didCommit: (result) => record(result) },
     { method: PURCHASE_RETURN_POSTING_METHODS.POST,
-      topics: ['purchase-returns', 'purchasing', 'inventory'],
+      topics: ['purchase-returns', 'purchasing', 'inventory','accounting','parties','payments'],
       didCommit: (result) => record(result, 'returnId', 'POSTED') },
     { method: PURCHASE_RETURN_CREDIT_METHODS.POST,
       topics: ['purchase-returns', 'purchasing', 'accounting', 'parties', 'payments'],

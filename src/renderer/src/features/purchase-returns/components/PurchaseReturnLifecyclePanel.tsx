@@ -29,7 +29,7 @@ export interface PurchaseReturnLifecyclePanelProps {
 export default function PurchaseReturnLifecyclePanel({ scope, record, canManage,
   canApprove, canConfirmLocal = false, canPost, onUpdated, onBusyChange, disabled = false }: PurchaseReturnLifecyclePanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation('purchaseReturns')
-  const localText = i18n.language.startsWith('ps') ? { action: 'بېرته ستنول ثبت کړئ', confirm: 'تاییدوم چې ټاکل شوي توکي له ګدام څخه وځي. مالي تصفیه جلا ده.' } : i18n.language.startsWith('en') ? { action: 'Confirm and issue return', confirm: 'I confirm the selected goods leave stock. Financial settlement is separate.' } : { action: 'تأیید و ثبت خروج برگشت', confirm: 'تأیید می‌کنم اجناس انتخاب‌شده از گدام خارج شوند. تسویه مالی جداگانه است.' }
+  const localText = i18n.language.startsWith('ps') ? { action: 'بېرته ستنول ثبت کړئ', confirm: 'تاییدوم چې ټاکل شوي توکي له ګدام څخه وځي. مالي سند او د پور کمښت هم ثبتېږي.' } : i18n.language.startsWith('en') ? { action: 'Confirm and issue return', confirm: 'I confirm the selected goods leave stock. The supplier credit is posted in the same transaction.' } : { action: 'تأیید و ثبت خروج برگشت', confirm: 'تأیید می‌کنم اجناس انتخاب‌شده از گدام خارج شوند. سند مالی و کاهش بدهی هم در همین عملیات ثبت می‌شود.' }
   const busy = useRef(false)
   const [reasonCode, setReasonCode] = useState('')
   const [confirmed, setConfirmed] = useState(false)
@@ -38,7 +38,7 @@ export default function PurchaseReturnLifecyclePanel({ scope, record, canManage,
   const mutation = usePurchaseReturnMutation()
   const sameScope = record.legalEntityId === scope.legalEntityId && record.branchId === scope.branchId
   const actions: readonly { readonly value: PurchaseReturnLifecycleAction; readonly enabled: boolean }[] = [
-    { value: 'SUBMIT', enabled: canManage && record.status === 'DRAFT' },
+    { value: 'SUBMIT', enabled: canManage && !canConfirmLocal && record.status === 'DRAFT' },
     { value: 'APPLY_APPROVAL', enabled: canApprove && record.status === 'PENDING_APPROVAL' },
     { value: 'CANCEL_DRAFT', enabled: canManage && record.status === 'DRAFT' }
   ]

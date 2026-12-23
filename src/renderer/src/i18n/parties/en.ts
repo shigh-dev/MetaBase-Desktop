@@ -1,6 +1,38 @@
 // src/renderer/src/i18n/parties/en.ts
 
 export default {
+  opening: {
+    "statement": "Statement",
+    "documents": "Paper documents",
+    "date": "Date",
+    "document": "Document",
+    "debit": "Debit",
+    "credit": "Credit",
+    "balance": "Balance",
+    "sources": {"PARTY_OPENING": "Opening balance", "SALES_INVOICE": "Sale", "PURCHASE_INVOICE": "Purchase", "SALES_RETURN": "Sales return", "PURCHASE_RETURN": "Purchase return", "PAYMENT": "Payment", "REFUND": "Refund"},
+    "title": "Opening balances",
+    "financial": "Branch account activity",
+    "add": "Line",
+    "remove": "Remove line",
+    "RECEIVABLE": "Party owes us",
+    "PAYABLE": "We owe the party",
+    "currency": "Currency",
+    "amount": "Amount",
+    "paperDate": "Paper record date",
+    "reference": "Document / book page",
+    "description": "Reason and details",
+    "noRate": "Rate unavailable",
+    "required": "Complete all fields and use a valid amount. A configured rate is required for foreign currency.",
+    "empty": "No opening document recorded.",
+    "status": "Status",
+    "correction": "Correction document",
+    "corrected": "Corrected",
+    "posted": "Posted",
+    "correct": "Correct opening balance",
+    "reason": "Correction reason",
+    "confirmCorrection": "Post reversing document",
+    "accountSettings": "Account settings"
+  },
   
   title: 'Parties',
   subtitle: 'Maintain customer and supplier identities with controlled access and a clear activity status.',

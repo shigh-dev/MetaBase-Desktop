@@ -19,23 +19,26 @@ import { authorizeSensitivePayment, PAYMENTS_PERMISSIONS,
 import { appendPaymentWorkflowAudit } from './payments.workflow.audit'
 import { requireAllocationPreview } from './payments.allocations.integrity'
 import { paymentFailure } from './payments.methods.service'
+import { PARTY_SETTLEMENT_SOURCE } from '../../../shared/contracts/payments/party-settlements'
+import { partyProofInclude,verifyPartySettlement } from './payments.party-settlements.integrity'
+import { verifiedCorrection } from './payments.party-allocation.service'
 const selected = { id: true, paymentId: true, targetType: true,
-  salesInvoiceId: true, purchaseInvoiceId: true, currencyCode: true,
+  salesInvoiceId: true, purchaseInvoiceId: true, partyOpeningId:true,partyPaymentId:true,currencyCode: true,
   allocationKey: true, allocationNumber: true, kind: true, status: true,
   amountMinor: true, version: true, allocatedAt: true, postedAt: true
 } as const satisfies Prisma.PaymentAllocationSelect
 type Row = Prisma.PaymentAllocationGetPayload<{ select: typeof selected }>
 function view(row: Row): PaymentAllocationRecord {
-  if (row.kind !== 'APPLY' ||
-    (row.targetType !== 'SALES_INVOICE' && row.targetType !== 'PURCHASE_INVOICE')) {
+  if (!['APPLY','REVERSE'].includes(row.kind) ||
+    (row.targetType !== 'SALES_INVOICE' && row.targetType !== 'PURCHASE_INVOICE' && row.targetType!=='PARTY_OPENING' && row.targetType!=='PARTY_PAYMENT')) {
     throw new RpcFault('CONFLICT')
   }
   const targetId = row.targetType === 'SALES_INVOICE' ?
-    row.salesInvoiceId : row.purchaseInvoiceId
+    row.salesInvoiceId : row.targetType==='PURCHASE_INVOICE'?row.purchaseInvoiceId:row.targetType==='PARTY_OPENING'?row.partyOpeningId:row.partyPaymentId
   if (!targetId) throw new RpcFault('CONFLICT')
   return { id: row.id, paymentId: row.paymentId, targetType: row.targetType,
     targetId, currencyCode: row.currencyCode, allocationKey: row.allocationKey,
-    allocationNumber: row.allocationNumber, kind: 'APPLY', status: row.status,
+    allocationNumber: row.allocationNumber, kind: row.kind, status: row.status,
     amountMinor: row.amountMinor.toString(), version: row.version,
     allocatedAt: row.allocatedAt.toISOString(),
     postedAt: row.postedAt?.toISOString() ?? null,
@@ -61,6 +64,25 @@ export const paymentAllocationsService = {
     const payment = await db.payment.findFirst({ where: { tenantId: actor.tenantId,
       legalEntityId: input.legalEntityId, branchId: input.branchId,
       id: input.paymentId }, select: { source: true, sourceDocumentType: true } })
+    if(payment?.sourceDocumentType===PARTY_SETTLEMENT_SOURCE){
+      const {authorizePartySettlementRead}=await import('./payments.party-settlements.service')
+      await authorizePartySettlementRead(context,input)
+      return await db.$transaction(async tx=>{
+        await requirePaymentsActiveDevice(tx,actor,input.legalEntityId,input.branchId)
+        const scope={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId}
+        const p=await tx.payment.findFirst({where:{...scope,id:input.paymentId},include:partyProofInclude})
+        if(!p)throw new RpcFault('INVALID_REQUEST')
+        await verifyPartySettlement(tx,p)
+        if(p.reversesPaymentId){
+          const account=await tx.partyAccount.findFirst({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,id:p.partyAccountId??''}})
+          if(!account)throw new RpcFault('CONFLICT')
+          await verifiedCorrection(tx,scope,p,account)
+        }
+        const where={...scope,paymentId:p.id},total=await tx.paymentAllocation.count({where})
+        const rows=await tx.paymentAllocation.findMany({where,select:selected,orderBy:{allocationNumber:'asc'},skip:(input.page-1)*input.pageSize,take:input.pageSize})
+        return {items:rows.map(view),page:input.page,pageSize:input.pageSize,total}
+      },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
+    }
     if (!payment || payment.source !== payment.sourceDocumentType) {
       throw new RpcFault('INVALID_REQUEST')
     }

@@ -44,6 +44,9 @@ async function plan(tx:Tx,actor:PurchaseReturnActor,document:ReturnDocument,orig
     !await tx.fiscalYear.findFirst({where:{...scope,id:period.fiscalYearId,status:'OPEN',startsAt:{lte:period.startsAt},endsAt:{gte:period.endsAt}},select:{id:true}}))return null
   if(accounts.length!==entries.length||entries.some(e=>{const a=accounts.find(x=>x.id===e.ledgerAccountId);return !a||a.status!=='ACTIVE'||!!a.archivedAt||!a.isPostable||!a.allowAutomaticPosting||a.isCashAccount||a.isBankAccount||a.requiresBankReconciliation||a.currencyPolicy==='MULTI_CURRENCY'||(a.currencyPolicy==='SPECIFIC_CURRENCY'&&a.currencyCode!==original.baseCurrencyCode)||
     (e.key==='PAYABLE'?(a.type!=='LIABILITY'||a.normalBalance!=='CREDIT'||a.isTaxAccount):(a.type!=='ASSET'||a.normalBalance!=='DEBIT'||a.requiresPartyAccount||a.isTaxAccount!==(e.key==='RECOVERABLE_TAX')))}))return null
+  const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
+  const balance=(await readPartyFinancialAccounts(tx,{...scope,branchId:document.branchId},[document.supplierPartyId])).get(document.supplierPartyId)?.find(a=>a.id===payable.id)
+  if(!balance||BigInt(balance.balanceMinor)-entries[0].debit<0n&&!accounts.find(a=>a.id===payable.ledgerAccountId)?.allowNegativeBalance)return null
   const fingerprint=creditHash(['return-credit-v1',actor.tenantId,actor.userId,actor.membershipId,actor.deviceId,document.id,document.version,document.approvalReference,original.id,original.postingHash,period.id,period.version,payable.id,payable.version,
     entries.map(e=>[e.key,e.ledgerAccountId,accounts.find(a=>a.id===e.ledgerAccountId)?.version,e.partyAccountId,e.debit.toString(),e.credit.toString()])])
   return {scope,period,accounts,payable,entries,fingerprint,minorUnits:currency.minorUnits}
@@ -74,7 +77,8 @@ async function inspect(tx:Tx,actor:PurchaseReturnActor,q:PurchaseReturnCreditRea
   if(existing.length&&!applied)blockers.push('EXISTING_CREDIT_INVALID')
   let prepared:Awaited<ReturnType<typeof plan>>=null
   if(!existing.length&&sourceValid&&original&&blockers.length===0){
-    if(!mayPost||document.approvedById!==actor.userId||!await canConfirmLocalInvoice(tx,actor,{id:document.originalPurchaseInvoiceId,legalEntityId:q.legalEntityId,branchId:q.branchId}))blockers.push('ACCESS_DENIED')
+    const local=document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')===true
+    if(!mayPost||(local?(document.approvedById!==actor.userId||!await canConfirmLocalInvoice(tx,actor,{id:document.originalPurchaseInvoiceId,legalEntityId:q.legalEntityId,branchId:q.branchId})):document.postedById!==actor.userId))blockers.push('ACCESS_DENIED')
     else{
       await requireAccountingDevice(tx,actor,q.legalEntityId,q.branchId)
       const movementIds=await tx.stockMovement.findMany({where:{...scope,purchaseReturnId:document.id},select:{id:true},take:101})
@@ -114,7 +118,7 @@ export async function postReturnCreditInTransaction(tx:Tx,actor:PurchaseReturnAc
   const entryCode=`PRJ-${(BigInt(max)+1n).toString().padStart(6,'0')}`, amount=p.entries[0].debit, branch={...p.scope,branchId:document.branchId}
   const fields={createdById:actor.userId,updatedById:actor.userId,originDeviceId:actor.deviceId}
   const journal=await tx.journalEntry.create({data:{...branch,...fields,accountingPeriodId:p.period.id,baseCurrencyCode:original.baseCurrencyCode,entryCode,type:'AUTOMATIC',status:'POSTED',sourceType:'PURCHASE_RETURN',purchaseReturnId:document.id,sourceDocumentId:document.id,sourceDocumentNumber:document.returnCode,sourceAggregateVersion:document.version,description:document.returnCode,accountingDate:now,documentDate:document.returnDate,effectiveAt:now,baseDebitMinor:amount,baseCreditMinor:amount,lineCount:p.entries.length,postedLineCount:p.entries.length,
-    sourceCurrencyTotalsSnapshot:purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot).map(t=>({...t})),isSystemGenerated:true,requiresApproval:true,calculationHash:q.fingerprint,idempotencyKey:`purchase-return-credit:${document.id}`,approvedAt:now,approvedById:actor.userId,approvalReference:`LOCAL_OWNER_RETURN_CREDIT:${q.fingerprint}`,postedAt:now,postedById:actor.userId}})
+    sourceCurrencyTotalsSnapshot:purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot).map(t=>({...t})),isSystemGenerated:true,requiresApproval:true,calculationHash:q.fingerprint,idempotencyKey:`purchase-return-credit:${document.id}`,approvedAt:now,approvedById:actor.userId,approvalReference:`${document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')?'LOCAL_OWNER_RETURN_CREDIT':'ONLINE_RETURN_CREDIT'}:${q.fingerprint}`,postedAt:now,postedById:actor.userId}})
   const inserted=await tx.journalLine.createMany({data:p.entries.map((e,i)=>{const a=p.accounts.find(x=>x.id===e.ledgerAccountId);if(!a)return fail();return {...p.scope,journalEntryId:journal.id,ledgerAccountId:a.id,partyAccountId:e.partyAccountId,currencyCode:original.baseCurrencyCode,lineKey:e.key,lineNumber:i+1,source:'SYSTEM' as const,debitMinor:e.debit,creditMinor:e.credit,baseDebitMinor:e.debit,baseCreditMinor:e.credit,accountCodeSnapshot:a.code,accountNameSnapshot:a.name,accountTypeSnapshot:a.type,normalBalanceSnapshot:a.normalBalance,partyAccountCodeSnapshot:e.partyAccountId?p.payable.accountCode:null,sourceDocumentType:'PURCHASE_RETURN',sourceDocumentId:document.id,isSystemGenerated:true,createdById:actor.userId,originDeviceId:actor.deviceId}})})
   if(inserted.count!==p.entries.length)return fail()
   for(const a of p.accounts){if((await tx.ledgerAccount.updateMany({where:{...p.scope,id:a.id,version:a.version,status:'ACTIVE',allowAutomaticPosting:true},data:{lastPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()}
@@ -128,6 +132,13 @@ export async function postReturnCreditInTransaction(tx:Tx,actor:PurchaseReturnAc
   const final=await inspect(tx,actor,q,true,readSensitive)
   if(!final.view.creditApplied)return fail()
   return final.view
+}
+/** Called only after stock posting in the same transaction, under the full local owner permissions. */
+export async function completePurchaseReturnCredit(tx:Tx,actor:PurchaseReturnActor,q:PurchaseReturnCreditReadinessRequest,readSensitive:boolean){
+ const state=await inspect(tx,actor,q,true,readSensitive)
+ if(state.view.creditApplied)return state.view
+ if(!state.view.financialPostingEnabled||!state.view.fingerprint)return fail()
+ return postReturnCreditInTransaction(tx,actor,{legalEntityId:q.legalEntityId,branchId:q.branchId,returnId:q.returnId,version:state.view.version,fingerprint:state.view.fingerprint,confirmed:true},readSensitive)
 }
 export const purchaseReturnCreditService={
   async checkReadiness(context:RpcContext,q:PurchaseReturnCreditReadinessRequest):Promise<PurchaseReturnCreditReadinessResult>{

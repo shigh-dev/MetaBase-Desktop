@@ -1,0 +1,24 @@
+// Original bounded evidence bytes are retained in the encrypted logical backup,
+// independent of unportable device media locations.
+model PartyEvidence {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  documentKind String
+  documentId String
+  journalId String
+  documentProof String
+  operationId String
+  name String
+  mime String
+  sizeBytes Int
+  sha256 String
+  base64 String
+  actorId String
+  deviceId String
+  createdAt DateTime @default(now())
+  @@unique([tenantId, operationId])
+  @@unique([tenantId, documentKind, documentId, sha256])
+  @@index([tenantId, legalEntityId, branchId, documentKind, documentId])
+}

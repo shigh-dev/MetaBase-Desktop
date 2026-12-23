@@ -360,17 +360,14 @@ async function validateBusinessRole(
   tx: Tx,
   tenantId: string,
   partyId: string,
-  accountType: PartyAccountType
+  _accountType: PartyAccountType
 ): Promise<void> {
   const row = await tx.partyRole.findFirst({
     where: {
       tenantId,
       partyId,
 
-      roleType:
-        accountType === 'RECEIVABLE'
-          ? 'CUSTOMER'
-          : 'SUPPLIER',
+      roleType: { in: ['CUSTOMER', 'SUPPLIER'] },
 
       status: 'ACTIVE',
       archivedAt: null
@@ -511,13 +508,7 @@ export class PartyAccountsService {
 
     const accountTypes: PartyAccountType[] = []
 
-    if (roles.some((role) => role.roleType === 'CUSTOMER')) {
-      accountTypes.push('RECEIVABLE')
-    }
-
-    if (roles.some((role) => role.roleType === 'SUPPLIER')) {
-      accountTypes.push('PAYABLE')
-    }
+    if (roles.length) accountTypes.push('RECEIVABLE', 'PAYABLE')
 
     return {
       entities: entities.map((entity) => ({

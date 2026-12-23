@@ -458,7 +458,7 @@ export class PartyLifecycleService {
             openingBalanceDate: true, openingBalanceReference: true,
             lastActivityAt: true, lastReconciledAt: true, lastReconciliationReference: true,
             _count: { select: { balanceSnapshots: true, statementSnapshots: true,
-              payments: true, paymentAllocations: true, refunds: true, journalLines: true } } }
+              payments: true, paymentAllocations: true, refunds: true, journalLines: true, openingDocuments: true } } }
         })
         if (accounts.some(a => a.isSystemProtected || a.openingBalanceMinor !== 0n ||
           a.openingBalanceDate || a.openingBalanceReference || a.lastActivityAt ||

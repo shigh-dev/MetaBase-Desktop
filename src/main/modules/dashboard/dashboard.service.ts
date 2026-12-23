@@ -100,9 +100,9 @@ export async function readDashboardSnapshot(context: RpcContext, input: Dashboar
       sales ? readDashboardSalesCount(tx, scope, period) : dashboardDenied(),
       finance && access.cash ? readDashboardCashLedger(tx, scope, now) : dashboardDenied()
     ])
-    const receivables = finance && salesReturns && access.receipts
+    const receivables = finance && salesReturns && purchases && access.receipts && access.disbursements
       ? await readDashboardInvoiceBalances(tx, actor, scope, 'receivables') : dashboardDenied()
-    const payables = finance && purchases && access.disbursements
+    const payables = finance && salesReturns && purchases && access.receipts && access.disbursements
       ? await readDashboardInvoiceBalances(tx, actor, scope, 'payables') : dashboardDenied()
     const balances = { cashBalance, receivables, payables }
     const window = resolveDashboardComparisonWindow(resolved, now)

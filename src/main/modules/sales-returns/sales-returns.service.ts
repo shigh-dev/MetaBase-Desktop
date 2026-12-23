@@ -145,7 +145,7 @@ export const salesReturnsService = {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
           branchId: input.branchId, originalSalesInvoiceId: input.originalSalesInvoiceId
         })
-        if (alreadyActive) throw new RpcFault('CONFLICT')
+        if (alreadyActive.pending || alreadyActive.posted.length>=200) throw new RpcFault('CONFLICT')
         const invoice = await tx.salesInvoice.findFirst({ where: {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
           branchId: input.branchId, id: input.originalSalesInvoiceId,

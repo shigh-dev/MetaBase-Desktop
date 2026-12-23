@@ -1,5 +1,98 @@
 // src\renderer\src\i18n\payments\fa.ts
 const translations = {
+  unified: {
+"statement": "گردش حساب",
+"debit": "بدهکار",
+"credit": "بستانکار",
+  "accounts": "حساب‌ها",
+  "cash": "صندوق",
+  "newPayment": "ثبت پرداخت",
+  "close": "بستن",
+  "purpose": "نوع معامله",
+  "before": "مانده قبل",
+  "after": "مانده بعد",
+  "rate": "نرخ ارز",
+  "amount": "مبلغ",
+  "reference": "مرجع یکتا",
+  "description": "توضیحات",
+  "full": "تسویه کامل",
+  "confirmCash": "تأیید می‌کنم پول واقعاً جابه‌جا شده و قبلاً ثبت نشده است.",
+  "retrySame": "نتیجه نامشخص است؛ همان درخواست را بررسی کنید و دوباره ثبت نکنید.",
+  "retry": "بررسی مجدد",
+  "post": "ثبت نهایی",
+  "history": "تاریخچه پرداخت",
+  "paper": "کاغذ",
+  "date": "تاریخ",
+  "document": "سند",
+  "actions": "عملیات",
+  "print": "چاپ",
+  "correct": "اصلاح",
+  "reason": "دلیل",
+  "confirmCorrection": "تأیید می‌کنم پول واقعاً در جهت مخالف جابه‌جا شده است.",
+  "correctHint": "سند مالی معکوس جداگانه ثبت می‌شود",
+  "reversed": "اصلاح شده",
+  "previous": "قبلی",
+  "next": "بعدی",
+  "refresh": "تازه‌سازی",
+  "cashUnverified": "مانده صندوق تأیید نشده",
+  "received": "دریافت",
+  "paid": "پرداخت",
+  "target": "سند مورد تسویه",
+  "loading": "در حال بارگیری…",
+  "blocked": "عملیات مالی مجاز نیست",
+  "search": "جستجوی نام یا کد",
+  "role": "نقش",
+  "accountType": "نوع حساب",
+  "opening": "مانده کاغذی",
+  "balance": "مانده فعلی",
+  "saved": "ثبت شد",
+  "choose": "یک حساب انتخاب کنید",
+  "directions": {
+    "RECEIPT": "دریافت پول",
+    "DISBURSEMENT": "پرداخت پول"
+  },
+  "purposes": {
+    "REFUND": "بازپرداخت برگشت",
+    "SETTLE": "تسویه",
+    "LOAN": "قرض",
+    "ADVANCE": "پیش‌پرداخت",
+    "REVERSAL": "اصلاح",
+    "LEGACY": "پرداخت قبلی"
+  },
+  "accountTypes": {
+    "ALL": "همه حساب‌ها",
+    "RECEIVABLE": "طلب ما",
+    "PAYABLE": "قرض ما"
+  },
+  "roles": {
+    "ALL": "همه طرف‌ها",
+    "CUSTOMER": "مشتری",
+    "SUPPLIER": "فروشنده"
+  },
+  "targets": {
+    "RETURN": "اعتبار برگشت فاکتور",
+    "OPENING": "قرض کاغذی",
+    "CREDIT": "قرض / پیش‌پرداخت",
+    "INVOICE": "فاکتور"
+  },
+  "errors": {
+    "ACCESS_DENIED": "دسترسی مجاز نیست",
+    "AUTH_REQUIRED": "ورود لازم است",
+    "INVALID_PAYLOAD": "اطلاعات نامعتبر",
+    "INVALID_REQUEST": "درخواست نامعتبر",
+    "CONFLICT": "تعارض یا تغییر سند؛ تازه‌سازی کنید",
+    "BUSY": "سیستم مشغول است",
+    "UNAVAILABLE": "در دسترس نیست",
+    "INVALID_RESPONSE": "پاسخ نامعتبر",
+    "UNKNOWN": "عملیات تأیید نشد"
+  },
+  "blockers": {
+    "NO_OUTSTANDING": "مانده قابل تسویه وجود ندارد",
+    "INSUFFICIENT_CASH": "موجودی صندوق کافی نیست",
+    "RULES_NOT_READY": "تنظیمات حسابداری آماده نیست",
+    "RATE_NOT_READY": "نرخ ارز موجود نیست"
+  }
+},
   "debtsSortAmount": "بیشترین قرض",
   "debtsSortName": "نام مشتری",
   "debtsCredit": "اعتبار مشتری",
@@ -36,7 +129,7 @@ const translations = {
   "debtsError": "اطلاعات مالی قابل تأیید نیست. دوباره تلاش کنید.",
   "debtsRetry": "ثبت قابل تأیید نیست؛ برای بررسی همان پرداخت دوباره تلاش کنید.",
 
-  "title": "قرض‌ها و صندوق",
+  "title": "حساب‌ها و صندوق",
   "subtitle": "مدیریت قرض مشتری، دریافت وجه و صندوق نقدی",
   "branch": "شعبه",
   "permission": "برای این شعبه مجوز ندارید",

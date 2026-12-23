@@ -164,7 +164,7 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
   // Never subtract a historical purchase or sale as an opening correction.
   const reversalByOpening = new Map<string, (typeof movements)[number]>()
   for (const row of movements) {
-    if (row.movementType !== 'REVERSAL') continue
+    if (row.movementType !== 'REVERSAL'||row.sourceType==='OTHER') continue
     if (!row.reversesMovementId || reversalByOpening.has(row.reversesMovementId)) throw new RpcFault('CONFLICT')
     reversalByOpening.set(row.reversesMovementId, row)
   }
@@ -200,6 +200,14 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       if (reversal) pendingReversals.set(reversal.id, { quantity: delta, value: cost })
       value = assertInventoryInt64(value + cost)
       quantity = assertInventoryInt64(quantity + delta)
+    } else if(movement.movementType==='REVERSAL'&&movement.sourceType==='OTHER'){
+      if(pendingReversals.size||latestInvoiceTime>timestamp)throw new RpcFault('CONFLICT')
+      const cost=await (await import('../trade-returns/trade-returns.correction.integrity')).readPaperCorrectionMovement(tx,movement,currency)
+      // Correction is allowed only directly after the immutable original movement.
+      const original=movements[movements.indexOf(movement)-1]
+      if(!original||original.id!==movement.reversesMovementId||delta!==-rescaleStockQuantity(original.quantityDeltaScaled,original.quantityScale,scale))throw new RpcFault('CONFLICT')
+      quantity=assertInventoryInt64(quantity+delta);value=assertInventoryInt64(value+(delta>0n?cost:-cost))
+      if(quantity<0n||value<0n)throw new RpcFault('CONFLICT')
     } else if (movement.movementType === 'REVERSAL') {
       const original = pendingReversals.get(movement.id)
       if (!original || delta !== -original.quantity || movement.totalCostMinor !== original.value ||
@@ -273,6 +281,13 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
         quantityDeltaScaled: movement.quantityDeltaScaled.toString() }, currency, checkBudget, replay, movement)
       value = assertInventoryInt64(value + cost)
       quantity = assertInventoryInt64(quantity + delta)
+    } else if (movement.sourceType==='OTHER'&&(movement.movementType==='SALES_RETURN_RECEIPT'||movement.movementType==='PURCHASE_RETURN_ISSUE')) {
+      const {readPaperMovementValue}=await import('../trade-returns/trade-returns.integrity')
+      if(latestInvoiceTime>timestamp)throw new RpcFault('CONFLICT')
+      const cost=await readPaperMovementValue(tx,movement,currency)
+      if(delta>0n&&movement.movementType==='SALES_RETURN_RECEIPT'){value=assertInventoryInt64(value+cost);quantity=assertInventoryInt64(quantity+delta)}
+      else if(delta<0n&&movement.movementType==='PURCHASE_RETURN_ISSUE'&&allocateWeightedAverageIssueCost(value,quantity,-delta)===cost){quantity+=delta;value-=cost}
+      else throw new RpcFault('CONFLICT')
     } else if (movement.movementType === 'PURCHASE_RETURN_ISSUE' && delta < 0n) {
       if (latestInvoiceTime > timestamp) throw new RpcFault('CONFLICT')
       const { readVerifiedPurchaseReturnValue } = await import('../purchase-returns/purchase-returns.credit.ledger')

@@ -71,6 +71,8 @@ enum PaymentAllocationStatus {
 }
 
 enum PaymentAllocationTarget {
+  PARTY_OPENING
+  PARTY_PAYMENT
   SALES_INVOICE
   PURCHASE_INVOICE
   SALES_RETURN
@@ -263,6 +265,7 @@ model Payment {
   reversalPayments Payment[] @relation("PaymentReversal")
 
   allocations PaymentAllocation[] @relation("PaymentAllocationPayment")
+  creditAllocations PaymentAllocation[] @relation("PaymentAllocationPartyPayment")
 
   refundsAsOriginal Refund[] @relation("RefundOriginalPayment")
   refundsAsExecution Refund[] @relation("RefundExecutionPayment")
@@ -280,6 +283,7 @@ model Payment {
   @@index([tenantId, legalEntityId, branchId, status])
   @@index([tenantId, partyId, status])
   @@index([tenantId, partyAccountId, status])
+  @@index([tenantId, legalEntityId, branchId, partyAccountId, postedAt])
   @@index([tenantId, paymentMethodId, status])
   @@index([tenantId, bankAccountId, status])
   @@index([tenantId, currencyCode, direction, status])
@@ -383,6 +387,12 @@ model PaymentAllocation {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  partyOpeningId String?
+  partyPaymentId String?
+
+  partyPayment Payment? @relation("PaymentAllocationPartyPayment", fields: [partyPaymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  partyOpening PartyOpening? @relation("PaymentAllocationPartyOpening", fields: [partyOpeningId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   payment Payment @relation("PaymentAllocationPayment", fields: [tenantId, legalEntityId, branchId, paymentId, currencyCode], references: [tenantId, legalEntityId, branchId, id, currencyCode], onDelete: Restrict, onUpdate: Restrict)
 
@@ -412,6 +422,8 @@ model PaymentAllocation {
   @@index([tenantId, legalEntityId, branchId, paymentId])
   @@index([tenantId, paymentId, status])
   @@index([tenantId, partyAccountId, status])
+  @@index([tenantId, partyOpeningId, status])
+  @@index([tenantId, partyPaymentId, status])
   @@index([tenantId, currencyCode, status])
   @@index([tenantId, kind, status])
   @@index([tenantId, targetType, status])

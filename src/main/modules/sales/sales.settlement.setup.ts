@@ -66,7 +66,7 @@ export async function prepareSalesReceiptSetup(tx: Tx, actor: SalesActor, q: Sal
   if (current.blocker !== 'RULES_NOT_READY') return blocked(current.blocker === 'PAYMENT_METHOD_NOT_READY' ? 'PAYMENT_METHOD_CONFLICT' : 'CASH_ACCOUNT_CONFLICT')
   const [existingRules,cashRows,methods,receivable,periods] = await Promise.all([
     tx.postingRule.count({where:{...scope,sourceType:'PAYMENT',postingPurpose:'PRIMARY',status:{in:['DRAFT','ACTIVE','SUSPENDED']},AND:[{OR:[{branchId:null},{branchId:branch.branchId}]},{OR:[{documentSubtypeKey:null},{documentSubtypeKey:'SALES_RECEIPT'}]}]}}),
-    tx.ledgerAccount.findMany({where:{...scope,archivedAt:null,OR:[{isCashAccount:true},{code:cashCode}]},take:2}),
+    tx.ledgerAccount.findMany({where:{...scope,archivedAt:null,OR:[{isCashAccount:true,OR:[{currencyPolicy:"BASE_ONLY"},{currencyPolicy:"MULTI_CURRENCY"},{currencyPolicy:"SPECIFIC_CURRENCY",currencyCode}]},{code:cashCode}]},take:2}),
     tx.paymentMethod.findMany({where:{tenantId:scope.tenantId,archivedAt:null,OR:[{type:'CASH',allowReceipts:true},{code:methodCode}]},take:2}),
     tx.ledgerAccount.findFirst({where:{...scope,id:account.ledgerAccountId ?? ''}}),
     tx.accountingPeriod.findMany({where:{...scope,status:'OPEN',startsAt:{lte:now},endsAt:{gt:now}},take:2})
@@ -74,9 +74,9 @@ export async function prepareSalesReceiptSetup(tx: Tx, actor: SalesActor, q: Sal
   if (existingRules) return blocked('RULE_CONFLICT')
   if (!receivable || !usable(receivable,currencyCode) || !receivable.requiresPartyAccount || receivable.isCashAccount) return blocked('RECEIVABLE_CONFLICT')
   if (periods.length !== 1) return blocked('PERIOD_NOT_READY')
-  const cash = cashRows[0], method = methods[0]
+  const cash = cashRows[0], method = methods.find(m=>m.code==='PTY-CASH')??methods[0]
   if (cashRows.length > 1 || (cash && (!usable(cash,currencyCode) || !cash.isCashAccount || cash.requiresPartyAccount || cash.id === receivable.id))) return blocked('CASH_ACCOUNT_CONFLICT')
-  if (methods.length > 1 || (method && !validMethod(method))) return blocked('PAYMENT_METHOD_CONFLICT')
+  if ((methods.length > 1 && method?.code!=='PTY-CASH') || (method && !validMethod(method))) return blocked('PAYMENT_METHOD_CONFLICT')
   if (!cash && await tx.ledgerAccount.count({where:{...scope,code:cashCode}})) return blocked('CASH_ACCOUNT_CONFLICT')
   if (!method && await tx.paymentMethod.count({where:{tenantId:scope.tenantId,code:methodCode}})) return blocked('PAYMENT_METHOD_CONFLICT')
   const branchKey = hash([q.branchId]).slice(0,24).toUpperCase(), ruleSetKey = `SAL-RCT-${branchKey}`, drCode = `SAL-RCT-DR-${branchKey}`, crCode = `SAL-RCT-CR-${branchKey}`

@@ -7,7 +7,7 @@ export const REPORTING_ACCOUNTING_METHODS = { SUMMARY: 'reporting.accounting.sum
 export interface ReportingAccountingRequest extends ReportingPeriodRequest {}
 export type ReportingJournalStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' |
   'POSTED' | 'REVERSED' | 'REJECTED' | 'CANCELLED'
-export type ReportingJournalSource = 'MANUAL' | 'OPENING_BALANCE' | 'SALES_INVOICE' |
+export type ReportingJournalSource = 'MANUAL' | 'OPENING_BALANCE' | 'PARTY_OPENING' | 'SALES_INVOICE' |
   'SALES_RETURN' | 'PURCHASE_INVOICE' | 'PURCHASE_RETURN' | 'PAYMENT' | 'REFUND' |
   'EXPENSE' | 'STOCK_MOVEMENT' | 'STOCK_ADJUSTMENT' | 'STOCK_COUNT' |
   'STOCK_TRANSFER' | 'POS_SESSION_CLOSE' | 'CURRENCY_REVALUATION' |
@@ -40,7 +40,7 @@ const knownStatuses: readonly ReportingJournalStatus[] = [
   'DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'POSTED', 'REVERSED', 'REJECTED', 'CANCELLED'
 ]
 const knownSources: readonly ReportingJournalSource[] = [
-  'MANUAL', 'OPENING_BALANCE', 'SALES_INVOICE', 'SALES_RETURN', 'PURCHASE_INVOICE',
+  'MANUAL', 'OPENING_BALANCE', 'PARTY_OPENING', 'SALES_INVOICE', 'SALES_RETURN', 'PURCHASE_INVOICE',
   'PURCHASE_RETURN', 'PAYMENT', 'REFUND', 'EXPENSE', 'STOCK_MOVEMENT',
   'STOCK_ADJUSTMENT', 'STOCK_COUNT', 'STOCK_TRANSFER', 'POS_SESSION_CLOSE',
   'CURRENCY_REVALUATION', 'PERIOD_CLOSING', 'OTHER'

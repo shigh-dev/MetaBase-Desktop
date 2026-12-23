@@ -1,6 +1,7 @@
 // src/main/modules/payments/payments.events.ts
 
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
+import { PARTY_SETTLEMENT_METHODS } from '../../../shared/contracts/payments/party-settlements'
 import { CUSTOMER_DEBT_METHODS } from '../../../shared/contracts/payments/customer-debts'
 import { PAYMENT_ALLOCATION_METHODS } from '../../../shared/contracts/payments/payment-allocations'
 import { PAYMENT_DISBURSEMENT_METHODS } from '../../../shared/contracts/payments/payment-disbursements'
@@ -22,6 +23,8 @@ function record(value: unknown, idKey = 'id', status?: string): boolean {
 const manifest: BusinessEventManifest = {
   id: 'payments',
   rules: [
+    {method:PARTY_SETTLEMENT_METHODS.POST,topics:['parties','payments','accounting','sales','purchasing'],didCommit:result=>record(result)},
+    {method:PARTY_SETTLEMENT_METHODS.REVERSE,topics:['parties','payments','accounting','sales','purchasing'],didCommit:result=>record(result)},
     { method: PAYMENT_RECEIPT_METHODS.CREATE_DRAFT,
       topics: ['payments'],
       didCommit: (result) => record(result) },

@@ -1,0 +1,61 @@
+// Paper records are evidence, not synthetic purchase/sales invoices.
+model LegacyTradeEvidence {
+  id String @id @default(uuid())
+  openingId String
+  reference String
+  lineNumber Int
+  paperDate DateTime
+  productId String
+  productVariantId String
+  warehouseId String
+  unitId String
+  quantityScale Int
+  quantityScaled BigInt
+  amountMinor BigInt
+  costMinor BigInt
+  description String
+  evidenceHash String
+  opening PartyOpening @relation(fields: [openingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  returns LegacyTradeReturn[]
+  @@unique([openingId, reference, lineNumber])
+}
+model LegacyTradeReturn {
+  id String @id @default(uuid())
+  evidenceId String
+  operationId String @unique
+  reference String
+  description String
+  quantityScaled BigInt
+  amountMinor BigInt
+  costMinor BigInt
+  openingBeforeMinor BigInt
+  openingAfterMinor BigInt
+  journalId String @unique
+  movementId String @unique
+  requestHash String
+  postingHash String
+  actorId String
+  deviceId String
+  postedAt DateTime
+  evidence LegacyTradeEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  correction LegacyTradeReturnCorrection?
+  @@unique([evidenceId, reference])
+  @@index([evidenceId, postedAt])
+}
+model LegacyTradeReturnCorrection {
+  id String @id @default(uuid())
+  returnId String @unique
+  operationId String @unique
+  reference String
+  description String
+  openingBeforeMinor BigInt
+  openingAfterMinor BigInt
+  journalId String @unique
+  movementId String @unique
+  requestHash String
+  postingHash String
+  actorId String
+  deviceId String
+  postedAt DateTime
+  original LegacyTradeReturn @relation(fields: [returnId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}

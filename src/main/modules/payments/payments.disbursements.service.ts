@@ -6,6 +6,9 @@ import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizePurchasingOperation, PURCHASING_PERMISSIONS } from
   '../purchasing/purchasing.permission-definitions'
 import { invoiceCurrencyTotals } from '../purchasing/purchasing.invoices.data'
+import { loadInvoice } from '../purchasing/purchasing.settlement.service'
+import { readPartyFinancialAccounts } from '../parties/parties.financial-account.service'
+import type { AuthorizedFeatureActor } from '../../platform/authorization/feature.authorization'
 import { isPaymentDisbursementListRequest, isPaymentDisbursementIdRequest,
   isPaymentDisbursementDraftRequest } from
   '../../../shared/contracts/payments/payment-disbursements'
@@ -14,7 +17,7 @@ import type { PaymentDisbursementListRequest, PaymentDisbursementIdRequest,
   PaymentDisbursementListResult } from
   '../../../shared/contracts/payments/payment-disbursements'
 import { authorizeSensitivePayment, PAYMENTS_PERMISSIONS,
-  requirePaymentsActiveDevice } from './payments.access'
+  requirePaymentsActiveDevice,samePaymentsActor } from './payments.access'
 import { appendPaymentWorkflowAudit } from './payments.workflow.audit'
 import { paymentFailure } from './payments.methods.service'
 const selected = {
@@ -42,8 +45,9 @@ function view(row: Row): PaymentDisbursementRecord {
 }
 const source = { direction: 'DISBURSEMENT' as const,
   source: 'PURCHASE_INVOICE' as const, sourceDocumentType: 'PURCHASE_INVOICE' }
-async function requireSupplierInvoice(tx: Prisma.TransactionClient, tenantId: string,
+async function requireSupplierInvoice(tx: Prisma.TransactionClient, actor: AuthorizedFeatureActor,
   input: PaymentDisbursementDraftRequest) {
+  const tenantId=actor.tenantId
   const [invoice, account, method, currency] = await Promise.all([
     tx.purchaseInvoice.findFirst({ where: {
       tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
@@ -78,26 +82,11 @@ async function requireSupplierInvoice(tx: Prisma.TransactionClient, tenantId: st
     id: invoice.supplierPartyId, status: 'ACTIVE', mergedIntoPartyId: null },
     select: { id: true, code: true, displayName: true } })
   if (!party) throw new RpcFault('CONFLICT')
-  const posted = await tx.paymentAllocation.findMany({ where: {
-    tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
-    purchaseInvoiceId: input.invoiceId, targetType: 'PURCHASE_INVOICE',
-    currencyCode: input.currencyCode, status: 'POSTED'
-  }, select: { kind: true, amountMinor: true, payment: {
-    select: { status: true, direction: true, postedAt: true, partyId: true,
-      partyAccountId: true, currencyCode: true } } }, take: 10001 })
-  if (posted.length > 10000) throw new RpcFault('CONFLICT')
-  let allocated = 0n
-  for (const row of posted) {
-    if (row.kind !== 'APPLY' || row.amountMinor <= 0n ||
-      row.payment.status !== 'POSTED' ||
-      !row.payment.postedAt || row.payment.direction !== 'DISBURSEMENT' ||
-      row.payment.partyId !== invoice.supplierPartyId ||
-      row.payment.partyAccountId !== account.id ||
-      row.payment.currencyCode !== input.currencyCode) throw new RpcFault('CONFLICT')
-    allocated += row.amountMinor
-    if (allocated < 0n || allocated > 9223372036854775807n) throw new RpcFault('CONFLICT')
-  }
-  const outstanding = BigInt(total.totalMinor) - allocated
+  // Draft and actual posting use the same verified purchase invoice and canonical party balance.
+  const state=await loadInvoice(tx,actor,{legalEntityId:input.legalEntityId,branchId:input.branchId,invoiceId:input.invoiceId})
+  const ledger=(await readPartyFinancialAccounts(tx,{tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId},[party.id])).get(party.id)?.find(a=>a.id===account.id)
+  if(state.account.id!==account.id||state.currencyCode!==input.currencyCode||!ledger||BigInt(ledger.balanceMinor)<BigInt(input.amountMinor))throw new RpcFault('CONFLICT')
+  const outstanding=state.outstanding
   if (outstanding <= 0n || BigInt(input.amountMinor) > outstanding) {
     throw new RpcFault('CONFLICT')
   }
@@ -112,38 +101,44 @@ export const paymentDisbursementsService = {
     if (!isPaymentDisbursementListRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeSensitivePayment(context,
       PAYMENTS_PERMISSIONS.DISBURSEMENTS_VIEW, input.legalEntityId, input.branchId)
-    await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_VIEW,
-      input.legalEntityId, input.branchId)
+    if(!samePaymentsActor(actor,await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_VIEW,
+      input.legalEntityId, input.branchId)))throw new RpcFault('ACCESS_DENIED')
     const db = await connectDatabase()
     const where = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId, ...source, ...(input.status ? { status: input.status } : {}) }
-    const [total, rows] = await Promise.all([
-      db.payment.count({ where }), db.payment.findMany({ where, select: selected,
+    return db.$transaction(async tx=>{
+      await requirePaymentsActiveDevice(tx,actor,input.legalEntityId,input.branchId)
+      const [total, rows] = await Promise.all([
+      tx.payment.count({ where }), tx.payment.findMany({ where, select: selected,
         orderBy: [{ paymentDate: 'desc' }, { id: 'desc' }],
         skip: (input.page - 1) * input.pageSize, take: input.pageSize })
     ])
     return { items: rows.map(view), total, page: input.page, pageSize: input.pageSize }
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
   },
   async get(context: RpcContext, input: PaymentDisbursementIdRequest):
     Promise<PaymentDisbursementRecord | null> {
     if (!isPaymentDisbursementIdRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeSensitivePayment(context,
       PAYMENTS_PERMISSIONS.DISBURSEMENTS_VIEW, input.legalEntityId, input.branchId)
-    await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_VIEW,
-      input.legalEntityId, input.branchId)
+    if(!samePaymentsActor(actor,await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_VIEW,
+      input.legalEntityId, input.branchId)))throw new RpcFault('ACCESS_DENIED')
     const db = await connectDatabase()
-    const row = await db.payment.findFirst({ where: { tenantId: actor.tenantId,
+    return db.$transaction(async tx=>{
+      await requirePaymentsActiveDevice(tx,actor,input.legalEntityId,input.branchId)
+      const row = await tx.payment.findFirst({ where: { tenantId: actor.tenantId,
       legalEntityId: input.legalEntityId, branchId: input.branchId,
       id: input.paymentId, ...source }, select: selected })
     return row ? view(row) : null
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
   },
   async createDraft(context: RpcContext, input: PaymentDisbursementDraftRequest):
     Promise<PaymentDisbursementRecord> {
     if (!isPaymentDisbursementDraftRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeSensitivePayment(context,
       PAYMENTS_PERMISSIONS.DISBURSEMENTS_MANAGE, input.legalEntityId, input.branchId)
-    await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_VIEW,
-      input.legalEntityId, input.branchId)
+    if(!samePaymentsActor(actor,await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.INVOICES_VIEW,
+      input.legalEntityId, input.branchId)))throw new RpcFault('ACCESS_DENIED')
     const db = await connectDatabase()
     try {
       return await db.$transaction(async tx => {
@@ -170,7 +165,7 @@ export const paymentDisbursementsService = {
           return view(replay)
         }
         const { invoice, account, method, party } =
-          await requireSupplierInvoice(tx, actor.tenantId, input)
+          await requireSupplierInvoice(tx, actor, input)
         const amount = BigInt(input.amountMinor)
         const row = await tx.payment.create({ data: {
           tenantId: actor.tenantId, legalEntityId: input.legalEntityId,

@@ -1,4 +1,6 @@
 // src/renderer/src/features/sales-returns/SalesReturnsWorkspace.tsx
+import PrintButton from "../printing/components/PrintButton"
+import PartyEvidencePicker from "../parties/components/PartyEvidencePicker"
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
@@ -31,8 +33,9 @@ import type {
 } from '../../../../shared/contracts/sales/sales-returns/sales-return-posting'
 import { formatSalesScaled } from '../sales/hooks/useSalesOrderResources'
 import SalesReturnCreateForm, { salesReturnErrorCode } from './SalesReturnCreateForm'
+import ReturnTabs from '../returns/components/ReturnTabs'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
-import { SALES_RETURN_UI_PERMISSIONS as P } from './navigation'
+import { SALES_RETURN_UI_PERMISSIONS as P } from '../returns/permissions'
 import { ensureSalesReturnTranslations } from './routes'
 
 const card = 'mb-panel min-w-0 space-y-3 rounded-app-lg border border-line bg-surface p-3'
@@ -67,9 +70,10 @@ interface ReturnDetailState {
   readonly error: string | null
 }
 
-function ReturnBranch({ branch, context }: {
+function ReturnBranch({ branch, context,onLock }: {
   readonly branch: WorkspaceBranch
   readonly context: WorkspaceContextResult
+  readonly onLock:(locked:boolean)=>void
 }): React.JSX.Element {
   const { t } = useTranslation('salesReturns')
   const scope = { legalEntityId: branch.legalEntityId, branchId: branch.id }
@@ -100,6 +104,7 @@ function ReturnBranch({ branch, context }: {
   const [retry, setRetry] = useState<SalesReturnPostingRequest | null>(null)
   const [posted, setPosted] = useState<SalesReturnPostingResult | null>(null)
   const [busy, setBusy] = useState(false)
+  useEffect(()=>{onLock(busy||!!retry);return()=>onLock(false)},[busy,retry,onLock])
   const [error, setError] = useState<string | null>(null)
   const [mustRefresh, setMustRefresh] = useState(false)
   const inFlight = useRef(false)
@@ -398,6 +403,7 @@ function ReturnBranch({ branch, context }: {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-semibold">{detail.returnCode}</h2>
+              {detail.status==="POSTED"&&<div className="flex gap-1"><PrintButton source={{...scope,documentType:"trade-returns.sales",documentId:detail.id}} disabled={busy}/><PartyEvidencePicker key={detail.id} scope={scope} kind="SALES_RETURN" documentId={detail.id} canWrite={can(P.MANAGE)} disabled={busy}/></div>}
               <p className="text-xs text-content-secondary">{detail.customerName} ·
                 {detail.status === 'DRAFT' ? t('statusDraft') : t('statusPosted')}
               </p>
@@ -504,6 +510,7 @@ function ReturnBranch({ branch, context }: {
 export default function SalesReturnsWorkspace(): React.JSX.Element | null {
   const [ready, setReady] = useState(false)
   const [branchId, setBranchId] = useState<string | null>(null)
+  const [locked,setLocked]=useState(false)
   const { t } = useTranslation('salesReturns')
   useEffect(() => {
     ensureSalesReturnTranslations()
@@ -511,17 +518,18 @@ export default function SalesReturnsWorkspace(): React.JSX.Element | null {
   }, [])
   if (!ready) return null
   return <WorkspaceLayout>{({ auth, workspace }) => {
-    const branches = workspace.branches.filter(branch => permitted(workspace, branch, P.VIEW))
+    const branches = workspace.branches.filter(branch => branch.id===workspace.device.branchId && branch.legalEntityId===workspace.device.legalEntityId && permitted(workspace, branch, P.VIEW))
     const branch = branches.find(item => item.id === branchId) ??
       branches.find(item => item.id === workspace.activeBranchId) ?? branches[0] ?? null
     return <main className="mx-auto max-w-[1600px] space-y-3 pb-5">
+      <ReturnTabs context={workspace} active="sales" locked={locked}/>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="tracking-tight text-xl font-semibold">{t('title')}</h1>
           <p className="text-content-secondary">{t('subtitle')}</p>
         </div>
         {branch && <label className="text-sm">{t('branch')}
-          <select className={control} value={branch.id}
+          <select className={control} value={branch.id} disabled={locked}
             onChange={event => setBranchId(event.target.value)}>
             {branches.map(item => <option key={item.id} value={item.id}>
               {item.code} · {item.name}
@@ -532,7 +540,7 @@ export default function SalesReturnsWorkspace(): React.JSX.Element | null {
       {!branch ? <p role="alert">{t('permission')}</p> :
         <ReturnBranch
           key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${branch.legalEntityId}:${branch.id}`}
-          branch={branch} context={workspace} />}
+          branch={branch} context={workspace} onLock={setLocked} />}
     </main>
   }}</WorkspaceLayout>
 }

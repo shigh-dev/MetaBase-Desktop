@@ -17,7 +17,7 @@ export const isDebtPrint = (v:unknown):v is DebtPrint => isPaymentObject(v)&&pay
 
 export interface DebtCash { balance:import('../dashboard/dashboard').DashboardMoney; movements:{id:string;code:string;date:string;source:string;currencyCode:string;minorUnits:number;inMinor:string;outMinor:string}[]; more:boolean }
 
-// Account receipts are never allocated to individual invoices.
+// Legacy customer-account receipts are never allocated to individual invoices. New paper and loan settlements use PARTY_SETTLEMENT_METHODS; do not include their allocations in this invoice-only calculation.
 export function calculateCustomerAccountBalance(invoices: readonly {total:bigint;paid:bigint;credited:bigint}[], accountReceipts:readonly bigint[]):bigint {
   return invoices.reduce((balance,invoice)=>balance+invoice.total-invoice.paid-invoice.credited,0n)-accountReceipts.reduce((sum,amount)=>sum+amount,0n)
 }

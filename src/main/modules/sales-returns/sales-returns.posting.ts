@@ -16,7 +16,7 @@ import type { SalesSettlementScope } from '../../../shared/contracts/sales/sales
 import { verifyPostedSalesJournal } from '../sales/sales.invoices.posting'
 import { accountingFailure } from '../accounting/accounting.access'
 import { inspectJournalIntegrityTotals } from '../accounting/accounting.journals.integrity.logic'
-import { inspectSalesReturnHistory } from './sales-returns.history'
+import { inspectSalesReturnHistory,salesReturnPriorQuantities } from './sales-returns.history'
 import { planSalesReturnCredit } from './sales-returns.credit-plan'
 import { allocateReturnCost, isSalesReturnCreditScope } from '../../../shared/contracts/sales/sales-returns/sales-return-credit'
 import type { SalesReturnCreditScope, SalesReturnCreditPreview } from '../../../shared/contracts/sales/sales-returns/sales-return-credit'
@@ -53,6 +53,7 @@ async function sourceRows(tx:Tx, actor:SalesActor, doc:ReturnDoc, invoice:Invoic
   if(!journal||!delivery||!journal.postingHash||journal.reversedAt||journal.lines.length!==4||doc.lines.length!==doc.expectedLineCount||doc.lines.length<1||doc.lines.length>100||doc.returnDate>new Date()) return fail()
   const moves=await tx.stockMovement.findMany({where:{...scope,sourceType:'DELIVERY_NOTE',sourceDocumentId:delivery.id,movementType:'SALES_ISSUE'},take:101})
   if(moves.length!==delivery.lines.length||moves.length>100) return fail()
+  const {quantities}=await salesReturnPriorQuantities(tx,{...scope,originalSalesInvoiceId:invoice.id},doc)
   const ids=new Set<string>()
   const originalById=new Map(invoice.lines.map(line=>[line.id,line]))
   const deliveredById=new Map(delivery.lines.map(line=>[line.id,line]))
@@ -63,7 +64,7 @@ async function sourceRows(tx:Tx, actor:SalesActor, doc:ReturnDoc, invoice:Invoic
     const move=delivered?.sourceStockMovementId ? movementById.get(delivered.sourceStockMovementId) : undefined
     if(!original||!delivered||!move||ids.has(original.id)||line.originalSalesInvoiceId!==invoice.id||!line.warehouseId||line.warehouseId!==original.warehouseId||line.productId!==original.productId||line.productVariantId!==original.productVariantId||line.unitId!==original.unitId||line.unitOwnerKey!==original.unitOwnerKey||line.currencyCode!==journal.baseCurrencyCode||line.quantityScale!==original.quantityScale||line.baseQuantityScale!==original.baseQuantityScale||line.conversionNumerator!==1n||line.conversionDenominator!==1n||original.conversionNumerator!==1n||original.conversionDenominator!==1n||!line.isStockItem||original.requiresLotTracking||original.requiresSerialTracking||original.requiresExpiryCheck||line.requiresLotVerification||line.requiresSerialVerification||line.lotNumberSnapshot||line.serialNumberSnapshot||line.expiryDateSnapshot||line.returnedQuantityScaled<=0n||line.returnedQuantityScaled>original.invoicedQuantityScaled||line.returnedBaseQuantityScaled!==line.returnedQuantityScaled||line.quantityScale!==line.baseQuantityScale||line.discountMinor!==0n||line.taxMinor!==0n||original.taxMinor!==0n||original.discountMinor!==0n||line.lineTotalMinor<=0n||line.grossAmountMinor!==line.lineTotalMinor||line.taxableAmountMinor!==line.lineTotalMinor||original.lineTotalMinor*line.returnedQuantityScaled!==line.lineTotalMinor*original.invoicedQuantityScaled||line.condition!=='GOOD'||line.disposition!=='RESTOCK'||line.qualityInspectionPassed!==true||!line.inspectedAt||!line.qualityInspectionReference||line.acceptedQuantityScaled!==line.returnedQuantityScaled||line.acceptedBaseQuantityScaled!==line.returnedBaseQuantityScaled||line.restockQuantityScaled!==line.returnedQuantityScaled||line.restockBaseQuantityScaled!==line.returnedBaseQuantityScaled||line.rejectedQuantityScaled!==0n||line.quarantineQuantityScaled!==0n||line.quarantineBaseQuantityScaled!==0n||line.scrapQuantityScaled!==0n||line.scrapBaseQuantityScaled!==0n||move.eventId!==delivered.sourceStockMovementEventId||move.totalCostMinor===null||move.costCurrencyCode!==journal.baseCurrencyCode||move.valuationMethodSnapshot!=='WEIGHTED_AVERAGE'||move.quantityDeltaScaled!==-original.invoicedQuantityScaled||move.baseQuantityDeltaScaled!==-original.invoicedBaseQuantityScaled||move.quantityScale!==original.quantityScale||move.baseQuantityScale!==original.baseQuantityScale||move.reversesMovementId||move.storageLocationId||move.storageBinId||move.lotId||move.serialNumberId) return fail()
     ids.add(original.id)
-    return {line,warehouseId:line.warehouseId,move,cost:allocateReturnCost(move.totalCostMinor,original.invoicedQuantityScaled,0n,line.returnedQuantityScaled)}
+    return {line,warehouseId:line.warehouseId,move,cost:allocateReturnCost(move.totalCostMinor,original.invoicedQuantityScaled,quantities.get(original.id)??0n,line.returnedQuantityScaled)}
   })
   if(await tx.stockMovement.count({where:{tenantId:actor.tenantId,reversesMovementId:{in:rows.map(r=>r.move.id)}}})) return fail()
   const credit=rows.reduce((s,r)=>s+r.line.lineTotalMinor,0n),cost=rows.reduce((s,r)=>s+r.cost,0n)
@@ -108,14 +109,18 @@ async function verifyPostedReturn(tx:Tx,actor:SalesActor,doc:ReturnDoc,invoice:I
 
 export async function readVerifiedSalesReturnCredits(tx:Tx,actor:SalesActor,q:SalesSettlementScope):Promise<bigint>{
   const scope={tenantId:actor.tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId}
-  const current=await inspectSalesReturnHistory(tx,{...scope,originalSalesInvoiceId:q.invoiceId})
-  if(!current||current.status!=='POSTED')return 0n
-  const [invoice,doc]=await Promise.all([
-    tx.salesInvoice.findFirst({where:{...scope,id:q.invoiceId,status:'POSTED'},include:{lines:true,currencyTotals:true}}),
-    tx.salesReturn.findFirst({where:{...scope,id:current.id,status:'POSTED'},include:{lines:true}})
-  ])
-  if(!invoice||!doc)return fail()
-  return (await verifyPostedReturn(tx,actor,doc,invoice)).source.credit
+  const history=await inspectSalesReturnHistory(tx,{...scope,originalSalesInvoiceId:q.invoiceId})
+  if(!history.posted.length)return 0n
+  const invoice=await tx.salesInvoice.findFirst({where:{...scope,id:q.invoiceId,status:'POSTED'},include:{lines:true,currencyTotals:true}})
+  if(!invoice)return fail()
+  let credit=0n
+  for(const row of history.posted){
+   const doc=await tx.salesReturn.findFirst({where:{...scope,id:row.id,status:'POSTED'},include:{lines:true}})
+   if(!doc)return fail()
+   credit+=(await verifyPostedReturn(tx,actor,doc,invoice)).source.credit
+   if(credit>MAX)return fail()
+  }
+  return credit
 }
 
 export async function verifySalesReturnMovementCost(tx:Tx,actor:SalesActor,scope:SalesReturnCreditScope,movementId:string,currencyCode:string):Promise<bigint>{
@@ -138,9 +143,9 @@ async function prepare(tx:Tx,actor:SalesActor,q:SalesReturnCreditScope,now:Date)
   const doc=await tx.salesReturn.findFirst({where:{...scope,id:q.salesReturnId,status:'DRAFT'},include:{lines:true}})
   if(!doc||doc.version!==preview.version||doc.version>=MAX_VERSION||doc.lines.some(l=>l.status!=='DRAFT'||l.version>=MAX_VERSION||l.postedAt||l.approvedAt||l.reversedAt))return fail()
   const invoiceScope={legalEntityId:q.legalEntityId,branchId:q.branchId,invoiceId:doc.originalSalesInvoiceId}
-  const state=await loadInvoice(tx,actor,invoiceScope,async()=>0n)
+  const state=await loadInvoice(tx,actor,invoiceScope,readVerifiedSalesReturnCredits)
   const source=await sourceRows(tx,actor,doc,state.invoice)
-  if(source.credit.toString()!==preview.creditMinor||source.cost.toString()!==preview.costMinor||state.credited!==0n)return fail()
+  if(source.credit.toString()!==preview.creditMinor||source.cost.toString()!==preview.costMinor)return fail()
   const entity={tenantId:actor.tenantId,legalEntityId:q.legalEntityId}
   const [periods,accounts]=await Promise.all([
     tx.accountingPeriod.findMany({where:{...entity,status:'OPEN',startsAt:{lte:now},endsAt:{gt:now}},take:2}),
@@ -149,14 +154,18 @@ async function prepare(tx:Tx,actor:SalesActor,q:SalesReturnCreditScope,now:Date)
   const blocked=(reason:string)=>({ready:false as const,preview:{...preview,canPost:false,fingerprint:null,blockers:[reason]}})
   if(periods.length!==1||!period||period.type!=='REGULAR'||!period.allowAutomaticPosting||period.baseCurrencyCode!==preview.currencyCode||!period.openedAt||!period.openedById||period.openedAt>now||period.version>=MAX_VERSION||period.postedEntryCount<0n||period.expectedEntryCount<period.postedEntryCount||period.expectedEntryCount>=MAX||!await tx.fiscalYear.findFirst({where:{...entity,id:period.fiscalYearId,status:'OPEN',startsAt:{lte:period.startsAt},endsAt:{gte:period.endsAt}},select:{id:true}}))return blocked('PERIOD_NOT_READY')
   if(accounts.length!==4||!source.accounting.every(r=>{const a=accounts.find(a=>a.id===r.original.ledgerAccountId);return !!a&&a.status==='ACTIVE'&&!a.archivedAt&&a.isPostable&&a.allowAutomaticPosting&&a.version<MAX_VERSION&&!a.isCashAccount&&!a.isBankAccount&&!a.isTaxAccount&&!a.requiresBankReconciliation&&a.type===r.original.accountTypeSnapshot&&a.normalBalance===r.original.normalBalanceSnapshot&&a.requiresPartyAccount===(r.key==='RECEIVABLE')&&(a.currencyPolicy==='BASE_ONLY'||a.currencyPolicy==='MULTI_CURRENCY'||(a.currencyPolicy==='SPECIFIC_CURRENCY'&&a.currencyCode===preview.currencyCode))}))return blocked('RETURN_ACCOUNTS_NOT_READY')
-  if(await tx.payment.count({where:{...scope,partyAccountId:state.account.id,sourceDocumentType:'CUSTOMER_ACCOUNT',status:'POSTED'}})){
-    const {readAccountLedger}=await import('../payments/payments.customer-account-ledger.service')
-    const ledger=await readAccountLedger(tx,actor,{...scope,accountId:state.account.id})
-    if(ledger.balance-source.credit<0n&&!accounts.find(a=>a.id===state.account.ledgerAccountId)?.allowNegativeBalance)return blocked('CUSTOMER_CREDIT_ACCOUNT_REVIEW_REQUIRED')
-  }else if(BigInt(preview.customerCreditAfterMinor)>0n&&!accounts.find(a=>a.id===state.account.ledgerAccountId)?.allowNegativeBalance)return blocked('CUSTOMER_CREDIT_ACCOUNT_REVIEW_REQUIRED')
-  const balances:unknown[]=[]
+  const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
+  const balance=(await readPartyFinancialAccounts(tx,scope,[state.customerId])).get(state.customerId)?.find(a=>a.id===state.account.id)
+  if(!balance)return fail()
+  if(BigInt(balance.balanceMinor)-source.credit<0n&&!accounts.find(a=>a.id===state.account.ledgerAccountId)?.allowNegativeBalance)return blocked('CUSTOMER_CREDIT_ACCOUNT_REVIEW_REQUIRED')
+  const history=await inspectSalesReturnHistory(tx,{...scope,originalSalesInvoiceId:doc.originalSalesInvoiceId})
+  if(history.pending?.id!==doc.id||history.posted.some(p=>p.postedAt!>=now))return blocked('RETURN_HISTORY_NOT_READY')
+  const balances:unknown[]=[],dimensions=new Set<string>()
   for(const {line,warehouseId} of source.rows){
     const dimension={...scope,warehouseId,storageLocationId:null,storageBinId:null,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,lotId:null}
+    const identityKey=JSON.stringify(dimension)
+    if(dimensions.has(identityKey))return blocked('RETURN_STOCK_NOT_READY')
+    dimensions.add(identityKey)
     const [warehouse,product,variant,unit,balance]=await Promise.all([
       tx.warehouse.findFirst({where:{...scope,id:warehouseId,status:'ACTIVE',archivedAt:null,allowReceiving:true,isVirtualWarehouse:false,isQuarantineWarehouse:false,requireLocationTracking:false,requireBinTracking:false},select:{id:true}}),
       tx.product.findFirst({where:{tenantId:actor.tenantId,id:line.productId,status:'ACTIVE',trackInventory:true,trackLots:false,trackSerialNumbers:false,requiresExpiryDate:false,baseUnitId:line.unitId},select:{id:true}}),
@@ -164,9 +173,10 @@ async function prepare(tx:Tx,actor:SalesActor,q:SalesReturnCreditScope,now:Date)
       tx.unit.findFirst({where:{id:line.unitId,ownerKey:line.unitOwnerKey,status:'ACTIVE'},select:{id:true}}),
       tx.stockBalance.findFirst({where:balanceIdentityWhere(dimension)})])
     if(!warehouse||!product||!variant||!unit||!balance||balance.status!=='CURRENT'||balance.sourceLedgerHash||balance.inventoryValueMinor!==null||balance.valuationCurrencyCode!==null||balance.valuationMethodSnapshot!==null)return blocked('RETURN_STOCK_NOT_READY')
+    if(await tx.stockMovement.findFirst({where:{...scope,id:balance.lastMovementId??'',postedAt:{gte:now}},select:{id:true}}))return blocked('RETURN_STOCK_NOT_READY')
     balances.push([balance.id,balance.projectionVersion,balance.sourceMovementCount.toString(),balance.lastMovementId])
   }
-  const fingerprint=hash(['return-plan-v1',doc.id,doc.version,lineProof(doc),source.journal.postingHash,source.credit.toString(),source.cost.toString(),state.paid.toString(),state.account.id,state.account.version,period.id,period.version,accounts.map(a=>[a.id,a.version]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),balances])
+  const fingerprint=hash(['return-plan-v1',doc.id,doc.version,lineProof(doc),source.journal.postingHash,source.credit.toString(),source.cost.toString(),state.paid.toString(),state.credited.toString(),history.posted.map(p=>p.id),state.account.id,state.account.version,period.id,period.version,accounts.map(a=>[a.id,a.version]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),balances])
   return {ready:true as const,preview:{...preview,canPost:true,fingerprint,blockers:[]},doc,source,state,period,accounts,entity}
 }
 

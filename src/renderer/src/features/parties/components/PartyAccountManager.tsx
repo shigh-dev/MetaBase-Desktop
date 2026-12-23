@@ -979,12 +979,7 @@ function AccountsContent(props: Props): React.JSX.Element {
                     {row.currencyCode}
                   </p>
 
-                  <p className="text-xs text-content-secondary">
-                    {labels.opening}
-                    {': '}
-
-                    <bdi className="font-medium text-content">{amount(row)}</bdi>
-                  </p>
+                  {row.openingBalanceMinor !== '0' && <p className="text-xs text-content-secondary">{labels.opening}: <bdi className="font-medium text-content">{amount(row)}</bdi></p>}
 
                   <span
                     className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${

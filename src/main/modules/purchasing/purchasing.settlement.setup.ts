@@ -56,13 +56,13 @@ export async function prepareSettlement(tx: Tx, actor: PurchasingActor, q: Purch
   const [existingRules, cashRows, methods, debit] = await Promise.all([
     tx.postingRule.count({ where: { ...scope, sourceType:'PAYMENT', postingPurpose:'PRIMARY', status:{ in:['DRAFT','ACTIVE','SUSPENDED'] },
       AND:[{OR:[{branchId:null},{branchId:branch.branchId}]},{OR:[{documentSubtypeKey:null},{documentSubtypeKey:'PURCHASE_DISBURSEMENT'}]}] } }),
-    tx.ledgerAccount.findMany({ where:{ ...scope, OR:[{isCashAccount:true},{code:cashCode}], archivedAt:null },take:2 }),
-    tx.paymentMethod.findMany({ where:{ tenantId:scope.tenantId, OR:[{type:'CASH'},{code:methodCode}], archivedAt:null },take:2 }),
+    tx.ledgerAccount.findMany({ where:{ ...scope, OR:[{isCashAccount:true,OR:[{currencyPolicy:"BASE_ONLY"},{currencyPolicy:"MULTI_CURRENCY"},{currencyPolicy:"SPECIFIC_CURRENCY",currencyCode}]},{code:cashCode}], archivedAt:null },take:2 }),
+    tx.paymentMethod.findMany({ where:{ tenantId:scope.tenantId, OR:[{type:'CASH',allowDisbursements:true},{code:methodCode}], archivedAt:null },take:2 }),
     tx.ledgerAccount.findFirst({ where:{ ...scope,id:account.ledgerAccountId ?? '' } })
   ])
-  if (existingRules || cashRows.length > 1 || methods.length > 1 || !debit || !validLedger(debit,currencyCode) ||
+  if (existingRules || cashRows.length > 1 || (methods.length > 1&&!methods.some(m=>m.code==='PTY-CASH')) || !debit || !validLedger(debit,currencyCode) ||
     debit.type !== 'LIABILITY' || debit.normalBalance !== 'CREDIT' || debit.isCashAccount || !debit.requiresPartyAccount) return fail()
-  const cash = cashRows[0], method = methods[0]
+  const cash = cashRows[0], method = methods.find(m=>m.code==='PTY-CASH')??methods[0]
   if ((cash && (!validCash(cash,currencyCode) || cash.id === debit.id)) || (method && !validMethod(method))) return fail()
   if (!cash) {
     if (await tx.ledgerAccount.count({ where:{ ...scope,code:cashCode } })) return fail()

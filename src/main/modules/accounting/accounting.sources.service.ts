@@ -13,10 +13,12 @@ import { MAX_ACCOUNTING_MINOR } from '../../../shared/contracts/accounting/accou
 import { authorizeAccounting, ACCOUNTING_PERMISSIONS, requireAccountingDevice } from './accounting.access'
 import { readAccountingSource } from './accounting.sources.eligibility'
 
+import { authorizePartyOpening } from './accounting.party-opening.setup'
+
 const SOURCE_VIEW_PERMISSIONS: Record<AccountingSourceType, string> = {
   SALES_INVOICE: 'sales.invoices.view', SALES_RETURN: 'sales-returns.drafts.view',
   PURCHASE_INVOICE: 'purchasing.invoices.view', PURCHASE_RETURN: 'purchase-returns.returns.view',
-  PAYMENT: 'payments.integrity.view', REFUND: 'payments.integrity.view'
+  PAYMENT: 'payments.integrity.view', REFUND: 'payments.integrity.view', PARTY_OPENING: 'parties.sensitive.view'
 }
 
 export const accountingSourcesService = {
@@ -25,7 +27,8 @@ export const accountingSourcesService = {
     if (!isAccountingSourceReadinessRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeAccounting(ctx, ACCOUNTING_PERMISSIONS.INTEGRITY_VIEW,
       input.legalEntityId)
-    await authorizeFeatureOperation(ctx, SOURCE_VIEW_PERMISSIONS[input.sourceType], {
+    if(input.sourceType==='PARTY_OPENING') await authorizePartyOpening(ctx,input,false)
+    else await authorizeFeatureOperation(ctx, SOURCE_VIEW_PERMISSIONS[input.sourceType], {
       scope: 'BRANCH', legalEntityId: input.legalEntityId, branchId: input.branchId
     })
     const db = await connectDatabase()
@@ -82,6 +85,10 @@ export const accountingSourcesService = {
       if (postedJournals.length > 0) blockers.push('POSTED_JOURNAL_ALREADY_EXISTS')
       if (journals.some(j => j.status !== 'POSTED')) blockers.push('JOURNAL_DRAFT_CONFLICT')
       if (activeRules === 0) blockers.push('POSTING_RULE_SET_NOT_ACTIVE')
+      if(input.sourceType==='PARTY_OPENING'&&evidence){
+        // Dedicated posting pipeline verified immutable source and its journal; no generic posting rule.
+        return {sourceType:input.sourceType,sourceDocumentId:input.sourceDocumentId,sourceStatus:evidence.status,sourceVersion:evidence.version,sourceStructurallyPosted:true,sourceAuditEventFound:true,journalCount:journals.length,postedJournalCount:postedJournals.length,activePostingRuleCount:activeRules,canPostNow:false,journalCreated:false,auditChainVerified:false,blockers:['SOURCE_AUDIT_CHAIN_UNVERIFIED','POSTED_JOURNAL_ALREADY_EXISTS',...(journals.length!==1||postedJournals.length!==1?['JOURNAL_DRAFT_CONFLICT' as const]:[])]}
+      }
       return { sourceType: input.sourceType, sourceDocumentId: input.sourceDocumentId,
         sourceStatus: evidence?.status ?? null, sourceVersion: evidence?.version ?? null,
         sourceStructurallyPosted: Boolean(evidence && evidence.status === 'POSTED' &&

@@ -25,8 +25,7 @@ export const customerDebtsService={
         accounts.push(x)
         if(BigInt(x.balanceMinor)>0n){const prev=totals.get(x.currencyCode);totals.set(x.currencyCode,{currencyCode:x.currencyCode,minorUnits:x.minorUnits,amountMinor:(BigInt(prev?.amountMinor??'0')+BigInt(x.balanceMinor)).toString()})}
       }
-      const invoiceCount=await tx.salesInvoice.count({where:{tenantId:a.tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId,status:'POSTED'}})
-      if(accounts.reduce((n,x)=>n+x.invoices.length,0)!==invoiceCount)return fail()
+
       return {accounts,totals:[...totals.values()]}
     },options)
   },
@@ -48,7 +47,7 @@ export const customerDebtsService={
         return replay
       }
       const amount=BigInt(q.amountMinor)
-      if(ledger.balance.toString()!==q.expectedBalanceMinor||amount>ledger.balance||amount<=0n)return fail()
+      if(ledger.balance.toString()!==q.expectedBalanceMinor||amount>ledger.balance||amount<=0n||(!q.invoiceId&&amount>ledger.legacyBalance))return fail()
       const state=q.invoiceId?ledger.states.find(s=>s.invoice.id===q.invoiceId):ledger.states.find(s=>s.outstanding>0n)
       if(!state||state.outstanding<=0n||(q.invoiceId&&amount>state.outstanding))return fail()
       const ref={legalEntityId:q.legalEntityId,branchId:q.branchId,invoiceId:state.invoice.id}
@@ -65,7 +64,7 @@ export const customerDebtsService={
       }
       if(conf.blocker!==null)return fail()
       if(q.invoiceId&&((!state.invoice.allowPartialPayment||!state.account.allowPartialSettlement||!conf.method.allowPartialPayment||state.payments.length>=199)&&amount!==state.outstanding||state.payments.length>=200))return fail()
-      if(!q.invoiceId&&(!state.account.allowPartialSettlement||!conf.method.allowPartialPayment)&&amount!==ledger.balance)return fail()
+      if(!q.invoiceId&&(!state.account.allowPartialSettlement||!conf.method.allowPartialPayment)&&amount!==ledger.legacyBalance)return fail()
       const store=await tx.legalEntity.findFirst({where:{tenantId:actor.tenantId,id:q.legalEntityId},select:{name:true}})
       const user=await tx.user.findUnique({where:{id:actor.userId},select:{username:true}})
       const snapshot=JSON.stringify({format:'customer-account-receipt-v1',before:ledger.balance.toString(),after:(ledger.balance-amount).toString(),storeName:store?.name??'',receiver:user?.username??actor.userId,phone:ledger.view.phone??''})

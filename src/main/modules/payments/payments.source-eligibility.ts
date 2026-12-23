@@ -65,7 +65,13 @@ export async function requireReceiptSource(tx: Prisma.TransactionClient,
     applied += allocation.kind === 'APPLY' ? allocation.amountMinor : -allocation.amountMinor
     if (applied < -MAX || applied > MAX) throw new RpcFault('CONFLICT')
   }
-  const outstanding = total.totalAmountMinor - applied
+  const {readVerifiedSalesReturnCredits}=await import('../sales-returns/sales-returns.posting')
+  const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
+  const scope={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId}
+  const credited=await readVerifiedSalesReturnCredits(tx,actor,{legalEntityId:input.legalEntityId,branchId:input.branchId,invoiceId:input.invoiceId})
+  const ledger=(await readPartyFinancialAccounts(tx,scope,[party.id])).get(party.id)?.find(a=>a.id===account.id)
+  if(!ledger||BigInt(ledger.balanceMinor)<BigInt(input.amountMinor))throw new RpcFault('CONFLICT')
+  const outstanding = total.totalAmountMinor - applied-credited
   if (applied < 0n || outstanding <= 0n || outstanding > MAX ||
     BigInt(input.amountMinor) > outstanding) throw new RpcFault('CONFLICT')
   return { invoiceId: invoice.id, customerPartyId: party.id,

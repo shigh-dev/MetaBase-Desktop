@@ -23,9 +23,9 @@ export default defineNavigationFeature({
       id: 'parties-list',
       path: '/parties',
       label: {
-        fa: 'مدیریت اشخاص',
-        ps: 'د اشخاصو مدیریت',
-        en: 'Manage parties'
+        fa: 'مشتریان و فروشندگان',
+        ps: 'پېرودونکي او پلورونکي',
+        en: 'Customers & suppliers'
       },
       permission: { code: PARTIES_UI_PERMISSIONS.VIEW, scope: 'TENANT' }
     }

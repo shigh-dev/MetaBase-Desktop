@@ -11,7 +11,12 @@ import en from "../../i18n/payments/en";
 import fa from "../../i18n/payments/fa";
 import ps from "../../i18n/payments/ps";
 import WorkspaceLayout from "../workspace/WorkspaceLayout";
-import CustomerDebtsPanel from "./components/CustomerDebtsPanel";
+import PartyAccountsPanel from "./components/PartyAccountsPanel";
+import CashLedgerPanel from "./components/CashLedgerPanel";
+import { useSearchParams } from "react-router";
+import { Users, Wallet } from "lucide-react";
+import { financialButton } from "./components/AllocationEditor";
+import { isPaymentId } from "../../../../shared/contracts/payments/payment-common";
 export interface PaymentsPanelProps {
   readonly scope: PaymentBranchScope;
   readonly permitted: (permission: string) => boolean;
@@ -47,6 +52,11 @@ function BranchPayments({
   branch: WorkspaceBranch;
   context: WorkspaceContextResult;
 }): React.JSX.Element {
+  const {t}=useTranslation("payments");
+  const [params]=useSearchParams();
+  const partyId=params.get("partyId"),invoiceId=params.get("invoiceId"),side=params.get("side");
+  const [pending,setPending]=useState(false);
+  const [tab,setTab]=useState<"accounts"|"cash">("accounts");
   const [revision, setRevision] = useState(0);
   const scope: PaymentBranchScope = {
     legalEntityId: branch.legalEntityId,
@@ -58,11 +68,16 @@ function BranchPayments({
     permitted: (code) => allowed(context, branch, code),
     refresh: () => setRevision((value) => value + 1),
   };
-  return <CustomerDebtsPanel {...props} />;
+  const accounts=["payments.receipts.view","payments.disbursements.view","parties.view","parties.sensitive.view","accounting.journals.view"].every(props.permitted);
+  const cash=props.permitted("payments.cash.view");
+  const visible=accounts&&(tab==="accounts"||!cash)?"accounts":"cash";
+  return <div className="space-y-3">
+    <nav className="flex gap-1">{accounts&&<button type="button" disabled={pending} aria-pressed={visible==="accounts"} className={financialButton+(visible==="accounts"?" border-brand text-brand":"")} onClick={()=>setTab("accounts")}><Users size={16}/>{t("unified.accounts")}</button>}{cash&&<button type="button" disabled={pending} aria-pressed={visible==="cash"} className={financialButton+(visible==="cash"?" border-brand text-brand":"")} onClick={()=>setTab("cash")}><Wallet size={16}/>{t("unified.cash")}</button>}</nav>
+    {visible==="accounts"&&accounts?<PartyAccountsPanel {...props} onPending={setPending} partyId={isPaymentId(partyId)?partyId:undefined} invoiceId={isPaymentId(invoiceId)&&(side==="RECEIVABLE"||side==="PAYABLE")?invoiceId:undefined} side={side==="RECEIVABLE"||side==="PAYABLE"?side:undefined}/>:cash?<CashLedgerPanel {...props}/>:<p role="alert">{t("permission")}</p>}
+  </div>;
 }
 export default function PaymentsWorkspace(): React.JSX.Element | null {
   const [ready, setReady] = useState(false);
-  const [branchId, setBranchId] = useState<string | null>(null);
   const { t } = useTranslation("payments");
   useEffect(() => {
     ensurePaymentsTranslations();
@@ -73,12 +88,9 @@ export default function PaymentsWorkspace(): React.JSX.Element | null {
     <WorkspaceLayout>
       {({ auth, workspace }) => {
         const branches = workspace.branches.filter((branch) =>
-          ["payments.receipts.view", "payments.cash.view"].some((code) =>
-            allowed(workspace, branch, code),
-          ),
+          branch.id === workspace.device.branchId && branch.legalEntityId === workspace.device.legalEntityId && ["payments.receipts.view", "payments.disbursements.view", "payments.cash.view"].some((code) => allowed(workspace, branch, code)),
         );
         const branch =
-          branches.find((item) => item.id === branchId) ??
           branches.find((item) => item.id === workspace.activeBranchId) ??
           branches[0] ??
           null;
@@ -86,22 +98,7 @@ export default function PaymentsWorkspace(): React.JSX.Element | null {
           <main className="mx-auto w-full max-w-[1450px] space-y-3 pb-6">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
               <h1 className="tracking-tight text-xl font-semibold">{t("title")}</h1>
-              {branch && branches.length > 1 && (
-                <label className="text-sm">
-                  {t("branch")}
-                  <select
-                    className="mt-1 w-full rounded-app-md border border-line bg-surface px-3 py-2"
-                    value={branch.id}
-                    onChange={(event) => setBranchId(event.target.value)}
-                  >
-                    {branches.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.code} · {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              {branch && <span className="text-sm text-content-secondary">{branch.code} · {branch.name}</span>}
             </header>
             {!branch ? (
               <p role="alert">{t("permission")}</p>

@@ -1,5 +1,98 @@
 // src\renderer\src\i18n\payments\ps.ts
 const translations = {
+  unified: {
+"statement": "د حساب گردش",
+"debit": "ډیبیټ",
+"credit": "کریډیټ",
+  "accounts": "حسابونه",
+  "cash": "صندوق",
+  "newPayment": "نوې تادیه",
+  "close": "بندول",
+  "purpose": "د معاملې ډول",
+  "before": "مخکینی پاتې شونی",
+  "after": "وروستی پاتې شونی",
+  "rate": "د اسعارو نرخ",
+  "amount": "مبلغ",
+  "reference": "ځانګړې مرجع",
+  "description": "توضیحات",
+  "full": "بشپړ",
+  "confirmCash": "تاییدوم چې نغدې پیسې واقعاً انتقال شوې او مخکې نه دي ثبت شوې.",
+  "retrySame": "پایله نامعلومه ده؛ هماغه غوښتنه بیا وګورئ، بیا یې مه ثبتوئ.",
+  "retry": "بیا کتنه",
+  "post": "ثبت",
+  "history": "د تادیاتو تاریخچه",
+  "paper": "کاغذ",
+  "date": "نېټه",
+  "document": "سند",
+  "actions": "کړنې",
+  "print": "چاپ",
+  "correct": "اصلاح",
+  "reason": "دلیل",
+  "confirmCorrection": "تاییدوم چې پیسې واقعاً په مخالف لوري انتقال شوې.",
+  "correctHint": "جلا معکوس مالي سند ثبتېږي",
+  "reversed": "اصلاح شوی",
+  "previous": "مخکینی",
+  "next": "راتلونکی",
+  "refresh": "تازه کول",
+  "cashUnverified": "د صندوق پاتې شونی تایید شوی نه دی",
+  "received": "ترلاسه شوې",
+  "paid": "ورکړل شوې",
+  "target": "د تصفیې سند",
+  "loading": "بارېږي…",
+  "blocked": "مالي عملیات بند دي",
+  "search": "نوم یا کوډ ولټوئ",
+  "role": "رول",
+  "accountType": "د حساب ډول",
+  "opening": "کاغذي پاتې شونی",
+  "balance": "اوسنی پاتې شونی",
+  "saved": "ثبت شو",
+  "choose": "یو حساب وټاکئ",
+  "directions": {
+    "RECEIPT": "پیسې ترلاسه کول",
+    "DISBURSEMENT": "پیسې ورکول"
+  },
+  "purposes": {
+    "REFUND": "د بېرته ستنولو پیسې",
+    "SETTLE": "تصفیه",
+    "LOAN": "پور",
+    "ADVANCE": "مخکینۍ تادیه",
+    "REVERSAL": "اصلاح",
+    "LEGACY": "مخکینۍ تادیه"
+  },
+  "accountTypes": {
+    "ALL": "ټول حسابونه",
+    "RECEIVABLE": "زموږ طلب",
+    "PAYABLE": "زموږ پور"
+  },
+  "roles": {
+    "ALL": "ټول لوري",
+    "CUSTOMER": "پېرودونکی",
+    "SUPPLIER": "پلورونکی"
+  },
+  "targets": {
+    "RETURN": "د بل د بېرته ستنولو اعتبار",
+    "OPENING": "کاغذي پور",
+    "CREDIT": "پور / مخکینۍ تادیه",
+    "INVOICE": "بل"
+  },
+  "errors": {
+    "ACCESS_DENIED": "اجازه نشته",
+    "AUTH_REQUIRED": "ننوتل اړین دي",
+    "INVALID_PAYLOAD": "معلومات ناسم دي",
+    "INVALID_REQUEST": "غوښتنه ناسمه ده",
+    "CONFLICT": "سند بدل شوی؛ تازه یې کړئ",
+    "BUSY": "سیستم بوخت دی",
+    "UNAVAILABLE": "شته نه دی",
+    "INVALID_RESPONSE": "ځواب ناسم دی",
+    "UNKNOWN": "عملیات تایید نه شول"
+  },
+  "blockers": {
+    "NO_OUTSTANDING": "پاتې پور نشته",
+    "INSUFFICIENT_CASH": "نغدي پیسې کافي نه دي",
+    "RULES_NOT_READY": "مالي تنظیمات چمتو نه دي",
+    "RATE_NOT_READY": "د اسعارو نرخ نشته"
+  }
+},
   "debtsSortAmount": "تر ټولو ډېر پور",
   "debtsSortName": "د پېرودونکي نوم",
   "debtsCredit": "د پېرودونکي اعتبار",
@@ -36,7 +129,7 @@ const translations = {
   "debtsError": "مالي معلومات تایید نه شول.",
   "debtsRetry": "هماغه تادیه بیا وازمویئ.",
 
-  "title": "پورونه او صندوق",
+  "title": "حسابونه او صندوق",
   "subtitle": "د پېرودونکو پورونه، تادیات او صندوق",
   "branch": "څانګه",
   "permission": "د دې څانګې لپاره اجازه نشته",

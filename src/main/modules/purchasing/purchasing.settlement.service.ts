@@ -50,7 +50,7 @@ export async function requireScope(tx: Tx, actor: PurchasingActor, q: PurchaseIn
 function paymentHash(p: PaymentWithProof): string {
   const a = p.allocations[0], j = p.journalEntries[0]
   if (!a || !j) return fail()
-  return digest(['purchase-payment-v1', p.id, p.tenantId, p.legalEntityId, p.branchId, p.sourceDocumentId,
+  return digest([...(p.internalNotes?['purchase-payment-v2',p.internalNotes,p.description]:['purchase-payment-v1']), p.id, p.tenantId, p.legalEntityId, p.branchId, p.sourceDocumentId,
     p.partyId, p.partyAccountId, p.paymentMethodId, p.paymentCode, p.currencyCode, p.amountMinor.toString(), p.idempotencyKey, p.approvalReference,
     p.postedById, p.postedAt?.toISOString(), a.id, a.purchaseInvoiceId, a.amountMinor.toString(),
     a.targetOutstandingBeforeMinor?.toString(), a.targetOutstandingAfterMinor?.toString(), j.id, j.entryCode, j.accountingPeriodId,
@@ -102,6 +102,7 @@ export async function loadInvoice(tx: Tx, actor: PurchasingActor, q: PurchaseInv
   if (documents.length > 100 || documents.some(document => document.lines.length > 100)) return fail()
   if (documents.length) {
     for(const document of documents){
+      if(document.status!=='POSTED'){if((await findReturnCreditJournals(tx,document)).length||document.postedAt||document.postedLineCount!==0)return fail();continue}
       if(document.supplierPartyId!==invoice.supplierPartyId||!await verifyReturnCreditSource(tx,document))return fail()
       const entries=await findReturnCreditJournals(tx,document)
       if(entries.length!==1||!await verifyReturnCreditJournal(tx,document,journal,entries[0]))return fail()
@@ -154,8 +155,9 @@ export async function loadInvoice(tx: Tx, actor: PurchasingActor, q: PurchaseInv
   if (payments.length >= 200 && paid + credited < total) return fail()
   const other = await tx.paymentAllocation.findFirst({ where: { ...branch, purchaseInvoiceId: invoice.id, status: { notIn: ['POSTED','CANCELLED'] } }, select: { id: true } })
   if (other) return fail()
-  const difference=total-paid-credited
-  return { scope, branch, invoice, account, currencyCode, total, paid, credited, supplierCredit:difference<0n?-difference:0n, outstanding: difference>0n?difference:0n, minorUnits: currency.minorUnits, payments }
+  const refunded=await (await import('../payments/payments.return-refund.integrity')).readInvoiceReturnRefundTotal(tx,branch,account,invoice.id,total,paid,credited)
+  const difference=total-paid-credited+refunded
+  return { scope, branch, invoice, account, currencyCode, total, paid, refunded, credited, supplierCredit:difference<0n?-difference:0n, outstanding: difference>0n?difference:0n, minorUnits: currency.minorUnits, payments }
 }
 
 type InvoiceState = Awaited<ReturnType<typeof loadInvoice>>
@@ -188,8 +190,8 @@ export async function configuration(tx: Tx, s: InvoiceState, now: Date, requireF
   if (!method) return blocked('PAYMENT_METHOD_NOT_READY')
   if (!debit || !cash || debit.type !== 'LIABILITY' || debit.normalBalance !== 'CREDIT' || debit.isCashAccount || cash.type !== 'ASSET' || cash.normalBalance !== 'DEBIT' || !cash.isCashAccount || cash.requiresPartyAccount ||
     [debit,cash].some(a => a.status !== 'ACTIVE' || a.archivedAt || !a.isPostable || !a.allowAutomaticPosting || a.isBankAccount || a.isTaxAccount || a.requiresBankReconciliation || (a.currencyPolicy === 'SPECIFIC_CURRENCY' && a.currencyCode !== currencyCode))) return blocked('CASH_ACCOUNT_NOT_READY')
-  if (await tx.journalLine.count({ where: { ...scope, ledgerAccountId: cash.id, entry: { status: 'REVERSED' } } })) return blocked('CASH_ACCOUNT_NOT_READY')
-  const where = { ...scope, ledgerAccountId: cash.id, entry: { status: 'POSTED' as const } }
+  if (await tx.journalLine.count({ where: { ...scope, ledgerAccountId: cash.id, entry: { ...branch, status: 'REVERSED' } } })) return blocked('CASH_ACCOUNT_NOT_READY')
+  const where = { ...scope, ledgerAccountId: cash.id, entry: { ...branch, status: 'POSTED' as const } }
   if (await tx.journalLine.count({ where: { ...where, OR: [{ currencyCode: { not: currencyCode } }, { entry: { baseCurrencyCode: { not: currencyCode } } }, { entry: { accountingDate: { gt: now } } }, { entry: { postedAt: null } }]  } })) return blocked('CASH_ACCOUNT_NOT_READY')
   if (await tx.journalLine.count({ where: { ...where, OR: [{ baseDebitMinor: { lt: 0n } }, { baseCreditMinor: { lt: 0n } }, { baseDebitMinor: { gt: 0n }, baseCreditMinor: { gt: 0n } }] } })) return blocked('CASH_ACCOUNT_NOT_READY')
   const balance = await tx.journalLine.aggregate({ where, _sum: { baseDebitMinor: true, baseCreditMinor: true } })
@@ -242,7 +244,7 @@ export const purchaseSettlementService = {
   }
 }
 
-export async function postPurchaseSettlementInTransaction(tx: Tx, actor: PurchasingActor, q: PurchaseSettlementRequest): Promise<PurchaseSettlementResult> {
+export async function postPurchaseSettlementInTransaction(tx: Tx, actor: PurchasingActor, q: PurchaseSettlementRequest, receiptMetadata?:{note:string;snapshot:string;reference?:string}): Promise<PurchaseSettlementResult> {
   if (!isPurchaseSettlementRequest(q)) throw new RpcFault('INVALID_PAYLOAD')
   await requireScope(tx,actor,q)
   const s = await loadInvoice(tx,actor,q)
@@ -256,15 +258,20 @@ export async function postPurchaseSettlementInTransaction(tx: Tx, actor: Purchas
   const now = new Date(), c = await configuration(tx,s,now), amount = BigInt(q.amountMinor)
   if (s.payments.length >= 200 || c.blocker !== null || q.version !== s.invoice.version || q.currencyCode !== s.currencyCode || q.expectedOutstandingMinor !== s.outstanding.toString() || q.configurationFingerprint !== c.fingerprint ||
     amount > s.outstanding || amount > c.available || ((s.payments.length >= 199 || !s.invoice.allowPartialPayment || !s.account.allowPartialSettlement || !c.method.allowPartialPayment) && amount !== s.outstanding)) return fail()
+  const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
+  const ledger=(await readPartyFinancialAccounts(tx,s.branch,[s.account.partyId])).get(s.account.partyId)?.find(a=>a.id===s.account.id)
+  if(!ledger||amount>BigInt(ledger.balanceMinor))return fail()
   const { scope, branch, account, invoice, currencyCode } = s
   const codes = await nextCodes(tx,s)
   const actorFields = { createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId }
   const approvalReference = `LOCAL_OWNER_PAYMENT:${q.configurationFingerprint}`
-  const p = await tx.payment.create({ data: { ...branch, ...actorFields, paymentCode: codes.paymentCode, partyId: invoice.supplierPartyId, partyAccountId: account.id,
+  const party=await tx.party.findFirst({where:{tenantId:actor.tenantId,id:invoice.supplierPartyId},select:{code:true,displayName:true}})
+  if(!party)return fail()
+  const p = await tx.payment.create({ data: { ...branch, ...actorFields, partyCodeSnapshot:party.code,partyNameSnapshot:party.displayName,paymentCode: codes.paymentCode, partyId: invoice.supplierPartyId, partyAccountId: account.id,
     paymentMethodId: c.method.id, paymentMethodCodeSnapshot: c.method.code, paymentMethodNameSnapshot: c.method.name, partyAccountCodeSnapshot: account.accountCode,
     direction: 'DISBURSEMENT', status: 'POSTED', source: 'PURCHASE_INVOICE', settlementStatus: 'NOT_REQUIRED', currencyCode, amountMinor: amount,
     allocatedAmountMinor: amount, unallocatedAmountMinor: 0n, sourceDocumentType: 'PURCHASE_INVOICE', sourceDocumentId: invoice.id,
-    idempotencyKey: q.idempotencyKey, paymentDate: now, effectiveAt: now, lastAllocatedAt: now,
+    idempotencyKey: q.idempotencyKey, description:receiptMetadata?.note??null, internalNotes:receiptMetadata?.snapshot??null,referenceNumber:receiptMetadata?.reference??null, paymentDate: now, effectiveAt: now, lastAllocatedAt: now,
     isSystemGenerated: true, requiresApproval: true, approvedAt: now, approvedById: actor.userId, approvalReference, postedAt: now, postedById: actor.userId } })
   const allocation = await tx.paymentAllocation.create({ data: { ...branch, ...actorFields, paymentId: p.id, partyAccountId: account.id, currencyCode,
     allocationKey: 'INVOICE', allocationNumber: 1, kind: 'APPLY', status: 'POSTED', targetType: 'PURCHASE_INVOICE', purchaseInvoiceId: invoice.id,

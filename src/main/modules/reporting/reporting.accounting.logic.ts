@@ -2,7 +2,7 @@
 import type { ReportingJournalSource, ReportingJournalStatus } from
   '../../../shared/contracts/reporting/report-accounting'
 
-/** Finite enum cardinality bounds memory: seven statuses times seventeen sources. */
+/** Finite enum cardinality bounds memory: seven statuses times the finite source list. */
 export interface JournalStatusSourceCount {
   readonly status: ReportingJournalStatus
   readonly sourceType: ReportingJournalSource
@@ -20,7 +20,7 @@ const statuses: readonly ReportingJournalStatus[] = [
   'DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'POSTED', 'REVERSED', 'REJECTED', 'CANCELLED'
 ]
 const sources: readonly ReportingJournalSource[] = [
-  'MANUAL', 'OPENING_BALANCE', 'SALES_INVOICE', 'SALES_RETURN', 'PURCHASE_INVOICE',
+  'MANUAL', 'OPENING_BALANCE', 'PARTY_OPENING', 'SALES_INVOICE', 'SALES_RETURN', 'PURCHASE_INVOICE',
   'PURCHASE_RETURN', 'PAYMENT', 'REFUND', 'EXPENSE', 'STOCK_MOVEMENT',
   'STOCK_ADJUSTMENT', 'STOCK_COUNT', 'STOCK_TRANSFER', 'POS_SESSION_CLOSE',
   'CURRENCY_REVALUATION', 'PERIOD_CLOSING', 'OTHER'

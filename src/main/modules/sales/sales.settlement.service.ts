@@ -154,8 +154,9 @@ export async function loadInvoice(tx: Tx, actor: SalesActor, q: SalesSettlementS
   if (payments.length >= 200 && paid + credited < total) return fail()
   const other = await tx.paymentAllocation.count({ where: { ...branch, salesInvoiceId: invoice.id, status: { notIn: ['POSTED','CANCELLED'] } } })
   if (other) return fail()
-  const { outstanding, customerCredit } = calculateSalesOutstanding(total, paid, credited)
-  return { scope, branch, invoice, customerId, party, account, currencyCode, total, paid, credited, customerCredit, outstanding, minorUnits: currency.minorUnits, payments }
+  const refunded=await (await import('../payments/payments.return-refund.integrity')).readInvoiceReturnRefundTotal(tx,branch,account,invoice.id,total,paid,credited)
+  const { outstanding, customerCredit } = calculateSalesOutstanding(total, paid-refunded, credited)
+  return { scope, branch, invoice, customerId, party, account, currencyCode, total, paid, refunded, credited, customerCredit, outstanding, minorUnits: currency.minorUnits, payments }
 }
 
 type InvoiceState = Awaited<ReturnType<typeof loadInvoice>>
@@ -235,7 +236,7 @@ export const salesSettlementService = {
   }
 }
 
-export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor, q: SalesSettlementRequest, readVerifiedCredits?: SalesReceiptCreditReader, directSale = false): Promise<SalesSettlementResult> {
+export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor, q: SalesSettlementRequest, readVerifiedCredits?: SalesReceiptCreditReader, directSale = false, receiptMetadata?:{note:string;snapshot:string;reference?:string}): Promise<SalesSettlementResult> {
   if (!isSalesSettlementRequest(q)) throw new RpcFault('INVALID_PAYLOAD')
   await requireScope(tx,actor,q)
   const s = await loadInvoice(tx,actor,q,readVerifiedCredits)
@@ -249,17 +250,17 @@ export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor
   const now = new Date(), c = await configuration(tx,s,now), amount = BigInt(q.amountMinor)
   if (s.payments.length >= 200 || c.blocker !== null || q.version !== s.invoice.version || q.currencyCode !== s.currencyCode || q.expectedOutstandingMinor !== s.outstanding.toString() || q.configurationFingerprint !== c.fingerprint ||
     amount > s.outstanding || ((s.payments.length >= 199 || !s.invoice.allowPartialPayment || !s.account.allowPartialSettlement || !c.method.allowPartialPayment) && amount !== s.outstanding)) return fail()
-  if (!directSale && await tx.payment.count({where:{...s.branch,partyAccountId:s.account.id,sourceDocumentType:'CUSTOMER_ACCOUNT',status:'POSTED'}})) {
-    const { readAccountLedger } = await import('../payments/payments.customer-account-ledger.service')
-    const ledger = await readAccountLedger(tx,actor,{legalEntityId:q.legalEntityId,branchId:q.branchId,accountId:s.account.id})
-    if (amount>ledger.balance) return fail()
+  if(!directSale){
+    const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
+    const ledger=(await readPartyFinancialAccounts(tx,s.branch,[s.account.partyId])).get(s.account.partyId)?.find(a=>a.id===s.account.id)
+    if(!ledger||amount>BigInt(ledger.balanceMinor))return fail()
   }
-  return result(q, await writeReceipt(tx,actor,s,c,q,amount,now))
+  return result(q, await writeReceipt(tx,actor,s,c,q,amount,now,false,receiptMetadata?.note,receiptMetadata?.snapshot,receiptMetadata?.reference))
 }
 
 export async function writeReceipt(tx: Tx, actor: SalesActor, s: InvoiceState,
   c: Extract<Awaited<ReturnType<typeof configuration>>, {blocker:null}>, q: SalesSettlementRequest,
-  amount: bigint, now: Date, onAccount = false, note?: string, snapshot?: string): Promise<PaymentWithProof> {
+  amount: bigint, now: Date, onAccount = false, note?: string, snapshot?: string, reference?:string): Promise<PaymentWithProof> {
   const { scope, branch, account, invoice, currencyCode } = s
   const codes = await nextCodes(tx,s)
   const actorFields = { createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId }
@@ -267,7 +268,7 @@ export async function writeReceipt(tx: Tx, actor: SalesActor, s: InvoiceState,
   const p = await tx.payment.create({ data: { ...branch, ...actorFields, paymentCode: codes.paymentCode, partyId: s.customerId, partyCodeSnapshot: s.party.code, partyNameSnapshot: s.party.displayName, partyAccountId: account.id,
     paymentMethodId: c.method.id, paymentMethodCodeSnapshot: c.method.code, paymentMethodNameSnapshot: c.method.name, partyAccountCodeSnapshot: account.accountCode,
     direction: 'RECEIPT', status: 'POSTED', source: onAccount ? 'SYSTEM' : 'SALES_INVOICE', settlementStatus: 'NOT_REQUIRED', currencyCode, amountMinor: amount,
-    allocatedAmountMinor: onAccount ? 0n : amount, unallocatedAmountMinor: onAccount ? amount : 0n, sourceDocumentType: onAccount ? 'CUSTOMER_ACCOUNT' : 'SALES_INVOICE', sourceDocumentId: onAccount ? account.id : invoice.id, description: note ?? null, internalNotes: snapshot ?? null,
+    allocatedAmountMinor: onAccount ? 0n : amount, unallocatedAmountMinor: onAccount ? amount : 0n, sourceDocumentType: onAccount ? 'CUSTOMER_ACCOUNT' : 'SALES_INVOICE', sourceDocumentId: onAccount ? account.id : invoice.id, description: note ?? null, internalNotes: snapshot ?? null,referenceNumber:reference??null,
     idempotencyKey: q.idempotencyKey, paymentDate: now, effectiveAt: now, lastAllocatedAt: onAccount ? null : now,
     isSystemGenerated: true, requiresApproval: true, approvedAt: now, approvedById: actor.userId, approvalReference, postedAt: now, postedById: actor.userId } })
   const allocation = onAccount ? null : await tx.paymentAllocation.create({ data: { ...branch, ...actorFields, paymentId: p.id, partyAccountId: account.id, currencyCode,

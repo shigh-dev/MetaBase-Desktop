@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { Building2, Lock, Save, UserRound, X } from 'lucide-react'
+import { BookOpen, Building2, Lock, Save, UserRound, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -23,12 +23,16 @@ import type {
 
 import { PARTY_ROLE_TYPES } from '../../../../../shared/contracts/party-roles'
 import type { PartyRoleType } from '../../../../../shared/contracts/party-roles'
+import type { PartyOpeningScope, PartyOpeningBatch } from '../../../../../shared/contracts/party-opening'
+import PartyOpeningEditor from './PartyOpeningEditor'
 
 type SubmitRequest = CreatePartyRequest | UpdatePartyRequest
 
 interface PartyFormProps {
   readonly party: PartyRecord | null
   readonly customerOnly?: boolean
+  readonly openingScope?: PartyOpeningScope
+  readonly initialRoles?: readonly PartyRoleType[]
   readonly initialName?: string
   readonly submitDisabled?: boolean
   readonly canManageSensitive: boolean
@@ -55,6 +59,8 @@ function normalizeDescription(value: string): string | null {
 export default function PartyForm({
   party,
   customerOnly = false,
+  openingScope,
+  initialRoles,
   initialName = '',
   submitDisabled = false,
   saving,
@@ -66,8 +72,10 @@ export default function PartyForm({
   const [type, setType] = useState<PartyType>(party?.type ?? 'PERSON')
   const [displayName, setDisplayName] = useState(party?.displayName ?? initialName)
   const [description, setDescription] = useState(party?.description ?? '')
-  const [roles, setRoles] = useState<readonly PartyRoleType[]>(['CUSTOMER'])
+  const [roles, setRoles] = useState<readonly PartyRoleType[]>(initialRoles?.length ? initialRoles : ['CUSTOMER'])
   const [phone, setPhone] = useState('')
+  const [openingEnabled,setOpeningEnabled] = useState(false)
+  const [opening,setOpening] = useState<PartyOpeningBatch|null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
   const [errorField, setErrorField] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -124,12 +132,17 @@ export default function PartyForm({
         return
       }
 
+      if (openingEnabled && (!openingScope || !opening)) {
+        setLocalError('opening.required')
+        return
+      }
       const proposed = {
         type,
         displayName: name,
         roleTypes: customerOnly ? ['CUSTOMER'] as const : roles,
         ...(normalizedPhone !== null ? { phone: normalizedPhone } : {}),
-        ...(notes !== null ? { description: notes } : {})
+        ...(notes !== null ? { description: notes } : {}),
+        ...(openingEnabled && opening ? { opening } : {})
       }
 
       if (!isCreatePartyRequest(proposed)) {
@@ -313,12 +326,21 @@ export default function PartyForm({
         </label>
       </fieldset>
 
+      {!party && openingScope && !customerOnly && <section className="space-y-2">
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-app-md border border-line px-3 text-sm font-medium">
+          <BookOpen size={18} aria-hidden/>
+          <span className="flex-1">{t('opening.title')}</span>
+          <input type="checkbox" className="size-4 accent-current" checked={openingEnabled} disabled={disabled} onChange={e=>{setOpeningEnabled(e.target.checked);setOpening(null);setLocalError(null)}}/>
+        </label>
+        {openingEnabled && <PartyOpeningEditor scope={openingScope} disabled={disabled} onChange={setOpening}/>}
+      </section>}
+
       {localError && (
         <p role="alert" className="rounded-app-sm border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">{errorField && `${t(errorField)}: `}{t(localError)}</p>
       )}
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
-        <button type="submit" disabled={disabled || submitDisabled || (!party && roles.length === 0)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+        <button type="submit" disabled={disabled || submitDisabled || (!party && roles.length === 0) || (openingEnabled && !opening)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
           <Save size={17} aria-hidden="true" />
           {t(disabled ? 'actions.saving' : 'actions.save')}
         </button>

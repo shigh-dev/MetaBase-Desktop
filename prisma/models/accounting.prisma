@@ -53,6 +53,7 @@ enum JournalEntryStatus {
 enum JournalEntrySourceType {
   MANUAL
   OPENING_BALANCE
+  PARTY_OPENING
   SALES_INVOICE
   SALES_RETURN
   PURCHASE_INVOICE
@@ -493,6 +494,7 @@ model JournalEntry {
   reversalEntry JournalEntry? @relation("JournalEntryReversal")
 
   lines JournalLine[] @relation("JournalLineEntry")
+  partyOpening PartyOpening? @relation("PartyOpeningJournal")
 
   @@unique([tenantId, id])
   @@unique([tenantId, legalEntityId, id])

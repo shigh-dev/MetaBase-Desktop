@@ -12,7 +12,7 @@ import { allocateReturnCost, calculateReturnCredit, isSalesReturnCreditScope } f
 import type { SalesReturnCreditPreview, SalesReturnCreditScope } from '../../../shared/contracts/sales/sales-returns/sales-return-credit'
 import { authorizeInventoryOperation, INVENTORY_PERMISSIONS } from '../inventory/inventory.permission-definitions'
 
-import { inspectSalesReturnHistory } from './sales-returns.history'
+import { salesReturnPriorQuantities } from './sales-returns.history'
 
 type Tx=Prisma.TransactionClient
 const MAX=9223372036854775807n
@@ -32,12 +32,11 @@ export async function planSalesReturnCredit(tx:Tx,actor:SalesActor,q:SalesReturn
  if(audits.length!==1||!event||!isInventoryRecord(snapshot)||event.resourceVersionAfter!==1||event.actorUserId!==doc.createdById||event.afterStateHash!==hash(snapshot)||snapshot.sourceDigest!==doc.sourceEventId||(doc.sourceEventId!==expectedDigest&&doc.sourceEventId!==legacyDigest&&doc.sourceEventId!==operationDigest)||snapshot.originalSalesInvoiceId!==doc.originalSalesInvoiceId||snapshot.lineCount!==doc.lines.length||snapshot.status!=='DRAFT')return conflict()
  const invoiceScope={legalEntityId:q.legalEntityId,branchId:q.branchId,invoiceId:doc.originalSalesInvoiceId}
  await requireScope(tx,actor,invoiceScope)
- const s=await loadInvoice(tx,actor,invoiceScope,async (t)=>{
-   const active=await inspectSalesReturnHistory(t,{...scope,originalSalesInvoiceId:doc.originalSalesInvoiceId})
-   if(active?.id!==docId||active.status!=='DRAFT')return conflict()
-   return 0n
- })
- if(doc.customerPartyId!==s.customerId||!s.invoice.deliveryNoteId||s.credited!==0n)return conflict()
+ const {quantities,history}=await salesReturnPriorQuantities(tx,{...scope,originalSalesInvoiceId:doc.originalSalesInvoiceId},doc)
+ if(history.pending?.id!==docId||history.pending.status!=='DRAFT')return conflict()
+ const {readVerifiedSalesReturnCredits}=await import('./sales-returns.posting')
+ const s=await loadInvoice(tx,actor,invoiceScope,readVerifiedSalesReturnCredits)
+ if(doc.customerPartyId!==s.customerId||!s.invoice.deliveryNoteId)return conflict()
  const delivery=await tx.deliveryNote.findFirst({where:{...scope,id:s.invoice.deliveryNoteId,status:'POSTED'},include:{lines:true}})
  if(!delivery)return conflict()
  const moves=await tx.stockMovement.findMany({where:{...scope,sourceType:'DELIVERY_NOTE',sourceDocumentId:delivery.id,movementType:'SALES_ISSUE'},take:101})
@@ -51,12 +50,12 @@ export async function planSalesReturnCredit(tx:Tx,actor:SalesActor,q:SalesReturn
    if(!original||!delivered||!move||used.has(original.id)||line.status!=='DRAFT'||line.originalSalesInvoiceId!==s.invoice.id||line.productId!==original.productId||line.productVariantId!==original.productVariantId||line.unitId!==original.unitId||line.warehouseId!==original.warehouseId||line.quantityScale!==original.quantityScale||line.baseQuantityScale!==original.baseQuantityScale||line.currencyCode!==s.currencyCode||line.conversionNumerator!==original.conversionNumerator||line.conversionDenominator!==original.conversionDenominator||original.requiresLotTracking||original.requiresSerialTracking||original.requiresExpiryCheck||!original.isStockItem||line.returnedQuantityScaled<=0n||line.returnedQuantityScaled>original.invoicedQuantityScaled||original.invoicedQuantityScaled<=0n||original.returnedQuantityScaled!==0n||line.discountMinor!==0n||line.taxMinor!==0n||original.discountMinor!==0n||original.taxMinor!==0n||line.grossAmountMinor!==line.lineTotalMinor||line.taxableAmountMinor!==line.lineTotalMinor||line.lineTotalMinor<=0n||original.lineTotalMinor*line.returnedQuantityScaled!==line.lineTotalMinor*original.invoicedQuantityScaled||line.returnedBaseQuantityScaled*original.invoicedQuantityScaled!==original.invoicedBaseQuantityScaled*line.returnedQuantityScaled||move.totalCostMinor===null||move.costCurrencyCode!==s.currencyCode||move.valuationMethodSnapshot!=='WEIGHTED_AVERAGE'||move.quantityDeltaScaled!==-original.invoicedQuantityScaled||move.baseQuantityDeltaScaled!==-original.invoicedBaseQuantityScaled||move.unitId!==original.unitId||move.quantityScale!==original.quantityScale||move.baseQuantityScale!==original.baseQuantityScale||move.conversionNumerator!==original.conversionNumerator||move.conversionDenominator!==original.conversionDenominator||move.lotId||move.serialNumberId)return conflict()
    used.add(original.id)
    credit+=line.lineTotalMinor
-   cost+=allocateReturnCost(move.totalCostMinor,original.invoicedQuantityScaled,0n,line.returnedQuantityScaled)
+   cost+=allocateReturnCost(move.totalCostMinor,original.invoicedQuantityScaled,quantities.get(original.id)??0n,line.returnedQuantityScaled)
    if(line.condition!=='GOOD'||line.disposition!=='RESTOCK'||line.qualityInspectionPassed!==true||!line.inspectedAt||line.restockQuantityScaled!==line.returnedQuantityScaled||line.restockBaseQuantityScaled!==line.returnedBaseQuantityScaled){if(!blockers.includes('INSPECTION_REQUIRED'))blockers.push('INSPECTION_REQUIRED')}
  }
  if(credit<=0n||credit>MAX||cost<0n||cost>MAX||credit+cost>MAX||snapshot.totalMinor!==credit.toString())return conflict()
  if(cost===0n)blockers.push('ZERO_COST_REVIEW_REQUIRED')
- const amounts=calculateReturnCredit(s.total,s.paid,s.credited,credit)
+ const amounts=calculateReturnCredit(s.total,s.paid-s.refunded,s.credited,credit)
  return {legalEntityId:q.legalEntityId,branchId:q.branchId,salesReturnId:doc.id,version:doc.version,currencyCode:s.currencyCode,minorUnits:s.minorUnits,creditMinor:credit.toString(),costMinor:cost.toString(),outstandingBeforeMinor:amounts.outstandingBefore.toString(),outstandingAfterMinor:amounts.outstandingAfter.toString(),customerCreditAfterMinor:amounts.customerCreditAfter.toString(),fingerprint:null,blockers,canPost:false}
 }
 export const salesReturnCreditPlanService={async preview(context:RpcContext,q:SalesReturnCreditScope):Promise<SalesReturnCreditPreview>{

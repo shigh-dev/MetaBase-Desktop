@@ -96,6 +96,7 @@ model PartyAccount {
   paymentAllocations PaymentAllocation[] @relation("PaymentAllocationPartyAccount")
   refunds Refund[] @relation("RefundPartyAccount")
   journalLines JournalLine[] @relation("JournalLinePartyAccount")
+  openingDocuments PartyOpening[] @relation("PartyOpeningAccount")
 
   @@unique([tenantId, id])
   @@unique([tenantId, legalEntityId, id])

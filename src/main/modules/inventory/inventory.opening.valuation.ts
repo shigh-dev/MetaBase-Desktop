@@ -148,10 +148,20 @@ async function prepareAccounts(tx: Tx, actor: AuthorizedInventoryActor, scope: S
   ] as const
   const existing = await tx.ledgerAccount.findMany({ where: { ...entity, code: { in: definitions.map(d => d.code) } } })
   const empty = !await tx.ledgerAccount.count({ where: entity }) && !await tx.journalEntry.count({ where: entity })
+  // A legitimate opening of customer/supplier accounts may precede inventory.
+  // Do not treat a chart containing only these system accounts as manual setup.
+  const partyOnly = !empty &&
+    !await tx.journalEntry.count({ where: { ...entity, sourceType: { not: 'PARTY_OPENING' } } }) &&
+    !await tx.ledgerAccount.count({ where: { ...entity, NOT: { OR: [
+      { code: 'SAL-AR', sourceKey: 'METABASE:SALES_ACCOUNTING_V1' },
+      { code: 'PUR-AP', sourceKey: setupKey },
+      { code: 'OPN-EQUITY', sourceKey: equityKey },
+      { sourceKey: 'METABASE:PARTY_OPENING_FX_V1', OR: [ {code:{startsWith:'SAL-AR-'}}, {code:{startsWith:'PUR-AP-'}} ] }
+    ] } } })
   const accounts: LedgerAccount[] = []
   for (const spec of definitions) {
     let account = existing.find(row => row.code === spec.code)
-    if (!account && setup && (empty || (spec.code === 'OPN-EQUITY' && existing.some(row => row.code === 'PUR-INV' && row.sourceKey === setupKey)))) {
+    if (!account && setup && (empty || partyOnly || (spec.code === 'OPN-EQUITY' && existing.some(row => row.code === 'PUR-INV' && row.sourceKey === setupKey)))) {
       account = await tx.ledgerAccount.create({ data: { ...entity, ...fields, ...spec, normalizedName: spec.name.toLowerCase(),
         status: 'ACTIVE', activatedAt: now, currencyPolicy: 'BASE_ONLY', isPostable: true,
         allowAutomaticPosting: true, allowManualPosting: false } })

@@ -1,5 +1,98 @@
 // src\renderer\src\i18n\payments\en.ts
 const translations = {
+  unified: {
+"statement": "Statement",
+"debit": "Debit",
+"credit": "Credit",
+  "accounts": "Accounts",
+  "cash": "Cash",
+  "newPayment": "New payment",
+  "close": "Close",
+  "purpose": "Purpose",
+  "before": "Before",
+  "after": "After",
+  "rate": "Exchange rate",
+  "amount": "Amount",
+  "reference": "Unique reference",
+  "description": "Description",
+  "full": "Full",
+  "confirmCash": "I confirm the actual cash movement has not been recorded before.",
+  "retrySame": "Result uncertain. Retry the same request; do not post again.",
+  "retry": "Retry",
+  "post": "Post",
+  "history": "Payment history",
+  "paper": "Paper",
+  "date": "Date",
+  "document": "Document",
+  "actions": "Actions",
+  "print": "Print",
+  "correct": "Correction",
+  "reason": "Reason",
+  "confirmCorrection": "I confirm the opposite cash movement actually occurred.",
+  "correctHint": "Creates a separate opposite financial document",
+  "reversed": "Corrected",
+  "previous": "Previous",
+  "next": "Next",
+  "refresh": "Refresh",
+  "cashUnverified": "Cash balance not verified",
+  "received": "Received",
+  "paid": "Paid",
+  "target": "Document to settle",
+  "loading": "Loading…",
+  "blocked": "Financial operation blocked",
+  "search": "Search name or code",
+  "role": "Role",
+  "accountType": "Account type",
+  "opening": "Paper opening",
+  "balance": "Current balance",
+  "saved": "Posted",
+  "choose": "Select an account",
+  "directions": {
+    "RECEIPT": "Receive",
+    "DISBURSEMENT": "Pay"
+  },
+  "purposes": {
+    "REFUND": "Return refund",
+    "SETTLE": "Settlement",
+    "LOAN": "Loan",
+    "ADVANCE": "Advance",
+    "REVERSAL": "Correction",
+    "LEGACY": "Previous payment"
+  },
+  "accountTypes": {
+    "ALL": "All accounts",
+    "RECEIVABLE": "Money owed to us",
+    "PAYABLE": "Money we owe"
+  },
+  "roles": {
+    "ALL": "All parties",
+    "CUSTOMER": "Customer",
+    "SUPPLIER": "Supplier"
+  },
+  "targets": {
+    "RETURN": "Invoice return credit",
+    "OPENING": "Paper debt",
+    "CREDIT": "Loan / advance",
+    "INVOICE": "Invoice"
+  },
+  "errors": {
+    "ACCESS_DENIED": "Access denied",
+    "AUTH_REQUIRED": "Sign in required",
+    "INVALID_PAYLOAD": "Invalid details",
+    "INVALID_REQUEST": "Invalid request",
+    "CONFLICT": "Record changed or conflict; refresh",
+    "BUSY": "Busy",
+    "UNAVAILABLE": "Unavailable",
+    "INVALID_RESPONSE": "Invalid response",
+    "UNKNOWN": "Unable to verify operation"
+  },
+  "blockers": {
+    "NO_OUTSTANDING": "No outstanding amount",
+    "INSUFFICIENT_CASH": "Insufficient cash",
+    "RULES_NOT_READY": "Accounting setup not ready",
+    "RATE_NOT_READY": "Exchange rate unavailable"
+  }
+},
   "debtsSortAmount": "Highest debt",
   "debtsSortName": "Customer name",
   "debtsCredit": "Customer credit",
@@ -36,7 +129,7 @@ const translations = {
   "debtsError": "Financial information could not be verified.",
   "debtsRetry": "Payment not confirmed; retry the same payment to verify.",
 
-  "title": "Debts and cash",
+  "title": "Accounts and cash",
   "subtitle": "Customer debts, cash receipts and cash balance",
   "branch": "Branch",
   "permission": "No permission for this branch",

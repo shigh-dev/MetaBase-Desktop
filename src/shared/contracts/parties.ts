@@ -1,6 +1,7 @@
 // src/shared/contracts/parties.ts
 
 import { isCurrencyCode } from './money'
+import { isPartyOpeningBatch, type PartyOpeningBatch } from './party-opening'
 import {
   PARTY_ROLE_TYPES
 } from './party-roles'
@@ -87,6 +88,7 @@ export interface CreatePartyRequest extends PartyCoreFields {
   readonly type: PartyType
   readonly roleTypes: readonly PartyRoleType[]
   readonly phone?: string | null
+  readonly opening?: PartyOpeningBatch
 }
 
 export interface UpdatePartyRequest {
@@ -469,6 +471,7 @@ export function isCreatePartyRequest(
       'type',
       'roleTypes',
       'phone',
+      'opening',
       ...PARTY_CORE_FIELDS
     ])
   ) {
@@ -499,12 +502,14 @@ export function isCreatePartyRequest(
     return false
   }
 
+  if (Object.hasOwn(value, 'opening') && !isPartyOpeningBatch(value.opening)) return false
+
   const fields = Object.fromEntries(
     Object.entries(value).filter(
       ([key]) =>
         key !== 'type' &&
         key !== 'roleTypes' &&
-        key !== 'phone'
+        key !== 'phone' && key !== 'opening'
     )
   )
 

@@ -1,0 +1,6 @@
+CREATE TABLE "PartyEvidence" (
+ "id" TEXT NOT NULL PRIMARY KEY,"tenantId" TEXT NOT NULL,"legalEntityId" TEXT NOT NULL,"branchId" TEXT NOT NULL,"documentKind" TEXT NOT NULL CHECK("documentKind" IN ('OPENING','PAPER_RETURN','PAPER_CORRECTION','SALES_RETURN','PURCHASE_RETURN')),"documentId" TEXT NOT NULL,"journalId" TEXT NOT NULL,"documentProof" TEXT NOT NULL CHECK(length("documentProof")=64),"operationId" TEXT NOT NULL,"name" TEXT NOT NULL,"mime" TEXT NOT NULL CHECK("mime" IN ('image/jpeg','image/png')),"sizeBytes" INTEGER NOT NULL CHECK("sizeBytes" BETWEEN 1 AND 393216),"sha256" TEXT NOT NULL CHECK(length("sha256")=64),"base64" TEXT NOT NULL CHECK(length("base64") BETWEEN 4 AND 524288),"actorId" TEXT NOT NULL,"deviceId" TEXT NOT NULL,"createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX "PartyEvidence_tenantId_operationId_key" ON "PartyEvidence"("tenantId","operationId");
+CREATE UNIQUE INDEX "PartyEvidence_tenantId_documentKind_documentId_sha256_key" ON "PartyEvidence"("tenantId","documentKind","documentId","sha256");
+CREATE INDEX "PartyEvidence_tenantId_legalEntityId_branchId_documentKind_documentId_idx" ON "PartyEvidence"("tenantId","legalEntityId","branchId","documentKind","documentId");

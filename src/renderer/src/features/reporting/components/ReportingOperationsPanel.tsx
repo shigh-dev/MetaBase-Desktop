@@ -1,4 +1,5 @@
 // src\renderer\src\features\reporting\components\ReportingOperationsPanel.tsx
+import {formatExactMoney} from '../../../../../shared/contracts/money-input'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { REPORTING_INVENTORY_METHODS } from '../../../../../shared/contracts/reporting/report-inventory'
@@ -8,7 +9,8 @@ import type { ReportingPaymentsSummary } from '../../../../../shared/contracts/r
 import type { ReportingPanelProps } from '../ReportingWorkspace'
 
 export default function ReportingOperationsPanel({ scope, period, permitted }: ReportingPanelProps): React.JSX.Element {
-  const { t } = useTranslation('reporting')
+  const { t,i18n } = useTranslation('reporting')
+  const pt=i18n.language.startsWith('fa')?{title:'پرداخت طرف‌های تجاری',unavailable:'ناموجود یا نیازمند بررسی',SETTLE:'تسویه',LOAN:'قرض',ADVANCE:'پیش‌پرداخت',REFUND:'بازپرداخت',REVERSAL:'اصلاح',RECEIPT:'دریافت',DISBURSEMENT:'پرداخت'}:i18n.language.startsWith('ps')?{title:'سوداګریزې تادیې',unavailable:'ناشته یا کتنې ته اړتیا',SETTLE:'تصفیه',LOAN:'پور',ADVANCE:'مخکینۍ تادیه',REFUND:'بېرته تادیه',REVERSAL:'اصلاح',RECEIPT:'ترلاسه کول',DISBURSEMENT:'تادیه'}:{title:'Party payments',unavailable:'Unavailable or requires review',SETTLE:'Settlement',LOAN:'Loan',ADVANCE:'Advance',REFUND:'Refund',REVERSAL:'Correction',RECEIPT:'Receipt',DISBURSEMENT:'Disbursement'}
   const [inventory, setInventory] = useState<ReportingInventorySummary | null>(null)
   const [payments, setPayments] = useState<ReportingPaymentsSummary | null>(null)
   const [busy, setBusy] = useState(false)
@@ -59,6 +61,8 @@ export default function ReportingOperationsPanel({ scope, period, permitted }: R
       <p>{t('total')}: {payments.paymentsTotal} · {t('cashMethod')}: {payments.cashMethodPaymentsTotal}</p>
       <p>{t('missingEvidence')}: {payments.postedMissingBasicEvidence}</p>
       <p>{payments.paymentsByStatus.map(row => `${row.status}: ${row.count}`).join(' · ')}</p>
+      <h4 className="font-medium">{pt.title}</h4>
+      {payments.partySettlementTotals===null?<p className="text-content-secondary">{pt.unavailable}</p>:<div className="divide-y divide-line">{payments.partySettlementTotals.map(row=><div key={[row.currencyCode,row.purpose,row.direction].join(':')} className="flex justify-between gap-2 py-1"><span>{pt[row.purpose]} · {pt[row.direction]} ({row.count})</span><bdi>{formatExactMoney(row.amountMinor,row.minorUnits)} {row.currencyCode}</bdi></div>)}</div>}
       <p className="text-content-secondary">{payments.warnings.join(' · ')}</p>
     </div>}
     <p className="text-xs text-content-secondary">{t('operationalOnly')}</p>

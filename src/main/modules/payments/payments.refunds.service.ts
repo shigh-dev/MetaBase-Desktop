@@ -72,9 +72,10 @@ export const paymentRefundsService = {
           ...where, id: input.originalPaymentId
         }, select: { id: true, amountMinor: true, currencyCode: true, status: true,
           direction: true, postedAt: true, postedById: true, partyId: true,
-          source: true, sourceDocumentId: true, posSessionId: true,
+          source: true, sourceDocumentId: true, sourceDocumentType:true, posSessionId: true,
           bankAccountId: true, reversesPaymentId: true } })
         if (!payment) throw new RpcFault('INVALID_REQUEST')
+        if(payment.sourceDocumentType==='PARTY_SETTLEMENT_V1')throw new RpcFault('CONFLICT')
         if (payment.amountMinor <= 0n || payment.amountMinor > MAX) throw new RpcFault('CONFLICT')
         const blockers = new Set<string>(['SOURCE_OWNED_REFUND_POSTING_UNAVAILABLE',
           'APPROVAL_AND_ACCOUNTING_EVIDENCE_NOT_VERIFIED'])

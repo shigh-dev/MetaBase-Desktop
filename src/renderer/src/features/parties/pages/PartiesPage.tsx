@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+import { Wallet as AccountWallet } from 'lucide-react'
 // src/renderer/src/features/parties/pages/PartiesPage.tsx
 
 import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -57,6 +59,8 @@ import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
 
 import PartyForm from '../components/PartyForm'
+import { usePartyFinancialDirectory } from '../hooks/usePartyFinancialAccount'
+import PartyFinancialPanel from '../components/PartyFinancialPanel'
 import PartyListTable, { PartyRoleLabels, PartyStatusLabel } from '../components/PartyListTable'
 
 import { ensurePartiesTranslations } from '../routes'
@@ -345,6 +349,14 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
     scope: 'TENANT'
   })
 
+  const financeBranch = workspace.branches.find(branch=>branch.id===workspace.activeBranchId &&
+    branch.id===workspace.device.branchId && branch.legalEntityId===workspace.device.legalEntityId)
+  const financeScope = financeBranch ? {legalEntityId:financeBranch.legalEntityId,branchId:financeBranch.id} : undefined
+  const financeRead = Boolean(financeScope&&canViewSensitive&&hasNavigationPermission(workspace,{code:'accounting.journals.view',scope:'LEGAL_ENTITY'}))
+  const financeWrite = financeRead && canManage && canManageSensitive && [
+    'accounting.journals.manage','accounting.posting.manage','accounting.accounts.manage','accounting.periods.manage'
+  ].every(code=>hasNavigationPermission(workspace,{code,scope:'LEGAL_ENTITY'}))
+
   const list = useParties(identityKey, {
     page: 1,
     pageSize,
@@ -356,6 +368,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
 
   const invalidList = list.items.some((party) => !validPartyRecord(party, workspace.tenant.id))
   const visibleItems = invalidList ? [] : list.items
+  const directory=usePartyFinancialDirectory(financeRead&&financeScope&&visibleItems.length>0&&visibleItems.length<=100?{...financeScope,partyIds:visibleItems.map(p=>p.id)}:null,identityKey)
   const listError = invalidList ? 'errors.INVALID_REQUEST' : list.error
   const mutation = usePartyMutation(list.refresh)
 
@@ -809,11 +822,14 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
 
       case 'accounts':
         return (
-          <PartyAccountManager
-            key={`${key}:accounts`}
-            {...common}
-            legalEntityIds={legalEntityIds}
-          />
+          <div className="space-y-3">
+            {financeRead && financeScope && hasNavigationPermission(workspace,{code:'payments.receipts.view',scope:'BRANCH'}) && hasNavigationPermission(workspace,{code:'payments.disbursements.view',scope:'BRANCH'}) && <Link className={buttonClass} to={'/payments?partyId='+encodeURIComponent(party.id)}><AccountWallet size={16}/>{t('opening.statement')}</Link>}
+            {financeRead && financeScope && <PartyFinancialPanel key={`${key}:financial:${financeScope.branchId}`} party={party} scope={financeScope} canWrite={financeWrite && common.canManage && party.status==='ACTIVE'}/>}
+            <details className="rounded-app-md border border-line bg-surface">
+              <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">{t('opening.accountSettings')}</summary>
+              <div className="p-3"><PartyAccountManager key={`${key}:accounts`} {...common} legalEntityIds={legalEntityIds}/></div>
+            </details>
+          </div>
         )
 
       case 'creditTerms':
@@ -975,6 +991,8 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                 }
 
                 party={editor.mode === 'edit' ? editor.party : null}
+                openingScope={editor.mode==='create' && financeWrite && canChangeStatus ? financeScope : undefined}
+                initialRoles={list.query.role==='SUPPLIER'?['SUPPLIER']:list.query.role==='CUSTOMER'?['CUSTOMER']:undefined}
 
                 canManageSensitive={canManageSensitive}
                 canViewSensitive={canViewSensitive}
@@ -1240,7 +1258,8 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
               </div>
             )}
 
-            <PartyListTable items={visibleItems} onOpen={party=>{void openDetails(party.id)}} canEdit={isEditable} onEdit={party=>{void openDetails(party.id,true)}} canDelete={canDelete} onDelete={party=>{void deleteCustomer(party)}} deleteLabel={deleteText[0]} deleteDisabled={mutation.saving}/>
+            {financeRead&&directory.error&&<p role="alert" className="px-3 py-2 text-xs text-danger">{t(directory.error)}</p>}
+            <PartyListTable showFinancial={financeRead} financial={financeRead?directory.accounts:undefined} items={visibleItems} onOpen={party=>{void openDetails(party.id)}} canEdit={isEditable} onEdit={party=>{void openDetails(party.id,true)}} canDelete={canDelete} onDelete={party=>{void deleteCustomer(party)}} deleteLabel={deleteText[0]} deleteDisabled={mutation.saving}/>
 
             {list.loading && visibleItems.length === 0 && (
               <div

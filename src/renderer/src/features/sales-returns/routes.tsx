@@ -11,5 +11,5 @@ export function ensureSalesReturnTranslations(): void {
   registered = true
 }
 export default defineRendererFeature({ id: 'sales-returns', routes: [
-  { path: '/sales-returns', access: 'session', load: () => import('./SalesReturnsWorkspace') }
+  { path: '/sales-returns', access: 'session', load: () => import('../returns/ReturnsWorkspace') }
 ] })

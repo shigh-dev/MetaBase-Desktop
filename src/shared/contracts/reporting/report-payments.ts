@@ -26,6 +26,8 @@ export interface ReportingPaymentsSummary {
   readonly postedMissingBasicEvidence: number
   readonly cashMethodPaymentsTotal: number
   readonly cashMethodPaymentsPosted: number
+  /** Verified scoped party payments only; null means unavailable or not authorized. */
+  readonly partySettlementTotals: readonly {currencyCode:string;minorUnits:number;purpose:'SETTLE'|'LOAN'|'ADVANCE'|'REFUND'|'REVERSAL';direction:ReportingPaymentDirection;count:number;amountMinor:string}[] | null
   readonly warnings: readonly ReportingWarningCode[]
   readonly cashDrawerBalanceVerified: false
   readonly bankBalanceVerified: false

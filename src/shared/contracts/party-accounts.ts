@@ -57,6 +57,7 @@ export interface PartyAccountRecord {
   readonly allowOverpayment: boolean
   readonly requireCreditApproval: boolean
   readonly isSystemProtected: boolean
+  /** Legacy field; do not add to the canonical journal balance. */
   readonly openingBalanceMinor: string
   readonly openingBalanceDate: string | null
   readonly openingBalanceReference: string | null
@@ -425,4 +426,8 @@ export function partyDecimalToMinor(
   return amount <= 9223372036854775807n
     ? amount.toString()
     : null
+}
+/** Positive means money owed in the account's direction. Never net different currencies. */
+export function partyAccountNormalMinor(type:PartyAccountType,debit:bigint,credit:bigint):bigint{
+  return type==='RECEIVABLE'?debit-credit:credit-debit
 }

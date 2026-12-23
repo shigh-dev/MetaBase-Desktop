@@ -7,7 +7,7 @@ export const ACCOUNTING_SOURCE_METHODS = {
 } as const
 export const ACCOUNTING_SOURCE_TYPES = [
   'SALES_INVOICE', 'SALES_RETURN', 'PURCHASE_INVOICE', 'PURCHASE_RETURN',
-  'PAYMENT', 'REFUND'
+  'PAYMENT', 'REFUND', 'PARTY_OPENING'
 ] as const
 export type AccountingSourceType = typeof ACCOUNTING_SOURCE_TYPES[number]
 export interface AccountingSourceReadinessRequest extends AccountingBranchScope {

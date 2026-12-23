@@ -162,7 +162,7 @@ export function useParties(
         epoch.current += 1
         setSnapshot(null)
         setRevision((previous) => previous + 1)
-      } else if (topics.includes('parties')) {
+      } else if (topics.some(topic=>['parties','accounting','payments','sales','purchasing','sales-returns','purchase-returns','refunds'].includes(topic))) {
         refresh()
       }
     })

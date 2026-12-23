@@ -9,6 +9,7 @@ export const PAYMENT_ALLOCATION_METHODS = {
   CREATE_DRAFT: 'payments.allocations.create-draft'
 } as const
 export type PaymentAllocationInvoiceTarget = 'SALES_INVOICE' | 'PURCHASE_INVOICE'
+export type PaymentAllocationReadTarget = PaymentAllocationInvoiceTarget | 'PARTY_OPENING' | 'PARTY_PAYMENT'
 export interface PaymentAllocationListRequest extends PaymentPageRequest {
   readonly paymentId: string
 }
@@ -38,12 +39,12 @@ export interface PaymentAllocationPreview {
 export interface PaymentAllocationRecord {
   readonly id: string
   readonly paymentId: string
-  readonly targetType: PaymentAllocationInvoiceTarget
+  readonly targetType: PaymentAllocationReadTarget
   readonly targetId: string
   readonly currencyCode: string
   readonly allocationKey: string
   readonly allocationNumber: number
-  readonly kind: 'APPLY'
+  readonly kind: 'APPLY' | 'REVERSE'
   readonly status: 'DRAFT' | 'POSTED' | 'CANCELLED'
   readonly amountMinor: string
   readonly version: number

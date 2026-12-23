@@ -9,6 +9,9 @@ import { isPaymentReconciliationPaymentRequest } from
   '../../../shared/contracts/payments/payment-reconciliation'
 import { authorizeSensitivePayment, PAYMENTS_PERMISSIONS } from './payments.access'
 import { paymentFailure } from './payments.methods.service'
+import { PARTY_SETTLEMENT_SOURCE } from '../../../shared/contracts/payments/party-settlements'
+import { partyProofInclude,verifyPartySettlement } from './payments.party-settlements.integrity'
+import { verifiedCorrection } from './payments.party-allocation.service'
 const MAX = 9223372036854775807n
 type Tx = Prisma.TransactionClient
 export async function inspectPaymentIntegrity(tx: Tx, tenantId: string,
@@ -18,8 +21,18 @@ export async function inspectPaymentIntegrity(tx: Tx, tenantId: string,
     select: { id: true, status: true, direction: true, version: true,
       currencyCode: true, amountMinor: true, allocatedAmountMinor: true,
       unallocatedAmountMinor: true, postedAt: true, postedById: true,
-      reversesPaymentId: true, posSessionId: true, bankAccountId: true } })
+      reversesPaymentId: true, posSessionId: true, bankAccountId: true, sourceDocumentType:true } })
   if (!p) throw new RpcFault('INVALID_REQUEST')
+  if(p.sourceDocumentType===PARTY_SETTLEMENT_SOURCE){
+    const row=await tx.payment.findFirst({where:{...scope,id:p.id},include:partyProofInclude})
+    if(!row||!row.partyAccountId)throw new RpcFault('CONFLICT')
+    const account=await tx.partyAccount.findFirst({where:{tenantId,legalEntityId:scope.legalEntityId,id:row.partyAccountId}})
+    if(!account)throw new RpcFault('CONFLICT')
+    const s=await verifyPartySettlement(tx,row,account)
+    if(row.reversesPaymentId)await verifiedCorrection(tx,scope,row,account)
+    if(await tx.refund.count({where:{...scope,originalPaymentId:p.id,status:{notIn:['CANCELLED','FAILED','REJECTED']}}}))throw new RpcFault('CONFLICT')
+    return {paymentId:row.id,status:row.status,version:row.version,currencyCode:row.currencyCode,direction:row.direction,amountMinor:row.amountMinor.toString(),allocatedAmountMinor:row.allocatedAmountMinor.toString(),unallocatedAmountMinor:row.unallocatedAmountMinor.toString(),postedAllocationNetMinor:((s.purpose==='REVERSAL'?-1n:1n)*row.allocatedAmountMinor).toString(),postedRefundMinor:'0',pendingRefundMinor:'0',auditEvidencePresent:true,journalEntryCount:1,postedAt:row.postedAt?.toISOString()??null,integrityVerified:true,accountingPostingVerified:true,settlementVerified:true,financialPostingPerformed:false,blockers:[]}
+  }
   const [allocations, refunds, journalEntryCount, event] = await Promise.all([
     tx.paymentAllocation.findMany({ where: { ...scope, paymentId: p.id,
       status: 'POSTED' }, select: { amountMinor: true, kind: true,

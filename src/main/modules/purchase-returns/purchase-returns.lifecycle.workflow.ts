@@ -14,6 +14,7 @@ import { fingerprintPurchaseReturnApproval,
   verifySubmittedPurchaseReturnApproval,
   applyVerifiedPurchaseReturnApproval } from './purchase-returns.lifecycle.approval'
 import { appendPurchaseReturnLifecycleAudit } from './purchase-returns.lifecycle.audit'
+import { completePurchaseReturnCredit } from './purchase-returns.credit.service'
 import { purchaseReturnRecord } from './purchase-returns.data'
 import { assertLocalReturnOwner, localReturnApprovalReference, postPurchaseReturnStock } from
   './purchase-returns.posting.workflow'
@@ -34,6 +35,7 @@ export async function transitionPurchaseReturn(
   if (local && document.status === 'POSTED' && document.version === input.version + 2) {
     await postPurchaseReturnStock(tx, actor, { legalEntityId: input.legalEntityId,
       branchId: input.branchId, returnId: document.id, version: input.version + 1 }, sensitiveRead, true)
+    await completePurchaseReturnCredit(tx,actor,input,sensitiveRead)
     return purchaseReturnRecord(document)
   }
   if (document.version !== input.version) throw new RpcFault('CONFLICT')
@@ -134,6 +136,7 @@ export async function transitionPurchaseReturn(
   if (local) {
     const result = await postPurchaseReturnStock(tx, actor, { legalEntityId: input.legalEntityId,
       branchId: input.branchId, returnId: document.id, version: after.version }, sensitiveRead, true)
+    await completePurchaseReturnCredit(tx,actor,input,sensitiveRead)
     const posted = await tx.purchaseReturn.findFirst({ where: { tenantId: actor.tenantId,
       legalEntityId: input.legalEntityId, branchId: input.branchId, id: document.id }, include: { lines: { take: 101 } } })
     if (!posted || posted.status !== 'POSTED' || posted.version !== result.version ||

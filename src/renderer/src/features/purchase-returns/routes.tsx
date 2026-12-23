@@ -17,6 +17,6 @@ export default defineRendererFeature({
   id: 'purchase-returns',
   routes: [
     { path: '/purchase-returns', access: 'session',
-      load: () => import('./pages/PurchaseReturnsPage') }
+      load: () => import('../returns/ReturnsWorkspace') }
   ]
 })

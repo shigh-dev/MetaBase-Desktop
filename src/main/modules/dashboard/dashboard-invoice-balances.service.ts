@@ -6,6 +6,7 @@ import type { AuthorizedFeatureActor } from '../../platform/authorization/featur
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { dashboardDenied, dashboardReady, dashboardUnavailable } from '../../../shared/contracts/dashboard/dashboard'
 import type { DashboardMetric } from '../../../shared/contracts/dashboard/dashboard'
+import { readPartyFinancialAccounts } from '../parties/parties.financial-account.service'
 import { readAccountLedger } from '../payments/payments.customer-account-ledger.service'
 import { loadInvoice as loadPurchaseInvoice } from '../purchasing/purchasing.settlement.service'
 import { addDashboardAmount } from './dashboard-commerce.service'
@@ -33,6 +34,25 @@ export async function scanDashboardInvoiceBalances(
     return dashboardUnavailable('INCOMPLETE_SOURCE')
   }
 
+  if (dueBefore === undefined) {
+    // Outstanding totals use the same ledger as the party statement. Negative balances
+    // represent obligations in the opposite direction, never netted across parties.
+    try {
+      const accounts=await tx.partyAccount.findMany({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,journalLines:{some:{entry:{...scope,status:{in:['POSTED','REVERSED']}}}}},select:{partyId:true},take:5001})
+      if(accounts.length>5000)return dashboardUnavailable('UNSUPPORTED_SCOPE')
+      if(!accounts.length)return dashboardReady({amounts:new Map<string,bigint>(),outstandingCount:0})
+      const invalid=await tx.journalLine.findFirst({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,partyAccountId:{not:null},entry:{...scope,status:{in:['POSTED','REVERSED']}},OR:[{debitMinor:{lt:0n}},{creditMinor:{lt:0n}},{debitMinor:{gt:0n},creditMinor:{gt:0n}},{entry:{postingHash:null}},{entry:{postedAt:null}}]},select:{id:true}})
+      if(invalid)return dashboardUnavailable('INCOMPLETE_SOURCE')
+      const ledger=await readPartyFinancialAccounts(tx,scope,[...new Set(accounts.map(a=>a.partyId))])
+      const amounts=new Map<string,bigint>();let outstandingCount=0
+      for(const list of ledger.values())for(const a of list){
+        const n=BigInt(a.balanceMinor),receivable=a.accountType==='RECEIVABLE'?n:-n
+        const value=kind==='receivables'?receivable:-receivable
+        if(value>0n){addDashboardAmount(amounts,a.currencyCode,value);outstandingCount++}
+      }
+      return dashboardReady({amounts,outstandingCount})
+    }catch(e){if(e instanceof RpcFault)return dashboardUnavailable('INCOMPLETE_SOURCE');throw e}
+  }
   if (kind === 'receivables') {
     const accounts=await tx.journalLine.groupBy({by:['partyAccountId'],where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,partyAccountId:{not:null},partyAccount:{is:{accountType:'RECEIVABLE'}},entry:{...scope,status:'POSTED'}}})
     const amounts=new Map<string,bigint>()

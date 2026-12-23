@@ -177,6 +177,7 @@ model Party {
   outgoingRelationships PartyRelationship[] @relation("PartyRelationshipSource")
   incomingRelationships PartyRelationship[] @relation("PartyRelationshipTarget")
 
+  openings PartyOpening[] @relation("PartyOpeningParty")
   accounts PartyAccount[] @relation("PartyAccountParty")
   creditTerms PartyCreditTerm[] @relation("PartyCreditTermParty")
 

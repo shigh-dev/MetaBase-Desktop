@@ -84,3 +84,15 @@ export async function authorizePartiesOperation(
   )
   return authorizeFeatureOperation(context, permissionCode, { scope: 'TENANT' })
 }
+
+// Both read and write require explicit financial-data permissions; roles do not imply money access.
+export async function authorizePartyFinancialOperation(context: RpcContext, write: boolean): Promise<PartiesActor> {
+  const codes=write?[PARTIES_PERMISSIONS.SENSITIVE_MANAGE,PARTIES_PERMISSIONS.MANAGE,PARTIES_PERMISSIONS.SENSITIVE_VIEW]:[PARTIES_PERMISSIONS.SENSITIVE_VIEW,PARTIES_PERMISSIONS.VIEW]
+  const actors=await Promise.all(codes.map(code=>authorizePartiesOperation(context,code)))
+  const actor=actors[0]
+  if(actors.some(a=>a.tenantId!==actor.tenantId||a.userId!==actor.userId||a.sessionId!==actor.sessionId||a.deviceId!==actor.deviceId||a.membershipId!==actor.membershipId)){
+    const {RpcFault}=await import('../../platform/ipc/rpc-router')
+    throw new RpcFault('ACCESS_DENIED')
+  }
+  return actor
+}

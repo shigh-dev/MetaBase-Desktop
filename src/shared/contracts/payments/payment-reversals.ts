@@ -20,6 +20,7 @@ export interface PaymentReversalReview {
   readonly canReverseNow: false
   readonly reversalPerformed: false
   readonly blockers: readonly string[]
+  readonly canRequestPartyCorrection?:boolean
 }
 export const isPaymentReversalReviewRequest =
   (value: unknown): value is PaymentReversalReviewRequest =>

@@ -1,6 +1,38 @@
 // src/renderer/src/i18n/parties/ps.ts
 
 export default {
+  opening: {
+    "statement": "د حساب گردش",
+    "documents": "کاغذي اسناد",
+    "date": "نېټه",
+    "document": "سند",
+    "debit": "ډېبېټ",
+    "credit": "کرېډېټ",
+    "balance": "پاتې حساب",
+    "sources": {"PARTY_OPENING": "پیلنی حساب", "SALES_INVOICE": "پلور", "PURCHASE_INVOICE": "پېرود", "SALES_RETURN": "د پلور بېرته ستنول", "PURCHASE_RETURN": "د پېرود بېرته ستنول", "PAYMENT": "تادیه", "REFUND": "بېرته تادیه"},
+    "title": "پیلني حسابونه",
+    "financial": "د دې څانګې حساب",
+    "add": "قطار",
+    "remove": "قطار لرې کړئ",
+    "RECEIVABLE": "مقابل لوری زموږ پوروړی دی",
+    "PAYABLE": "موږ د مقابل لوري پوروړي یو",
+    "currency": "اسعار",
+    "amount": "مبلغ",
+    "paperDate": "د دفتر نېټه",
+    "reference": "د سند / دفتر مخ",
+    "description": "دلیل او توضیحات",
+    "noRate": "نرخ نشته",
+    "required": "ټول معلومات او سم مبلغ ولیکئ. د بهرنیو اسعارو معتبر نرخ اړین دی.",
+    "empty": "پیلنی سند نشته.",
+    "status": "حالت",
+    "correction": "اصلاحي سند",
+    "corrected": "اصلاح شوی",
+    "posted": "ثبت شوی",
+    "correct": "پیلنی حساب اصلاح کړئ",
+    "reason": "د اصلاح دلیل",
+    "confirmCorrection": "معکوس سند ثبت کړئ",
+    "accountSettings": "د حساب تنظیمات"
+  },
   title: 'د اشخاصو او سوداګریزو لورو مدیریت',
   subtitle: 'د پېرودونکو او عرضه کوونکو معلومات په خوندي ډول ثبت او سمبال کړئ.',
   sections: {

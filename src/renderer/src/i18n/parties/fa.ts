@@ -1,6 +1,38 @@
 // src/renderer/src/i18n/parties/fa.ts
 
 export default {
+  opening: {
+    "statement": "گردش حساب",
+    "documents": "اسناد کاغذی",
+    "date": "تاریخ",
+    "document": "سند",
+    "debit": "بدهکار",
+    "credit": "بستانکار",
+    "balance": "مانده حساب",
+    "sources": {"PARTY_OPENING": "افتتاحیه", "SALES_INVOICE": "فروش", "PURCHASE_INVOICE": "خرید", "SALES_RETURN": "برگشت فروش", "PURCHASE_RETURN": "برگشت خرید", "PAYMENT": "پرداخت", "REFUND": "بازپرداخت"},
+    "title": "حسابات افتتاحیه",
+    "financial": "گردش حساب این شعبه",
+    "add": "ردیف",
+    "remove": "حذف ردیف",
+    "RECEIVABLE": "طرف مقابل قرضدار ماست",
+    "PAYABLE": "ما قرضدار طرف مقابل هستیم",
+    "currency": "ارز",
+    "amount": "مبلغ",
+    "paperDate": "تاریخ دفتر",
+    "reference": "شماره سند / صفحه دفتر",
+    "description": "علت و توضیحات",
+    "noRate": "نرخ ثبت نشده",
+    "required": "تمام معلومات و مبلغ معتبر را وارد کنید. برای ارز خارجی نرخ معتبر لازم است.",
+    "empty": "سند افتتاحیه ثبت نشده است.",
+    "status": "وضعیت",
+    "correction": "سند اصلاحی",
+    "corrected": "اصلاح شده",
+    "posted": "ثبت شده",
+    "correct": "اصلاح افتتاحیه",
+    "reason": "علت اصلاح",
+    "confirmCorrection": "ثبت سند معکوس",
+    "accountSettings": "تنظیمات حساب"
+  },
   title: 'مدیریت اشخاص و طرف‌های تجاری',
   subtitle: 'ثبت و مدیریت اشخاص حقیقی و حقوقی برای فروش و خرید، با دسترسی کنترول‌شده و وضعیت مشخص.',
   sections: {

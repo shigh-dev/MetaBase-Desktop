@@ -1,6 +1,7 @@
 // src/main/modules/parties/parties.events.ts
 
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
+import { PARTY_OPENING_METHODS } from '../../../shared/contracts/party-opening'
 import { PARTIES_METHODS } from '../../../shared/contracts/parties'
 import { PARTY_ACCOUNT_METHODS } from '../../../shared/contracts/party-accounts'
 import { PARTY_CREDIT_TERM_METHODS } from '../../../shared/contracts/party-credit-terms'
@@ -24,8 +25,10 @@ function record(value: unknown, idKey = 'id', status?: string): boolean {
 const manifest: BusinessEventManifest = {
   id: 'parties',
   rules: [
+    { method: PARTY_OPENING_METHODS.POST, topics: ['parties','accounting','payments'], didCommit: result => record(result) },
+    { method: PARTY_OPENING_METHODS.REVERSE, topics: ['parties','accounting','payments'], didCommit: result => record(result) },
     { method: PARTIES_METHODS.CREATE,
-      topics: ['parties'],
+      topics: ['parties','accounting','payments'],
       didCommit: (result) => record(result) },
     { method: PARTIES_METHODS.UPDATE,
       topics: ['parties'],

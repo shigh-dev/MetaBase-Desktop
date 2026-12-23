@@ -60,3 +60,7 @@ export const isPaymentMinor = (v: unknown): v is string =>
   typeof v === 'string' && MINOR.test(v) && BigInt(v) <= MAX_MINOR
 export const isPaymentKey = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-zA-Z0-9._:-]{12,100}$/.test(v)
+
+// Exact signed balances are allowed only for ledger reads and optimistic checks.
+export const isPaymentSignedMinor = (v:unknown):v is string =>
+  typeof v==='string' && /^(?:0|-?[1-9][0-9]{0,18})$/.test(v) && BigInt(v)>=-MAX_MINOR && BigInt(v)<=MAX_MINOR

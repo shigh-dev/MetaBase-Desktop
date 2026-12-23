@@ -36,6 +36,8 @@ import { authorizePartiesOperation, PARTIES_PERMISSIONS } from './parties.permis
 import type { PartiesActor } from './parties.permissions'
 
 import { appendPartyDataAudit } from './parties.lifecycle.audit'
+import { authorizePartyOpening, requirePartyOpeningScope } from '../accounting/accounting.party-opening.setup'
+import { openingHash, replayPartyOpening, postPartyOpeningBatch } from './parties.opening.posting'
 
 type Tx = Prisma.TransactionClient
 
@@ -544,6 +546,15 @@ export class PartiesService {
       denied()
     }
 
+    if (request.opening) {
+      if (!canActivate || !canReadSensitive) denied()
+      const authority = await authorizePartyOpening(context, request.opening, true)
+      if (authority.tenantId !== actor.tenantId || authority.userId !== actor.userId ||
+          authority.deviceId !== actor.deviceId || authority.sessionId !== actor.sessionId ||
+          authority.membershipId !== actor.membershipId) denied()
+    }
+    const requestHash = request.opening ? openingHash(['CREATE', request]) : null
+
     const phone = request.phone == null ? null : normalizePartyRegistrationPhone(request.phone)
 
     if (request.phone != null && phone === null) {
@@ -555,6 +566,14 @@ export class PartiesService {
     try {
       return await db.$transaction(
         async (tx: Tx) => {
+          if (request.opening && requestHash) {
+            await requirePartyOpeningScope(tx, actor, request.opening)
+            const replay = await replayPartyOpening(tx, actor, request.opening, requestHash)
+            if (replay) {
+              const saved = await findParty(tx, actor.tenantId, replay[0].partyId)
+              return toRecord(saved, canReadSensitive)
+            }
+          }
           await validateCurrency(tx, values.preferredCurrencyCode)
 
           const code = await allocatePartyCode(tx, actor.tenantId)
@@ -678,12 +697,16 @@ export class PartiesService {
             })
           }
 
+          if (request.opening && requestHash) {
+            await postPartyOpeningBatch(tx, actor, created.id, request.opening, requestHash)
+          }
           const saved = await findParty(tx, actor.tenantId, created.id)
 
           return toRecord(saved, canReadSensitive)
         },
         {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 60000
         }
       )
     } catch (error: unknown) {

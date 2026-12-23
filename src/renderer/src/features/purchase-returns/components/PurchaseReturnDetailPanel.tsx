@@ -1,4 +1,6 @@
 // src/renderer/src/features/purchase-returns/components/PurchaseReturnDetailPanel.tsx
+import PrintButton from "../../printing/components/PrintButton"
+import PartyEvidencePicker from "../../parties/components/PartyEvidencePicker"
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { X, RefreshCw, Pencil, ShieldCheck, ClipboardList } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -65,7 +67,7 @@ export default function PurchaseReturnDetailPanel({ identityKey, scope, returnId
       {!loading && !error && !record && <p>{t('messages.notFound', { defaultValue: 'Return not found' })}</p>}
       {record && <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <strong>{record.returnCode}</strong>
+          <strong>{record.returnCode}</strong>{record.status==="POSTED"&&<div className="flex gap-1"><PrintButton source={{...scope,documentType:"trade-returns.purchase",documentId:record.id}} disabled={busy}/><PartyEvidencePicker key={record.id} scope={scope} kind="PURCHASE_RETURN" documentId={record.id} canWrite={canManage} disabled={busy}/></div>}
           {canManage && onEdit && record.status === 'DRAFT' &&
             <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} onClick={onEdit}>
               <Pencil size={16} aria-hidden className="inline me-2"/>{t('actions.edit')}</button>}

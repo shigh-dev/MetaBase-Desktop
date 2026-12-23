@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 // src/renderer/src/features/purchasing/components/PurchaseSettlementPanel.tsx
 import { useRef, useState } from 'react'
 import { Wallet, RefreshCw, Settings2 } from 'lucide-react'
@@ -178,7 +179,7 @@ export default function PurchaseSettlementPanel({ scope, onBusyChange }: { reado
   const parsedAmount = state ? parsePurchaseDecimal(amount, state.minorUnits) : null
   const amountValid = !!state && !!parsedAmount && BigInt(parsedAmount.scaled) > 0n && BigInt(parsedAmount.scaled) <= BigInt(state.outstandingMinor) && BigInt(parsedAmount.scaled) <= BigInt(state.cashAvailableMinor) && (state.allowPartial || parsedAmount.scaled === state.outstandingMinor)
   return <section className="space-y-3 rounded-app-sm border border-line p-3" aria-label={text.title}>
-    <h3 className="font-semibold"><Wallet size={18} className="inline me-2" aria-hidden/>{text.title}</h3>
+    <h3 className="font-semibold"><Wallet size={18} className="inline me-2" aria-hidden/>{text.title}</h3><Link className={purchasingUiButton} to={'/payments?side=PAYABLE&invoiceId='+encodeURIComponent(scope.invoiceId)}><Wallet size={15}/>{text.title}</Link>
     {funded && <p role="status" className="text-sm">{fundingCopy[lang].done}: <bdi>{funded.journalCode}</bdi></p>}
     {saved && <p role="status" className="text-sm">{text.done}: <bdi>{saved.paymentCode} · {saved.journalCode}</bdi></p>}
     <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving || !!pending || fundingLock} onClick={() => void load()}><RefreshCw size={16} className="inline me-2" aria-hidden/>{text.load}</button>

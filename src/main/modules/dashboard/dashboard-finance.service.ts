@@ -1,6 +1,8 @@
 // src/main/modules/dashboard/dashboard-finance.service.ts
 
 import type { AuthorizedFeatureActor } from '../../platform/authorization/feature.authorization'
+import {verifyPaperReturn} from '../trade-returns/trade-returns.integrity'
+import {verifyPaperCorrection} from '../trade-returns/trade-returns.correction.integrity'
 import { scanDashboardInvoiceBalances } from './dashboard-invoice-balances.service'
 
 import { verifyOpeningReversalCost, OPENING_CORRECTION } from '../inventory/inventory.opening.valuation'
@@ -36,8 +38,22 @@ export async function readDashboardGrossProfit(
   if (missingInvoices || missingReturns || invalidJournals || reversed.length > 200 || journalCount !== invoices + returns) {
     return dashboardUnavailable('INCOMPLETE_SOURCE')
   }
-  // Exclude only independently verified opening corrections from the reversal guard.
+  const paper=await tx.legacyTradeReturn.findMany({where:{evidence:{opening:scope},OR:[{postedAt:period},{correction:{is:{postedAt:period}}}]},include:{correction:true,evidence:{include:{opening:true}}},take:201})
+  if(paper.length>200)return dashboardUnavailable('UNSUPPORTED_SCOPE')
+  const paperAmounts=new Map<string,bigint>(),paperJournalIds=new Set<string>()
+  const inPeriod=(d:Date)=>d>=period.gte&&d<period.lt
+  try{
+    for(const r of paper){
+      const e=r.evidence,o=e.opening,proof=await verifyPaperReturn(tx,r,e,o)
+      if(inPeriod(proof.j.accountingDate)){paperJournalIds.add(proof.j.id);if(o.accountType==='RECEIVABLE')addDashboardAmount(paperAmounts,o.currencyCode,r.costMinor-r.amountMinor)}
+      if(r.correction){const c=await verifyPaperCorrection(tx,r.correction,r,e,o);if(inPeriod(c.j.accountingDate)){paperJournalIds.add(c.j.id);if(o.accountType==='RECEIVABLE')addDashboardAmount(paperAmounts,o.currencyCode,r.amountMinor-r.costMinor)}}
+    }
+  }catch{return dashboardUnavailable('INCOMPLETE_SOURCE')}
+  const paperJournalCount=await tx.journalEntry.count({where:{...scope,accountingDate:period,sourceType:'OTHER',OR:[{approvalReference:{startsWith:'PAPER_TRADE_RETURN_V1:'}},{approvalReference:{startsWith:'PAPER_TRADE_CORRECTION_V1:'}}]}})
+  if(paperJournalCount!==paperJournalIds.size)return dashboardUnavailable('INCOMPLETE_SOURCE')
+  // Exclude only independently verified corrections from the reversal guard.
   for (const entry of reversed) {
+    if(paperJournalIds.has(entry.id))continue
     if (entry.sourceType !== 'OPENING_BALANCE' || entry.reversalReasonCode !== OPENING_CORRECTION || !entry.sourceDocumentId)
       return dashboardUnavailable('INCOMPLETE_SOURCE')
     try {
@@ -62,7 +78,7 @@ export async function readDashboardGrossProfit(
     where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId, entry: journalWhere,
       accountTypeSnapshot: { in: ['REVENUE', 'COST_OF_GOODS_SOLD'] } },
     _sum: { debitMinor: true, creditMinor: true } })
-  const amounts = new Map<string, bigint>()
+  const amounts = new Map<string, bigint>(paperAmounts)
   for (const row of rows) {
     addDashboardAmount(amounts, row.currencyCode, (row._sum.creditMinor ?? 0n) - (row._sum.debitMinor ?? 0n))
   }

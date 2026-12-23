@@ -8,6 +8,8 @@ import { isPaymentReversalReviewRequest } from
 import type { PaymentReversalReviewRequest, PaymentReversalReview } from
   '../../../shared/contracts/payments/payment-reversals'
 import { authorizeSensitivePayment, PAYMENTS_PERMISSIONS } from './payments.access'
+import { PARTY_SETTLEMENT_SOURCE } from '../../../shared/contracts/payments/party-settlements'
+import { partyProofInclude,verifyPartySettlement } from './payments.party-settlements.integrity'
 import { paymentFailure } from './payments.methods.service'
 export const paymentReversalsService = {
   async review(context: RpcContext, input: PaymentReversalReviewRequest):
@@ -25,7 +27,7 @@ export const paymentReversalsService = {
             id: true, version: true, status: true, currencyCode: true,
             amountMinor: true, postedAt: true, postedById: true,
             posSessionId: true, posTerminalId: true, reversesPaymentId: true,
-            bankAccountId: true
+            bankAccountId: true,sourceDocumentType:true
           } })
         if (!payment) throw new RpcFault('INVALID_REQUEST')
         const [existingReversalCount, refundCount, postedAllocationCount] = await Promise.all([
@@ -36,6 +38,12 @@ export const paymentReversalsService = {
           tx.paymentAllocation.count({ where: { ...scope, paymentId: payment.id,
             status: 'POSTED' } })
         ])
+        if(payment.sourceDocumentType===PARTY_SETTLEMENT_SOURCE){
+          const p=await tx.payment.findFirst({where:{...scope,id:payment.id},include:partyProofInclude})
+          if(!p)throw new RpcFault('CONFLICT')
+          const s=await verifyPartySettlement(tx,p)
+          return {paymentId:p.id,paymentStatus:p.status,paymentVersion:p.version,currencyCode:p.currencyCode,amountMinor:p.amountMinor.toString(),existingReversalCount,refundCount,postedAllocationCount,posBound:false,canReverseNow:false,reversalPerformed:false,canRequestPartyCorrection:s.purpose!=='REVERSAL'&&existingReversalCount===0&&refundCount===0,blockers:['PARTY_SETTLEMENT_CORRECTION_REQUIRES_CONFIRMED_REQUEST']}
+        }
         const posBound = Boolean(payment.posSessionId || payment.posTerminalId)
         const blockers = ['REVERSAL_POSTING_WORKFLOW_NOT_IMPLEMENTED',
           'ORIGINAL_JOURNAL_AND_CLEARANCE_NOT_VERIFIED']

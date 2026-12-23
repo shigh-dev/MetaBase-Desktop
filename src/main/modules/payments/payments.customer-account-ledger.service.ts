@@ -5,6 +5,10 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { SalesActor } from '../sales/sales.permission-definitions'
 import { loadInvoice, proofInclude, verifyAccountReceipt } from '../sales/sales.settlement.service'
 import { readVerifiedSalesReturnCredits } from '../sales-returns/sales-returns.posting'
+import { verifyPartyOpening } from '../parties/parties.opening.integrity'
+import { partyProofInclude,verifyPartySettlement } from './payments.party-settlements.integrity'
+import { verifiedCorrection } from './payments.party-allocation.service'
+import { PARTY_SETTLEMENT_SOURCE } from '../../../shared/contracts/payments/party-settlements'
 import { calculateCustomerAccountBalance } from '../../../shared/contracts/payments/customer-debts'
 import type { DebtScope, DebtAccount, DebtReceipt } from '../../../shared/contracts/payments/customer-debts'
 type Tx=Prisma.TransactionClient
@@ -21,7 +25,7 @@ export async function readAccountLedger(tx:Tx,actor:SalesActor,q:DebtScope) {
     states.push(state)
   }
   const rows=await tx.payment.findMany({where:{...branch,partyAccountId:account.id,sourceDocumentType:'CUSTOMER_ACCOUNT',status:{not:'CANCELLED'}},include:proofInclude,orderBy:[{paymentDate:'asc'},{id:'asc'}]})
-  if(!states.length&&!rows.length)return fail()
+
   let paid=0n
   const evidenceFor=(p:typeof rows[number])=>[
     {resourceType:'PAYMENT',resourceId:p.id,actionCode:'SALES_RECEIPT_POST'},
@@ -48,7 +52,16 @@ export async function readAccountLedger(tx:Tx,actor:SalesActor,q:DebtScope) {
     }
     if(await tx.refund.findFirst({where:{...branch,originalPaymentId:{in:ids},status:{notIn:['CANCELLED','FAILED','REJECTED']}},select:{id:true}})||await tx.payment.findFirst({where:{...branch,reversesPaymentId:{in:ids},status:{notIn:['CANCELLED','VOIDED','FAILED']}},select:{id:true}}))return fail()
   }
-  const balance=calculateCustomerAccountBalance(states,rows.map(p=>p.amountMinor))
+  const legacyBalance=calculateCustomerAccountBalance(states,rows.map(p=>p.amountMinor))
+  const openings=await tx.partyOpening.findMany({where:{...branch,partyAccountId:account.id,partyId:account.partyId,currencyCode:account.currencyCode},take:10001})
+  if(openings.length>10000)return fail()
+  let openingNet=0n
+  for(const row of openings){await verifyPartyOpening(tx,row);openingNet+=(row.reversesOpeningId?-1n:1n)*row.amountMinor;const {readPaperReturnCredits}=await import('../trade-returns/trade-returns.integrity');openingNet-=await readPaperReturnCredits(tx,branch,row.id)}
+  const partyPayments=await tx.payment.findMany({where:{...branch,partyAccountId:account.id,sourceDocumentType:PARTY_SETTLEMENT_SOURCE,status:'POSTED'},include:partyProofInclude,take:10001})
+  if(partyPayments.length>10000)return fail()
+  let partyNet=0n
+  for(const p of partyPayments){await verifyPartySettlement(tx,p,account);if(p.reversesPaymentId)await verifiedCorrection(tx,branch,p,account);partyNet+=(p.direction==='RECEIPT'?-1n:1n)*p.amountMinor}
+  const balance=legacyBalance+openingNet+partyNet
   if(balance>9223372036854775807n||balance< -9223372036854775807n)return fail()
   const journal=await tx.journalLine.aggregate({where:{...entity,partyAccountId:account.id,ledgerAccountId:account.ledgerAccountId,currencyCode:account.currencyCode,entry:{...branch,status:'POSTED'}},_sum:{debitMinor:true,creditMinor:true}})
   if((journal._sum.debitMinor??0n)-(journal._sum.creditMinor??0n)!==balance)return fail()
@@ -69,5 +82,5 @@ export async function readAccountLedger(tx:Tx,actor:SalesActor,q:DebtScope) {
   const statement=movements.map(m=>{const delta=m.debitMinor-m.creditMinor;running+=delta;return {id:m.id,code:m.entry.entryCode,date:m.entry.accountingDate.toISOString(),deltaMinor:delta.toString(),balanceMinor:running.toString(),kind:m.entry.sourceType}})
   if(running!==balance)return fail()
   const view:DebtAccount={accountId:account.id,customerId:account.partyId,name:party.displayName,code:party.code,phone:contact?.value??null,statement,currencyCode:account.currencyCode,minorUnits:currency.minorUnits,balanceMinor:balance.toString(),invoiceOutstandingMinor:states.reduce((n,s)=>n+s.outstanding,0n).toString(),generalPaidMinor:paid.toString(),invoices:states.map(s=>({id:s.invoice.id,code:s.invoice.invoiceCode,date:s.invoice.invoiceDate.toISOString(),totalMinor:s.total.toString(),paidMinor:s.paid.toString(),creditedMinor:s.credited.toString(),outstandingMinor:s.outstanding.toString()})),receipts:[...rows.map(p=>receipt(p,null)),...states.flatMap(s=>s.payments.map(p=>receipt(p,s.invoice.id)))].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id))}
-  return {account,states,rows,balance,view}
+  return {account,states,rows,balance,legacyBalance,view}
 }

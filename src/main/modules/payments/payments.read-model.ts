@@ -1,9 +1,10 @@
 // src\main\modules\payments\payments.read-model.ts
+import { RpcFault } from '../../platform/ipc/rpc-router'
 import { Prisma } from '../../../../generated/prisma/client'
 import type { PaymentReceiptRecord } from '../../../shared/contracts/payments/payment-receipts'
 export const receiptSelect = {
   id: true, legalEntityId: true, branchId: true,
-  paymentCode: true, sourceDocumentId: true, partyId: true,
+  paymentCode: true, sourceDocumentId: true, sourceDocumentType:true, source:true, direction:true, partyId: true,
   partyAccountId: true, paymentMethodId: true, currencyCode: true,
   amountMinor: true, allocatedAmountMinor: true, unallocatedAmountMinor: true,
   status: true, version: true, paymentDate: true, createdAt: true,
@@ -11,8 +12,8 @@ export const receiptSelect = {
 } as const satisfies Prisma.PaymentSelect
 export type ReceiptRow = Prisma.PaymentGetPayload<{ select: typeof receiptSelect }>
 export function receiptRecord(row: ReceiptRow): PaymentReceiptRecord {
-  if (!row.sourceDocumentId || !row.partyId || !row.partyAccountId) {
-    throw new Error('INVALID_RECEIPT_SOURCE_RECORD')
+  if (row.sourceDocumentType!=='SALES_INVOICE'||row.source!=='SALES_INVOICE'||row.direction!=='RECEIPT'||!row.sourceDocumentId || !row.partyId || !row.partyAccountId) {
+    throw new RpcFault('CONFLICT')
   }
   return { id: row.id, legalEntityId: row.legalEntityId, branchId: row.branchId,
     paymentCode: row.paymentCode, salesInvoiceId: row.sourceDocumentId,

@@ -1,0 +1,51 @@
+// A paper balance is a financial source document, never a fabricated invoice.
+// JournalEntry / JournalLine remain the authoritative posted balance.
+model PartyOpening {
+  id String @id @default(uuid())
+  tenantId String
+  legalEntityId String
+  branchId String
+  partyId String
+  partyAccountId String
+  accountType PartyAccountType
+  currencyCode String
+  currencyMinorUnits Int
+  baseCurrencyCode String
+  baseMinorUnits Int
+  amountMinor BigInt
+  baseAmountMinor BigInt
+  fxNumerator BigInt
+  fxDenominator BigInt
+  rateReference String?
+  paperDate DateTime
+  paperReference String
+  description String
+  documentCode String
+  operationId String
+  rowIndex Int
+  requestHash String
+  journalEntryId String
+  reversesOpeningId String?
+  createdById String
+  originDeviceId String
+  postedAt DateTime
+  version Int @default(1)
+
+  party Party @relation("PartyOpeningParty", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity @relation("PartyOpeningLegalEntity", fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch Branch @relation("PartyOpeningBranch", fields: [tenantId, legalEntityId, branchId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  allocations PaymentAllocation[] @relation("PaymentAllocationPartyOpening")
+  legacyTradeEvidence LegacyTradeEvidence[]
+  account PartyAccount @relation("PartyOpeningAccount", fields: [tenantId, legalEntityId, partyId, currencyCode, accountType, partyAccountId], references: [tenantId, legalEntityId, partyId, currencyCode, accountType, id], onDelete: Restrict, onUpdate: Restrict)
+  journal JournalEntry @relation("PartyOpeningJournal", fields: [tenantId, legalEntityId, journalEntryId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  reverses PartyOpening? @relation("PartyOpeningReversal", fields: [tenantId, legalEntityId, reversesOpeningId], references: [tenantId, legalEntityId, id], onDelete: Restrict, onUpdate: Restrict)
+  reversedBy PartyOpening? @relation("PartyOpeningReversal")
+
+  @@unique([tenantId, legalEntityId, id])
+  @@unique([tenantId, legalEntityId, documentCode])
+  @@unique([tenantId, legalEntityId, journalEntryId])
+  @@unique([tenantId, legalEntityId, reversesOpeningId])
+  @@unique([tenantId, operationId, rowIndex])
+  @@index([tenantId, legalEntityId, branchId, partyId, postedAt])
+  @@index([tenantId, legalEntityId, partyAccountId, postedAt])
+}

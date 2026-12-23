@@ -1,5 +1,7 @@
 // src/renderer/src/features/sales/components/SalesSettlementPanel.tsx
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import { Wallet } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SALES_SETTLEMENT_METHODS, isMatchingSalesSettlementState, isMatchingSalesSettlementResult, isSalesSettlementRequest } from '../../../../../shared/contracts/sales/sales-invoices/sales-settlement'
 import type { SalesSettlementScope, SalesSettlementState, SalesSettlementRequest, SalesSettlementResult, SettlementBlocker } from '../../../../../shared/contracts/sales/sales-invoices/sales-settlement'
@@ -85,7 +87,7 @@ function SettlementPanel({scope,canReceive,canSetup,onPosted}:SalesSettlementPan
   }
   const diagnostic=failure??setup?.blocker??state?.blocker??null
   return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
-    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{tr('دریافت وجه فاکتور','د بل پیسې ترلاسه کول','Invoice receipt')}</h4><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy||!canReceive} onClick={()=>void refresh()}>{tr('بررسی مانده','پاتې پور وګورئ','Refresh balance')}</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{tr('دریافت وجه فاکتور','د بل پیسې ترلاسه کول','Invoice receipt')}</h4>{canReceive&&<Link className={salesUiButton} to={'/payments?side=RECEIVABLE&invoiceId='+encodeURIComponent(scope.invoiceId)}><Wallet size={15}/>{tr('حساب و پرداخت','حساب او تادیه','Account & payment')}</Link>}<button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy||!canReceive} onClick={()=>void refresh()}>{tr('بررسی مانده','پاتې پور وګورئ','Refresh balance')}</button></div>
     {!canReceive&&<p role="status">{tr('مجوز دریافت وجه لازم است.','د پیسو ترلاسه کولو اجازه اړینه ده.','Receipt permission required.')}</p>}
     {busy&&<p role="status">{tr('در حال بررسی...','د کتنې په حال کې...','Processing…')}</p>}
     {receipt&&<p role="status" className="break-words">{tr('دریافت ثبت شد','ترلاسه کول ثبت شول','Receipt posted')}: {receipt.paymentCode} · {receipt.journalCode}</p>}

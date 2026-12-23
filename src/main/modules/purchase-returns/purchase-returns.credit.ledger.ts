@@ -90,14 +90,15 @@ export async function verifyReturnCreditSource(tx: Prisma.TransactionClient, doc
 }
 
 async function verifyHeaderAndCreditAudit(tx: Prisma.TransactionClient, document: ReturnDocument): Promise<boolean> {
-  if (!document.postedAt || document.voidedAt || document.cancelledAt || !document.approvedAt || !document.approvedById ||
-    document.approvalReference !== 'LOCAL_OWNER_RETURN:' + fingerprintPurchaseReturnApproval(document) ||
-    document.requestedById !== document.approvedById || document.postedById !== document.approvedById) return false
+  if (!document.postedAt || document.voidedAt || document.cancelledAt || !document.approvedAt || !document.approvedById || !document.postedById || !document.requestedById) return false
+  const local=document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')===true
+  if(local){if(document.approvalReference!=='LOCAL_OWNER_RETURN:'+fingerprintPurchaseReturnApproval(document)||document.requestedById!==document.approvedById||document.postedById!==document.approvedById)return false}
+  else{if(new Set([document.requestedById,document.approvedById,document.postedById]).size!==3)return false;try{await (await import('./purchase-returns.posting.workflow')).verifyAppliedApproval(tx,{tenantId:document.tenantId},document,true)}catch{return false}}
   const scope = { tenantId:document.tenantId, legalEntityId:document.legalEntityId, branchId:document.branchId }
   const approvalHash = creditHash({ fingerprint:fingerprintPurchaseReturnApproval(document), status:'APPROVED', version:document.version-1 })
   const moves = await tx.stockMovement.findMany({ where:{...scope, sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}, select:{id:true},take:101 })
   const stockHash = creditHash({status:'POSTED',version:document.version,lineCount:document.lines.length,lineFingerprint:fingerprintPurchaseReturnLines(document.lines),movementDigest:creditHash(moves.map(m=>m.id).sort())})
-  const approvals = await tx.auditEvent.findMany({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:'PURCHASE_RETURN_CONFIRM_LOCAL',outcome:'SUCCESS',actorUserId:document.approvedById,resourceVersionAfter:document.version-1,afterStateHash:approvalHash},select:{id:true},take:2})
+  const approvals = await tx.auditEvent.findMany({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:local?'PURCHASE_RETURN_CONFIRM_LOCAL':'PURCHASE_RETURN_APPLY_APPROVAL',outcome:'SUCCESS',actorUserId:document.approvedById,resourceVersionAfter:document.version-1,afterStateHash:approvalHash},select:{id:true},take:2})
   const postings = await tx.auditEvent.findMany({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:'PURCHASE_RETURN_POST_STOCK',outcome:'SUCCESS',actorUserId:document.postedById,resourceVersionAfter:document.version,afterStateHash:stockHash},select:{id:true},take:2})
   return approvals.length===1 && postings.length===1 && moves.length===document.lines.length
 }
@@ -117,7 +118,7 @@ export async function verifyReturnCreditJournal(tx:Prisma.TransactionClient,docu
     j.purchaseReturnId!==document.id || j.purchaseInvoiceId!==null || j.sourceDocumentId!==document.id || j.sourceDocumentNumber!==document.returnCode || j.sourceAggregateVersion!==document.version || j.postingPurpose!=='PRIMARY' || j.postingRevision!==1 ||
     j.reversedAt || j.reversedById || j.reversesJournalEntryId || j.cancelledAt || j.version!==1 || !j.isSystemGenerated || !j.requiresApproval || !j.approvedAt || !j.postedAt || j.postedById!==j.approvedById || !j.postedById ||
     j.approvedAt.getTime()!==j.postedAt.getTime() || j.accountingDate.getTime()!==j.postedAt.getTime() || j.documentDate?.getTime()!==document.returnDate.getTime() || j.baseCurrencyCode!==original.baseCurrencyCode || j.baseDebitMinor!==entries[0].debit || j.baseCreditMinor!==entries[0].debit || j.lineCount!==entries.length || j.postedLineCount!==entries.length || j.lines.length!==entries.length ||
-    !j.calculationHash || !/^[a-f0-9]{64}$/.test(j.calculationHash) || j.approvalReference!==`LOCAL_OWNER_RETURN_CREDIT:${j.calculationHash}` || j.idempotencyKey!==`purchase-return-credit:${document.id}` || !/^PRJ-\d{6,12}$/.test(j.entryCode)) return false
+    !j.calculationHash || !/^[a-f0-9]{64}$/.test(j.calculationHash) || j.approvalReference!==`${document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')?'LOCAL_OWNER_RETURN_CREDIT':'ONLINE_RETURN_CREDIT'}:${j.calculationHash}`||(!document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')&&j.postedById!==document.postedById) || j.idempotencyKey!==`purchase-return-credit:${document.id}` || !/^PRJ-\d{6,12}$/.test(j.entryCode)) return false
   if (!entries.every((e,i)=>{const l=j.lines.find(x=>x.lineNumber===i+1);return !!l && l.lineKey===e.key && l.ledgerAccountId===e.ledgerAccountId && l.partyAccountId===e.partyAccountId && l.currencyCode===j.baseCurrencyCode && l.source==='SYSTEM' && l.sourceDocumentType==='PURCHASE_RETURN' && l.sourceDocumentId===document.id && l.debitMinor===e.debit && l.creditMinor===e.credit && l.baseDebitMinor===e.debit && l.baseCreditMinor===e.credit && l.fxRateNumerator===null && l.fxRateDenominator===null})) return false
   if (j.postingHash!==returnCreditJournalHash(document,original,j)) return false
   const afterHash=creditHash({lineFingerprint:j.postingHash,status:'POSTED',version:1})

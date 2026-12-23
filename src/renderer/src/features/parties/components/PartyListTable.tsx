@@ -3,6 +3,8 @@ import { Building2, Eye, Pencil, Trash2, UserRound, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PartyRecord, PartyStatus } from '../../../../../shared/contracts/parties'
 
+import { PartyCompactBalances } from './PartyAccountSummary'
+import type { PartyFinancialAccountSummary } from '../../../../../shared/contracts/party-opening'
 export type PartyListPresentation = Pick<PartyRecord,'id'|'code'|'displayName'|'status'> & Partial<Pick<PartyRecord,'type'|'primaryPhone'|'activeRoles'>>
 const iconButton = 'inline-flex size-8 shrink-0 items-center justify-center rounded-app-sm border border-line text-content-secondary hover:bg-surface-secondary hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const statusStyles: Record<PartyStatus, string> = {
@@ -56,7 +58,7 @@ export function PartyRoleLabels({ party }: { party: PartyListPresentation }): Re
   )
 }
 
-export default function PartyListTable<T extends PartyListPresentation>({items,onOpen,onEdit,canEdit,onDelete,canDelete,deleteLabel,deleteDisabled}:{items:readonly T[];onOpen:(party:T)=>void;onEdit?:(party:T)=>void;canEdit?:(party:T)=>boolean;onDelete?:(party:T)=>void;canDelete?:(party:T)=>boolean;deleteLabel?:string;deleteDisabled?:boolean}):React.JSX.Element {
+export default function PartyListTable<T extends PartyListPresentation>({items,onOpen,onEdit,canEdit,onDelete,canDelete,deleteLabel,deleteDisabled,financial,showFinancial}:{items:readonly T[];onOpen:(party:T)=>void;onEdit?:(party:T)=>void;canEdit?:(party:T)=>boolean;onDelete?:(party:T)=>void;canDelete?:(party:T)=>boolean;deleteLabel?:string;deleteDisabled?:boolean;financial?:Record<string,readonly PartyFinancialAccountSummary[]>;showFinancial?:boolean}):React.JSX.Element {
  const {t}=useTranslation('parties')
  return (
             <div className="mb-table-scroll overflow-x-auto">
@@ -68,6 +70,7 @@ export default function PartyListTable<T extends PartyListPresentation>({items,o
                       'roles.fields.roleType',
                       'fields.contact',
                       'fields.status',
+                      ...(showFinancial?['opening.balance']:[]),
                       'sections.actions'
                     ].map((key) => (
                       <th
@@ -124,6 +127,7 @@ export default function PartyListTable<T extends PartyListPresentation>({items,o
                           <PartyStatusLabel party={party} />
                         </td>
 
+                        {showFinancial&&<td className="px-3 py-2">{financial?.[party.id]?<PartyCompactBalances accounts={financial[party.id]}/>:<span className="text-content-muted">—</span>}</td>}
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
                             <button

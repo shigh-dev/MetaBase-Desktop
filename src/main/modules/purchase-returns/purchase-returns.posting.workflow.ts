@@ -12,6 +12,7 @@ import { assertPurchaseReturnLinesMatchOriginalInvoice } from
 import { fingerprintPurchaseReturnApproval } from './purchase-returns.lifecycle.approval'
 import { inspectPurchaseReturnStockReadiness } from './purchase-returns.lines.stock'
 import { postPurchaseReturnIssueLine } from './purchase-returns.posting.ledger'
+import { readVerifiedWeightedAverageStock,allocateWeightedAverageIssueCost } from '../inventory/inventory.weighted-average-cost.service'
 import { appendPurchaseReturnStockAudit } from './purchase-returns.posting.audit'
 
 type ReturnDocument = Prisma.PurchaseReturnGetPayload<{ include: { lines: true } }>
@@ -86,9 +87,9 @@ async function verifyLocalReturnApproval(
   }
 }
 
-async function verifyAppliedApproval(
-  tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
-  document: ReturnDocument
+export async function verifyAppliedApproval(
+  tx: Prisma.TransactionClient, actor: Pick<PurchaseReturnActor,'tenantId'>,
+  document: ReturnDocument, historical=false
 ): Promise<void> {
   const fingerprint = fingerprintPurchaseReturnApproval(document)
   const approvals = await tx.approvalRequest.findMany({ where: {
@@ -115,7 +116,7 @@ async function verifyAppliedApproval(
     approval.verifiedApprovalCount < approval.minimumApproverCount ||
     approval.verifiedRejectionCount !== 0 ||
     approval.totalStepCount > 100 || approval.verifiedApprovalCount > 100 ||
-    approval.expiresAt && approval.expiresAt <= new Date() ||
+    approval.expiresAt && approval.expiresAt <= (historical&&document.postedAt?document.postedAt:new Date()) ||
     !approval.appliedByMembershipId || !approval.requestedByMembershipId ||
     document.approvalReference !== (approval.finalApprovalReference ?? approval.requestKey)) {
     throw new RpcFault('ACCESS_DENIED')
@@ -132,11 +133,11 @@ async function verifyAppliedApproval(
       revokesDecisionId: true }, take: 101 }),
     tx.userMembership.findFirst({ where: {
       tenantId: actor.tenantId, id: approval.requestedByMembershipId,
-      userId: document.requestedById, status: 'ACTIVE'
+      userId: document.requestedById, ...(historical?{}:{status:'ACTIVE' as const})
     }, select: { id: true } }),
     tx.userMembership.findFirst({ where: {
       tenantId: actor.tenantId, id: approval.appliedByMembershipId,
-      userId: document.approvedById, status: 'ACTIVE'
+      userId: document.approvedById, ...(historical?{}:{status:'ACTIVE' as const})
     }, select: { id: true } })
   ])
   if (!requester || !applier ||
@@ -154,7 +155,7 @@ async function verifyAppliedApproval(
   const membershipIds = decisions.map((decision) => decision.decidedByMembershipId)
     .filter((id): id is string => id !== null)
   const memberships = await tx.userMembership.findMany({ where: {
-    tenantId: actor.tenantId, id: { in: membershipIds }, status: 'ACTIVE'
+    tenantId: actor.tenantId, id: { in: membershipIds }, ...(historical?{}:{status:'ACTIVE' as const})
   }, select: { id: true, userId: true }, take: 101 })
   const users = new Map(memberships.map((member) => [member.id, member.userId]))
   if (memberships.length !== decisions.length || decisions.some((decision) =>
@@ -191,7 +192,7 @@ export async function postPurchaseReturnStock(
   if (localOwner) await verifyLocalReturnApproval(tx, actor, document)
   else {
     if (document.approvalReference?.startsWith(localPrefix)) throw new RpcFault('ACCESS_DENIED')
-    await verifyAppliedApproval(tx, actor, document)
+    await verifyAppliedApproval(tx, actor, document,document.status==='POSTED')
   }
   const existing = await tx.stockMovement.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
@@ -253,6 +254,16 @@ export async function postPurchaseReturnStock(
     throw new RpcFault('CONFLICT')
   }
   const now = new Date()
+  // Financial stock issue must match existing weighted-average value; no silent price variance.
+  const dimensions=new Set<string>()
+  for(const line of lines){
+   if(!line.warehouseId||line.conversionNumerator!==1n||line.conversionDenominator!==1n||line.quantityScale!==line.baseQuantityScale||line.returnedQuantityScaled!==line.returnedBaseQuantityScaled)throw new RpcFault('CONFLICT')
+   const key=JSON.stringify([line.warehouseId,line.productId,line.productVariantId,line.unitId])
+   if(dimensions.has(key))throw new RpcFault('CONFLICT')
+   dimensions.add(key)
+   const stock=await readVerifiedWeightedAverageStock(tx,actor,{tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,warehouseId:line.warehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,conversionNumerator:'1',conversionDenominator:'1',effectiveAt:now.toISOString()})
+   if(stock.lastMovementPostedAt>=now||stock.currencyCode!==line.currencyCode||stock.quantityScale!==line.quantityScale||stock.availableQuantityScaled<line.returnedQuantityScaled||allocateWeightedAverageIssueCost(stock.valueMinor,stock.quantityScaled,line.returnedQuantityScaled)!==line.lineTotalMinor-line.taxMinor)throw new RpcFault('CONFLICT')
+  }
   const ids: string[] = []
   const duplicate = await tx.stockMovement.findFirst({ where: {
     tenantId: actor.tenantId, branchId: document.branchId, sourceEventId: document.id,

@@ -50,7 +50,8 @@ export async function authorizeSensitivePayment(context: RpcContext,
   permission: PaymentsPermission, legalEntityId: string,
   branchId: string): Promise<AuthorizedFeatureActor> {
   const actor = await authorizePayment(context, permission, legalEntityId, branchId)
-  await authorizePartiesOperation(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+  const party=await authorizePartiesOperation(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
+  if(!samePaymentsActor(actor,party))throw new RpcFault('ACCESS_DENIED')
   return actor
 }
 
@@ -64,4 +65,8 @@ export async function requirePaymentsActiveDevice(tx: Prisma.TransactionClient,
       trustStatus: 'VERIFIED', archivedAt: null }, select: { id: true } })
   ])
   if (!branch || !device) throw new RpcFault('ACCESS_DENIED')
+}
+
+export function samePaymentsActor(a:AuthorizedFeatureActor,b:AuthorizedFeatureActor):boolean{
+ return a.tenantId===b.tenantId&&a.userId===b.userId&&a.deviceId===b.deviceId&&a.sessionId===b.sessionId&&a.membershipId===b.membershipId
 }

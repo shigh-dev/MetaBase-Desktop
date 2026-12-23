@@ -13,10 +13,12 @@ interface InspectedJournalLine {
   readonly baseCreditMinor: bigint
   readonly fxRateNumerator: bigint | null
   readonly fxRateDenominator: bigint | null
+  readonly fxRateSource?:string|null
 }
 
 interface InspectedJournal {
   readonly status: string
+  readonly sourceType?: string
   readonly baseCurrencyCode: string
   readonly lineCount: number
   readonly postedLineCount: number
@@ -79,13 +81,16 @@ export function inspectJournalIntegrityTotals(
       blockers.push('JOURNAL_LINES_INVALID')
     }
 
-    if (
-      line.currencyCode !== journal.baseCurrencyCode ||
-      line.fxRateNumerator !== null ||
-      line.fxRateDenominator !== null ||
-      line.debitMinor !== line.baseDebitMinor ||
-      line.creditMinor !== line.baseCreditMinor
-    ) {
+    const foreignOpening = ((journal.sourceType === 'PARTY_OPENING' && line.lineKey === 'PARTY_OPENING') || (journal.sourceType==='PAYMENT'&&line.fxRateSource==='PARTY_SETTLEMENT_CARRY_V1'&&(line.lineKey==='PARTY'||line.lineKey==='CASH'))) &&
+      line.currencyCode !== journal.baseCurrencyCode
+    const n = line.fxRateNumerator, d = line.fxRateDenominator
+    if (foreignOpening) {
+      if (n === null || d === null || n <= 0n || d <= 0n ||
+        (line.debitMinor * n + d / 2n) / d !== line.baseDebitMinor ||
+        (line.creditMinor * n + d / 2n) / d !== line.baseCreditMinor)
+        blockers.push('FOREIGN_CURRENCY_FX_UNVERIFIED')
+    } else if (line.currencyCode !== journal.baseCurrencyCode || n !== null || d !== null ||
+      line.debitMinor !== line.baseDebitMinor || line.creditMinor !== line.baseCreditMinor) {
       blockers.push('FOREIGN_CURRENCY_FX_UNVERIFIED')
     }
 

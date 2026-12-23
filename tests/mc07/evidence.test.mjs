@@ -1,0 +1,3 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {load,id,id3,scope} from './support.mjs'
+const m=await load('party-evidence.ts'),q={...scope,kind:'OPENING',documentId:id3}
+test('strict document scope / bounded attachment',()=>{assert(m.isEvidenceDocument(q));assert(!m.isEvidenceDocument({...q,tenantId:id}));assert(!m.isEvidenceDocument({...q,kind:'PAYMENT'}));assert(m.isEvidenceRead({...q,evidenceId:id}));const input={...q,operationId:id,name:'scan.png',mime:'image/png',base64:'AAAA'};assert(m.isEvidenceAdd(input));for(const x of [{mime:'image/svg+xml'},{name:''},{base64:'!'},{base64:'A'.repeat(524292)},{operationId:'bad'}])assert(!m.isEvidenceAdd({...input,...x}))})

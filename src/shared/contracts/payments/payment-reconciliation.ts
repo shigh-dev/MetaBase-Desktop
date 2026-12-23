@@ -46,8 +46,8 @@ export interface PaymentIntegrityResult {
   readonly journalEntryCount: number
   readonly postedAt: string | null
   readonly integrityVerified: boolean
-  readonly accountingPostingVerified: false
-  readonly settlementVerified: false
+  readonly accountingPostingVerified: boolean
+  readonly settlementVerified: boolean
   readonly financialPostingPerformed: false
   readonly blockers: readonly string[]
 }

@@ -9,7 +9,7 @@ import { isPaymentReceiptListRequest, isPaymentReceiptIdRequest, isPaymentReceip
 import type { PaymentReceiptListRequest, PaymentReceiptIdRequest,
   PaymentReceiptDraftRequest, PaymentReceiptRecord, PaymentReceiptListResult
 } from '../../../shared/contracts/payments/payment-receipts'
-import { authorizeSensitivePayment, PAYMENTS_PERMISSIONS, requirePaymentsActiveDevice } from './payments.access'
+import { authorizeSensitivePayment, PAYMENTS_PERMISSIONS, requirePaymentsActiveDevice, samePaymentsActor } from './payments.access'
 import { appendPaymentAudit } from './payments.audit'
 import { receiptSelect, receiptRecord } from './payments.read-model'
 import { requireReceiptSource } from './payments.source-eligibility'
@@ -24,30 +24,36 @@ export const paymentReceiptsService = {
     const db = await connectDatabase()
     const where = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId, ...source, ...(input.status ? { status: input.status } : {}) }
-    const [total, rows] = await Promise.all([
-      db.payment.count({ where }), db.payment.findMany({ where, select: receiptSelect,
+    return db.$transaction(async tx=>{
+      await requirePaymentsActiveDevice(tx,actor,input.legalEntityId,input.branchId)
+      const [total, rows] = await Promise.all([
+      tx.payment.count({ where }), tx.payment.findMany({ where, select: receiptSelect,
         orderBy: [{ paymentDate: 'desc' }, { id: 'desc' }],
         skip: (input.page - 1) * input.pageSize, take: input.pageSize })
     ])
     return { items: rows.map(receiptRecord), total, page: input.page, pageSize: input.pageSize }
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
   },
   async get(context: RpcContext, input: PaymentReceiptIdRequest): Promise<PaymentReceiptRecord | null> {
     if (!isPaymentReceiptIdRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeSensitivePayment(context, PAYMENTS_PERMISSIONS.RECEIPTS_VIEW,
       input.legalEntityId, input.branchId)
     const db = await connectDatabase()
-    const row = await db.payment.findFirst({ where: { tenantId: actor.tenantId,
+    return db.$transaction(async tx=>{
+      await requirePaymentsActiveDevice(tx,actor,input.legalEntityId,input.branchId)
+      const row = await tx.payment.findFirst({ where: { tenantId: actor.tenantId,
       legalEntityId: input.legalEntityId, branchId: input.branchId,
       id: input.paymentId, ...source }, select: receiptSelect })
     return row ? receiptRecord(row) : null
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
   },
   async createDraft(context: RpcContext,
     input: PaymentReceiptDraftRequest): Promise<PaymentReceiptRecord> {
     if (!isPaymentReceiptDraftRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizeSensitivePayment(context, PAYMENTS_PERMISSIONS.RECEIPTS_MANAGE,
       input.legalEntityId, input.branchId)
-    await authorizeSalesOperation(context, SALES_PERMISSIONS.INVOICES_VIEW,
-      input.legalEntityId, input.branchId)
+    if(!samePaymentsActor(actor,await authorizeSalesOperation(context, SALES_PERMISSIONS.INVOICES_VIEW,
+      input.legalEntityId, input.branchId)))throw new RpcFault('ACCESS_DENIED')
     const db = await connectDatabase()
     try {
       return await db.$transaction(async tx => {
@@ -58,7 +64,7 @@ export const paymentReceiptsService = {
         }, select: { ...receiptSelect, createdById: true,
           originDeviceId: true, idempotencyKey: true } })
         if (replay) {
-          if (replay.legalEntityId !== input.legalEntityId ||
+          if (replay.direction!=='RECEIPT'||replay.source!=='SALES_INVOICE'||replay.sourceDocumentType!=='SALES_INVOICE'||replay.legalEntityId !== input.legalEntityId ||
             replay.paymentMethodId !== input.paymentMethodId ||
             replay.partyAccountId !== input.partyAccountId ||
             replay.sourceDocumentId !== input.invoiceId ||
