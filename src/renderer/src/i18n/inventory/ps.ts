@@ -1,6 +1,9 @@
 // src/renderer/src/i18n/inventory/ps.ts
 const ps = {
   openingFinancialPolicy: "ذخیره د پرانیستې اصلي لګښت ثبتوي. وړ یوازینی مالک تش حسابداري ترتیب او متوازن سند جوړوي.",
+  openingPriorCost: "د پخوانۍ زېرمې وړاندیز شوی لګښت (بدلېدونکی).",
+  openingReferenceCost: "د پېر لېست وړاندیز شوی لګښت (بدلېدونکی).",
+  openingRetrySame: "هماغه غوښتنه بیا واستوئ؛ تر نوې ثبت مخکې زېرمه وګورئ.",
   openingUnitCost: "د هر واحد اصلي لګښت",
   openingExchangeRate: "د تبادلې نرخ",
   openingEquivalent: "ټول معادل",

@@ -1,6 +1,8 @@
 // src/main/modules/sales/sales.deliveries.posting.workflow.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
+import { OperationFault } from '../../platform/ipc/operation-fault'
+import { nextOpeningTime } from '../inventory/inventory.opening.valuation'
 import type { PostSalesDeliveryRequest, PostSalesDeliveryResult } from
   '../../../shared/contracts/sales/sales-deliveries/sales-delivery-posting'
 import type { SalesActor } from './sales.permission-definitions'
@@ -64,7 +66,7 @@ export async function postSalesDeliveryStock(
   if (local) {
     const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: note.legalEntityId },
       select: { functionalCurrencyCode: true } })
-    if (!settings || order.lines.some(line => line.currencyCode !== settings.functionalCurrencyCode)) throw new RpcFault('CONFLICT')
+    if (!settings || new Set(order.lines.map(line=>line.currencyCode)).size!==1) throw new RpcFault('CONFLICT')
   }
   const existing = await tx.stockMovement.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: note.legalEntityId,
@@ -106,7 +108,7 @@ export async function postSalesDeliveryStock(
       source.deliveredBaseQuantityScaled + line.requestedBaseQuantityScaled >
         source.confirmedBaseQuantityScaled) throw new RpcFault('CONFLICT')
     const stockKey = `${line.productId}:${line.productVariantId}`
-    if (stockKeys.has(stockKey)) throw new RpcFault('CONFLICT')
+    if (stockKeys.has(stockKey)) throw new OperationFault('SALES_ORDER_BLOCKED','DUPLICATE_STOCK_DIMENSION_IN_DELIVERY')
     stockKeys.add(stockKey)
     sourceKeys.add(line.lineKey)
     consumed.set(source.id, { delivered: line.requestedQuantityScaled,
@@ -128,7 +130,13 @@ export async function postSalesDeliveryStock(
     }, select: { id: true } })
   ])
   if (reservation || allocation) throw new RpcFault('CONFLICT')
-  const now = new Date()
+  // The weighted-average replay requires strictly increasing timestamps per stock dimension.
+  // A same-millisecond sale must not poison the ledger for the following sale.
+  const lastMovement = await tx.stockMovement.findFirst({ where: {
+    tenantId: actor.tenantId, legalEntityId: note.legalEntityId, branchId: note.branchId, warehouseId: note.warehouseId,
+    OR: sorted.map(line => ({productId:line.productId, productVariantId:line.productVariantId, unitId:line.unitId}))
+  }, orderBy: [{postedAt:'desc'},{id:'desc'}], select:{postedAt:true} })
+  const now = await nextOpeningTime(lastMovement?.postedAt.getTime() ?? -1)
   const movementIds: string[] = []
   for (const line of sorted) {
     movementIds.push(await postSalesDeliveryIssueLine(tx, actor, note, line, now, true))

@@ -30,7 +30,32 @@ export function salesOrderSummary(row: SummaryRow): SalesOrderSummary {
   }
 }
 
-function lineRecord(row: LineRow): SalesOrderLineRecord {
+type OrderPriceLists = ReadonlyMap<string, { id: string; name: string }>
+
+export async function readOrderPriceLists(tx: Prisma.TransactionClient, order: OrderWithLines): Promise<OrderPriceLists> {
+  const ids = [...new Set(order.lines.flatMap(line => line.priceListItemIdSnapshot ? [line.priceListItemIdSnapshot] : []))]
+  if (!ids.length) return new Map()
+  const items = await tx.priceListItem.findMany({
+    where: { tenantId: order.tenantId, id: { in: ids } },
+    select: { id: true, priceListId: true, productId: true, productVariantId: true,
+      unitId: true, unitOwnerKey: true, currencyCode: true,
+      priceList: { select: { name: true, legalEntityId: true } } }
+  })
+  const byId = new Map(items.map(item => [item.id, item]))
+  const lists = new Map<string, { id: string; name: string }>()
+  for (const line of order.lines) {
+    const item = line.priceListItemIdSnapshot ? byId.get(line.priceListItemIdSnapshot) : undefined
+    if (item && item.productId === line.productId &&
+      (item.productVariantId === null || item.productVariantId === line.productVariantId) &&
+      item.unitId === line.unitId && item.unitOwnerKey === line.unitOwnerKey && item.currencyCode === line.currencyCode &&
+      (item.priceList.legalEntityId === null || item.priceList.legalEntityId === order.legalEntityId)) {
+      lists.set(line.id, { id: item.priceListId, name: item.priceList.name })
+    }
+  }
+  return lists
+}
+
+function lineRecord(row: LineRow, priceLists: OrderPriceLists): SalesOrderLineRecord {
   if (!isSalesCurrency(row.currencyCode)) throw new RpcFault('CONFLICT')
   return {
     id: row.id, lineKey: row.lineKey, lineNumber: row.lineNumber,
@@ -47,6 +72,8 @@ function lineRecord(row: LineRow): SalesOrderLineRecord {
     unitPriceScaled: row.unitPriceScaled.toString(), unitPriceScale: row.unitPriceScale,
     grossAmountMinor: row.grossAmountMinor.toString(),
     lineTotalMinor: row.lineTotalMinor.toString(),
+    priceListId: priceLists.get(row.id)?.id ?? null,
+    priceListName: priceLists.get(row.id)?.name ?? null,
     priceListItemIdSnapshot: row.priceListItemIdSnapshot,
     version: row.version
   }
@@ -76,14 +103,14 @@ function draftCurrencyTotals(value: Prisma.JsonValue | null): SalesDraftCurrency
   return totals
 }
 
-export function salesOrderRecord(row: OrderWithLines): SalesOrderRecord {
+export function salesOrderRecord(row: OrderWithLines, priceLists: OrderPriceLists = new Map()): SalesOrderRecord {
   const summary = salesOrderSummary(row)
   if (row.status !== 'DRAFT') throw new RpcFault('INVALID_REQUEST')
   if (!isInventoryRecord(row.taxSummarySnapshot) ||
     row.taxSummarySnapshot.calculationStatus !== 'PENDING' ||
     row.taxSummarySnapshot.finalTaxDetermined !== false) throw new RpcFault('CONFLICT')
   if (row.lines.length !== row.expectedLineCount) throw new RpcFault('CONFLICT')
-  const lines = [...row.lines].sort((a, b) => a.lineNumber - b.lineNumber).map(lineRecord)
+  const lines = [...row.lines].sort((a, b) => a.lineNumber - b.lineNumber).map(line => lineRecord(line, priceLists))
   const storedTotals = draftCurrencyTotals(row.currencyTotalsSnapshot)
   const calculatedTotals = calculateSalesDraftTotals(lines.map((line) => ({
     currencyCode: line.currencyCode, subtotalMinor: line.grossAmountMinor

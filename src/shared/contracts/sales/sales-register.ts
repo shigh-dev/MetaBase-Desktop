@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../money'
 // src/shared/contracts/sales/sales-register.ts
 import {
   hasExactInventoryKeys, hasOnlyInventoryKeys, isInventoryBranchScope,
@@ -22,7 +23,7 @@ export interface SalesRegisterRow {
   readonly invoiceCode: string
   readonly customerName: string
   readonly postedAt: string
-  readonly currencyCode: 'AFN' | 'USD' | null
+  readonly currencyCode: string | null
   readonly minorUnits: number | null
   readonly verified: boolean
   readonly revenueMinor: string | null
@@ -81,7 +82,7 @@ function isSalesRegisterRow(value: unknown): value is SalesRegisterRow {
       value.revenueMinor === null && value.costMinor === null &&
       value.netRevenueMinor === null && value.netCostMinor === null
   }
-  if ((value.currencyCode !== 'AFN' && value.currencyCode !== 'USD') ||
+  if ((!isCurrencyCode(value.currencyCode)) ||
     !isInventoryInteger(value.minorUnits, 0, 6) ||
     !isInventoryUnsignedInt64(value.revenueMinor) ||
     !isInventoryUnsignedInt64(value.costMinor) ||
@@ -106,7 +107,7 @@ export function isMatchingSalesRegisterPage(value: unknown, query: SalesRegister
 export function sumVerifiedSalesRegisterPage(
   items: readonly SalesRegisterRow[]
 ): readonly {
-  currencyCode: 'AFN' | 'USD'
+  currencyCode: string
   minorUnits: number
   revenueMinor: bigint
   costMinor: bigint
@@ -115,7 +116,7 @@ export function sumVerifiedSalesRegisterPage(
   count: number
 }[] {
   type Total = {
-    currencyCode: 'AFN' | 'USD'
+    currencyCode: string
     minorUnits: number
     revenueMinor: bigint
     costMinor: bigint

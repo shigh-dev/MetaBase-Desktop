@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src/main/modules/sales/sales.register.service.ts
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -95,7 +96,7 @@ export const salesRegisterService = {
         const foundJournals = journalsByInvoice.get(invoice.id) ?? []
         const journal = foundJournals.length === 1 ? foundJournals[0] : null
         const currency = journal?.baseCurrencyCode
-        if (currency !== 'AFN' && currency !== 'USD') { items.push(invalid); continue }
+        if (!isCurrencyCode(currency)) { items.push(invalid); continue }
         const units = currencyByCode.get(currency)
         const revenue = journal?.lines.find(line => line.lineKey === 'REVENUE')?.creditMinor
         const cost = journal?.lines.find(line => line.lineKey === 'COST_OF_GOODS_SOLD')?.debitMinor

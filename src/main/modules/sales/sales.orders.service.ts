@@ -15,7 +15,7 @@ import type {
 import { authorizeSalesOperation, SALES_PERMISSIONS } from './sales.permission-definitions'
 import { authorizePartiesOperation, PARTIES_PERMISSIONS } from '../parties/parties.permissions'
 import { salesOrderSummarySelect, salesOrderSummary,
-  salesOrderRecord } from './sales.orders.data'
+  salesOrderRecord, readOrderPriceLists } from './sales.orders.data'
 import { createSalesDraft, replaceSalesDraft } from './sales.orders.workflow'
 
 async function canViewPrivateCustomers(context: RpcContext): Promise<boolean> {
@@ -70,14 +70,16 @@ export const salesOrdersService = {
       input.legalEntityId, input.branchId)
     const sensitiveRead = await canViewPrivateCustomers(context)
     const db = await connectDatabase()
-    const row = await db.salesOrder.findFirst({ where: {
-      tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-      branchId: input.branchId, id: input.orderId,
-      ...(!sensitiveRead ? { customer: { is: {
-        privacyLevel: 'TENANT' as const, isSensitive: false
-      } } } : {})
-    }, include: { lines: true } })
-    return row ? salesOrderRecord(row) : null
+    return db.$transaction(async tx => {
+      const row = await tx.salesOrder.findFirst({ where: {
+        tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
+        branchId: input.branchId, id: input.orderId,
+        ...(!sensitiveRead ? { customer: { is: {
+          privacyLevel: 'TENANT' as const, isSensitive: false
+        } } } : {})
+      }, include: { lines: true } })
+      return row ? salesOrderRecord(row, await readOrderPriceLists(tx, row)) : null
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   },
 
   async create(context: RpcContext, input: CreateSalesOrderRequest): Promise<SalesOrderRecord> {

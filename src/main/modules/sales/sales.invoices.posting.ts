@@ -1,4 +1,5 @@
 // src/main/modules/sales/sales.invoices.posting.ts
+import { readSalesFx, convertSalesMinor, salesFxFields, journalSalesFx, salesFxProof, ledgerSupportsCurrency, SALES_FX_SOURCE } from './sales.exchange-rate.service'
 import { OperationFault } from '../../platform/ipc/operation-fault'
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
@@ -79,12 +80,14 @@ export async function planSalesInvoicePosting(tx: Tx, actor: SalesActor, invoice
   const scope = { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId }
   const settings = await tx.legalEntitySettings.findFirst({ where: scope, select: { functionalCurrencyCode: true } })
   const total = invoice.currencyTotals[0]
-  if (invoice.currencyTotals.length !== 1 || !total || total.currencyCode !== settings?.functionalCurrencyCode) return blocked('POSTING_BASE_CURRENCY_REQUIRED')
+  if (invoice.currencyTotals.length !== 1 || !total || !settings) return blocked('POSTING_BASE_CURRENCY_REQUIRED')
   const currencyCode = total.currencyCode, revenue = total.totalAmountMinor
+  const fx=await readSalesFx(tx,scope,currencyCode,now)
+  const baseRevenue=convertSalesMinor(revenue,fx),baseCurrencyCode=fx.baseCurrencyCode
   const source = await inspectSalesInvoiceSource(tx, actor, invoice)
   if (!source.sourceVerified || !source.stockVerified || !source.auditFound || !source.orderVerified || !source.costEvidencePresent) return blocked('POSTING_COST_INVALID')
-  const cost = await verifiedCost(tx, invoice, currencyCode)
-  if (!cost || revenue <= 0n || cost.amount <= 0n || revenue + cost.amount > MAX_ACCOUNTING_MINOR) return blocked('POSTING_COST_INVALID')
+  const cost = await verifiedCost(tx, invoice, baseCurrencyCode)
+  if (!cost || revenue <= 0n || cost.amount <= 0n || baseRevenue <= 0n || baseRevenue + cost.amount > MAX_ACCOUNTING_MINOR) return blocked('POSTING_COST_INVALID')
   try { await verifyAppliedSalesDeliveryApproval(tx, actor, cost.note) }
   catch (error: unknown) { if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return blocked('POSTING_COST_INVALID'); throw error }
   const journalConflict = await tx.journalEntry.count({ where: { ...scope, OR: [
@@ -95,7 +98,7 @@ export async function planSalesInvoicePosting(tx: Tx, actor: SalesActor, invoice
   const periods = await tx.accountingPeriod.findMany({ where: { ...scope, status: 'OPEN', startsAt: { lte: now }, endsAt: { gt: now } }, take: 2 })
   const period = periods[0]
   if (periods.length !== 1 || !period || period.type !== 'REGULAR' || !period.allowAutomaticPosting ||
-    period.baseCurrencyCode !== currencyCode || !period.openedAt || !period.openedById || period.openedAt > now ||
+    period.baseCurrencyCode !== baseCurrencyCode || !period.openedAt || !period.openedById || period.openedAt > now ||
     period.expectedEntryCount < period.postedEntryCount || period.postedEntryCount < 0n || period.expectedEntryCount >= MAX_ACCOUNTING_MINOR || period.version >= 2147483647) return blocked('POSTING_PERIOD_REQUIRED')
   if (!await tx.fiscalYear.findFirst({ where: { ...scope, id: period.fiscalYearId, status: 'OPEN', startsAt: { lte: period.startsAt }, endsAt: { gte: period.endsAt } }, select: { id: true } })) return blocked('POSTING_PERIOD_REQUIRED')
   const rules = await tx.postingRule.findMany({ where: { ...scope, sourceType: 'SALES_INVOICE', status: 'ACTIVE', postingPurpose: 'PRIMARY', effectiveFrom: { lte: now },
@@ -126,7 +129,7 @@ export async function planSalesInvoicePosting(tx: Tx, actor: SalesActor, invoice
     [income, expense, inventory].some(row => row.requiresPartyAccount) ||
     [receivable, income, expense, inventory].some(row => row.status !== 'ACTIVE' || row.archivedAt || !row.isPostable || !row.allowAutomaticPosting ||
       row.isCashAccount || row.isBankAccount || row.isTaxAccount || row.requiresBankReconciliation || row.version >= 2147483647 ||
-      (row.currencyPolicy === 'SPECIFIC_CURRENCY' && row.currencyCode !== currencyCode))) return blocked('POSTING_ACCOUNTS_REQUIRED')
+      !ledgerSupportsCurrency(row,row.id===receivable.id?currencyCode:baseCurrencyCode,baseCurrencyCode))) return blocked('POSTING_ACCOUNTS_REQUIRED')
   const mismatchedPurchases = await tx.journalLine.count({ where: { ...scope, lineKey: 'INVENTORY', sourceDocumentType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] },
     ledgerAccountId: { not: inventory.id }, entry: { is: { sourceType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] }, status: 'POSTED' } } } })
   const matchedPurchases = await tx.journalLine.count({ where: { ...scope, lineKey: 'INVENTORY', sourceDocumentType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] },
@@ -134,12 +137,12 @@ export async function planSalesInvoicePosting(tx: Tx, actor: SalesActor, invoice
   if (mismatchedPurchases || !matchedPurchases) return blocked('POSTING_ACCOUNTS_REQUIRED')
   if (await tx.partyCreditTerm.count({ where: { ...scope, partyId: invoice.customerPartyId, accountType: 'RECEIVABLE', status: { in: ['DRAFT','ACTIVE','SUSPENDED'] } } })) return blocked('LOCAL_CREDIT_POLICY_EXISTS')
   const rows = [
-    { key: 'RECEIVABLE', account: receivable, rule: ar, party: account, debit: revenue, credit: 0n },
-    { key: 'REVENUE', account: income, rule: rev, party: null, debit: 0n, credit: revenue },
-    { key: 'COST_OF_GOODS_SOLD', account: expense, rule: cogs, party: null, debit: cost.amount, credit: 0n },
-    { key: 'INVENTORY', account: inventory, rule: inv, party: null, debit: 0n, credit: cost.amount }
+    { key: 'RECEIVABLE', account: receivable, rule: ar, party: account, debit: revenue, credit: 0n, currencyCode, baseDebit:baseRevenue,baseCredit:0n },
+    { key: 'REVENUE', account: income, rule: rev, party: null, debit: 0n, credit: baseRevenue, currencyCode:baseCurrencyCode,baseDebit:0n,baseCredit:baseRevenue },
+    { key: 'COST_OF_GOODS_SOLD', account: expense, rule: cogs, party: null, debit: cost.amount, credit: 0n, currencyCode:baseCurrencyCode,baseDebit:cost.amount,baseCredit:0n },
+    { key: 'INVENTORY', account: inventory, rule: inv, party: null, debit: 0n, credit: cost.amount, currencyCode:baseCurrencyCode,baseDebit:0n,baseCredit:cost.amount }
   ]
-  return { blocker: null, scope, currencyCode, revenue, cost, rows, period, account, ruleSetKey: ar.ruleSetKey, ruleVersion: ar.ruleVersion } as const
+  return { blocker: null, scope, currencyCode, baseCurrencyCode, baseRevenue, fx, revenue, cost, rows, period, account, ruleSetKey: ar.ruleSetKey, ruleVersion: ar.ruleVersion } as const
 }
 
 function journalHash(invoice: Invoice, journal: Journal): string {
@@ -147,7 +150,7 @@ function journalHash(invoice: Invoice, journal: Journal): string {
     period: journal.accountingPeriodId, currency: journal.baseCurrencyCode, date: journal.accountingDate.toISOString(),
     debit: journal.baseDebitMinor.toString(), credit: journal.baseCreditMinor.toString(),
     lines: [...journal.lines].sort((a,b) => a.lineNumber - b.lineNumber).map(row => [row.lineKey, row.lineNumber, row.ledgerAccountId, row.partyAccountId,
-      row.currencyCode, row.debitMinor.toString(), row.creditMinor.toString(), row.baseDebitMinor.toString(), row.baseCreditMinor.toString(), row.postingRuleId]) })
+      row.currencyCode, row.debitMinor.toString(), row.creditMinor.toString(), row.baseDebitMinor.toString(), row.baseCreditMinor.toString(), row.postingRuleId, ...(row.currencyCode!==journal.baseCurrencyCode?salesFxProof(row):[])]) })
 }
 
 export async function verifyPostedSalesJournal(tx: Tx, actor: SalesActor, invoice: Invoice): Promise<string | null> {
@@ -163,15 +166,20 @@ export async function verifyPostedSalesJournal(tx: Tx, actor: SalesActor, invoic
     journal.postingHash !== journalHash(invoice, journal) || !inspectJournalIntegrityTotals(journal).balanced) return null
   const cost = await verifiedCost(tx, invoice, journal.baseCurrencyCode)
   const revenue = invoice.currencyTotals[0]?.totalAmountMinor
-  if (!cost || invoice.currencyTotals.length !== 1 || invoice.currencyTotals[0].currencyCode !== journal.baseCurrencyCode ||
-    revenue === undefined || revenue <= 0n || cost.amount <= 0n || journal.baseDebitMinor !== revenue + cost.amount ||
+  const ar=journal.lines.find(l=>l.lineKey==='RECEIVABLE')
+  const fx=ar?journalSalesFx(ar,journal.baseCurrencyCode):null
+  if(!ar||!fx||ar.currencyCode!==invoice.currencyTotals[0]?.currencyCode||
+    (fx.reference!==null&&ar.fxRateSource!==SALES_FX_SOURCE))return null
+  const baseRevenue=revenue===undefined?0n:convertSalesMinor(revenue,fx)
+  if (!cost || invoice.currencyTotals.length !== 1 ||
+    revenue === undefined || revenue <= 0n || baseRevenue<=0n || cost.amount <= 0n || journal.baseDebitMinor !== baseRevenue + cost.amount ||
     new Set(journal.lines.map(line => line.ledgerAccountId)).size !== 4) return null
   const expected = new Map<string, readonly [bigint, bigint]>([
-    ['RECEIVABLE', [revenue, 0n]], ['REVENUE', [0n, revenue]],
+    ['RECEIVABLE', [revenue, 0n]], ['REVENUE', [0n, baseRevenue]],
     ['COST_OF_GOODS_SOLD', [cost.amount, 0n]], ['INVENTORY', [0n, cost.amount]]
   ])
   if (journal.lines.some(line => { const amount = expected.get(line.lineKey); return !amount || line.debitMinor !== amount[0] ||
-    line.creditMinor !== amount[1] || (line.lineKey === 'RECEIVABLE' ? !line.partyAccountId : line.partyAccountId !== null) })) return null
+    line.creditMinor !== amount[1] || line.currencyCode!==(line.lineKey==='RECEIVABLE'?ar.currencyCode:journal.baseCurrencyCode) || (line.lineKey === 'RECEIVABLE' ? !line.partyAccountId : line.partyAccountId !== null) })) return null
   const events = await tx.auditEvent.findMany({ where: { ...scope, resourceType: 'SALES_INVOICE', resourceId: invoice.id, actionCode: 'SALES_INVOICE_POST', outcome: 'SUCCESS' }, take: 2 })
   const event = events[0], snapshot = event?.afterSnapshot
   if (events.length !== 1 || !isInventoryRecord(snapshot) || snapshot.journalId !== journal.id || snapshot.postingHash !== journal.postingHash ||
@@ -215,8 +223,8 @@ export async function postSalesInvoice(tx: Tx, actor: SalesActor, invoice: Invoi
       ? 'ACCESS_DENIED' : 'CONFLICT'
     throw new OperationFault(code, plan.blocker)
   }
-  const { scope, currencyCode, revenue, cost, rows, period, account, ruleSetKey, ruleVersion } = plan
-  const total = salesJournalAmounts(revenue, cost.amount)
+  const { scope, currencyCode, baseCurrencyCode, baseRevenue, fx, revenue, cost, rows, period, account, ruleSetKey, ruleVersion } = plan
+  const total = salesJournalAmounts(baseRevenue, cost.amount)
   const codes = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`
     SELECT CAST(COALESCE(MAX(CAST(substr(entryCode, 5) AS INTEGER)), 0) AS TEXT) AS maximum
     FROM JournalEntry WHERE tenantId = ${scope.tenantId} AND legalEntityId = ${scope.legalEntityId}
@@ -226,19 +234,19 @@ export async function postSalesInvoice(tx: Tx, actor: SalesActor, invoice: Invoi
   const maximum = codes[0]?.maximum
   if (typeof maximum !== 'string' || !/^\d{1,12}$/.test(maximum) || BigInt(maximum) >= 999999999999n) throw new RpcFault('CONFLICT')
   const entryCode = `SIJ-${(BigInt(maximum)+1n).toString().padStart(6,'0')}`
-  const journal = await tx.journalEntry.create({ data: { ...scope, branchId: invoice.branchId, accountingPeriodId: period.id, baseCurrencyCode: currencyCode, entryCode,
+  const journal = await tx.journalEntry.create({ data: { ...scope, branchId: invoice.branchId, accountingPeriodId: period.id, baseCurrencyCode, entryCode,
     type: 'AUTOMATIC', status: 'POSTED', sourceType: 'SALES_INVOICE', postingPurpose: 'PRIMARY', postingRevision: 1,
     sourceDocumentId: invoice.id, sourceDocumentNumber: invoice.invoiceCode, sourceAggregateVersion: invoice.version + 1, salesInvoiceId: invoice.id,
     description: invoice.invoiceCode, accountingDate: now, documentDate: invoice.invoiceDate, effectiveAt: now,
     baseDebitMinor: total.debit, baseCreditMinor: total.credit, lineCount: 4, postedLineCount: 4,
-    sourceCurrencyTotalsSnapshot: [{ currencyCode, totalMinor: revenue.toString(), costMinor: cost.amount.toString() }],
+    sourceCurrencyTotalsSnapshot: [{ currencyCode, totalMinor: revenue.toString(), costMinor: cost.amount.toString(), ...(fx.reference?{baseCurrencyCode,baseTotalMinor:baseRevenue.toString(),fxRateReference:fx.reference}: {}) }],
     requiresApproval: true, isSystemGenerated: true, postingRuleSetKey: ruleSetKey, postingRuleVersion: ruleVersion,
     calculationHash: salesInvoiceApprovalDigest(invoice), idempotencyKey: `sales-invoice-post:${invoice.id}`, approvedById: invoice.approvedById,
     approvedAt: invoice.approvedAt, approvalReference: invoice.approvalReference, postedById: actor.userId, postedAt: now,
     createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId }, select: { id: true } })
   const inserted = await tx.journalLine.createMany({ data: rows.map((row, index) => ({ ...scope, journalEntryId: journal.id, ledgerAccountId: row.account.id,
-    partyAccountId: row.party?.id ?? null, currencyCode, lineKey: row.key, lineNumber: index+1, source: 'POSTING_RULE' as const,
-    debitMinor: row.debit, creditMinor: row.credit, baseDebitMinor: row.debit, baseCreditMinor: row.credit, accountCodeSnapshot: row.account.code,
+    partyAccountId: row.party?.id ?? null, currencyCode:row.currencyCode, ...(row.key==='RECEIVABLE'?salesFxFields(fx):{}), lineKey: row.key, lineNumber: index+1, source: 'POSTING_RULE' as const,
+    debitMinor: row.debit, creditMinor: row.credit, baseDebitMinor: row.baseDebit, baseCreditMinor: row.baseCredit, accountCodeSnapshot: row.account.code,
     accountNameSnapshot: row.account.name, accountTypeSnapshot: row.account.type, normalBalanceSnapshot: row.account.normalBalance,
     partyAccountCodeSnapshot: row.party?.accountCode ?? null, sourceDocumentType: 'SALES_INVOICE', sourceDocumentId: invoice.id,
     postingRuleId: row.rule.id, postingRuleSetKey: row.rule.ruleSetKey, postingRuleVersion: row.rule.ruleVersion,

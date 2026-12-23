@@ -1,4 +1,5 @@
 // src/renderer/src/features/sales/hooks/useSalesOrderResources.ts
+import { SALES_RPC_ERROR_CODES } from '../../../../../shared/contracts/rpc'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SALES_ORDER_METHODS } from
   '../../../../../shared/contracts/sales/sales-orders'
@@ -45,7 +46,7 @@ export const salesOrderApi = {
   integrity: (q: SalesIntegrityRequest): Promise<SalesIntegrityReport> => invoke(SALES_INTEGRITY_METHODS.INSPECT_ORDER, q)
 } as const
 
-const rpcCodes = ['INVALID_REQUEST', 'INVALID_PAYLOAD', 'ACCESS_DENIED',
+const rpcCodes = [...SALES_RPC_ERROR_CODES,'INVALID_REQUEST', 'INVALID_PAYLOAD', 'ACCESS_DENIED',
   'AUTH_REQUIRED', 'CONFLICT', 'BUSY', 'RATE_LIMITED', 'LICENSE_UNAVAILABLE',
   'METHOD_NOT_FOUND', 'UNAVAILABLE', 'INTERNAL_ERROR', 'SETUP_REQUIRED'] as const
 

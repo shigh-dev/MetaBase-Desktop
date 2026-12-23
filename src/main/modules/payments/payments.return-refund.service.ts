@@ -14,5 +14,8 @@ export async function readReturnRefundTarget(tx:Tx,actor:AuthorizedFeatureActor,
  const total=returnRefundRemaining(state.total,state.paid,state.credited,0n)
  const date=state.invoice.invoiceDate,code=state.invoice.invoiceCode
  const allocationCount=await tx.payment.count({where:{...scope,sourceDocumentType:'PARTY_SETTLEMENT_V1',sourceDocumentId:invoiceId,status:'POSTED'}})
- return {view:{id:invoiceId,kind:'RETURN',code,date:date.toISOString(),description:null,amountMinor:state.total.toString(),outstandingMinor:outstanding.toString(),verified:true},total,baseTotal:total,outstanding,baseOutstanding:outstanding,date,allocationCount}
+ const baseOutstanding='bookOutstanding' in state && outstanding>0n ? -state.bookOutstanding:outstanding
+ const baseTotal='baseRefunded' in state ? baseOutstanding+state.baseRefunded:total
+ if(baseOutstanding<0n||baseTotal<0n||outstanding===0n&&baseOutstanding!==0n||outstanding>0n&&baseOutstanding<=0n)return fail()
+ return {view:{id:invoiceId,kind:'RETURN',code,date:date.toISOString(),description:null,amountMinor:state.total.toString(),outstandingMinor:outstanding.toString(),verified:true},total,baseTotal,outstanding,baseOutstanding,date,allocationCount}
 }

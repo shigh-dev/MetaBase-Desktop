@@ -2,6 +2,10 @@
 
 const fa = {
   center: {
+    addSaleList: "افزودن لیست قیمت فروش دیگر",
+    removeSaleList: "حذف لیست قیمت",
+    sharedPriceHint: "قیمت‌ها در لیست‌های انتخاب‌شده ذخیره می‌شوند؛ محصول فقط یک‌بار ثبت می‌شود.",
+
     newPrice: "ثبت قیمت جدید",
     linkedProduct: "مشاهده محصول انتخاب‌شده",
     products: "محصولات",

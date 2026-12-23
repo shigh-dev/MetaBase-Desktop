@@ -2,6 +2,10 @@
 
 const en = {
   center: {
+    addSaleList: "Add another sales price list",
+    removeSaleList: "Remove price list",
+    sharedPriceHint: "Prices are stored in the selected lists; a product is registered only once.",
+
     newPrice: "New price",
     linkedProduct: "Open selected product",
     products: "Products",

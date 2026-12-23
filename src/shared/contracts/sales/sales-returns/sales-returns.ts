@@ -63,7 +63,7 @@ export interface SalesReturnDraftRecord {
   readonly reason: SalesReturnReasonCode
   readonly version: number
   readonly expectedLineCount: number
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: string
   readonly grossAmountMinor: string
   readonly taxAmountMinor: string
   readonly totalAmountMinor: string

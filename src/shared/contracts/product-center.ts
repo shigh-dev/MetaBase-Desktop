@@ -52,16 +52,18 @@ export function isProductCenterListRequest(value: unknown): value is ProductCent
 export function isProductCenterDetailRequest(value: unknown): value is ProductCenterDetailRequest {
   return isInventoryRecord(value) && hasExactInventoryKeys(value, ['productId','scope']) && isInventoryUuid(value.productId) && validReadScope(value.scope)
 }
+export const MAX_INITIAL_SALE_PRICES = 10
 export interface InitialPrice { readonly priceListId: string; readonly priceListVersion: number; readonly unitPriceScaled: string }
 export interface ProductCenterCreateRequest {
   readonly requestId: string
   readonly product: CreateProductRequest
   readonly scope: InventoryBranchScope | null
   readonly sale: InitialPrice | null
+  readonly additionalSales?: readonly InitialPrice[]
   readonly purchase: InitialPrice | null
   readonly minimum: string | null
 }
-export interface ProductCenterCreateResult { readonly product: CreateProductResult; readonly sale: PriceListItemRecord | null; readonly purchase: PriceListItemRecord | null }
+export interface ProductCenterCreateResult { readonly product: CreateProductResult; readonly sale: PriceListItemRecord | null; readonly purchase: PriceListItemRecord | null; readonly additionalSales?: readonly PriceListItemRecord[] }
 function initialPrice(value: unknown): value is InitialPrice | null {
   return value === null || (isInventoryRecord(value) && hasExactInventoryKeys(value, ['priceListId','priceListVersion','unitPriceScaled']) &&
     isInventoryUuid(value.priceListId) && isInventoryVersion(value.priceListVersion) && isPositiveScaledIntegerString(value.unitPriceScaled))
@@ -71,11 +73,16 @@ function minimumText(value: unknown): value is string | null {
     Array.from({length: 19}, (_, scale) => scale).some(scale => parseOpeningQuantity(value, scale) !== null))
 }
 export function isProductCenterCreateRequest(value: unknown): value is ProductCenterCreateRequest {
-  if (!isInventoryRecord(value) || !hasExactInventoryKeys(value, ['requestId','product','scope','sale','purchase','minimum']) ||
+  if (!isInventoryRecord(value) || !hasExactInventoryKeys(value, ['requestId','product','scope','sale','purchase','minimum', ...(Object.hasOwn(value, 'additionalSales') ? ['additionalSales'] : [])]) ||
     !isInventoryUuid(value.requestId) || value.requestId !== value.requestId.toLowerCase() || !isCreateProductRequest(value.product) || !validScope(value.scope) ||
     !initialPrice(value.sale) || !initialPrice(value.purchase) || !minimumText(value.minimum)) return false
-  if ((value.sale || value.purchase) && !value.scope) return false
-  if (value.sale && value.purchase && value.sale.priceListId === value.purchase.priceListId) return false
+  const extras = Object.hasOwn(value, 'additionalSales') ? value.additionalSales : []
+  if (!Array.isArray(extras) || extras.length >= MAX_INITIAL_SALE_PRICES ||
+    !extras.every((entry): entry is InitialPrice => entry !== null && initialPrice(entry)) ||
+    (extras.length > 0 && value.sale === null)) return false
+  const entries = [value.sale, ...extras, value.purchase].filter((entry): entry is InitialPrice => entry !== null)
+  if (entries.length && !value.scope) return false
+  if (new Set(entries.map(entry => entry.priceListId.toLowerCase())).size !== entries.length) return false
   const opening = value.product.openingStock
   return !opening || (value.scope !== null && opening.legalEntityId === value.scope.legalEntityId && opening.branchId === value.scope.branchId)
 }
@@ -162,5 +169,9 @@ export function isMatchingProductCenterCreate(value: unknown, request: ProductCe
     isInventoryRecord(row) && row.tenantId === tenantId && row.productId === request.requestId && row.productVariantId === null &&
     row.priceListId === input.priceListId && row.unitPriceScaled === input.unitPriceScaled && isInventoryUuid(row.id) &&
     typeof row.currencyCode === 'string' && isInventoryVersion(row.version) && row.status === 'ACTIVE'
-  return checkPrice(value.sale, request.sale) && checkPrice(value.purchase, request.purchase)
+  const extras = request.additionalSales ?? []
+  const returned = value.additionalSales ?? []
+  return checkPrice(value.sale, request.sale) && checkPrice(value.purchase, request.purchase) &&
+    Array.isArray(returned) && returned.length === extras.length &&
+    extras.every((entry, index) => checkPrice(returned[index], entry))
 }

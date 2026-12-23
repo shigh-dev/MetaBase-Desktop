@@ -1,8 +1,12 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
+import { readSalesFx, SALES_FX_SOURCE, convertSalesMinor, journalSalesFx, ratio, salesFxFields, salesFxProof, ledgerSupportsCurrency, SALES_CARRY_SOURCE } from './sales.exchange-rate.service'
+import { inspectJournalIntegrityTotals } from '../accounting/accounting.journals.integrity.logic'
 // src/main/modules/sales/sales.settlement.service.ts
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
+import { OperationFault } from '../../platform/ipc/operation-fault'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizeSalesOperation, SALES_PERMISSIONS } from './sales.permission-definitions'
 import type { SalesActor } from './sales.permission-definitions'
@@ -58,7 +62,7 @@ function paymentHash(p: PaymentWithProof): string {
     p.postedById, p.postedAt?.toISOString(), a.id, a.salesInvoiceId, a.amountMinor.toString(),
     a.targetOutstandingBeforeMinor?.toString(), a.targetOutstandingAfterMinor?.toString(), j.id, j.entryCode, j.accountingPeriodId,
     j.postedAt?.toISOString(), j.postingRuleSetKey, j.postingRuleVersion, j.baseDebitMinor.toString(), j.baseCreditMinor.toString(),
-    [...j.lines].sort((x,y) => x.lineNumber-y.lineNumber).map(l => [l.id,l.lineNumber,l.ledgerAccountId,l.partyAccountId,l.currencyCode,l.debitMinor.toString(),l.creditMinor.toString(),l.baseDebitMinor.toString(),l.baseCreditMinor.toString(),l.postingRuleId])])
+    [...j.lines].sort((x,y) => x.lineNumber-y.lineNumber).map(l => [l.id,l.lineNumber,l.ledgerAccountId,l.partyAccountId,l.currencyCode,l.debitMinor.toString(),l.creditMinor.toString(),l.baseDebitMinor.toString(),l.baseCreditMinor.toString(),l.postingRuleId,...(l.currencyCode!==j.baseCurrencyCode?salesFxProof(l):[])])])
 }
 
 function verifyPayment(p: PaymentWithProof, invoiceId: string, customerId: string, accountId: string, receivableLedgerId: string, currency: string, total: bigint): boolean {
@@ -72,12 +76,17 @@ function verifyPayment(p: PaymentWithProof, invoiceId: string, customerId: strin
     a.targetTotalMinorSnapshot !== total || a.targetOutstandingBeforeMinor === null || a.targetOutstandingAfterMinor === null ||
     a.targetOutstandingAfterMinor < 0n || a.targetOutstandingBeforeMinor > total || a.targetOutstandingBeforeMinor - a.targetOutstandingAfterMinor !== p.amountMinor ||
     p.journalEntries.length !== 1 || !j || j.status !== 'POSTED' || j.sourceType !== 'PAYMENT' || j.sourceDocumentId !== p.id || j.paymentId !== p.id || j.salesInvoiceId !== null || j.purchaseInvoiceId !== null || j.tenantId !== p.tenantId || j.legalEntityId !== p.legalEntityId || j.branchId !== p.branchId ||
-    j.baseCurrencyCode !== currency || j.baseDebitMinor !== p.amountMinor || j.baseCreditMinor !== p.amountMinor || j.lineCount !== 2 || j.postedLineCount !== 2 || j.lines.length !== 2 || j.reversedAt ||
+    !inspectJournalIntegrityTotals(j).balanced || j.lineCount !== j.lines.length || j.postedLineCount !== j.lines.length || ![2,3].includes(j.lines.length) || j.reversedAt ||
     !j.postedAt || j.postedById !== p.postedById || j.approvalReference !== p.approvalReference || !j.postingHash) return false
   const dr = j.lines.find(l => l.lineNumber === 1), cr = j.lines.find(l => l.lineNumber === 2)
+  const fx=j.lines.find(l=>l.lineKey==='FX')
+  if(!dr||!cr)return false
+  const diff=dr.baseDebitMinor-cr.baseCreditMinor
+  if(diff===0n?fx||j.lines.length!==2:!fx||j.lines.length!==3||fx.lineNumber!==3||fx.partyAccountId!==null||fx.currencyCode!==j.baseCurrencyCode||
+    fx.debitMinor!==(diff<0n?-diff:0n)||fx.creditMinor!==(diff>0n?diff:0n)||fx.accountTypeSnapshot!==(diff>0n?'OTHER_INCOME':'OTHER_EXPENSE')||fx.postingRuleId!==null||fx.source!=='SYSTEM')return false
   return !!dr && !!cr && dr.lineKey === 'CASH' && cr.lineKey === 'RECEIVABLE' && dr.ledgerAccountId !== cr.ledgerAccountId && cr.partyAccountId === accountId && cr.ledgerAccountId === receivableLedgerId && dr.partyAccountId === null &&
-    dr.debitMinor === p.amountMinor && dr.creditMinor === 0n && cr.debitMinor === 0n && cr.creditMinor === p.amountMinor &&
-    j.lines.every(l => l.tenantId === p.tenantId && l.legalEntityId === p.legalEntityId && l.currencyCode === currency && l.debitMinor === l.baseDebitMinor && l.creditMinor === l.baseCreditMinor && l.sourceDocumentId === p.id && l.sourceDocumentType === 'PAYMENT' && !!l.postingRuleId) && j.postingHash === paymentHash(p)
+    dr.debitMinor === p.amountMinor && dr.creditMinor === 0n &&  cr.debitMinor === 0n && cr.creditMinor === p.amountMinor &&
+    j.lines.every(l => l.tenantId === p.tenantId && l.legalEntityId === p.legalEntityId && l.currencyCode === (l.lineKey==='FX'?j.baseCurrencyCode:currency) && !!journalSalesFx(l,j.baseCurrencyCode) && l.sourceDocumentId === p.id && l.sourceDocumentType === 'PAYMENT' && (l.lineKey==='FX'?l.postingRuleId===null:!!l.postingRuleId)) && j.postingHash === paymentHash(p)
 }
 
 export type SalesReceiptCreditReader = (tx: Tx, actor: SalesActor, q: SalesSettlementScope) => Promise<bigint>
@@ -93,8 +102,8 @@ export async function loadInvoice(tx: Tx, actor: SalesActor, q: SalesSettlementS
   if (totals.length !== 1 || !totals[0].isFinalized) return fail()
   const total = totals[0].totalAmountMinor
   const rawCurrency = totals[0].currencyCode
-  if (rawCurrency !== 'AFN' && rawCurrency !== 'USD') return fail()
-  const currencyCode: 'AFN' | 'USD' = rawCurrency
+  if (!isCurrencyCode(rawCurrency)) return fail()
+  const currencyCode = rawCurrency
   const [settings, currency, journal, returns] = await Promise.all([
     tx.legalEntitySettings.findFirst({ where: scope, select: { functionalCurrencyCode: true } }),
     tx.currency.findFirst({ where: { code: currencyCode, status: 'ACTIVE' }, select: { minorUnits: true } }),
@@ -102,7 +111,9 @@ export async function loadInvoice(tx: Tx, actor: SalesActor, q: SalesSettlementS
     tx.salesReturn.count({ where: { ...branch, originalSalesInvoiceId: invoice.id, ...(readVerifiedCredits ? {} : { status: { notIn: ['VOIDED','CANCELLED'] } }) } })
   ])
   const receivable = journal?.lines.find(l => l.lineKey === 'RECEIVABLE')
-  if (!journal || !receivable?.partyAccountId || !currency || currency.minorUnits < 0 || currency.minorUnits > 6 || settings?.functionalCurrencyCode !== currencyCode || total <= 0n || total > MAX) return fail()
+  if (!journal || !receivable?.partyAccountId || !currency || currency.minorUnits < 0 || currency.minorUnits > 6 || settings?.functionalCurrencyCode !== journal.baseCurrencyCode || total <= 0n || total > MAX) return fail()
+  const fx=journalSalesFx(receivable,journal.baseCurrencyCode)
+  if(!fx)return fail()
   const account = await tx.partyAccount.findFirst({ where: { ...scope, id: receivable.partyAccountId, partyId: customerId,
     currencyCode, accountType: 'RECEIVABLE', status: 'ACTIVE', archivedAt: null, ledgerAccountId: receivable.ledgerAccountId, requireCreditApproval: false, holdReasonCode: null } })
   if (!account || account.version >= 2147483647) return fail()
@@ -154,9 +165,15 @@ export async function loadInvoice(tx: Tx, actor: SalesActor, q: SalesSettlementS
   if (payments.length >= 200 && paid + credited < total) return fail()
   const other = await tx.paymentAllocation.count({ where: { ...branch, salesInvoiceId: invoice.id, status: { notIn: ['POSTED','CANCELLED'] } } })
   if (other) return fail()
-  const refunded=await (await import('../payments/payments.return-refund.integrity')).readInvoiceReturnRefundTotal(tx,branch,account,invoice.id,total,paid,credited)
+  const refundPosition=await (await import('../payments/payments.return-refund.integrity')).readInvoiceReturnRefundPosition(tx,branch,account,invoice.id,total,paid,credited)
+  const refunded=refundPosition.native
+  const basePaid=payments.reduce((sum,p)=>sum+(p.journalEntries[0].lines.find(l=>l.lineKey==='RECEIVABLE')?.baseCreditMinor??0n),0n)
+  const creditJournal=credited>0n?await tx.journalLine.aggregate({where:{...scope,partyAccountId:account.id,lineKey:'RECEIVABLE',entry:{...branch,status:'POSTED',sourceType:'SALES_RETURN',salesReturn:{originalSalesInvoiceId:invoice.id}}},_sum:{baseCreditMinor:true,creditMinor:true}}):null
+  if(creditJournal&&creditJournal._sum.creditMinor!==credited)return fail()
+  const baseCredited=creditJournal?creditJournal._sum.baseCreditMinor??0n:0n
+  const bookOutstanding=receivable.baseDebitMinor-basePaid-baseCredited+refundPosition.base
   const { outstanding, customerCredit } = calculateSalesOutstanding(total, paid-refunded, credited)
-  return { scope, branch, invoice, customerId, party, account, currencyCode, total, paid, refunded, credited, customerCredit, outstanding, minorUnits: currency.minorUnits, payments }
+  return { scope, branch, invoice, customerId, party, account, currencyCode, baseCurrencyCode:journal.baseCurrencyCode,fx,total, paid, refunded, credited, bookOutstanding, basePaid, baseCredited, baseRefunded:refundPosition.base, customerCredit, outstanding, minorUnits: currency.minorUnits, payments }
 }
 
 type InvoiceState = Awaited<ReturnType<typeof loadInvoice>>
@@ -166,12 +183,13 @@ export async function configuration(tx: Tx, s: InvoiceState, now: Date) {
   const blocked = (blocker: SettlementBlocker) => ({ blocker } as const)
   const periods = await tx.accountingPeriod.findMany({ where: { ...scope, status: 'OPEN', startsAt: { lte: now }, endsAt: { gt: now } }, take: 2 })
   const period = periods[0]
-  if (periods.length !== 1 || !period || period.type !== 'REGULAR' || !period.allowAutomaticPosting || period.baseCurrencyCode !== currencyCode ||
+  if (periods.length !== 1 || !period || period.type !== 'REGULAR' || !period.allowAutomaticPosting || period.baseCurrencyCode !== s.baseCurrencyCode ||
     !period.openedAt || !period.openedById || period.openedAt > now || period.expectedEntryCount < period.postedEntryCount || period.postedEntryCount < 0n || period.expectedEntryCount >= MAX || period.version >= 2147483647 ||
     !await tx.fiscalYear.findFirst({ where: { ...scope, id: period.fiscalYearId, status: 'OPEN', startsAt: { lte: period.startsAt }, endsAt: { gte: period.endsAt } }, select: { id: true } })) return blocked('PERIOD_NOT_READY')
+  const currentFx=await readSalesFx(tx,scope,currencyCode,now)
   const rules = await tx.postingRule.findMany({ where: { ...scope, sourceType: 'PAYMENT', status: 'ACTIVE', postingPurpose: 'PRIMARY', effectiveFrom: { lte: now }, AND: [
     { OR: [{ branchId: null }, { branchId: branch.branchId }] }, { OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] },
-    { OR: [{ documentSubtypeKey: null }, { documentSubtypeKey: 'SALES_RECEIPT' }] } ] }, take: 3 })
+    { documentSubtypeKey: 'SALES_RECEIPT' } ] }, take: 3 })
   const dr = rules.find(r => r.side === 'DEBIT'), cr = rules.find(r => r.side === 'CREDIT')
   if (rules.length !== 2 || !dr || !cr || !dr.ledgerAccountId || !cr.ledgerAccountId || cr.ledgerAccountId !== account.ledgerAccountId || dr.ledgerAccountId === cr.ledgerAccountId ||
     dr.lineNumber === cr.lineNumber || dr.requiresPartyAccount || !cr.requiresPartyAccount || !dr.paymentMethodCode ||
@@ -188,9 +206,9 @@ export async function configuration(tx: Tx, s: InvoiceState, now: Date) {
   ])
   if (!method) return blocked('PAYMENT_METHOD_NOT_READY')
   if (!receivable || !cash || !receivable.requiresPartyAccount || receivable.type !== 'ASSET' || receivable.normalBalance !== 'DEBIT' || receivable.isCashAccount || cash.type !== 'ASSET' || cash.normalBalance !== 'DEBIT' || !cash.isCashAccount || cash.requiresPartyAccount ||
-    [receivable,cash].some(a => a.status !== 'ACTIVE' || a.archivedAt || !a.isPostable || !a.allowAutomaticPosting || a.version >= 2147483647 || a.isBankAccount || a.isTaxAccount || a.requiresBankReconciliation || !(a.currencyPolicy === 'BASE_ONLY' || a.currencyPolicy === 'MULTI_CURRENCY' || (a.currencyPolicy === 'SPECIFIC_CURRENCY' && a.currencyCode === currencyCode)))) return blocked('CASH_ACCOUNT_NOT_READY')
-  return { blocker: null, period, dr, cr, receivable, cash, method,
-    fingerprint: digest([s.invoice.id, s.invoice.version, s.total.toString(), s.paid.toString(), s.credited.toString(), s.outstanding.toString(), s.account.id, s.account.version, period.id, period.version, dr.id, dr.version, cr.id, cr.version, receivable.id, receivable.version, cash.id, cash.version, method.id, method.version]) } as const
+    [receivable,cash].some(a => a.status !== 'ACTIVE' || a.archivedAt || !a.isPostable || !a.allowAutomaticPosting || a.version >= 2147483647 || a.isBankAccount || a.isTaxAccount || a.requiresBankReconciliation || !ledgerSupportsCurrency(a,currencyCode,s.baseCurrencyCode))) return blocked('CASH_ACCOUNT_NOT_READY')
+  return { blocker: null, period, dr, cr, receivable, cash, method,currentFx,
+    fingerprint: digest([...(s.fx.reference?[s.fx.reference,s.fx.numerator.toString(),s.fx.denominator.toString(),currentFx.reference,currentFx.numerator.toString(),currentFx.denominator.toString()]:[]),s.invoice.id, s.invoice.version, s.total.toString(), s.paid.toString(), s.credited.toString(), s.outstanding.toString(), s.account.id, s.account.version, period.id, period.version, dr.id, dr.version, cr.id, cr.version, receivable.id, receivable.version, cash.id, cash.version, method.id, method.version]) } as const
 }
 
 function view(s: InvoiceState, c: Awaited<ReturnType<typeof configuration>>): SalesSettlementState {
@@ -248,7 +266,8 @@ export async function postSalesSettlementInTransaction(tx: Tx, actor: SalesActor
     return result(q,replay)
   }
   const now = new Date(), c = await configuration(tx,s,now), amount = BigInt(q.amountMinor)
-  if (s.payments.length >= 200 || c.blocker !== null || q.version !== s.invoice.version || q.currencyCode !== s.currencyCode || q.expectedOutstandingMinor !== s.outstanding.toString() || q.configurationFingerprint !== c.fingerprint ||
+  if (c.blocker !== null) throw new OperationFault('SALES_RECEIPT_BLOCKED',c.blocker)
+  if (s.payments.length >= 200 || q.version !== s.invoice.version || q.currencyCode !== s.currencyCode || q.expectedOutstandingMinor !== s.outstanding.toString() || q.configurationFingerprint !== c.fingerprint ||
     amount > s.outstanding || ((s.payments.length >= 199 || !s.invoice.allowPartialPayment || !s.account.allowPartialSettlement || !c.method.allowPartialPayment) && amount !== s.outstanding)) return fail()
   if(!directSale){
     const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
@@ -262,6 +281,16 @@ export async function writeReceipt(tx: Tx, actor: SalesActor, s: InvoiceState,
   c: Extract<Awaited<ReturnType<typeof configuration>>, {blocker:null}>, q: SalesSettlementRequest,
   amount: bigint, now: Date, onAccount = false, note?: string, snapshot?: string, reference?:string): Promise<PaymentWithProof> {
   const { scope, branch, account, invoice, currencyCode } = s
+  // Receipt in the invoice currency is a transfer of the historical carrying
+  // amount. Use cumulative rounding for partial receipts, not a new FX guess.
+  if(onAccount&&s.fx.reference)throw new RpcFault('SALES_RECEIPT_BLOCKED')
+  const baseAmount=onAccount?convertSalesMinor(amount,s.fx):s.outstanding>0n?(amount*s.bookOutstanding+s.outstanding/2n)/s.outstanding:0n
+  if(baseAmount<=0n||baseAmount>MAX||!onAccount&&amount<s.outstanding&&baseAmount>=s.bookOutstanding)throw new RpcFault('SALES_CURRENCY_UNSUPPORTED')
+  const carrying=s.fx.reference?{...s.fx,...ratio(baseAmount,amount)}:s.fx
+  const cashBase=convertSalesMinor(amount,c.currentFx),diff=cashBase-baseAmount
+  if(cashBase<=0n||baseAmount>MAX||cashBase>MAX)return fail()
+  const fxLedger=diff!==0n?await (await import('../payments/payments.party-settlements.posting')).prepareFx(tx,actor,branch,diff>0n,now):null
+  const lineCount=fxLedger?3:2,baseTotal=cashBase>baseAmount?cashBase:baseAmount
   const codes = await nextCodes(tx,s)
   const actorFields = { createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId }
   const approvalReference = `LOCAL_OWNER_RECEIPT:${q.configurationFingerprint}`
@@ -277,20 +306,27 @@ export async function writeReceipt(tx: Tx, actor: SalesActor, s: InvoiceState,
     targetTotalMinorSnapshot: s.total, targetOutstandingBeforeMinor: s.outstanding, targetOutstandingAfterMinor: s.outstanding-amount,
     paymentAmountMinorSnapshot: amount, paymentUnallocatedBeforeMinor: amount, paymentUnallocatedAfterMinor: 0n, allocatedById: actor.userId,
     postedById: actor.userId, allocatedAt: now, postedAt: now, effectiveAt: now, sourceDocumentType: 'SALES_INVOICE', sourceDocumentId: invoice.id } })
-  const j = await tx.journalEntry.create({ data: { ...branch, ...actorFields, accountingPeriodId: c.period.id, baseCurrencyCode: currencyCode, entryCode: codes.journalCode,
+  const j = await tx.journalEntry.create({ data: { ...branch, ...actorFields, accountingPeriodId: c.period.id, baseCurrencyCode: s.baseCurrencyCode, entryCode: codes.journalCode,
     type: 'AUTOMATIC', status: 'POSTED', sourceType: 'PAYMENT', paymentId: p.id, sourceDocumentId: p.id, sourceDocumentNumber: p.paymentCode, sourceAggregateVersion: p.version,
-    description: p.paymentCode, accountingDate: now, documentDate: now, effectiveAt: now, baseDebitMinor: amount, baseCreditMinor: amount, lineCount: 2, postedLineCount: 2,
+    description: p.paymentCode, accountingDate: now, documentDate: now, effectiveAt: now, baseDebitMinor: baseTotal, baseCreditMinor: baseTotal, lineCount, postedLineCount: lineCount,
     sourceCurrencyTotalsSnapshot: [{ currencyCode, totalMinor: amount.toString() }], isSystemGenerated: true, requiresApproval: true,
     postingRuleSetKey: c.dr.ruleSetKey, postingRuleVersion: c.dr.ruleVersion, calculationHash: q.configurationFingerprint,
     idempotencyKey: `sales-receipt-post:${p.id}`, approvedAt: now, approvedById: actor.userId, approvalReference, postedAt: now, postedById: actor.userId } })
   const entries = [{ ledger: c.cash, rule: c.dr, party: null, code: null, debit: amount, credit: 0n, key: 'CASH' },
     { ledger: c.receivable, rule: c.cr, party: account.id, code: account.accountCode, debit: 0n, credit: amount, key: 'RECEIVABLE' }]
   const lines = await tx.journalLine.createMany({ data: entries.map((e,i) => ({ ...scope, journalEntryId: j.id, ledgerAccountId: e.ledger.id, partyAccountId: e.party,
-    currencyCode, lineKey: e.key, lineNumber: i+1, source: 'POSTING_RULE' as const, debitMinor: e.debit, creditMinor: e.credit, baseDebitMinor: e.debit, baseCreditMinor: e.credit,
+    currencyCode, lineKey: e.key, lineNumber: i+1, source: 'POSTING_RULE' as const, debitMinor: e.debit, creditMinor: e.credit, baseDebitMinor: e.debit>0n?cashBase:0n, baseCreditMinor: e.credit>0n?baseAmount:0n, ...salesFxFields(e.key==='CASH'?c.currentFx:carrying,e.key==='CASH'?SALES_FX_SOURCE:SALES_CARRY_SOURCE),
     accountCodeSnapshot: e.ledger.code, accountNameSnapshot: e.ledger.name, accountTypeSnapshot: e.ledger.type, normalBalanceSnapshot: e.ledger.normalBalance,
     partyAccountCodeSnapshot: e.code, sourceDocumentType: 'PAYMENT', sourceDocumentId: p.id, postingRuleId: e.rule.id, postingRuleSetKey: e.rule.ruleSetKey, postingRuleVersion: e.rule.ruleVersion,
     isSystemGenerated: true, createdById: actor.userId, originDeviceId: actor.deviceId })) })
   if (lines.count !== 2) return fail()
+  if(fxLedger){
+    const debit=diff<0n?-diff:0n,credit=diff>0n?diff:0n
+    await tx.journalLine.create({data:{...scope,journalEntryId:j.id,ledgerAccountId:fxLedger.id,currencyCode:s.baseCurrencyCode,lineKey:'FX',lineNumber:3,source:'SYSTEM',
+      debitMinor:debit,creditMinor:credit,baseDebitMinor:debit,baseCreditMinor:credit,accountCodeSnapshot:fxLedger.code,accountNameSnapshot:fxLedger.name,
+      accountTypeSnapshot:fxLedger.type,normalBalanceSnapshot:fxLedger.normalBalance,sourceDocumentType:'PAYMENT',sourceDocumentId:p.id,isSystemGenerated:true,createdById:actor.userId,originDeviceId:actor.deviceId}})
+    if((await tx.ledgerAccount.updateMany({where:{...scope,id:fxLedger.id,version:fxLedger.version,status:'ACTIVE'},data:{lastPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()
+  }
   const periodChanged = await tx.accountingPeriod.updateMany({ where: { ...scope, id: c.period.id, version: c.period.version, status: 'OPEN', allowAutomaticPosting: true }, data: {
     expectedEntryCount: { increment: 1n }, postedEntryCount: { increment: 1n }, lastJournalEntryId: j.id, lastJournalPostedAt: now, updatedById: actor.userId, version: { increment: 1 } } })
   const receivableChanged = await tx.partyAccount.updateMany({ where: { ...scope, id: account.id, version: account.version, status: 'ACTIVE' }, data: { lastActivityAt: now, updatedById: actor.userId, version: { increment: 1 } } })
@@ -317,9 +353,9 @@ export async function writeReceipt(tx: Tx, actor: SalesActor, s: InvoiceState,
 export function accountReceiptHash(p: PaymentWithProof): string {
   const j=p.journalEntries[0]
   if(!j) return fail()
-  return digest(['customer-account-receipt-v1',p.id,p.tenantId,p.legalEntityId,p.branchId,p.partyId,p.partyAccountId,p.sourceDocumentId,p.paymentCode,p.currencyCode,p.amountMinor.toString(),p.paymentMethodId,p.idempotencyKey,p.approvalReference,p.postedAt?.toISOString(),p.postedById,p.description,p.internalNotes,p.partyNameSnapshot,p.partyCodeSnapshot,j.id,j.entryCode,j.accountingPeriodId,j.postedAt?.toISOString(),j.postingRuleSetKey,j.postingRuleVersion,[...j.lines].sort((a,b)=>a.lineNumber-b.lineNumber).map(l=>[l.id,l.lineNumber,l.lineKey,l.ledgerAccountId,l.partyAccountId,l.currencyCode,l.debitMinor.toString(),l.creditMinor.toString(),l.baseDebitMinor.toString(),l.baseCreditMinor.toString(),l.postingRuleId])])
+  return digest(['customer-account-receipt-v1',p.id,p.tenantId,p.legalEntityId,p.branchId,p.partyId,p.partyAccountId,p.sourceDocumentId,p.paymentCode,p.currencyCode,p.amountMinor.toString(),p.paymentMethodId,p.idempotencyKey,p.approvalReference,p.postedAt?.toISOString(),p.postedById,p.description,p.internalNotes,p.partyNameSnapshot,p.partyCodeSnapshot,j.id,j.entryCode,j.accountingPeriodId,j.postedAt?.toISOString(),j.postingRuleSetKey,j.postingRuleVersion,[...j.lines].sort((a,b)=>a.lineNumber-b.lineNumber).map(l=>[l.id,l.lineNumber,l.lineKey,l.ledgerAccountId,l.partyAccountId,l.currencyCode,l.debitMinor.toString(),l.creditMinor.toString(),l.baseDebitMinor.toString(),l.baseCreditMinor.toString(),l.postingRuleId,...(l.currencyCode!==j.baseCurrencyCode?salesFxProof(l):[])])])
 }
 export function verifyAccountReceipt(p: PaymentWithProof, accountId:string, customerId:string, ledgerId:string, currency:string):boolean {
   const j=p.journalEntries[0], dr=j?.lines.find(l=>l.lineNumber===1), cr=j?.lines.find(l=>l.lineNumber===2)
-  return p.status==='POSTED' && p.source==='SYSTEM' && p.sourceDocumentType==='CUSTOMER_ACCOUNT' && p.sourceDocumentId===accountId && p.partyAccountId===accountId && p.partyId===customerId && p.currencyCode===currency && p.direction==='RECEIPT' && p.settlementStatus==='NOT_REQUIRED' && p.amountMinor>0n && p.allocatedAmountMinor===0n && p.unallocatedAmountMinor===p.amountMinor && p.allocations.length===0 && !p.isAdvancePayment && !p.bankAccountId && !p.posSessionId && !p.posTerminalId && !p.requiresClearance && !p.reversedAt && !p.voidedAt && !p.reversesPaymentId && p.feeAmountMinor===0n && !!p.postedAt && !!p.postedById && p.approvedById===p.postedById && !!p.approvedAt && !!p.approvalReference?.startsWith('LOCAL_OWNER_RECEIPT:') && p.journalEntries.length===1 && !!j && j.status==='POSTED' && j.sourceType==='PAYMENT' && j.paymentId===p.id && j.sourceDocumentId===p.id && j.tenantId===p.tenantId && j.legalEntityId===p.legalEntityId && j.branchId===p.branchId && j.baseCurrencyCode===currency && j.baseDebitMinor===p.amountMinor && j.baseCreditMinor===p.amountMinor && j.lineCount===2 && j.postedLineCount===2 && j.lines.length===2 && !j.reversedAt && !j.reversesJournalEntryId && !!j.postedAt && j.postedById===p.postedById && j.approvalReference===p.approvalReference && !!dr && !!cr && dr.lineKey==='CASH' && cr.lineKey==='RECEIVABLE' && dr.partyAccountId===null && cr.partyAccountId===accountId && cr.ledgerAccountId===ledgerId && dr.ledgerAccountId!==ledgerId && dr.debitMinor===p.amountMinor && dr.creditMinor===0n && cr.creditMinor===p.amountMinor && cr.debitMinor===0n && j.lines.every(l=>l.tenantId===p.tenantId&&l.legalEntityId===p.legalEntityId&&l.currencyCode===currency&&l.debitMinor===l.baseDebitMinor&&l.creditMinor===l.baseCreditMinor&&l.sourceDocumentId===p.id&&l.sourceDocumentType==='PAYMENT'&&!!l.postingRuleId) && j.postingHash===accountReceiptHash(p)
+  return p.status==='POSTED' && p.source==='SYSTEM' && p.sourceDocumentType==='CUSTOMER_ACCOUNT' && p.sourceDocumentId===accountId && p.partyAccountId===accountId && p.partyId===customerId && p.currencyCode===currency && p.direction==='RECEIPT' && p.settlementStatus==='NOT_REQUIRED' && p.amountMinor>0n && p.allocatedAmountMinor===0n && p.unallocatedAmountMinor===p.amountMinor && p.allocations.length===0 && !p.isAdvancePayment && !p.bankAccountId && !p.posSessionId && !p.posTerminalId && !p.requiresClearance && !p.reversedAt && !p.voidedAt && !p.reversesPaymentId && p.feeAmountMinor===0n && !!p.postedAt && !!p.postedById && p.approvedById===p.postedById && !!p.approvedAt && !!p.approvalReference?.startsWith('LOCAL_OWNER_RECEIPT:') && p.journalEntries.length===1 && !!j && j.status==='POSTED' && j.sourceType==='PAYMENT' && j.paymentId===p.id && j.sourceDocumentId===p.id && j.tenantId===p.tenantId && j.legalEntityId===p.legalEntityId && j.branchId===p.branchId && inspectJournalIntegrityTotals(j).balanced && j.lineCount===2 && j.postedLineCount===2 && j.lines.length===2 && !j.reversedAt && !j.reversesJournalEntryId && !!j.postedAt && j.postedById===p.postedById && j.approvalReference===p.approvalReference && !!dr && !!cr && dr.lineKey==='CASH' && cr.lineKey==='RECEIVABLE' && dr.partyAccountId===null && cr.partyAccountId===accountId && cr.ledgerAccountId===ledgerId && dr.ledgerAccountId!==ledgerId && dr.debitMinor===p.amountMinor && dr.creditMinor===0n && cr.creditMinor===p.amountMinor && cr.debitMinor===0n && j.lines.every(l=>l.tenantId===p.tenantId&&l.legalEntityId===p.legalEntityId&&l.currencyCode===currency&&!!journalSalesFx(l,j.baseCurrencyCode)&&l.sourceDocumentId===p.id&&l.sourceDocumentType==='PAYMENT'&&!!l.postingRuleId) && j.postingHash===accountReceiptHash(p)
 }

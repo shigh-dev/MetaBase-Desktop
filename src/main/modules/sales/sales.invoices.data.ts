@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src/main/modules/sales/sales.invoices.data.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesInvoiceSummary, SalesInvoiceRecord, SalesInvoiceCurrency } from
@@ -28,8 +29,8 @@ export function salesInvoiceRecord(row: Full): SalesInvoiceRecord {
   if (!['DRAFT', 'APPROVED', 'POSTED'].includes(row.status) || row.source !== 'DELIVERY_NOTE' ||
     row.lines.length !== row.expectedLineCount ||
     row.currencyTotals.length !== row.currencyTotalCount ||
-    row.currencyTotals.some((entry) => !['AFN', 'USD'].includes(entry.currencyCode)) ||
-    row.lines.some((entry) => !['AFN', 'USD'].includes(entry.currencyCode))) {
+    row.currencyTotals.some((entry) => !isCurrencyCode(entry.currencyCode)) ||
+    row.lines.some((entry) => !isCurrencyCode(entry.currencyCode))) {
     throw new Error('UNSUPPORTED_SALES_INVOICE_RECORD')
   }
   return { ...salesInvoiceSummary(row), customerPartyId: row.customerPartyId,

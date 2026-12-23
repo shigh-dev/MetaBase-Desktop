@@ -2,6 +2,10 @@
 
 const ps = {
   center: {
+    addSaleList: "د پلور بل بیې لېست زیاتول",
+    removeSaleList: "لېست لرې کول",
+    sharedPriceHint: "بیې په ټاکلو لېستونو کې خوندي کېږي؛ توکی یوازې یو ځل ثبتېږي.",
+
     newPrice: "نوې بیه ثبتول",
     linkedProduct: "ټاکل شوی محصول وګورئ",
     products: "محصولات",

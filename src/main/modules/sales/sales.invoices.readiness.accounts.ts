@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src/main/modules/sales/sales.invoices.readiness.accounts.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesActor } from './sales.permission-definitions'
@@ -16,7 +17,7 @@ export async function inspectSalesReceivables(
   const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId }, select: { functionalCurrencyCode: true } })
   for (const entry of [...invoice.currencyTotals].sort((a, b) =>
     a.currencyCode.localeCompare(b.currencyCode))) {
-    if (entry.currencyCode !== 'AFN' && entry.currencyCode !== 'USD') continue
+    if (!isCurrencyCode(entry.currencyCode)) continue
     const account = await tx.partyAccount.findFirst({ where: {
       tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
       partyId: invoice.customerPartyId, currencyCode: entry.currencyCode,

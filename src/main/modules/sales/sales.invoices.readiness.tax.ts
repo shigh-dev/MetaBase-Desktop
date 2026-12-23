@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src/main/modules/sales/sales.invoices.readiness.tax.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesInvoiceReadinessIssue } from
@@ -31,7 +32,7 @@ export function verifySalesInvoiceDraftTax(invoice: Invoice): {
   let linesMatch = invoice.lines.length === invoice.expectedLineCount &&
     invoice.expectedLineCount > 0 && invoice.expectedLineCount <= 100
   for (const line of invoice.lines) {
-    if (!['AFN', 'USD'].includes(line.currencyCode) ||
+    if (!isCurrencyCode(line.currencyCode) ||
       line.status !== (posted ? 'POSTED' : approved ? 'APPROVED' : 'DRAFT') || line.invoicedQuantityScaled <= 0n ||
       line.grossAmountMinor <= 0n || line.discountMinor < 0n || line.taxMinor < 0n ||
       (approved && (line.discountMinor !== 0n || line.taxMinor !== 0n)) ||

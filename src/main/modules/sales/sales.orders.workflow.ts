@@ -1,4 +1,6 @@
 // src/main/modules/sales/sales.orders.workflow.ts
+import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
+import { balanceIdentityWhere,rescaleStockQuantity,assertInventoryInt64 } from '../inventory/inventory.balances.projection'
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -12,10 +14,30 @@ import { draftSalesTotals, ensureDraftSalesOrder } from './sales.policies'
 import { verifySalesScope, verifySalesCustomer,
   verifySalesWarehouse } from './sales.orders.eligibility'
 import { resolveSalesOrderLines } from './sales.orders.pricing'
-import { salesOrderRecord } from './sales.orders.data'
+import { salesOrderRecord, readOrderPriceLists } from './sales.orders.data'
 import { appendSalesDraftAudit, fingerprintSalesOrderLines } from './sales.orders.audit'
 
 type Tx = Prisma.TransactionClient
+
+export async function verifySalesDraftStock(tx:Tx,actor:SalesActor,input:CreateSalesOrderRequest|ReplaceDraftSalesOrderRequest){
+  const scope={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,warehouseId:input.fulfillmentWarehouseId}
+  const groups=new Map<string,typeof input.lines[number][]>()
+  for(const line of input.lines){
+    if(line.conversionNumerator!=='1'||line.conversionDenominator!=='1')throw new RpcFault('INVALID_REQUEST')
+    const identity={...scope,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,serialNumberId:null}
+    const key=deriveStockBalanceKey(identity),group=groups.get(key)??[]
+    group.push(line);groups.set(key,group)
+  }
+  for(const [balanceKey,lines] of groups){
+    const line=lines[0]
+    const balance=await tx.stockBalance.findFirst({where:{...balanceIdentityWhere({...scope,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null}),balanceKey}})
+    if(!balance||balance.status!=='CURRENT')throw new RpcFault('SALES_STOCK_UNVERIFIED')
+    let required=0n
+    for(const item of lines)required=assertInventoryInt64(required+rescaleStockQuantity(BigInt(item.orderedQuantityScaled),item.quantityScale,balance.quantityScale))
+    if(required<=0n||balance.availableQuantityScaled<required)throw new RpcFault('SALES_STOCK_INSUFFICIENT')
+  }
+}
+
 
 function stable(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
@@ -120,13 +142,15 @@ export async function createSalesDraft(
       existing.sourceKey !== sourceSignature || existing.status !== 'DRAFT' ||
       existing.version !== 1) throw new RpcFault('CONFLICT')
     await verifySalesCustomer(tx, actor, existing.customerPartyId, sensitiveRead)
-    return salesOrderRecord(existing)
+    return salesOrderRecord(existing, await readOrderPriceLists(tx, existing))
   }
   const customer = await verifySalesCustomer(tx, actor, input.customerPartyId, sensitiveRead)
   await verifySalesWarehouse(tx, actor, input.legalEntityId,
     input.branchId, input.fulfillmentWarehouseId)
   const now = new Date()
+  if (input.lines.some(line => !line.priceListId || line.priceListId !== input.lines[0].priceListId || line.currencyCode !== input.lines[0].currencyCode)) throw new RpcFault('SALES_PRICE_REQUIRED')
   const priced = await resolveSalesOrderLines(tx, actor, input.lines, input.legalEntityId, now)
+  await verifySalesDraftStock(tx,actor,input)
   const totals = draftSalesTotals(priced)
   const created = await tx.salesOrder.create({ data: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
@@ -165,7 +189,7 @@ export async function createSalesDraft(
       version: result.version, expectedLineCount: result.expectedLineCount },
     beforeDigest: null, afterDigest: fingerprintSalesOrderLines(result.lines)
   })
-  return salesOrderRecord(result)
+  return salesOrderRecord(result, await readOrderPriceLists(tx, result))
 }
 
 export async function replaceSalesDraft(
@@ -189,8 +213,10 @@ export async function replaceSalesDraft(
   const customer = await verifySalesCustomer(tx, actor, input.customerPartyId, sensitiveRead)
   await verifySalesWarehouse(tx, actor, input.legalEntityId,
     input.branchId, input.fulfillmentWarehouseId)
+  if (input.lines.some(line => !line.priceListId || line.priceListId !== input.lines[0].priceListId || line.currencyCode !== input.lines[0].currencyCode)) throw new RpcFault('SALES_PRICE_REQUIRED')
   const priced = await resolveSalesOrderLines(tx, actor, input.lines,
     input.legalEntityId, new Date())
+  await verifySalesDraftStock(tx,actor,input)
   const totals = draftSalesTotals(priced)
   const changed = await tx.salesOrder.updateMany({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
@@ -235,5 +261,5 @@ export async function replaceSalesDraft(
     beforeDigest: fingerprintSalesOrderLines(before.lines),
     afterDigest: fingerprintSalesOrderLines(result.lines)
   })
-  return salesOrderRecord(result)
+  return salesOrderRecord(result, await readOrderPriceLists(tx, result))
 }

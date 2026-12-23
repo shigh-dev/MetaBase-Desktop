@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src\main\modules\sales\sales.invoices.tax.ts
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { Prisma } from '../../../../generated/prisma/client'
@@ -29,7 +30,7 @@ export function deriveSalesInvoiceLine(
   source: InvoiceSourceLine, delivery: PostedDeliveryLine
 ): DerivedInvoiceLine {
   if (source.status === 'DRAFT' || source.status === 'CANCELLED' ||
-    !['AFN', 'USD'].includes(source.currencyCode) ||
+    !isCurrencyCode(source.currencyCode) ||
     !source.confirmedQuantityScaled || !source.confirmedBaseQuantityScaled ||
     source.confirmedQuantityScaled <= 0n || source.confirmedBaseQuantityScaled <= 0n ||
     delivery.status !== 'POSTED' || delivery.postedQuantityScaled <= 0n ||
@@ -67,7 +68,7 @@ export function deriveSalesInvoiceLine(
 }
 
 export interface InvoiceCurrencyTotals {
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: string
   readonly count: number
   readonly gross: bigint
   readonly discount: bigint
@@ -79,10 +80,10 @@ export interface InvoiceCurrencyTotals {
 export function sumSalesInvoiceCurrencies(
   lines: readonly DerivedInvoiceLine[]
 ): readonly InvoiceCurrencyTotals[] {
-  const rows = new Map<'AFN' | 'USD', InvoiceCurrencyTotals>()
+  const rows = new Map<string, InvoiceCurrencyTotals>()
   for (const line of lines) {
     const key = line.source.currencyCode
-    if (key !== 'AFN' && key !== 'USD') throw new RpcFault('CONFLICT')
+    if (!isCurrencyCode(key)) throw new RpcFault('CONFLICT')
     const before = rows.get(key)
     const row: InvoiceCurrencyTotals = {
       currencyCode: key, count: (before?.count ?? 0) + 1,

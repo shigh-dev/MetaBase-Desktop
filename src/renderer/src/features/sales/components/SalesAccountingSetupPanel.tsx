@@ -26,6 +26,7 @@ function SetupPanel({ scope,onApplied }: SalesAccountingSetupPanelProps): React.
   const mounted = useRef(false), pending = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } },[])
   const actions: Record<SalesAccountingSetupAction,string> = {
+    EXPAND_RECEIVABLE_CURRENCY: tr('فعال‌سازی ارزهای فروش در حساب دریافتنی','د ترلاسه کېدونکو پیسو څو اسعار فعالول','Enable multiple currencies on sales receivables'),
     CREATE_RECEIVABLE_LEDGER: tr('ایجاد حساب دریافتنی مشتریان','د پېرودونکو د ترلاسه کېدونکو پیسو حساب جوړول','Create trade receivables ledger'),
     CREATE_REVENUE_LEDGER: tr('ایجاد حساب درآمد فروش','د پلور د عاید حساب جوړول','Create sales revenue ledger'),
     CREATE_COGS_LEDGER: tr('ایجاد حساب بهای تمام‌شده','د پلورل شوو توکو د لګښت حساب جوړول','Create cost of goods sold ledger'),

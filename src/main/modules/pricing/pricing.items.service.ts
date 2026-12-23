@@ -440,7 +440,8 @@ export async function registerPriceItemInTransaction(
   )
     conflict()
 
-  if (list.status !== 'ACTIVE' || list.archivedAt !== null || list.isSystemProtected) invalid()
+  if (list.status !== 'ACTIVE' || list.archivedAt !== null || list.isSystemProtected ||
+      (list.effectiveUntil !== null && list.effectiveUntil <= at)) invalid()
 
   const currency = await tx.currency.findUnique({
     where: { code: list.currencyCode },
@@ -557,6 +558,25 @@ export async function registerPriceItemInTransaction(
 
   await references(tx, actor.tenantId, values, true)
 
+  const prior = await tx.priceListItem.findMany({
+    where: { tenantId: actor.tenantId, priceListId: list.id, productId: request.productId,
+      productVariantId: request.productVariantId, unitId: unit.unitId, unitOwnerKey: unit.unitOwnerKey,
+      status: 'ACTIVE', archivedAt: null, minimumQuantityScaled: 0n,
+      effectiveFrom: { lte: now }, OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] },
+    include, take: 2
+  })
+  // An exact current registration is a safe replay, not a second row or an implicit price edit.
+  if (prior.length === 1) {
+    const existing = prior[0]
+    if (existing.unitPriceScaled.toString() === request.unitPriceScaled &&
+      existing.unitPriceScale === list.unitPriceScale && existing.quantityScale === unit.quantityScale &&
+      existing.currencyCode === list.currencyCode && existing.taxIncluded === list.taxIncluded &&
+      existing.priority === 0 && existing.minimumAllowedPriceScaled === null &&
+      existing.maximumAllowedPriceScaled === null && existing.compareAtPriceScaled === null &&
+      existing.allowDiscount && existing.requiresApprovalBelowMinimum && existing.sortOrder === 0 &&
+      existing.sourceReference === null && existing.internalNotes === null &&
+      iso(existing.effectiveUntil) === iso(list.effectiveUntil)) return toRecord(existing)
+  }
   await ensureNoActiveOverlap(tx, actor.tenantId, values)
 
   const row = await tx.priceListItem.create({

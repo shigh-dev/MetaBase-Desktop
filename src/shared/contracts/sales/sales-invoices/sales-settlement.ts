@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../money'
 // src/shared/contracts/sales/sales-invoices/sales-settlement.ts
 import { hasExactInventoryKeys, isInventoryRecord, isInventoryUuid, isInventoryVersion } from '../../inventory-validation'
 import { isPaymentKey, isPaymentMinor } from '../../payments/payment-common'
@@ -10,7 +11,7 @@ export interface SalesSettlementScope {
 }
 export interface SalesSettlementRequest extends SalesSettlementScope {
   readonly version: number
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: string
   readonly amountMinor: string
   readonly expectedOutstandingMinor: string
   readonly configurationFingerprint: string
@@ -21,7 +22,7 @@ export const SALES_SETTLEMENT_BLOCKERS = ['RULES_NOT_READY','CASH_ACCOUNT_NOT_RE
 export type SettlementBlocker = typeof SALES_SETTLEMENT_BLOCKERS[number]
 export interface SalesSettlementState extends SalesSettlementScope {
   readonly version: number
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: string
   readonly minorUnits: number
   readonly totalMinor: string
   readonly paidMinor: string
@@ -38,13 +39,13 @@ export interface SalesSettlementResult extends SalesSettlementScope {
   readonly paymentId: string
   readonly paymentCode: string
   readonly journalCode: string
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: string
   readonly amountMinor: string
   readonly idempotencyKey: string
 }
 const keys = ['legalEntityId','branchId','invoiceId'] as const
 const scope = (v: Record<string, unknown>): boolean => isInventoryUuid(v.legalEntityId) && isInventoryUuid(v.branchId) && isInventoryUuid(v.invoiceId)
-const currency = (v: unknown): v is 'AFN' | 'USD' => v === 'AFN' || v === 'USD'
+const currency = (v: unknown): v is string => isCurrencyCode(v)
 const fingerprint = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
 const nonnegative = (v: unknown): v is string => v === '0' || isPaymentMinor(v)
 export function isSalesSettlementScope(v: unknown): v is SalesSettlementScope {

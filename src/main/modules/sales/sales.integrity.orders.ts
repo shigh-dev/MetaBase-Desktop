@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src\main\modules\sales\sales.integrity.orders.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { SalesIntegrityIssue, SalesIntegritySegment } from
@@ -25,8 +26,7 @@ export function inspectSalesOrderIntegrity(order: Order): SalesIntegritySegment 
     })
     if (line.orderedQuantityScaled <= 0n || line.orderedBaseQuantityScaled <= 0n ||
       base !== line.orderedBaseQuantityScaled.toString() ||
-      line.productVariantId.length === 0 || line.currencyCode !== 'AFN' &&
-      line.currencyCode !== 'USD' || line.lineTotalMinor < 0n ||
+      line.productVariantId.length === 0 || !isCurrencyCode(line.currencyCode) || line.lineTotalMinor < 0n ||
       line.grossAmountMinor < 0n || line.taxMinor < 0n ||
       line.discountMinor < 0n || line.lineTotalMinor !==
       line.grossAmountMinor - line.discountMinor + line.taxMinor ||

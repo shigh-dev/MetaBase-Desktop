@@ -5,7 +5,8 @@ import { SALES_ORDER_METHODS, isCreateSalesOrderRequest } from '../../../../../s
 import type { SalesOrderLineDraft } from '../../../../../shared/contracts/sales/sales-orders'
 import { isMatchingSalesLineQuote } from '../../../../../shared/contracts/sales/sales-order-options'
 import { SALES_DIRECT_METHODS, isDirectSaleRequest, isMatchingDirectSaleResult } from '../../../../../shared/contracts/sales/sales-direct'
-import type { DirectSaleMode, DirectSaleRequest, DirectSaleResult } from '../../../../../shared/contracts/sales/sales-direct'
+import type { DirectSaleMode, DirectSaleRequest, DirectSaleResult, DirectSaleExpectedLine } from '../../../../../shared/contracts/sales/sales-direct'
+import { SALES_RPC_ERROR_CODES } from '../../../../../shared/contracts/rpc'
 import { STOCK_BALANCE_METHODS } from '../../../../../shared/contracts/stock-balances'
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import { formatSalesScaled, salesErrorKey, salesUiButton, salesUiCard, salesUiControl } from '../hooks/useSalesOrderResources'
@@ -30,10 +31,10 @@ interface Props {
 
 const MAX_INT64 = 9223372036854775807n
 
-function blank(): SalesOrderLineDraft {
+function blank(priceListId?: string, currencyCode = 'AFN'): SalesOrderLineDraft {
   return {
     lineKey: crypto.randomUUID(), productId: '', productVariantId: '', unitId: '',
-    currencyCode: 'AFN', orderedQuantityScaled: '', quantityScale: 0,
+    currencyCode, priceListId:priceListId??null, orderedQuantityScaled: '', quantityScale: 0,
     baseQuantityScale: 0, conversionNumerator: '1', conversionDenominator: '1'
   }
 }
@@ -57,13 +58,12 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   const [customer, setCustomer] = useState('')
   const [validated, setValidated] = useState('')
   const [warehouse, setWarehouse] = useState('')
+  const [priceList,setPriceList]=useState<{id:string;currencyCode:string}|null>(null)
   const [lines, setLines] = useState<SalesOrderLineDraft[]>(() => [blank()])
   const [mode, setMode] = useState<DirectSaleMode>(() => canCollect ? 'FULL' : 'CREDIT')
   const [amount, setAmount] = useState('')
-  const [setup, setSetup] = useState(false)
-  const [confirmed, setConfirmed] = useState(false)
   const [quote, setQuote] = useState<{
-    totalMinor: string; minorUnits: number; currencyCode: 'AFN' | 'USD'
+    totalMinor: string; minorUnits: number; currencyCode: string; expectedLines: DirectSaleExpectedLine[]
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -85,19 +85,17 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     if (!canCollect && mode !== 'CREDIT' && !retry) {
       setMode('CREDIT')
       setAmount('')
-      setConfirmed(false)
     }
   }, [canCollect, mode, retry])
 
   const edit = canSell && !busy && !retry && !result
   const paymentAllowed = (retry?.mode ?? mode) === 'CREDIT' || canCollect
   const setupAllowed = canSetupAccounting && ((retry?.mode ?? mode) === 'CREDIT' || canSetupReceipt)
-  const ready = customerAccess.canView && !!customer && validated === customer && !!warehouse
+  const ready = customerAccess.canView && !!customer && validated === customer && !!warehouse && !!priceList
 
   function invalidate(): void {
     quoteRevision.current += 1
     setQuote(null)
-    setConfirmed(false)
     setAmount('')
     setError(null)
   }
@@ -136,7 +134,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     await run(async () => {
       const draft = order()
       if (!isCreateSalesOrderRequest(draft) || draft.lines.length > 50 ||
-        draft.lines.some(line => line.currencyCode !== draft.lines[0].currencyCode ||
+        draft.lines.some(line => !line.priceListId || line.currencyCode !== draft.lines[0].currencyCode ||
           line.conversionNumerator !== '1' || line.conversionDenominator !== '1')) {
         throw new Error('INVALID_FORM')
       }
@@ -162,6 +160,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         if (!salesStockEnough(stock, line)) throw new Error('STOCK_INSUFFICIENT')
       }, current)
       if (!current()) return
+      const expectedLines: DirectSaleExpectedLine[] = []
       let total = 0n
       let minorUnits: number | null = null
       for (let start = 0; start < draft.lines.length; start += 3) {
@@ -177,28 +176,33 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         for (const response of responses) {
           if (minorUnits !== null && minorUnits !== response.minorUnits) throw new Error('INVALID_RESPONSE')
           minorUnits = response.minorUnits
+          expectedLines.push({
+            lineKey: response.line.lineKey, fxRateReference:response.fxRateReference, priceListId: response.priceListId, priceListItemId: response.priceListItemId,
+            unitPriceScaled: response.unitPriceScaled, unitPriceScale: response.unitPriceScale, grossAmountMinor: response.grossAmountMinor
+          })
           total += BigInt(response.grossAmountMinor)
           if (total > MAX_INT64) throw new Error('INVALID_FORM')
         }
       }
       if (total <= 0n || minorUnits === null) throw new Error('INVALID_FORM')
       if (current()) {
-        setQuote({totalMinor: total.toString(), minorUnits, currencyCode: draft.lines[0].currencyCode})
+        setQuote({totalMinor: total.toString(), minorUnits, currencyCode: draft.lines[0].currencyCode, expectedLines})
       }
     })
   }
 
-  const minor = mode === 'CREDIT' ? '0' : quote ? parseSalesReceiptAmount(amount, quote.minorUnits) : null
+  const minor = mode === 'CREDIT' ? '0' : mode === 'FULL' ? quote?.totalMinor ?? null :
+    quote ? parseSalesReceiptAmount(amount, quote.minorUnits) : null
   const valid = paymentAllowed && !!quote && minor !== null &&
     (mode === 'CREDIT' ? minor === '0' : mode === 'FULL' ? minor === quote.totalMinor :
       BigInt(minor) > 0n && BigInt(minor) < BigInt(quote.totalMinor))
 
   async function submit(): Promise<void> {
     if (!canSell || busy || pending.current || result || !paymentAllowed ||
-      (!retry && (!confirmed || !valid || !quote || minor === null || !ready))) return
+      (!retry && (!valid || !quote || minor === null || !ready))) return
     const request: DirectSaleRequest | null = retry ?? (quote && minor !== null ? {
       order: order(), currencyCode: quote.currencyCode, expectedTotalMinor: quote.totalMinor,
-      receivedMinor: minor, mode, confirmed: true, allowSetup: setupAllowed && setup
+      receivedMinor: minor, expectedLines: quote.expectedLines, mode, confirmed: true, allowSetup: setupAllowed
     } : null)
     if (!request || !isDirectSaleRequest(request)) {
       setError('errors.invalidForm')
@@ -206,8 +210,18 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     }
     await run(async () => {
       setRetry(request)
-      setConfirmed(false)
-      const response: unknown = await window.api.rpc.invoke(SALES_DIRECT_METHODS.EXECUTE, request)
+      let response: unknown
+      try {
+        response = await window.api.rpc.invoke(SALES_DIRECT_METHODS.EXECUTE, request)
+      } catch (caught: unknown) {
+        const key = salesErrorKey(caught)
+        if (mounted.current && SALES_RPC_ERROR_CODES.some(code => key === `errors.${code}`)) {
+          // The backend issues these codes only for failures with a rejected transaction.
+          setRetry(null)
+          invalidate()
+        }
+        throw caught
+      }
       if (!isMatchingDirectSaleResult(response, request)) throw new Error('INVALID_RESPONSE')
       if (mounted.current) {
         setResult(response)
@@ -230,16 +244,19 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <h3 className="font-semibold">{tr('فروش مستقیم', 'مستقیم پلور', 'Direct sale')}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
+      <SalesResourcePicker identityKey={identityKey} tenantId={customerAccess.tenantId} scope={scope}
+        kind="PRICE_LIST" label={t('fields.priceList')} value={priceList?.id??''} disabled={!edit}
+        onSelect={row=>{if(!row.currencyCode||row.id===priceList?.id)return;setPriceList({id:row.id,currencyCode:row.currencyCode});setLines([blank(row.id,row.currencyCode)]);invalidate()}}/>
       <SalesCustomerPicker access={customerAccess} value={customer} disabled={!edit}
         onValidated={setValidated} onChange={id => { setCustomer(id); setValidated(''); invalidate() }}/>
       <SalesResourcePicker identityKey={identityKey} tenantId={customerAccess.tenantId}
         scope={scope} kind="WAREHOUSE" label={tr('گدام فروش', 'د پلور ګدام', 'Sales warehouse')}
-        value={warehouse} disabled={!edit} onSelect={row => {setWarehouse(row.id); invalidate()}}/>
+        value={warehouse} disabled={!edit||!priceList} onSelect={row => {if(row.id===warehouse)return;setWarehouse(row.id);setLines([blank(priceList?.id,priceList?.currencyCode)]);invalidate()}}/>
     </div>
     <div className="space-y-3">
       {lines.map((line, index) => <SalesLineEditor key={line.lineKey} identityKey={identityKey}
         tenantId={customerAccess.tenantId} scope={scope} warehouseId={warehouse}
-        line={line} index={index} disabled={!edit} canRemove={lines.length > 1}
+        line={line} index={index} disabled={!edit||!priceList||!warehouse} canRemove={lines.length > 1}
         onChange={updated => {
           setLines(old => old.map(item => item.lineKey === updated.lineKey ? updated : item))
           invalidate()
@@ -247,8 +264,8 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         onRemove={() => {setLines(old => old.filter(item => item.lineKey !== line.lineKey)); invalidate()}}/>) }
     </div>
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || lines.length >= 50}
-        onClick={() => {setLines(old => [...old, blank()]); invalidate()}}>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !priceList || !warehouse || lines.length >= 50}
+        onClick={() => {setLines(old => [...old, blank(priceList?.id,priceList?.currencyCode)]); invalidate()}}>
         {tr('افزودن قلم', 'توکی زیاتول', 'Add item')}
       </button>
       <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !ready}
@@ -264,7 +281,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
           onChange={event => {
             const value = event.target.value
             if (value === 'FULL' || value === 'PARTIAL' || value === 'CREDIT') {
-              setMode(value); setAmount(''); setSetup(false); setConfirmed(false)
+              setMode(value); setAmount('')
             }
           }}>
           <option value="FULL" disabled={!canCollect}>{tr('نقدی کامل', 'بشپړ نقدي', 'Full cash')}</option>
@@ -280,26 +297,11 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
       {mode !== 'CREDIT' && <label className="block text-sm">
         {tr('مبلغ دریافت‌شده', 'ترلاسه شوې پیسې', 'Cash received')}
         <input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" disabled={!edit || !canCollect}
-          value={amount} onChange={event => {setAmount(event.target.value); setConfirmed(false)}}/>
+          value={mode==='FULL'?formatSalesScaled(quote.totalMinor,quote.minorUnits):amount} readOnly={mode==='FULL'} onChange={event => setAmount(event.target.value)}/>
       </label>}
       {valid && minor !== null && <p className="text-sm">{tr('مانده بدهی', 'پاتې پور', 'Outstanding')}:{' '}
         <bdi>{formatSalesScaled((BigInt(quote.totalMinor) - BigInt(minor)).toString(), quote.minorUnits)} {quote.currencyCode}</bdi>
       </p>}
-      {setupAllowed && <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" disabled={!edit} checked={setup} onChange={event => {
-          setSetup(event.target.checked); setConfirmed(false)
-        }}/>
-        {tr('ایجاد حساب‌ها و قواعد استاندارد لازم در همین تراکنش، در صورت نیاز',
-          'که اړتیا وي، اړین معیاري حسابونه او قواعد په همدې تراکنش کې جوړ کړئ',
-          'Allow required standard accounts and rules in this transaction')}
-      </label>}
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={confirmed} disabled={!edit || !valid}
-          onChange={event => setConfirmed(event.target.checked)}/>
-        {tr('تحویل واقعی اجناس، مبلغ دریافتی و مانده بدهی را تأیید می‌کنم.',
-          'د توکو سپارل، ترلاسه شوې پیسې او پاتې پور تاییدوم.',
-          'I confirm the goods handover, cash received and outstanding credit.')}
-      </label>
     </div>}
     {error && <div role="alert" aria-live="assertive" className="space-y-2 text-sm text-danger">
       <p>{stockError ?? t(error, {defaultValue: t('errors.INTERNAL_ERROR', {defaultValue: 'Operation failed.'})})}</p>
@@ -322,7 +324,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         {tr('نمایش فاکتور', 'بل وګورئ', 'View invoice')}
       </button>
     </div> : <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
-      disabled={!canSell || !paymentAllowed || busy || (!retry && (!confirmed || !valid || !ready))}
+      disabled={!canSell || !paymentAllowed || busy || (!retry && (!valid || !ready))}
       onClick={() => void submit()}>{busy ? tr('در حال پردازش', 'پروسس روان دی', 'Processing') : retry ?
         tr('تکرار همان درخواست', 'هماغه غوښتنه بیا واستوئ', 'Retry same request') :
         tr('ثبت نهایی فروش', 'پلور ثبتول', 'Post sale')}</button>}

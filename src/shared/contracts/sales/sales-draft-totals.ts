@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../money'
 // src/shared/contracts/sales/sales-draft-totals.ts
 import { INVENTORY_INT64_MAX } from '../inventory-validation'
 import type { SalesCurrency } from './sales-validation'
@@ -20,7 +21,7 @@ export function calculateSalesDraftTotals(
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 100) return null
   const totals = new Map<SalesCurrency, bigint>()
   for (const line of lines) {
-    if (!line || (line.currencyCode !== 'AFN' && line.currencyCode !== 'USD') ||
+    if (!line || (!isCurrencyCode(line.currencyCode)) ||
       typeof line.subtotalMinor !== 'string' ||
       !/^(0|[1-9][0-9]{0,18})$/.test(line.subtotalMinor)) return null
     const amount = BigInt(line.subtotalMinor)

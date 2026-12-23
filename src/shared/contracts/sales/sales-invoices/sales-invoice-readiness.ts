@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../money'
 // src/shared/contracts/sales/sales-invoices/sales-invoice-readiness.ts
 import { hasOnlyInventoryKeys, isInventoryBranchScope, isInventoryRecord,
   isInventoryUnsignedInt64, isInventoryUuid, isInventoryVersion } from '../../inventory-validation'
@@ -30,7 +31,7 @@ export type SalesInvoiceReadinessIssue =
   | 'LOCAL_TAX_UNSUPPORTED' | 'SOURCE_COST_EVIDENCE_MISSING' | 'LOCAL_INVOICE_UNSUPPORTED'
 
 export interface SalesInvoiceCurrencyReadiness {
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: string
   readonly totalAmountMinor: string
   readonly receivableAccountReady: boolean
   readonly invoiceTaxFinalized: boolean
@@ -90,7 +91,7 @@ export function isMatchingSalesInvoiceReadinessReport(
     !Array.isArray(value.currencies) || value.currencies.length > 2) return false
   if (!value.currencies.every((currency: unknown) =>
     isInventoryRecord(currency) &&
-    (currency.currencyCode === 'AFN' || currency.currencyCode === 'USD') &&
+    (isCurrencyCode(currency.currencyCode)) &&
     isInventoryUnsignedInt64(currency.totalAmountMinor) &&
     typeof currency.receivableAccountReady === 'boolean' &&
     typeof currency.invoiceTaxFinalized === 'boolean')) return false

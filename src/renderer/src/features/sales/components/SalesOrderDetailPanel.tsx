@@ -61,6 +61,8 @@ export default function SalesOrderDetailPanel({identityKey, scope, summary,
         <div className="max-h-96 space-y-2 overflow-y-auto">{record.lines.map(line => <div key={line.id}
           className="rounded-app-sm border border-line p-3 text-sm">
           <p className="font-medium">{line.productNameSnapshot}</p>
+          <p>{t('fields.priceList')}: {line.priceListName ?? t('messages.priceListUnavailable')}</p>
+          <p>{t('fields.unitPrice', {defaultValue: 'Unit price'})}: <bdi>{formatSalesScaled(line.unitPriceScaled, line.unitPriceScale)} {line.currencyCode}</bdi></p>
           <p>{t('fields.quantityScaled', {defaultValue: 'Quantity'})}: <bdi>{formatSalesScaled(line.orderedQuantityScaled, line.quantityScale)}</bdi></p>
           <p>{t('fields.gross', {defaultValue: 'Gross'})}: <bdi>{line.grossAmountMinor}</bdi> {line.currencyCode} {t('common.minorUnits', {defaultValue: 'minor units'})}</p>
         </div>)}</div>

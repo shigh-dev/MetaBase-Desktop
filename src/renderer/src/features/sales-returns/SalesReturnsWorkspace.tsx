@@ -463,12 +463,12 @@ function ReturnBranch({ branch, context,onLock }: {
               <h3 className="font-semibold">{t('creditPreview')}</h3>
               <p className="text-xs text-content-secondary">{t('creditPreviewOnly')}</p>
               {([
-                [t('returnValue'), credit.creditMinor],
-                [t('costValue'), credit.costMinor],
-                [t('outstandingAfter'), credit.outstandingAfterMinor],
-                [t('customerCredit'), credit.customerCreditAfterMinor]
-              ] as const).map(([label, value]) => <p className="text-sm" key={label}>
-                {label}: <bdi dir="ltr">{formatSalesScaled(value, credit.minorUnits)} {credit.currencyCode}</bdi>
+                [t('returnValue'), credit.creditMinor, credit.minorUnits, credit.currencyCode],
+                [t('costValue'), credit.costMinor, credit.costMinorUnits??credit.minorUnits, credit.costCurrencyCode??credit.currencyCode],
+                [t('outstandingAfter'), credit.outstandingAfterMinor, credit.minorUnits, credit.currencyCode],
+                [t('customerCredit'), credit.customerCreditAfterMinor, credit.minorUnits, credit.currencyCode]
+              ] as const).map(([label, value, scale, currency]) => <p className="text-sm" key={label}>
+                {label}: <bdi dir="ltr">{formatSalesScaled(value, scale)} {currency}</bdi>
               </p>)}
               {blockers(credit.blockers)}
               {credit.canPost && !retry && <div className="space-y-3">

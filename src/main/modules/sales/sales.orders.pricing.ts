@@ -1,6 +1,7 @@
 // src/main/modules/sales/sales.orders.pricing.ts
 import { validPriceQuantity } from '../../../shared/contracts/price-selection'
 import type { Prisma } from '../../../../generated/prisma/client'
+import { readSalesFx } from './sales.exchange-rate.service'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import { resolvePriceQuote } from '../pricing/pricing.resolver'
 import { isInventoryPositiveInt64, isSalesExactBaseQuantity,
@@ -74,23 +75,25 @@ export async function resolveSalesOrderLine(
   }
   const baseQuantity = isSalesExactBaseQuantity(input)
   if (!baseQuantity) throw new RpcFault('INVALID_REQUEST')
-  if (input.priceListId) {
-    const selected = await tx.priceList.findFirst({ where: {
-      tenantId: actor.tenantId, id: input.priceListId, status: 'ACTIVE',
-      type: { not: 'PURCHASE_REFERENCE' },
-      OR: [{ legalEntityId }, { legalEntityId: null }]
-    }, select: { id: true } })
-    if (!selected) throw new RpcFault('INVALID_REQUEST')
-  }
+  if (!input.priceListId) throw new RpcFault('SALES_PRICE_REQUIRED')
+  await readSalesFx(tx,{tenantId:actor.tenantId,legalEntityId},input.currencyCode,at)
+  const selected = await tx.priceList.findFirst({ where: {
+    tenantId: actor.tenantId, id: input.priceListId, status: 'ACTIVE',
+    type: { in: ['RETAIL','WHOLESALE'] }, archivedAt: null, currencyCode: input.currencyCode,
+    OR: [{ legalEntityId }, { legalEntityId: null }]
+  }, select: { id: true } })
+  if (!selected) throw new RpcFault('SALES_PRICE_UNAVAILABLE')
   const quote = await resolvePriceQuote(tx, actor.tenantId, {
     productId: product.id, productVariantId: variant.id,
     unitId: unit.id, unitOwnerKey: unit.ownerKey,
     currencyCode: input.currencyCode,
     quantityScaled: input.orderedQuantityScaled, quantityScale: input.quantityScale,
     at: at.toISOString(), legalEntityId,
-    type: 'RETAIL', priceListId: input.priceListId ?? null
+    type: 'RETAIL', priceListId: input.priceListId
   })
-  if (!quote || quote.taxIncluded ||
+  if (!quote) throw new RpcFault('SALES_PRICE_UNAVAILABLE')
+  if (quote.taxIncluded) throw new RpcFault('SALES_TAX_UNSUPPORTED')
+  if (quote.priceListId !== input.priceListId ||
     quote.currencyCode !== input.currencyCode ||
     quote.productId !== product.id ||
     quote.productVariantId !== variant.id ||
@@ -99,7 +102,7 @@ export async function resolveSalesOrderLine(
     !isInventoryPositiveInt64(quote.unitPriceScaled) ||
     !/^(0|[1-9][0-9]{0,18})$/.test(quote.subtotalMinor) ||
     BigInt(quote.subtotalMinor) > INVENTORY_INT64_MAX) {
-    throw new RpcFault('INVALID_REQUEST')
+    throw new RpcFault('SALES_PRICE_UNAVAILABLE')
   }
   return {
     input, productCode: product.code, productName: product.name,

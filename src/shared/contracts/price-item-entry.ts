@@ -1,6 +1,6 @@
 // src/shared/contracts/price-item-entry.ts
 
-import { isPositiveScaledIntegerString } from './money'
+import { isInventoryPositiveInt64 } from './inventory-validation'
 import { parseLocalizedMoney } from './money-input'
 import type { PriceListItemRecord } from './pricing'
 
@@ -78,7 +78,7 @@ export function isRegisterPriceItemRequest(
     ) &&
     id(row.productUnitId) &&
     version(row.productUnitVersion) &&
-    isPositiveScaledIntegerString(row.unitPriceScaled) &&
+    isInventoryPositiveInt64(row.unitPriceScaled) &&
     (!optionalPurchase || (isPurchaseReferenceEntry(row.purchaseReference) &&
       row.purchaseReference.priceListId !== row.priceListId))
 }
@@ -89,7 +89,7 @@ function isPurchaseReferenceEntry(value: unknown): value is PurchaseReferenceEnt
   const keys = ['priceListId', 'priceListVersion', 'productUnitId', 'productUnitVersion', 'unitPriceScaled']
   return Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key)) &&
     id(row.priceListId) && version(row.priceListVersion) && id(row.productUnitId) &&
-    version(row.productUnitVersion) && isPositiveScaledIntegerString(row.unitPriceScaled)
+    version(row.productUnitVersion) && isInventoryPositiveInt64(row.unitPriceScaled)
 }
 
 export interface PriceUnitChoice {

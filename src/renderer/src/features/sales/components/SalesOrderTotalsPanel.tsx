@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../../../shared/contracts/money'
 // src/renderer/src/features/sales/components/SalesOrderTotalsPanel.tsx
 import { useTranslation } from 'react-i18next'
 import type { SalesOrderRecord } from
@@ -17,7 +18,7 @@ export default function SalesOrderTotalsPanel({ record }: {
   const totals = record.currencyTotalsSnapshot
   const valid = Array.isArray(totals) && totals.length > 0 && totals.length <= 2 &&
     new Set(totals.map(item => item.currencyCode)).size === totals.length &&
-    totals.every(item => (item.currencyCode === 'AFN' || item.currencyCode === 'USD') &&
+    totals.every(item => (isCurrencyCode(item.currencyCode)) &&
       item.taxCalculationStatus === 'PENDING' && isValidTotal(item.grossAmountMinor) &&
       isValidTotal(item.estimatedTotalMinor))
 

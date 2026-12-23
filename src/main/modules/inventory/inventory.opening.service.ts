@@ -1095,7 +1095,7 @@ export const inventoryOpeningService = {
 
         const direct = await directOwner(tx, actor, allowed)
 
-        return listOpeningOptions(tx, actor.tenantId, input, direct)
+        return listOpeningOptions(tx, actor.tenantId, input, direct, actor)
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable

@@ -12,6 +12,11 @@ import type {
   InventoryOpeningOptionsResult
 } from '../../../shared/contracts/inventory-opening'
 
+import { suggestOpeningUnitCost, isOpeningScale } from '../../../shared/contracts/inventory-opening-fx'
+import { readVerifiedWeightedAverageStock } from './inventory.weighted-average-cost.service'
+import { resolvePriceQuote } from '../pricing/pricing.resolver'
+import type { AuthorizedInventoryActor } from './inventory.permission-definitions'
+import type { OpeningCostSuggestion } from '../../../shared/contracts/inventory-opening'
 import { WEIGHTED_AVERAGE_MOVEMENT_TYPES } from '../../../shared/contracts/stock-movements'
 
 type RawOption = {
@@ -30,7 +35,8 @@ export async function listOpeningOptions(
   tx: Prisma.TransactionClient,
   tenantId: string,
   input: InventoryOpeningOptionsRequest,
-  direct: boolean
+  direct: boolean,
+  actor?: AuthorizedInventoryActor
 ): Promise<InventoryOpeningOptionsResult> {
   const {
     legalEntityId,
@@ -285,13 +291,66 @@ export async function listOpeningOptions(
     warehouseId
   }
 
-  const items = rows.map(row => ({
-    ...row,
-    ...scope,
-    tenantId,
-    quantityScale: Number(row.quantityScale),
-    fractional: Number(row.fractional) === 1
-  }))
+  const settings = direct && actor ? await tx.legalEntitySettings.findFirst({
+    where: { tenantId, legalEntityId }, select: { functionalCurrencyCode: true, inventoryValuationMethod: true }
+  }) : null
+  const currency = settings?.inventoryValuationMethod === 'WEIGHTED_AVERAGE' ? await tx.currency.findFirst({
+    where: { code: settings.functionalCurrencyCode, status: 'ACTIVE' }, select: { code: true, minorUnits: true }
+  }) : null
+  async function suggest(row: RawOption): Promise<OpeningCostSuggestion | null> {
+    if (!actor || !currency || !isOpeningScale(currency.minorUnits)) return null
+    const identity = { tenantId, ...scope, productId: row.id, unitId: row.unitId,
+      storageLocationId: null, storageBinId: null, lotId: null }
+    const balance = await tx.stockBalance.findFirst({ where: { ...identity, status: 'CURRENT' } })
+    if (balance && balance.sourceMovementCount > 0n) {
+      // Limit replay work in the picker: the posting path always verifies the complete ledger.
+      if (row.code.toUpperCase() === term.toUpperCase() && balance.sourceMovementCount <= 500n) {
+        try {
+          const budget = Date.now() + 1000
+          const history = await readVerifiedWeightedAverageStock(tx, actor, {
+            ...identity, productVariantId: balance.productVariantId, conversionNumerator:'1', conversionDenominator:'1',
+            effectiveAt: new Date().toISOString()
+          }, () => { if (Date.now() > budget) throw new RpcFault('BUSY') })
+          const unitCostMinor = suggestOpeningUnitCost(history.valueMinor, history.quantityScaled, history.quantityScale)
+          if (unitCostMinor && history.currencyCode === currency.code)
+            return { unitCostMinor, currencyCode: currency.code, minorUnits: currency.minorUnits, source:'STOCK_HISTORY' }
+        } catch (error) {
+          if (!(error instanceof RpcFault)) throw error
+          if (error.code !== 'BUSY') return null
+        }
+      }
+      const last = await tx.stockMovement.findFirst({ where: { ...identity, productVariantId: balance.productVariantId,
+        serialNumberId: null, movementType: { in:['OPENING','PURCHASE_RECEIPT'] }, quantityDeltaScaled:{gt:0n},
+        totalCostMinor:{gt:0n}, costCurrencyCode:currency.code, valuationMethodSnapshot:'WEIGHTED_AVERAGE' },
+        orderBy:[{postedAt:'desc'},{id:'desc'}], select:{totalCostMinor:true,quantityDeltaScaled:true,quantityScale:true} })
+      const unitCostMinor = last?.totalCostMinor == null ? null :
+        suggestOpeningUnitCost(last.totalCostMinor,last.quantityDeltaScaled,last.quantityScale)
+      if (unitCostMinor) return { unitCostMinor, currencyCode:currency.code, minorUnits:currency.minorUnits, source:'STOCK_HISTORY' }
+    }
+    const at = new Date()
+    const lists = await tx.priceList.findMany({ where:{tenantId, type:'PURCHASE_REFERENCE',status:'ACTIVE',archivedAt:null,
+      currencyCode:currency.code,customerGroupKey:null,contractReference:null,
+      AND:[{OR:[{legalEntityId},{legalEntityId:null}]},{OR:[{effectiveFrom:null},{effectiveFrom:{lte:at}}]},
+        {OR:[{effectiveUntil:null},{effectiveUntil:{gt:at}}]}],
+      items:{some:{tenantId,productId:row.id,productVariantId:null,unitId:row.unitId,status:'ACTIVE',archivedAt:null,
+        taxIncluded:false,effectiveFrom:{lte:at},OR:[{effectiveUntil:null},{effectiveUntil:{gt:at}}]}} },select:{id:true},take:2})
+    if (lists.length !== 1) return null // do not guess among competing purchase lists
+    const unit = await tx.unit.findUnique({where:{id:row.unitId},select:{ownerKey:true}})
+    if (!unit) return null
+    try {
+      const quote = await resolvePriceQuote(tx,tenantId,{productId:row.id,productVariantId:null,unitId:row.unitId,
+        unitOwnerKey:unit.ownerKey,currencyCode:currency.code,quantityScaled:(10n**BigInt(Number(row.quantityScale))).toString(),
+        quantityScale:Number(row.quantityScale),at:at.toISOString(),legalEntityId,type:'PURCHASE_REFERENCE',priceListId:lists[0].id})
+      if (!quote || quote.taxIncluded || BigInt(quote.subtotalMinor)<=0n) return null
+      const unitCostMinor = quote.subtotalMinor
+      return {unitCostMinor,currencyCode:currency.code,minorUnits:currency.minorUnits,source:'PURCHASE_REFERENCE'}
+    } catch(error) { if(error instanceof RpcFault) return null; throw error }
+  }
+  const items = [] as Array<Omit<(typeof rows)[number], "quantityScale" | "fractional"> & typeof scope & { tenantId: string; quantityScale: number; fractional: boolean; suggestedCost: Awaited<ReturnType<typeof suggest>> }>
+  for (const row of rows) items.push({
+    ...row, ...scope, tenantId, quantityScale: Number(row.quantityScale),
+    fractional: Number(row.fractional) === 1, suggestedCost: await suggest(row)
+  })
 
   if (
     items.length !== Math.min(

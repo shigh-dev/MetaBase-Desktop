@@ -49,6 +49,7 @@ const translations = {
     "no": "No"
   },
   "fields": {
+    "priceList": "Price list",
     "status": "Status",
     "orderCode": "Order code",
     "orderId": "Order ID",
@@ -85,6 +86,7 @@ const translations = {
     "receivableAccount": "Receivable account ready"
   },
   "messages": {
+    "priceListUnavailable": "Price list unavailable",
     "workflowGate": "Availability of approval, tax, credit and posting is determined by the current document readiness checks.",
     "serverPricing": "Sale prices are calculated on the server. The document must pass its own tax and credit checks before final posting.",
     "chooseOrder": "Select an order or create a new draft.",
@@ -112,6 +114,18 @@ const translations = {
     "loading": "Processing request…"
   },
   "errors": {
+    "SALES_PRICE_REQUIRED": "Choose a price list for each item.",
+    "SALES_PRICE_UNAVAILABLE": "No valid price in the selected list.",
+    "SALES_PRICE_CHANGED": "Prices changed. Calculate again and confirm.",
+    "SALES_CURRENCY_UNSUPPORTED": "Invalid sales or accounting currency.",
+    "SALES_FX_RATE_REQUIRED": "An approved exchange rate is required for the selected currency.",
+    "SALES_TAX_UNSUPPORTED": "This sale does not support the applicable tax settings.",
+    "SALES_STOCK_INSUFFICIENT": "Available warehouse stock is insufficient.",
+    "SALES_STOCK_UNVERIFIED": "Warehouse stock could not be verified.",
+    "SALES_ACCOUNTING_BLOCKED": "Invoice or accounting setup could not be posted. Review the accounting readiness.",
+    "SALES_RECEIPT_BLOCKED": "Cash receipt could not be posted. Review payment readiness.",
+    "SALES_ORDER_BLOCKED": "Order could not be confirmed. Review customer, price and order readiness.",
+    "SALES_DELIVERY_BLOCKED": "Goods delivery could not be posted. Review the available stock and delivery eligibility.",
     "ACCESS_DENIED": "You do not have permission for this operation in the selected branch.",
     "AUTH_REQUIRED": "Your session is no longer valid. Sign in again.",
     "INVALID_REQUEST": "The request is invalid or no longer matches this document. Refresh and review the selection.",

@@ -12,7 +12,7 @@ export interface SalesReturnReadinessResult {
   readonly originalSalesInvoiceId: string
   readonly status: string
   readonly version: number
-  readonly currencyCode: 'AFN' | 'USD'
+  readonly currencyCode: string
   readonly returnTotalMinor: string
   readonly postedRefundMinor: string
   readonly postedRefundCount: number

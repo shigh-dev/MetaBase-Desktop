@@ -47,6 +47,8 @@ export interface InventoryOpeningOptionsRequest extends InventoryWarehouseScope 
   readonly search: string
 }
 
+export interface OpeningCostSuggestion { readonly unitCostMinor: string; readonly currencyCode: string; readonly minorUnits: number; readonly source: 'STOCK_HISTORY' | 'PURCHASE_REFERENCE' }
+
 export interface InventoryOpeningOption extends InventoryWarehouseScope {
   readonly id: string
   readonly tenantId: string
@@ -58,6 +60,7 @@ export interface InventoryOpeningOption extends InventoryWarehouseScope {
   readonly quantityScale: number
   readonly fractional: boolean
   readonly step: string | null
+  readonly suggestedCost?: OpeningCostSuggestion | null
 }
 
 export type InventoryOpeningOptionsResult = InventoryPagedResult<InventoryOpeningOption>
@@ -204,8 +207,15 @@ export function isInventoryOpeningOption(
     isInventoryText(value.unitCode, 64, true) &&
     isInventoryScale(value.quantityScale) &&
     typeof value.fractional === 'boolean' &&
-    (value.step === null || isInventoryPositiveInt64(value.step))
+    (value.step === null || isInventoryPositiveInt64(value.step)) &&
+    (!Object.hasOwn(value, 'suggestedCost') || value.suggestedCost === null || isOpeningCostSuggestion(value.suggestedCost))
   )
+}
+
+export function isOpeningCostSuggestion(value: unknown): value is OpeningCostSuggestion {
+  return isInventoryRecord(value) && hasExactInventoryKeys(value, ['unitCostMinor','currencyCode','minorUnits','source']) &&
+    isInventoryPositiveInt64(value.unitCostMinor) && isCurrencyCode(value.currencyCode) && isOpeningScale(value.minorUnits) &&
+    (value.source === 'STOCK_HISTORY' || value.source === 'PURCHASE_REFERENCE')
 }
 
 function isBatchLine(value: unknown): value is InventoryOpeningBatchLine {

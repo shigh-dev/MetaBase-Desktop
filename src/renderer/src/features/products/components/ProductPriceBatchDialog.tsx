@@ -25,11 +25,12 @@ export default function ProductPriceBatchDialog({identity,entityId,products,onCl
  const drafts=rows.filter(p=>amounts[p.id]?.trim()).map(p=>({product:p,amount:list?localizedPriceToScaled(amounts[p.id],list.unitPriceScale):null}))
  const valid=!!list&&drafts.length>0&&drafts.every(x=>x.amount&&BigInt(x.amount)>0n)
  async function save(){
-  if(!list||!valid||busy.current||submitted)return
+  if(!list||!valid||busy.current||drafts.every(x=>results[x.product.id]==='saved'))return
   busy.current=true;setPending(true)
   const tenant=identity.split(':')[0]
   try{
    for(const {product,amount} of drafts){
+    if(results[product.id]==='saved')continue
     try{
      const units=await productsApi.units.list({productId:product.id,page:1,pageSize:100})
      if(units.page!==1||units.pageSize!==100||units.total!==units.items.length||units.items.some(x=>x.productId!==product.id))throw new Error('PRODUCT_INVALID_RESPONSE')
@@ -49,6 +50,6 @@ export default function ProductPriceBatchDialog({identity,entityId,products,onCl
   <ProductPriceListPicker key={String(purchase)} identity={identity} entityId={entityId} purchase={purchase} value={list} disabled={pending||submitted} onChange={row=>{setList(row);setAmounts({})}}/>
   {list&&<div className="divide-y divide-line">{rows.map(p=><label className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={p.id}><span>{p.name} · <bdi>{p.code}</bdi></span><span className="flex items-center gap-2"><input className="min-h-10 max-w-40 rounded-app-sm border border-line bg-field px-2" dir="ltr" inputMode="decimal" maxLength={48} aria-label={p.name+' '+list.currencyCode} placeholder={list.currencyCode} disabled={pending||submitted} value={amounts[p.id]??''} onChange={e=>setAmounts(old=>({...old,[p.id]:e.target.value}))}/>{results[p.id]&&<span role="status" className={results[p.id]==='failed'?'text-danger':'text-emerald-600'}>{t(results[p.id]==='saved'?'messages.saved':'center.batchFailed')}</span>}</span></label>)}</div>}
   {!rows.length&&<p className="text-sm">{t('center.noEligiblePrices')}</p>}
-  <div className="flex gap-2"><button type="button" className={btn+' bg-brand text-on-brand'} disabled={pending||submitted||!valid} onClick={()=>void save()}>{t('actions.save')}</button><button className={btn} type="button" disabled={pending} onClick={onClose}>{t('actions.close',{defaultValue:t('actions.cancel')})}</button></div>
+  <div className="flex gap-2"><button type="button" className={btn+' bg-brand text-on-brand'} disabled={pending||!valid||drafts.every(x=>results[x.product.id]==='saved')} onClick={()=>void save()}>{t(submitted?'actions.retry':'actions.save')}</button><button className={btn} type="button" disabled={pending} onClick={onClose}>{t('actions.close',{defaultValue:t('actions.cancel')})}</button></div>
  </section>
 }

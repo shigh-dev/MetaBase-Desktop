@@ -18,7 +18,7 @@ import { makeOpeningFx, calculateOpeningFx } from '../../../../../shared/contrac
 import ProductStockFields from './ProductStockFields'
 import ProductPriceFields, { emptyPriceDraft, initialPriceFromDraft, type PriceDraft } from './ProductPriceFields'
 import { createCenterProduct } from '../hooks/useProductCenter'
-import type { ProductCenterCreateRequest } from '../../../../../shared/contracts/product-center'
+import { isProductCenterCreateRequest, type ProductCenterCreateRequest } from '../../../../../shared/contracts/product-center'
 import type { InventoryBranchScope } from '../../../../../shared/contracts/inventory-validation'
 import { parseOpeningQuantity, parseOpeningUnitCost } from '../../../../../shared/contracts/inventory-opening'
 
@@ -43,7 +43,7 @@ export default function ProductForm({ product = null, identityKey, canManage, op
   const mutation = useProductMutation()
   const [requestId] = useState(() => crypto.randomUUID())
   const [attempt, setAttempt] = useState<ProductCenterCreateRequest | null>(null)
-  const [sale,setSale] = useState<PriceDraft>(emptyPriceDraft)
+  const [sale,setSale] = useState<PriceDraft[]>([emptyPriceDraft])
   const [purchase,setPurchase] = useState<PriceDraft>(emptyPriceDraft)
   const [minimum,setMinimum] = useState('')
   const [name, setName] = useState(product?.name ?? '')
@@ -122,11 +122,15 @@ export default function ProductForm({ product = null, identityKey, canManage, op
         }
         const request = { ...values, presetUnitCode: presetCode, defaultLocale: language === 'en' ? 'en-US' as const : language === 'ps' ? 'ps-AF' as const : 'fa-AF' as const, ...(openingStock ? { openingStock } : {}) }
         if (!isCreateProductRequest(request)) { fail('errors.invalidRequest'); return }
-        const salePrice=initialPriceFromDraft(sale), purchasePrice=initialPriceFromDraft(purchase)
-        if(salePrice===undefined || purchasePrice===undefined || ((salePrice||purchasePrice)&&(!canPrice||!openingScope))) {fail('center.invalidPrice');return}
+        const salePrices=sale.map(initialPriceFromDraft), purchasePrice=initialPriceFromDraft(purchase)
+        if(salePrices.some(price=>price===undefined) || purchasePrice===undefined ||
+          ((salePrices.some(Boolean)||purchasePrice)&&(!canPrice||!openingScope))) {fail('center.invalidPrice');return}
+        const selectedSales=salePrices.filter((price): price is NonNullable<typeof price>=>price!=null)
+        const [salePrice=null,...additionalSales]=selectedSales
         const threshold=minimum.trim()||null
         if(threshold!==null && parseOpeningQuantity(threshold,findPresetUnit(presetCode)?.fractional?6:0)===null) {fail('center.invalidMinimum');return}
-        const payload:ProductCenterCreateRequest={requestId,product:request,scope:openingScope,sale:salePrice,purchase:purchasePrice,minimum:threshold}
+        const payload:ProductCenterCreateRequest={requestId,product:request,scope:openingScope,sale:salePrice,additionalSales,purchase:purchasePrice,minimum:threshold}
+        if (!isProductCenterCreateRequest(payload)) {fail('center.invalidPrice');return}
         // Keep the operation UUID stable; a retry after uncertain IPC completion cannot duplicate the product.
         setAttempt(payload)
         const created = await mutation.execute(() => createCenterProduct(identityKey,payload))

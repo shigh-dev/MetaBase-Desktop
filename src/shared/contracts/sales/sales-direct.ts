@@ -1,15 +1,25 @@
 // src/shared/contracts/sales/sales-direct.ts
-import { hasExactInventoryKeys, isInventoryRecord, isInventoryUuid, isInventoryPositiveInt64 } from '../inventory-validation'
+import { hasExactInventoryKeys, isInventoryRecord, isInventoryUuid, isInventoryPositiveInt64, isInventoryUnsignedInt64, isInventoryScale, isInventoryEventKey } from '../inventory-validation'
 import { isCreateSalesOrderRequest } from './sales-orders'
 import type { CreateSalesOrderRequest } from './sales-orders'
 import { isSalesCurrency } from './sales-validation'
 import type { SalesCurrency } from './sales-validation'
 export const SALES_DIRECT_METHODS = { EXECUTE: 'sales.direct.execute' } as const
 export type DirectSaleMode = 'CREDIT' | 'PARTIAL' | 'FULL'
+export interface DirectSaleExpectedLine {
+  readonly lineKey: string
+  readonly priceListId: string
+  readonly priceListItemId: string
+  readonly fxRateReference?: string | null
+  readonly unitPriceScaled: string
+  readonly unitPriceScale: number
+  readonly grossAmountMinor: string
+}
 export interface DirectSaleRequest {
   readonly order: CreateSalesOrderRequest
   readonly currencyCode: SalesCurrency
   readonly expectedTotalMinor: string
+  readonly expectedLines?: readonly DirectSaleExpectedLine[]
   readonly receivedMinor: string
   readonly mode: DirectSaleMode
   readonly confirmed: true
@@ -34,13 +44,28 @@ export interface DirectSaleResult {
   readonly idempotencyKey: string
 }
 export function isDirectSaleRequest(v: unknown): v is DirectSaleRequest {
-  if (!isInventoryRecord(v) || !hasExactInventoryKeys(v,['order','currencyCode','expectedTotalMinor','receivedMinor','mode','confirmed','allowSetup']) ||
+  if (!isInventoryRecord(v) || !hasExactInventoryKeys(v,['order','currencyCode','expectedTotalMinor','receivedMinor','mode','confirmed','allowSetup', ...(Object.hasOwn(v, 'expectedLines') ? ['expectedLines'] : [])]) ||
     !isCreateSalesOrderRequest(v.order) || v.order.orderCode !== undefined || v.order.orderDate !== undefined || v.order.requestedDeliveryAt !== undefined || v.order.allowPartialDelivery !== false ||
     !isInventoryUuid(v.order.idempotencyKey) || v.order.lines.length > 50 || !isSalesCurrency(v.currencyCode) ||
     v.order.lines.some(l=>l.currencyCode !== v.currencyCode || l.conversionNumerator !== '1' || l.conversionDenominator !== '1') ||
     !isInventoryPositiveInt64(v.expectedTotalMinor) || !(v.receivedMinor === '0' || isInventoryPositiveInt64(v.receivedMinor)) || v.confirmed !== true || typeof v.allowSetup !== 'boolean') return false
+  if (Object.hasOwn(v, 'expectedLines')) {
+    if (!Array.isArray(v.expectedLines) || v.expectedLines.length !== v.order.lines.length ||
+      !v.expectedLines.every(isDirectSaleExpectedLine)) return false
+    const quotes = new Map(v.expectedLines.map(line => [line.lineKey, line]))
+    if (quotes.size !== v.order.lines.length ||
+      !v.order.lines.every(line => !!line.priceListId && quotes.get(line.lineKey)?.priceListId === line.priceListId) ||
+      v.expectedLines.reduce((sum, line) => sum + BigInt(line.grossAmountMinor), 0n).toString() !== v.expectedTotalMinor) return false
+  }
   const total=BigInt(v.expectedTotalMinor), received=BigInt(v.receivedMinor)
   return v.mode==='CREDIT'? received===0n : v.mode==='FULL'?received===total : v.mode==='PARTIAL'&&received>0n&&received<total
+}
+function isDirectSaleExpectedLine(value: unknown): value is DirectSaleExpectedLine {
+  return isInventoryRecord(value) &&
+    hasExactInventoryKeys(value, ['lineKey','priceListId','priceListItemId','unitPriceScaled','unitPriceScale','grossAmountMinor',...(Object.hasOwn(value,'fxRateReference')?['fxRateReference']:[])]) &&
+    isInventoryEventKey(value.lineKey) && isInventoryUuid(value.priceListId) && isInventoryUuid(value.priceListItemId) && (!Object.hasOwn(value,'fxRateReference')||value.fxRateReference===null||isInventoryUuid(value.fxRateReference)) &&
+    isInventoryPositiveInt64(value.unitPriceScaled) && isInventoryScale(value.unitPriceScale) &&
+    isInventoryUnsignedInt64(value.grossAmountMinor)
 }
 export function isMatchingDirectSaleResult(v:unknown,q:DirectSaleRequest):v is DirectSaleResult {
   if (!isInventoryRecord(v) || !hasExactInventoryKeys(v,['legalEntityId','branchId','orderId','orderCode','deliveryId','deliveryCode','invoiceId','invoiceCode','journalCode','receiptCode','receiptJournalCode','currencyCode','totalMinor','receivedMinor','outstandingMinor','idempotencyKey']) ||

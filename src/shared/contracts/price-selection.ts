@@ -79,15 +79,18 @@ export function eligiblePriceTier(row: SelectionItem, request: PriceQuoteRequest
       row.minimumQuantityScaled * 10n ** BigInt(request.quantityScale)
 }
 
-export function comparePriceTiers(a: SelectionItem, b: SelectionItem): number {
+export function comparePriceTierBusinessRank(a: SelectionItem, b: SelectionItem): number {
   const variant = Number(b.productVariantId !== null) - Number(a.productVariantId !== null)
   if (variant !== 0) return variant
   if (a.priority !== b.priority) return b.priority - a.priority
   const left = a.minimumQuantityScaled * 10n ** BigInt(b.quantityScale)
   const right = b.minimumQuantityScaled * 10n ** BigInt(a.quantityScale)
   if (left !== right) return left > right ? -1 : 1
-  return (b.effectiveFrom?.getTime() ?? 0) - (a.effectiveFrom?.getTime() ?? 0) ||
-    a.id.localeCompare(b.id)
+  return (b.effectiveFrom?.getTime() ?? 0) - (a.effectiveFrom?.getTime() ?? 0)
+}
+
+export function comparePriceTiers(a: SelectionItem, b: SelectionItem): number {
+  return comparePriceTierBusinessRank(a,b) || a.id.localeCompare(b.id)
 }
 
 export function validPriceQuantity(

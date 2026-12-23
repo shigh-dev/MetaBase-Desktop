@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src/main/modules/sales-returns/sales-returns.service.ts
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
@@ -35,7 +36,7 @@ function record(row: FullReturn): SalesReturnDraftRecord {
       (row.status === 'POSTED' && (l.disposition !== 'RESTOCK' || !l.postedAt)) ||
       l.currencyCode !== sorted[0].currencyCode)) throw new RpcFault('CONFLICT')
   const currency = sorted[0].currencyCode
-  if (currency !== 'AFN' && currency !== 'USD') throw new RpcFault('CONFLICT')
+  if (!isCurrencyCode(currency)) throw new RpcFault('CONFLICT')
   const gross = sorted.reduce((n, line) => n + line.grossAmountMinor, 0n)
   const tax = sorted.reduce((n, line) => n + line.taxMinor, 0n)
   const total = sorted.reduce((n, line) => n + line.lineTotalMinor, 0n)
@@ -157,7 +158,7 @@ export const salesReturnsService = {
           invoice.postedLineCount !== invoice.lines.length ||
           invoice.currencyTotals.length !== 1 ||
           !invoice.currencyTotals[0].isFinalized ||
-          !['AFN', 'USD'].includes(invoice.currencyTotals[0].currencyCode) ||
+          !isCurrencyCode(invoice.currencyTotals[0].currencyCode) ||
           invoice.lines.some(l => l.status !== 'POSTED' ||
             l.currencyCode !== invoice.currencyTotals[0].currencyCode)) {
           throw new RpcFault('CONFLICT')

@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SALES_ORDER_METHODS } from '../../../../../shared/contracts/sales/sales-orders'
 import type { SalesOrderLineDraft } from '../../../../../shared/contracts/sales/sales-orders'
-import { isSalesCurrency } from '../../../../../shared/contracts/sales/sales-validation'
 import { isSalesResourceResult, isMatchingSalesUnits, isMatchingSalesLineQuote, parseSalesQuantity, validSalesUnitQuantity } from '../../../../../shared/contracts/sales/sales-order-options'
 import type { SalesResourceRequest, SalesResourceResult, SalesResourceOption, SalesResourceKind,
   SalesUnitsRequest, SalesUnitsResult, SalesUnitOption, SalesLineQuoteRequest, SalesLineQuoteResult } from '../../../../../shared/contracts/sales/sales-order-options'
@@ -86,25 +85,27 @@ function Notice({method,error,retry}:{method:string;error:string;retry:()=>void}
 interface PickerProps {
   readonly identityKey:string; readonly tenantId:string; readonly scope:SalesBranchScope;
   readonly kind:SalesResourceKind; readonly label:string; readonly value:string;
+  readonly priceListId?: string; readonly warehouseId?: string
   readonly disabled:boolean; readonly onSelect:(row:SalesResourceOption)=>void
 }
-export default function SalesResourcePicker({identityKey,tenantId,scope,kind,label,value,disabled,onSelect}:PickerProps):React.JSX.Element {
+export default function SalesResourcePicker({identityKey,tenantId,scope,kind,label,value,disabled,onSelect,priceListId,warehouseId}:PickerProps):React.JSX.Element {
   const text=useLabels()
   const [open,setOpen]=useState(false); const [search,setSearch]=useState(''); const [query,setQuery]=useState({search:'',page:1})
   useEffect(()=>{
     const timer=window.setTimeout(()=>setQuery(old=>old.search===search.trim()?old:{search:search.trim(),page:1}),250)
     return ()=>window.clearTimeout(timer)
   },[search])
-  const lookup=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,value?{
-    ...scope,kind,page:1,pageSize:1,search:'',...(kind==='CURRENCY'?{selectedCode:value}:{selectedId:value})}:null,isSalesResourceResult)
+  const target = kind==='PRODUCT' && priceListId && warehouseId ? {priceListId,warehouseId} : {}
+  const lookup=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,value&&(kind!=='PRODUCT'||!!priceListId&&!!warehouseId)?{
+    ...scope,kind,...target,page:1,pageSize:1,search:'',...(kind==='CURRENCY'?{selectedCode:value}:{selectedId:value})}:null,isSalesResourceResult)
   const list=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,
-    open&&!disabled?{...scope,kind,...query,pageSize:25}:null,isSalesResourceResult)
+    open&&!disabled?{...scope,kind,...target,...query,pageSize:25}:null,isSalesResourceResult)
   const selected=lookup.data?.items[0]; const pages=Math.max(1,list.data?.totalPages??1)
   const blocked=list.loading||!!list.error||query.search!==search.trim()
   return <div className="min-w-0 space-y-1">
     <span className="text-sm font-medium">{label}</span>
     <button type="button" className={`${salesUiControl} rounded-app-md! text-start`} disabled={disabled} aria-expanded={open&&!disabled} aria-haspopup="dialog"
-      onClick={()=>setOpen(v=>!v)}>{selected?<>{selected.name} · <bdi>{selected.code}</bdi></>:value?(lookup.loading?text.loading:text.unavailable):text.choose}</button>
+      onClick={()=>setOpen(v=>!v)}>{selected?<>{selected.name} · <bdi>{selected.currencyCode ?? selected.code}</bdi></>:value?(lookup.loading?text.loading:text.unavailable):text.choose}</button>
     {lookup.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={lookup.error} retry={lookup.retry}/>}
     {open&&!disabled&&<div role="dialog" aria-label={label} onKeyDown={event => {if(event.key === 'Escape'){event.stopPropagation();setOpen(false)}}} className="space-y-2 rounded-app-sm border border-line p-2">
       <input type="search" className={`${salesUiControl} rounded-app-md!`} aria-label={text.search} placeholder={text.search} maxLength={120} value={search} onChange={e=>setSearch(e.target.value)}/>
@@ -112,7 +113,7 @@ export default function SalesResourcePicker({identityKey,tenantId,scope,kind,lab
       {list.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={list.error} retry={list.retry}/>}
       <div className="max-h-48 overflow-y-auto divide-y divide-line">
         {list.data?.items.map(row=><button type="button" key={row.id} disabled={blocked} className="block w-full rounded-app-sm p-2 text-start text-sm hover:bg-surface-secondary"
-          onClick={()=>{onSelect(row);setOpen(false)}}>{row.name} · <bdi className="text-content-secondary">{row.code}</bdi></button>)}
+          onClick={()=>{onSelect(row);setOpen(false)}}>{row.name} · <bdi className="text-content-secondary">{row.currencyCode ?? row.code}</bdi></button>)}
         {!blocked&&!list.data?.items.length&&<p className="p-2 text-xs">{text.empty}</p>}
       </div>
       <div className="flex items-center justify-end gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked||query.page<=1} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{text.previous}</button>
@@ -129,7 +130,7 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
   const text=useLabels()
   const [quantity,setQuantity]=useState(()=>line.orderedQuantityScaled?formatSalesScaled(line.orderedQuantityScaled,line.quantityScale):'1')
   const units=useLookup<SalesUnitsResult,SalesUnitsRequest>(identityKey,tenantId,SALES_ORDER_METHODS.UNITS,
-    line.productId&&line.productVariantId?{...scope,productId:line.productId,productVariantId:line.productVariantId}:null,isMatchingSalesUnits)
+    line.productId&&line.productVariantId&&line.priceListId&&warehouseId?{...scope,productId:line.productId,productVariantId:line.productVariantId,priceListId:line.priceListId,warehouseId}:null,isMatchingSalesUnits)
   const selected=units.data?.items.find(row=>row.id===line.unitId)
   const {i18n}=useTranslation('sales')
   const stockText=(fa:string,ps:string,en:string)=>i18n.language.startsWith('ps')?ps:i18n.language.startsWith('en')?en:fa
@@ -143,7 +144,7 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
   const insufficient=!!stock&&!!line.orderedQuantityScaled&&line.conversionNumerator==='1'&&line.conversionDenominator==='1'&&!salesStockEnough(stock,line)
 
   const unitMatches=!!selected&&selected.quantityScale===line.quantityScale&&selected.baseQuantityScale===line.baseQuantityScale&&selected.numerator===line.conversionNumerator&&selected.denominator===line.conversionDenominator
-  const candidate:SalesLineQuoteRequest|null = selected&&unitMatches&&validSalesUnitQuantity(line.orderedQuantityScaled,selected)?{...scope,line}:null
+  const candidate:SalesLineQuoteRequest|null = line.priceListId&&selected&&unitMatches&&validSalesUnitQuantity(line.orderedQuantityScaled,selected)?{...scope,line}:null
   const candidateText = candidate?JSON.stringify(candidate):null
   const [quoteText,setQuoteText]=useState<string|null>(null)
   useEffect(()=>{
@@ -161,8 +162,8 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
   }
   return <fieldset className="grid min-w-0 gap-3 rounded-app-sm border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
     <legend className="px-1 text-xs font-semibold"><bdi>{index+1}</bdi></legend>
-    <div className="sm:col-span-2"><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="PRODUCT" label={text.product} value={line.productVariantId} disabled={disabled}
-      onSelect={row=>{if(!row.productId||row.id===line.productVariantId)return;setQuantity('1');onChange({...line,productId:row.productId,productVariantId:row.id,unitId:'',orderedQuantityScaled:'',quantityScale:0,baseQuantityScale:0,conversionNumerator:'1',conversionDenominator:'1',priceListId:null})}}/></div>
+    <div className="sm:col-span-2"><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="PRODUCT" label={text.product} value={line.productVariantId} priceListId={line.priceListId??undefined} warehouseId={warehouseId} disabled={disabled||!line.priceListId||!warehouseId}
+      onSelect={row=>{if(!row.productId||row.id===line.productVariantId)return;setQuantity('1');onChange({...line,productId:row.productId,productVariantId:row.id,unitId:'',orderedQuantityScaled:'',quantityScale:0,baseQuantityScale:0,conversionNumerator:'1',conversionDenominator:'1'})}}/></div>
     <label className="min-w-0 text-sm">{text.unit}<select className={`${salesUiControl} rounded-app-md!`} value={unitMatches?selected?.id??'':''} disabled={disabled||units.loading||!!units.error||!units.data?.items.length}
       onChange={e=>{const unit=units.data?.items.find(row=>row.id===e.target.value);if(unit)applyUnit(unit)}}>
       <option value="">{text.choose}</option>{units.data?.items.map(row=><option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}</select>
@@ -170,7 +171,6 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
     </label>
     <label className="text-sm">{text.quantity}<input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={quantity} disabled={disabled||!unitMatches} aria-invalid={!!selected&&unitMatches&&!validSalesUnitQuantity(line.orderedQuantityScaled,selected)}
       onChange={e=>{const raw=e.target.value;setQuantity(raw);const scaled=selected?parseSalesQuantity(raw,selected.quantityScale):null;onChange({...line,orderedQuantityScaled:selected&&scaled&&validSalesUnitQuantity(scaled,selected)?scaled:''})}}/></label>
-    <SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="CURRENCY" label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row=>{if(isSalesCurrency(row.code))onChange({...line,currencyCode:row.code,priceListId:null})}}/>
     <div className="flex items-end"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled||!canRemove} onClick={onRemove}>{text.remove}</button></div>
     {stockLookup.loading&&<p role="status" className="text-xs sm:col-span-2">{stockText('بررسی موجودی…','زېرمه کتل کېږي…','Checking stock…')}</p>}
     {stockLookup.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={STOCK_BALANCE_METHODS.LIST} error={stockLookup.error} retry={stockLookup.retry}/></div>}

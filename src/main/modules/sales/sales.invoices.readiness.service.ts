@@ -2,6 +2,7 @@
 import type { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
+import { OperationFault } from '../../platform/ipc/operation-fault'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizeSalesOperation, SALES_PERMISSIONS } from './sales.permission-definitions'
 import type { SalesActor } from './sales.permission-definitions'
@@ -115,7 +116,9 @@ export async function approveLocalSalesInvoice(tx: Tx, actor: SalesActor, input:
   }
   if (invoice.version !== input.version) throw new RpcFault('CONFLICT')
   const blocker = await planLocalInvoiceApproval(tx, actor, invoice)
-  if (blocker) throw new RpcFault(blocker === 'LOCAL_OWNER_REQUIRED' || blocker === 'LOCAL_SETTINGS_DISABLED' ? 'ACCESS_DENIED' : 'CONFLICT')
+  if (blocker) throw new OperationFault(
+    blocker === 'LOCAL_OWNER_REQUIRED' || blocker === 'LOCAL_SETTINGS_DISABLED' ? 'ACCESS_DENIED' :
+    blocker === 'LOCAL_TAX_UNSUPPORTED' ? 'SALES_TAX_UNSUPPORTED' : 'SALES_ACCOUNTING_BLOCKED', blocker)
   const now = new Date(), reference = await appendLocalInvoiceApproval(tx, actor, invoice)
   const scope = { tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId, branchId: invoice.branchId }
   const changed = await tx.salesInvoice.updateMany({ where: { ...scope, id: invoice.id, status: 'DRAFT', version: input.version }, data: {

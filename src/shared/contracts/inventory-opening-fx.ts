@@ -95,3 +95,11 @@ export function formatOpeningMinor(amount: bigint, scale: number): string {
   const digits = amount.toString().padStart(scale + 1, '0')
   return scale ? digits.slice(0, -scale) + '.' + digits.slice(-scale) : digits
 }
+
+/** Convert a verified receipt total into a suggested cost per whole unit (minor currency units). */
+export function suggestOpeningUnitCost(totalMinor: bigint, quantityScaled: bigint, quantityScale: number): string | null {
+  if (totalMinor <= 0n || totalMinor > INVENTORY_INT64_MAX || quantityScaled <= 0n ||
+    quantityScaled > INVENTORY_INT64_MAX || !Number.isInteger(quantityScale) || quantityScale < 0 || quantityScale > 18) return null
+  const value = (totalMinor * 10n ** BigInt(quantityScale) + quantityScaled / 2n) / quantityScaled
+  return value > 0n && value <= INVENTORY_INT64_MAX ? value.toString() : null
+}

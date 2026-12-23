@@ -14,7 +14,7 @@ const actorFields=(a:Actor)=>({createdById:a.userId,updatedById:a.userId,originD
 const entityOf=(s:Scope)=>({tenantId:s.tenantId,legalEntityId:s.legalEntityId})
 const digest=paymentWorkflowDigest
 export async function readCashConfiguration(tx:Tx,scope:Scope,currency:string,base:string,direction:'RECEIPT'|'DISBURSEMENT',now:Date){
- const entity=entityOf(scope),matching=await tx.ledgerAccount.findMany({where:{...entity,isCashAccount:true,archivedAt:null,OR:[{currencyPolicy:'SPECIFIC_CURRENCY',currencyCode:currency},...(currency===base?[{currencyPolicy:{in:['BASE_ONLY','MULTI_CURRENCY'] as ('BASE_ONLY'|'MULTI_CURRENCY')[]}}]:[])]},take:3})
+ const entity=entityOf(scope),matching=await tx.ledgerAccount.findMany({where:{...entity,isCashAccount:true,archivedAt:null,OR:[{currencyPolicy:'SPECIFIC_CURRENCY',currencyCode:currency},{currencyPolicy:'MULTI_CURRENCY'},...(currency===base?[{currencyPolicy:'BASE_ONLY' as const}]:[])]},take:3})
  if(matching.length>1||matching[0]&&!validCash(matching[0],currency,base))return fail()
  const candidates=await tx.paymentMethod.findMany({where:{tenantId:scope.tenantId,type:'CASH',status:'ACTIVE',archivedAt:null,...(direction==='RECEIPT'?{allowReceipts:true}:{allowDisbursements:true})},take:101})
  if(candidates.length>100)return fail()
@@ -46,7 +46,7 @@ async function prepareCash(tx:Tx,actor:Actor,scope:Scope,currency:string,base:st
  if(!validCash(cash,currency,base)||!validCashMethod(method,direction))return fail()
  return {cash,method}
 }
-async function prepareFx(tx:Tx,actor:Actor,scope:Scope,credit:boolean,now:Date){
+export async function prepareFx(tx:Tx,actor:Actor,scope:Scope,credit:boolean,now:Date){
  const entity=entityOf(scope),code=credit?'PTY-FX-GAIN':'PTY-FX-LOSS',name=credit?'Realized exchange gain':'Realized exchange loss'
  let ledger=await tx.ledgerAccount.findFirst({where:{...entity,code}})
  if(!ledger){
@@ -64,7 +64,7 @@ export async function prepareSettlementOptions(tx:Tx,actor:Actor,scope:Scope,q:P
  const config=await readOpeningCurrencies(tx,scope),currency=config.currencies.find(c=>c.code===account.currencyCode),base=config.currencies.find(c=>c.code===config.baseCurrencyCode)
  if(!currency||!base)return fail()
  const direction=settlementDirection(account.accountType,q.operation),cash=await readCashConfiguration(tx,scope,currency.code,base.code,direction,now)
- const blocker=q.operation==='SETTLE'&&(!target||target.outstanding<=0n||BigInt(view.balanceMinor)<=0n)?'NO_OUTSTANDING':q.operation==='REFUND'&&(!target||target.outstanding<=0n||BigInt(view.balanceMinor)>=0n||currency.code!==base.code)?'NO_OUTSTANDING':!currency.rate?'FX_RATE_REQUIRED':direction==='DISBURSEMENT'&&cash.position.native===0n?'INSUFFICIENT_CASH':null
+ const blocker=q.operation==='SETTLE'&&(!target||target.outstanding<=0n||BigInt(view.balanceMinor)<=0n)?'NO_OUTSTANDING':q.operation==='REFUND'&&(!target||target.outstanding<=0n||BigInt(view.balanceMinor)>=0n)?'NO_OUTSTANDING':!currency.rate?'FX_RATE_REQUIRED':direction==='DISBURSEMENT'&&cash.position.native===0n?'INSUFFICIENT_CASH':null
  const fingerprint=digest(['party-settlement-options-v1',scope,q.accountId,q.operation,q.targetKind,q.targetId,account.id,account.version,view.balanceMinor,target?.outstanding.toString()??null,target?.baseOutstanding.toString()??null,currency.rate,currency.rateId,cash.cash?.id??null,cash.cash?.version??null,cash.position.native.toString(),cash.position.book.toString(),cash.method?.id??null,cash.method?.version??null])
  return {account,view,target,config,currency,base,direction,cash,fingerprint,blocker}
 }
@@ -122,7 +122,7 @@ export async function postPartySettlement(tx:Tx,actor:Actor,scope:Scope,q:PartyS
  if(c.blocker||c.fingerprint!==q.fingerprint||c.view.balanceMinor!==q.expectedBalanceMinor||q.expectedOutstandingMinor!==(c.target?.outstanding.toString()??null)||!c.currency.rate)return fail()
  const before=BigInt(c.view.balanceMinor),after=before+settlementNormalDelta(q.operation,amount)
  if(after>MAX||after< -MAX||q.operation==='SETTLE'&&(amount>before||!c.target||amount>c.target.outstanding||c.target.allocationCount>=10000||(!c.account.allowPartialSettlement&&amount!==c.target.outstanding)))return fail()
- if(q.operation==='REFUND'&&(!c.target||amount>c.target.outstanding||after>0n||c.currency.code!==c.base.code||c.target.allocationCount>=10000||(!c.account.allowPartialSettlement&&amount!==c.target.outstanding)))return fail()
+ if(q.operation==='REFUND'&&(!c.target||amount>c.target.outstanding||after>0n||c.target.allocationCount>=10000||(!c.account.allowPartialSettlement&&amount!==c.target.outstanding)))return fail()
  if(c.direction==='DISBURSEMENT'&&amount>c.cash.position.native)return fail()
  const valuation=partyOpeningFx(q.amountMinor,c.currency.rate,c.currency.minorUnits,c.base.minorUnits)
  if(!valuation)return fail()
@@ -139,7 +139,7 @@ export async function postPartySettlement(tx:Tx,actor:Actor,scope:Scope,q:PartyS
   const prepared=await preparePartyOpeningAccount(tx,actor,scope,account.partyId,account.accountType,account.currencyCode,c.base.code,now)
   account={...account,...prepared.account};control=prepared.control
  }
- if(control.status!=='ACTIVE'||control.archivedAt||!control.isPostable||!control.allowAutomaticPosting||!control.requiresPartyAccount||control.isCashAccount||control.isBankAccount||control.isTaxAccount||control.version>=2147483647||control.normalBalance!==(account.accountType==='RECEIVABLE'?'DEBIT':'CREDIT')||control.type!==(account.accountType==='RECEIVABLE'?'ASSET':'LIABILITY')||!(account.currencyCode===c.base.code?control.currencyPolicy==='BASE_ONLY'||control.currencyPolicy==='MULTI_CURRENCY'||control.currencyPolicy==='SPECIFIC_CURRENCY'&&control.currencyCode===account.currencyCode:control.currencyPolicy==='SPECIFIC_CURRENCY'&&control.currencyCode===account.currencyCode))return fail()
+ if(control.status!=='ACTIVE'||control.archivedAt||!control.isPostable||!control.allowAutomaticPosting||!control.requiresPartyAccount||control.isCashAccount||control.isBankAccount||control.isTaxAccount||control.version>=2147483647||control.normalBalance!==(account.accountType==='RECEIVABLE'?'DEBIT':'CREDIT')||control.type!==(account.accountType==='RECEIVABLE'?'ASSET':'LIABILITY')||!(account.currencyCode===c.base.code?control.currencyPolicy==='BASE_ONLY'||control.currencyPolicy==='MULTI_CURRENCY'||control.currencyPolicy==='SPECIFIC_CURRENCY'&&control.currencyCode===account.currencyCode:control.currencyPolicy==='MULTI_CURRENCY'||control.currencyPolicy==='SPECIFIC_CURRENCY'&&control.currencyCode===account.currencyCode))return fail()
  const period=await preparePartyOpeningPeriod(tx,actor,scope,c.base.code,now)
  const partyBase=c.target?(amount*c.target.baseOutstanding+c.target.outstanding/2n)/c.target.outstanding:valuation.baseAmountMinor
  const cashBase=c.direction==='RECEIPT'?valuation.baseAmountMinor:settlementCashBase(amount,c.cash.position.native,c.cash.position.book)
@@ -155,7 +155,7 @@ export async function postPartySettlement(tx:Tx,actor:Actor,scope:Scope,q:PartyS
  const [store,operator]=await Promise.all([tx.legalEntity.findFirst({where:{tenantId:scope.tenantId,id:scope.legalEntityId},select:{name:true}}),tx.user.findUnique({where:{id:actor.userId},select:{username:true}})])
  const snapshot:SettlementSnapshot={format:'party-settlement-v1',requestHash,accountType:account.accountType,purpose:q.operation,targetKind:q.targetKind as 'OPENING'|'CREDIT'|'RETURN'|null,targetId:q.targetId,targetCode:c.target?.view.code??null,before:before.toString(),after:after.toString(),partyBaseMinor:partyBase.toString(),cashBaseMinor:cashBase.toString(),minorUnits:c.currency.minorUnits,baseCurrencyCode:c.base.code,storeName:store?.name??'',operator:operator?.username??actor.userId,reference:q.reference,rateId:c.currency.rateId}
  const saved=await writeSettlement(tx,{account,scope,actor,method,period,lines,snapshot,target:q.operation==='REFUND'?null:c.target,amount,direction:c.direction,description:q.description,operationId:q.idempotencyKey,reversesPaymentId:null,now})
- if(q.operation==='REFUND'&&c.target){const target=await (await import('./payments.return-refund.service')).readReturnRefundTarget(tx,actor,scope,account,c.target.view.id);if(target.outstanding!==c.target.outstanding-amount)return fail()}
+ if(q.operation==='REFUND'&&c.target){const target=await (await import('./payments.return-refund.service')).readReturnRefundTarget(tx,actor,scope,account,c.target.view.id);if(target.outstanding!==c.target.outstanding-amount||target.baseOutstanding!==c.target.baseOutstanding-partyBase)return fail()}
  else if(c.target){const target=await readAllocationTarget(tx,scope,account,c.target.view.kind as 'OPENING'|'CREDIT',c.target.view.id);if(target.outstanding!==c.target.outstanding-amount||target.baseOutstanding!==c.target.baseOutstanding-partyBase)return fail()}
  return receiptFromProof(saved,snapshot)
 }

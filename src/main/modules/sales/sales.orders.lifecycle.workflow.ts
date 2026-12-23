@@ -11,7 +11,7 @@ import { inspectSalesOrderLifecycle } from './sales.orders.lifecycle.eligibility
 import { salesOrderApprovalEvidence, localSalesOwnerBlocker, localSalesOrderDigest } from './sales.orders.lifecycle.approval'
 import { verifySalesScope, verifySalesCustomer, verifySalesWarehouse } from './sales.orders.eligibility'
 import { resolveSalesOrderLine } from './sales.orders.pricing'
-import { salesOrderRecord } from './sales.orders.data'
+import { salesOrderRecord, readOrderPriceLists } from './sales.orders.data'
 import { isSalesCurrency } from '../../../shared/contracts/sales/sales-validation'
 import { calculateTaxInTransaction } from '../tax/tax.calculator'
 import { appendSalesLifecycleAudit } from './sales.orders.lifecycle.audit'
@@ -113,6 +113,7 @@ export async function planLocalSalesConfirmation(tx: Tx, actor: SalesActor, orde
       line.lineTotalMinor !== line.grossAmountMinor || line.taxableAmountMinor !== line.grossAmountMinor))
     return { blocker: 'LOCAL_ORDER_NOT_READY' }
   salesOrderRecord(order)
+  const priceLists = await readOrderPriceLists(tx, order)
   await verifySalesWarehouse(tx, actor, order.legalEntityId, order.branchId, order.fulfillmentWarehouseId)
   const scope = { tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId }
   const [notes, invoices, holds, allocations, warehouse, entity, terms, accounts] = await Promise.all([
@@ -134,7 +135,13 @@ export async function planLocalSalesConfirmation(tx: Tx, actor: SalesActor, orde
     warehouse.requireBinTracking || !entity) return { blocker: 'LOCAL_ORDER_NOT_READY' }
   if (terms || accounts) return { blocker: 'LOCAL_CREDIT_POLICY_EXISTS' }
   const currencies = new Set(order.lines.map(line => line.currencyCode))
-  if (currencies.size !== 1) return { blocker: 'LOCAL_CURRENCY_UNSUPPORTED' }
+  if(new Set([...priceLists.values()].map(row=>row.id)).size!==1)return {blocker:'LOCAL_PRICE_CHANGED'}
+  const settings = await tx.legalEntitySettings.findFirst({
+    where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId },
+    select: { functionalCurrencyCode: true }
+  })
+  if (currencies.size !== 1 || !settings)
+    return { blocker: 'LOCAL_CURRENCY_UNSUPPORTED' }
   const regionalRules = await tx.taxRule.count({ where: { tenantId: actor.tenantId, status: 'ACTIVE',
     countryCode: entity.countryCode, transactionType: { in: ['SALE', 'BOTH'] }, appliesToDomestic: true,
     effectiveFrom: { lte: at }, AND: [
@@ -145,13 +152,19 @@ export async function planLocalSalesConfirmation(tx: Tx, actor: SalesActor, orde
   if (regionalRules) return { blocker: 'LOCAL_TAX_UNSUPPORTED' }
   for (const line of order.lines) {
     if (!isSalesCurrency(line.currencyCode)) return { blocker: 'LOCAL_CURRENCY_UNSUPPORTED' }
+    const priceListId = priceLists.get(line.id)?.id
+    if (!priceListId) return { blocker: 'LOCAL_PRICE_CHANGED' }
     const priced = await resolveSalesOrderLine(tx, actor, {
       lineKey: line.lineKey, productId: line.productId, productVariantId: line.productVariantId,
       unitId: line.unitId, currencyCode: line.currencyCode, orderedQuantityScaled: line.orderedQuantityScaled.toString(),
       quantityScale: line.quantityScale, baseQuantityScale: line.baseQuantityScale,
-      conversionNumerator: line.conversionNumerator.toString(), conversionDenominator: line.conversionDenominator.toString()
-    }, order.legalEntityId, at)
-    if (priced.grossAmountMinor !== line.grossAmountMinor || priced.unitPriceScaled !== line.unitPriceScaled ||
+      conversionNumerator: line.conversionNumerator.toString(), conversionDenominator: line.conversionDenominator.toString(),
+      priceListId
+    }, order.legalEntityId, at).catch((error: unknown) => {
+      if (error instanceof RpcFault && ['SALES_PRICE_UNAVAILABLE','SALES_PRICE_REQUIRED','INVALID_REQUEST'].includes(error.code)) return null
+      throw error
+    })
+    if (!priced || priced.grossAmountMinor !== line.grossAmountMinor || priced.unitPriceScaled !== line.unitPriceScaled ||
       priced.unitPriceScale !== line.unitPriceScale || priced.orderedBaseQuantityScaled !== line.orderedBaseQuantityScaled ||
       priced.unitOwnerKey !== line.unitOwnerKey || priced.priceListItemId !== line.priceListItemIdSnapshot ||
       priced.requiresLotTracking || priced.requiresSerialTracking || priced.requiresExpiryCheck)
@@ -187,7 +200,10 @@ export async function confirmLocalSalesOrder(tx: Tx, actor: SalesActor, input: C
   if (order.version !== input.version) throw new RpcFault('CONFLICT')
   const plan = await planLocalSalesConfirmation(tx, actor, order, sensitiveRead)
   if (plan.blocker !== null) throw new RpcFault(plan.blocker === 'LOCAL_OWNER_REQUIRED' ||
-    plan.blocker === 'LOCAL_SETTINGS_DISABLED' ? 'ACCESS_DENIED' : 'CONFLICT')
+    plan.blocker === 'LOCAL_SETTINGS_DISABLED' ? 'ACCESS_DENIED' :
+    plan.blocker === 'LOCAL_PRICE_CHANGED' ? 'SALES_PRICE_CHANGED' :
+    plan.blocker === 'LOCAL_CURRENCY_UNSUPPORTED' ? 'SALES_CURRENCY_UNSUPPORTED' :
+    plan.blocker === 'LOCAL_TAX_UNSUPPORTED' ? 'SALES_TAX_UNSUPPORTED' : 'SALES_ORDER_BLOCKED')
   const now = plan.at
   const eventId = await appendSalesLifecycleAudit(tx, actor, {
     legalEntityId: order.legalEntityId, branchId: order.branchId, orderId: order.id,

@@ -449,7 +449,8 @@ export default function PriceListItemForm({
     !canManage ||
     priceList.isSystemProtected ||
     ['ARCHIVED', 'EXPIRED'].includes(priceList.status) ||
-    (initial === null && priceList.status !== 'ACTIVE') ||
+    (initial === null && (priceList.status !== 'ACTIVE' ||
+      (priceList.effectiveUntil !== null && Date.parse(priceList.effectiveUntil) <= Date.now()))) ||
     (initial !== null &&
       (['ARCHIVED', 'SUPERSEDED'].includes(initial.status) ||
         (initial.status === 'ACTIVE' && priceList.status !== 'ACTIVE')))

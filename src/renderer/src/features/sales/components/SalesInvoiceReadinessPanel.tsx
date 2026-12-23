@@ -31,7 +31,7 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
     POSTING_COST_INVALID: tr('شواهد بهای تمام‌شده یا گردش موجودی معتبر نیست.','د توکو لګښت یا موجودي شواهد ناسم دي.','Stock issue or cost evidence is invalid.'),
     POSTING_INVOICE_INVALID: tr('اطلاعات یا تأیید فاکتور برای ثبت مالی معتبر نیست.','د بل معلومات یا تایید د مالي ثبت لپاره معتبر نه دي.','Invoice data or approval is invalid for posting.'),
     POSTING_JOURNAL_CONFLICT: tr('سند مالی مرتبط قبلاً وجود دارد.','اړوند مالي سند مخکې شته.','A related journal already exists.'),
-    POSTING_BASE_CURRENCY_REQUIRED: tr('ثبت فقط با ارز عملیاتی مجاز است.','ثبت یوازې په عملیاتي اسعارو کې مجاز دی.','Functional currency is required.'),
+    POSTING_BASE_CURRENCY_REQUIRED: tr('ارز پایه و نرخ تبدیل معتبر برای ثبت مالی لازم است.','ثبت یوازې په عملیاتي اسعارو کې مجاز دی.','Functional currency is required.'),
     POSTING_JOURNAL_INVALID: tr('فاکتور ثبت‌شده سند مالی معتبر ندارد؛ بررسی لازم است.','ثبت شوی بل معتبر مالي سند نه لري.','Posted invoice has invalid journal evidence; investigation required.')
   }
   const [confirmed, setConfirmed] = useState(false)

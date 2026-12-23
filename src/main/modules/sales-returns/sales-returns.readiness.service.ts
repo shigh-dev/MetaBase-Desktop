@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../../shared/contracts/money'
 // src\main\modules\sales-returns\sales-returns.readiness.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -43,7 +44,7 @@ export const salesReturnReadinessService = {
       if (!invoice) throw new RpcFault('CONFLICT')
       const currency = invoice.currencyTotals.length === 1 ?
         invoice.currencyTotals[0].currencyCode : null
-      if (currency !== 'AFN' && currency !== 'USD') throw new RpcFault('CONFLICT')
+      if (!isCurrencyCode(currency)) throw new RpcFault('CONFLICT')
       const blockers = new Set<string>()
       const sourceInvoicePosted = invoice.status === 'POSTED' && !!invoice.postedById &&
         !!invoice.postedAt && invoice.currencyTotals[0].isFinalized === true &&

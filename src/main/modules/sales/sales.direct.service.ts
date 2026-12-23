@@ -3,6 +3,7 @@ import { OperationFault } from '../../platform/ipc/operation-fault'
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
+import { SALES_RPC_ERROR_CODES } from '../../../shared/contracts/rpc'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizeSalesOperation, SALES_PERMISSIONS } from './sales.permission-definitions'
@@ -26,6 +27,7 @@ import { prepareSalesReceiptSetup } from './sales.settlement.setup'
 import { isDirectSaleRequest, isMatchingDirectSaleResult } from '../../../shared/contracts/sales/sales-direct'
 import type { DirectSaleRequest, DirectSaleResult } from '../../../shared/contracts/sales/sales-direct'
 
+import { readSalesFx } from './sales.exchange-rate.service'
 import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
 import { balanceIdentityWhere, rescaleStockQuantity, assertInventoryInt64 } from '../inventory/inventory.balances.projection'
 
@@ -97,6 +99,10 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     }
     return r
   }
+  // Legacy requests may replay a completed sale, but new writes require a quote for every line.
+  if (!q.expectedLines) throw new RpcFault('SALES_PRICE_REQUIRED')
+  const fx=await readSalesFx(tx,{tenantId:actor.tenantId,legalEntityId},q.currencyCode,new Date())
+  if(q.expectedLines.some(l=>l.fxRateReference!==fx.reference))throw new RpcFault('SALES_PRICE_CHANGED')
   markStage('stock-preflight')
   await verifySalesWarehouse(tx,actor,legalEntityId,branchId,q.order.fulfillmentWarehouseId)
   const groups=new Map<string,typeof q.order.lines[number][]>()
@@ -113,16 +119,24 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
       storageLocationId:null,storageBinId:null,lotId:null}),balanceKey}))},
     select:{balanceKey:true,status:true,availableQuantityScaled:true,quantityScale:true}})
   const byKey=new Map(balances.map(balance=>[balance.balanceKey,balance]))
-  if(byKey.size!==balances.length)throw new OperationFault('CONFLICT','STOCK_BALANCE_NOT_CURRENT')
+  if(byKey.size!==balances.length)throw new RpcFault('SALES_STOCK_UNVERIFIED')
   for(const [balanceKey,lines] of groups){
     const balance=byKey.get(balanceKey)
-    if (!balance || balance.status !== 'CURRENT') throw new OperationFault('CONFLICT', 'STOCK_BALANCE_NOT_CURRENT')
+    if (!balance || balance.status !== 'CURRENT') throw new RpcFault('SALES_STOCK_UNVERIFIED')
     let required=0n
     for(const item of lines)required=assertInventoryInt64(required+rescaleStockQuantity(BigInt(item.orderedQuantityScaled),item.quantityScale,balance.quantityScale))
-    if (required <= 0n || balance.availableQuantityScaled < required) throw new OperationFault('CONFLICT', 'STOCK_QUANTITY_CONFLICT')
+    if (required <= 0n || balance.availableQuantityScaled < required) throw new RpcFault('SALES_STOCK_INSUFFICIENT')
   }
   markStage('order-create')
   const order=await createSalesDraft(tx,actor,{...q.order,idempotencyKey:keys.order},true)
+  const expected = new Map(q.expectedLines.map(line => [line.lineKey, line]))
+  if (order.lines.length !== expected.size || order.lines.some(line => {
+    const quote = expected.get(line.lineKey)
+    return !quote || line.priceListId !== quote.priceListId ||
+      line.priceListItemIdSnapshot !== quote.priceListItemId ||
+      line.unitPriceScaled !== quote.unitPriceScaled || line.unitPriceScale !== quote.unitPriceScale ||
+      line.grossAmountMinor !== quote.grossAmountMinor
+  })) throw new RpcFault('SALES_PRICE_CHANGED')
   markStage('order-confirm')
   const confirmed=await confirmLocalSalesOrder(tx,actor,{...scope,orderId:order.id,version:order.version,confirmed:true,acceptsCustomerCredit:true},true)
   markStage('delivery-create')
@@ -136,7 +150,7 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
   const invoiceScope={...scope,invoiceId:approved.id}
   markStage('invoice-read')
   const invoice=await tx.salesInvoice.findFirst({where:{...dbScope,id:approved.id},include:{lines:true,currencyTotals:true}})
-  if(!invoice||invoice.currencyTotals.length!==1||invoice.currencyTotals[0].currencyCode!==q.currencyCode||invoice.currencyTotals[0].totalAmountMinor.toString()!==q.expectedTotalMinor)return fail()
+  if(!invoice||invoice.currencyTotals.length!==1||invoice.currencyTotals[0].currencyCode!==q.currencyCode||invoice.currencyTotals[0].totalAmountMinor.toString()!==q.expectedTotalMinor)throw new RpcFault('SALES_PRICE_CHANGED')
   if(q.allowSetup){
     markStage('accounting-setup')
     const setupScope={...invoiceScope,version:approved.version},preview=await prepareSalesAccounting(tx,actor,setupScope,new Date())
@@ -163,7 +177,7 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     }
     markStage('receipt-configuration')
     const state=await loadInvoice(tx,actor,invoiceScope),config=await configuration(tx,state,new Date())
-    if(config.blocker!==null||state.outstanding.toString()!==q.expectedTotalMinor)return fail()
+    if(config.blocker!==null||state.outstanding.toString()!==q.expectedTotalMinor)throw new RpcFault('SALES_RECEIPT_BLOCKED')
     markStage('receipt-post')
     const receipt=await postSalesSettlementInTransaction(tx,actor,{...invoiceScope,version:posted.version,currencyCode:q.currencyCode,amountMinor:q.receivedMinor,expectedOutstandingMinor:state.outstanding.toString(),configurationFingerprint:config.fingerprint,idempotencyKey:keys.receipt,confirmed:true}, undefined, true)
     receiptCode=receipt.paymentCode;receiptJournalCode=receipt.journalCode
@@ -205,6 +219,22 @@ function reportSalesDirectFailure(context:RpcContext,stage:string,error:unknown)
     reason: error instanceof OperationFault ? error.reason : prismaCode ?? 'UNSPECIFIED'
   })
 }
+// These codes are returned only when the transaction has rejected. Keep ambiguous
+// commit/replay errors on the original request so retry cannot create a second sale.
+function directRollbackFault(stage: string, error: unknown): RpcFault | null {
+  if (stage.startsWith('idempotency-') || stage === 'scope' || stage === 'accounting-device' ||
+    stage === 'customer' || stage === 'owner-policy' || stage === 'transaction-start') return null
+  if (!(error instanceof RpcFault)) return null
+  if (SALES_RPC_ERROR_CODES.some(code => code === error.code)) return error
+  if (error.code !== 'CONFLICT' && error.code !== 'INVALID_REQUEST') return null
+  if (stage.startsWith('receipt-')) return new RpcFault('SALES_RECEIPT_BLOCKED')
+  if (stage.startsWith('invoice-') || stage === 'accounting-setup' || stage.startsWith('posted-'))
+    return new RpcFault('SALES_ACCOUNTING_BLOCKED')
+  if (stage.startsWith('delivery-')) return new RpcFault('SALES_DELIVERY_BLOCKED')
+  if (stage.startsWith('order-')) return new RpcFault('SALES_ORDER_BLOCKED')
+  if (stage === 'stock-preflight') return new RpcFault('SALES_STOCK_UNVERIFIED')
+  return null
+}
 export const salesDirectService={async execute(context:RpcContext,q:DirectSaleRequest):Promise<DirectSaleResult>{
   if(!isDirectSaleRequest(q))throw new RpcFault('INVALID_PAYLOAD')
   let stage='authorization'
@@ -212,5 +242,5 @@ export const salesDirectService={async execute(context:RpcContext,q:DirectSaleRe
   stage='database-connect'
   const db=await connectDatabase().catch((error:unknown)=>{reportSalesDirectFailure(context,stage,error);throw error})
   stage='transaction-start'
-  try{return await db.$transaction(tx=>executeDirectSale(tx,actor,q,value=>{stage=value}),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:60000})}catch(error:unknown){reportSalesDirectFailure(context,stage,error);return accountingFailure(error)}
+  try{return await db.$transaction(tx=>executeDirectSale(tx,actor,q,value=>{stage=value}),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:60000})}catch(error:unknown){reportSalesDirectFailure(context,stage,error);const known=directRollbackFault(stage,error);if(known)throw known;return accountingFailure(error)}
 }}

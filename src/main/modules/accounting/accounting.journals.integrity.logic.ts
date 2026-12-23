@@ -81,7 +81,7 @@ export function inspectJournalIntegrityTotals(
       blockers.push('JOURNAL_LINES_INVALID')
     }
 
-    const foreignOpening = ((journal.sourceType === 'PARTY_OPENING' && line.lineKey === 'PARTY_OPENING') || (journal.sourceType==='PAYMENT'&&line.fxRateSource==='PARTY_SETTLEMENT_CARRY_V1'&&(line.lineKey==='PARTY'||line.lineKey==='CASH'))) &&
+    const foreignOpening = ((journal.sourceType === 'PARTY_OPENING' && line.lineKey === 'PARTY_OPENING') || (journal.sourceType==='PAYMENT'&&line.fxRateSource==='PARTY_SETTLEMENT_CARRY_V1'&&(line.lineKey==='PARTY'||line.lineKey==='CASH')) || (journal.sourceType==='SALES_INVOICE'&&line.lineKey==='RECEIVABLE'&&line.fxRateSource==='SALES_APPROVED_FX_V1') || (journal.sourceType==='PAYMENT'&&((line.lineKey==='RECEIVABLE'&&line.fxRateSource==='SALES_FX_CARRY_V1')||(line.lineKey==='CASH'&&['SALES_FX_CARRY_V1','SALES_APPROVED_FX_V1'].includes(line.fxRateSource??'')))) || (journal.sourceType==='SALES_RETURN'&&line.lineKey==='RECEIVABLE'&&line.fxRateSource==='SALES_FX_CARRY_V1')) &&
       line.currencyCode !== journal.baseCurrencyCode
     const n = line.fxRateNumerator, d = line.fxRateDenominator
     if (foreignOpening) {

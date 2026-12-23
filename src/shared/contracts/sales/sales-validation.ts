@@ -16,10 +16,10 @@ export {
 }
 
 export const SALES_CURRENCIES = ['AFN', 'USD'] as const
-export type SalesCurrency = (typeof SALES_CURRENCIES)[number]
+export type SalesCurrency = string
 
 export function isSalesCurrency(value: unknown): value is SalesCurrency {
-  return typeof value === 'string' && SALES_CURRENCIES.some((code) => code === value)
+  return typeof value === 'string' && /^[A-Z]{3}$/.test(value)
 }
 
 export function isSalesOptionalNote(value: unknown, maximum = 1000): value is string | null {

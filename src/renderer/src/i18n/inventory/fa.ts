@@ -1,6 +1,9 @@
 // src/renderer/src/i18n/inventory/fa.ts
 const fa = {
   openingFinancialPolicy: "ذخیره، بهای واقعی افتتاحیه را ثبت می‌کند. ثبت مستقیم مالک واجد شرایط تنظیمات خالی حسابداری و سند مالی متوازن را ایجاد می‌کند.",
+  openingPriorCost: "بهای قبلی موجودی (قابل تغییر).",
+  openingReferenceCost: "بهای پیشنهادی لیست خرید (قابل تغییر).",
+  openingRetrySame: "همان درخواست را دوباره بفرستید؛ پیش از ثبت جدید موجودی را بررسی کنید.",
   openingUnitCost: "بهای واقعی هر واحد",
   openingExchangeRate: "نرخ تبدیل",
   openingEquivalent: "معادل کل",

@@ -115,6 +115,8 @@ export interface SalesOrderLineRecord {
   readonly unitPriceScale: number
   readonly grossAmountMinor: string
   readonly lineTotalMinor: string
+  readonly priceListId: string | null
+  readonly priceListName: string | null
   readonly priceListItemIdSnapshot: string | null
   readonly version: number
 }

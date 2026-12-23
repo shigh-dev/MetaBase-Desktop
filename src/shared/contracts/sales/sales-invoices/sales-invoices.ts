@@ -9,7 +9,7 @@ export const SALES_INVOICE_METHODS = {
   SOURCES: 'sales.invoices.sources'
 } as const
 
-export type SalesInvoiceCurrency = 'AFN' | 'USD'
+export type SalesInvoiceCurrency = string
 
 export interface CreateSalesInvoiceDraftRequest {
   readonly legalEntityId: string

@@ -1,4 +1,6 @@
 // src/main/modules/sales/sales.invoices.accounting-setup.ts
+import { readSalesFx, ledgerSupportsCurrency } from './sales.exchange-rate.service'
+import { isCurrencyCode } from '../../../shared/contracts/money'
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import type { LedgerAccount, PostingRule } from '../../../../generated/prisma/client'
@@ -80,7 +82,7 @@ function matchesRule(rule: PostingRule, index: number, accountId: string | undef
 async function plan(tx: Tx, actor: SalesActor, input: SalesAccountingSetupScope, now: Date) {
   const request = { legalEntityId: input.legalEntityId, branchId: input.branchId, invoiceId: input.invoiceId, version: input.version }
   const scope = { tenantId: actor.tenantId, legalEntityId: input.legalEntityId }
-  let currencyCode: 'AFN' | 'USD' | null = null
+  let currencyCode: string | null = null
   const blocked = (blocker: SalesAccountingSetupBlocker) => ({ result: { ...request, status: 'BLOCKED', currencyCode,
     actions: [], blocker, fingerprint: null } satisfies SalesAccountingSetupResult, state: null } as const)
   await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
@@ -93,16 +95,17 @@ async function plan(tx: Tx, actor: SalesActor, input: SalesAccountingSetupScope,
   await verifySalesCustomer(tx, actor, invoice.customerPartyId, true)
   const settings = await tx.legalEntitySettings.findFirst({ where: scope, select: { functionalCurrencyCode: true } })
   const currency = invoice.currencyTotals[0]?.currencyCode
-  if (invoice.currencyTotals.length !== 1 || (currency !== 'AFN' && currency !== 'USD') || currency !== settings?.functionalCurrencyCode) return blocked('FUNCTIONAL_CURRENCY_REQUIRED')
+  if (invoice.currencyTotals.length !== 1 || !isCurrencyCode(currency) || !settings) return blocked('FUNCTIONAL_CURRENCY_REQUIRED')
   currencyCode = currency
+  const fx=await readSalesFx(tx,scope,currency,now),baseCurrencyCode=fx.baseCurrencyCode
   const periods = await tx.accountingPeriod.findMany({ where: { ...scope, startsAt: { lte: now }, endsAt: { gt: now }, status: 'OPEN' }, take: 2 })
   const period = periods[0]
-  if (periods.length !== 1 || !period || period.type !== 'REGULAR' || !period.allowAutomaticPosting || period.baseCurrencyCode !== currency ||
+  if (periods.length !== 1 || !period || period.type !== 'REGULAR' || !period.allowAutomaticPosting || period.baseCurrencyCode !== baseCurrencyCode ||
     !period.openedAt || period.openedAt > now || !period.openedById || period.version >= 2147483647 || period.postedEntryCount < 0n ||
     period.expectedEntryCount < period.postedEntryCount || period.expectedEntryCount >= 9223372036854775807n ||
     !await tx.fiscalYear.findFirst({ where: { ...scope, id: period.fiscalYearId, status: 'OPEN', startsAt: { lte: period.startsAt }, endsAt: { gte: period.endsAt } }, select: { id: true } })) return blocked('OPEN_PERIOD_REQUIRED')
   const inventory = await tx.ledgerAccount.findFirst({ where: { ...scope, code: 'PUR-INV' } })
-  if (!inventory || inventory.sourceKey !== 'METABASE:PURCHASE_ACCOUNTING_V1' || !ledgerUsable(inventory, currency) || inventory.type !== 'ASSET' ||
+  if (!inventory || inventory.sourceKey !== 'METABASE:PURCHASE_ACCOUNTING_V1' || !ledgerUsable(inventory, baseCurrencyCode) || !ledgerSupportsCurrency(inventory,baseCurrencyCode,baseCurrencyCode) || inventory.type !== 'ASSET' ||
     inventory.normalBalance !== 'DEBIT' || inventory.requiresPartyAccount) return blocked('INVENTORY_ACCOUNT_REQUIRED')
   const purchaseWhere = { ...scope, lineKey: 'INVENTORY', sourceDocumentType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] as ['PURCHASE_INVOICE', 'OPENING_BALANCE'] },
     entry: { is: { sourceType: { in: ['PURCHASE_INVOICE', 'OPENING_BALANCE'] as ['PURCHASE_INVOICE', 'OPENING_BALANCE'] }, status: 'POSTED' as const } } }
@@ -114,9 +117,10 @@ async function plan(tx: Tx, actor: SalesActor, input: SalesAccountingSetupScope,
   for (const [index, spec] of definitions.entries()) {
     const existing = ledgers[index]
     if (!existing) actions.push(spec.action)
-    else if (existing.sourceKey !== setupKey || !ledgerUsable(existing, currency) || existing.type !== spec.type ||
+    else if (existing.sourceKey !== setupKey || !ledgerUsable(existing, index===0?currency:baseCurrencyCode) || existing.type !== spec.type ||
       existing.normalBalance !== spec.normalBalance || existing.requiresPartyAccount !== spec.requiresPartyAccount ||
-      existing.allowManualPosting || existing.currencyPolicy !== 'BASE_ONLY' || existing.currencyCode !== null) return blocked('LEDGER_CONFLICT')
+      existing.allowManualPosting || (existing.currencyPolicy !== 'BASE_ONLY' && !(index===0&&existing.currencyPolicy==='MULTI_CURRENCY')) || existing.currencyCode !== null) return blocked('LEDGER_CONFLICT')
+    else if(index===0&&currency!==baseCurrencyCode&&existing.currencyPolicy==='BASE_ONLY') actions.push('EXPAND_RECEIVABLE_CURRENCY')
   }
   const rules = await tx.postingRule.findMany({ where: { ...scope, OR: [
     { sourceType: 'SALES_INVOICE', postingPurpose: 'PRIMARY' }, { ruleSetKey: ruleSet }, { ruleCode: { in: ruleDefinitions.map(row => row.ruleCode) } }
@@ -162,10 +166,17 @@ export async function prepareSalesAccounting(tx: Tx, actor: SalesActor, input: S
   const ids: string[] = []
   for (const [index,spec] of definitions.entries()) {
     const old = ledgers[index]
-    if (old) { ids.push(old.id); continue }
+    if (old) {
+      if(index===0&&actions.includes('EXPAND_RECEIVABLE_CURRENCY')){
+        const updated=await tx.ledgerAccount.updateMany({where:{...scope,id:old.id,version:old.version,sourceKey:setupKey,currencyPolicy:'BASE_ONLY',currencyCode:null},data:{currencyPolicy:'MULTI_CURRENCY',updatedById:actor.userId,version:{increment:1}}})
+        if(updated.count!==1)return conflict()
+        await log('LEDGER_ACCOUNT',old.id,{currencyPolicy:'BASE_ONLY'},{currencyPolicy:'MULTI_CURRENCY'},old.version)
+      }
+      ids.push(old.id); continue
+    }
     if (!actions.includes(spec.action)) return conflict()
     const row = await tx.ledgerAccount.create({ data: { ...scope,...actorFields,code: spec.code,name: spec.name,normalizedName: spec.name.toLowerCase(),
-      type: spec.type,normalBalance: spec.normalBalance,requiresPartyAccount: spec.requiresPartyAccount,currencyPolicy: 'BASE_ONLY',status: 'ACTIVE',
+      type: spec.type,normalBalance: spec.normalBalance,requiresPartyAccount: spec.requiresPartyAccount,currencyPolicy: index===0?'MULTI_CURRENCY':'BASE_ONLY',status: 'ACTIVE',
       activatedAt: now,isPostable: true,allowAutomaticPosting: true,allowManualPosting: false,sourceKey: setupKey }, select: { id: true } })
     ids.push(row.id)
     await log('LEDGER_ACCOUNT',row.id,null,{ code: spec.code,status: 'ACTIVE',type: spec.type,normalBalance: spec.normalBalance,requiresPartyAccount: spec.requiresPartyAccount },null)

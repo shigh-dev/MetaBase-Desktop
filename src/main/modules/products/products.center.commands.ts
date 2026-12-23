@@ -35,6 +35,8 @@ export async function createCenterProductInTransaction(
   }
   const product = await createProductInTransaction(tx, actor, request.product, opening, request.requestId, request.minimum)
   let sale: ProductCenterCreateResult['sale'] = null, purchase: ProductCenterCreateResult['purchase'] = null
+  const additionalSales: InitialPrice[] = request.additionalSales ? [...request.additionalSales] : []
+  const extraResults: NonNullable<ProductCenterCreateResult['additionalSales']>[number][] = []
   if (prices.length) {
     const unit = await tx.productUnit.findFirst({ where: { tenantId: actor.tenantId, productId: product.id, productVariantId: null, isBaseUnit: true, status: 'ACTIVE' }, select: { id: true, version: true } })
     if (!unit) productError('PRODUCT_BASE_UNIT_INVALID')
@@ -42,16 +44,19 @@ export async function createCenterProductInTransaction(
     for (const price of prices) {
       const list = await tx.priceList.findFirst({ where: { tenantId: actor.tenantId, id: price.entry.priceListId,
         legalEntityId: price.legalEntityId, customerGroupKey: null, contractReference: null,
+        status: 'ACTIVE', archivedAt: null,
         type: price.purchase ? 'PURCHASE_REFERENCE' : { in: ['RETAIL','WHOLESALE'] } }, select: { id: true } })
       if (!list) throw new RpcFault('INVALID_REQUEST')
       const result = await registerPriceItemInTransaction(tx, price.actor, {
         ...price.entry, productId: product.id, productVariantId: null, productUnitId: unit.id, productUnitVersion: unit.version
       }, price.legalEntityId, now, price.purchase)
       if (price.purchase) purchase = result
-      else sale = result
+      else if (price.entry.priceListId === request.sale?.priceListId) sale = result
+      else extraResults.push(result)
     }
   }
-  return { product, sale, purchase }
+  if (extraResults.length !== additionalSales.length) throw new RpcFault('CONFLICT')
+  return { product, sale, purchase, ...(request.additionalSales ? { additionalSales: extraResults } : {}) }
 }
 
 export async function createCenterProduct(context: RpcContext, request: ProductCenterCreateRequest): Promise<ProductCenterCreateResult> {
@@ -60,7 +65,10 @@ export async function createCenterProduct(context: RpcContext, request: ProductC
   const db = await connectDatabase()
   const opening = request.product.openingStock ? await prepareProductOpening(context, actor, request.product.openingStock) : null
   const prices: AuthorizedPrice[] = []
-  for (const [entry, purchase] of [[request.sale, false], [request.purchase, true]] as const) {
+  const requested: readonly (readonly [InitialPrice | null, boolean])[] = [
+    [request.sale, false], ...(request.additionalSales ?? []).map(entry => [entry, false] as const), [request.purchase, true]
+  ]
+  for (const [entry, purchase] of requested) {
     if (!entry) continue
     const list = await db.priceList.findFirst({ where: { tenantId: actor.tenantId, id: entry.priceListId }, select: { legalEntityId: true } })
     if (!list || (list.legalEntityId !== null && list.legalEntityId !== request.scope?.legalEntityId)) throw new RpcFault('ACCESS_DENIED')

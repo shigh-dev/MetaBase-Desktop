@@ -27,7 +27,7 @@ import type {
   InventoryOpeningOption,
   InventoryOpeningOptionsRequest,
   InventoryOpeningOptionsResult,
-  InventoryOpeningBatchResult
+  InventoryOpeningBatchResult, InventoryOpeningBatchRequest
 } from '../../../../../shared/contracts/inventory-opening'
 import type { StockCountRecord } from '../../../../../shared/contracts/stock-adjustments-counts'
 import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
@@ -59,6 +59,12 @@ interface Entry {
   readonly unitCost: string
   readonly costCurrencyCode: string
   readonly quantity: string
+}
+
+function entryFromOption(product: InventoryOpeningOption): Entry {
+  const cost = product.suggestedCost
+  return { product, quantity:'', unitCost:cost ? formatOpeningMinor(BigInt(cost.unitCostMinor),cost.minorUnits) : '',
+    costCurrencyCode:cost?.currencyCode ?? '' }
 }
 
 const labels = {
@@ -165,7 +171,9 @@ export default function InventoryOpeningForm({
   })
 
   // One ID per open form, including retries after a lost response.
-  const [operationId] = useState(() => crypto.randomUUID())
+  const [operationId, setOperationId] = useState(() => crypto.randomUUID())
+  const [attempt,setAttempt] = useState<InventoryOpeningBatchRequest|null>(null)
+  const submissionLock = useRef(false)
   const [entries, setEntries] = useState<Entry[]>([])
   const [description, setDescription] = useState('')
   const [completion, setCompletion] = useState(false)
@@ -253,7 +261,7 @@ export default function InventoryOpeningForm({
         old.some((row) => row.product.id === exact.id) ||
         old.length >= MAX_OPENING_PRODUCTS
           ? old
-          : [...old, { product: exact, quantity: '', unitCost: '', costCurrencyCode: '' }]
+          : [...old, entryFromOption(exact)]
       )
     }
   }, [
@@ -290,9 +298,9 @@ export default function InventoryOpeningForm({
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
-    if (disabled || !ready || completion) return
+    if (disabled || (!attempt && !ready) || completion || submissionLock.current) return
 
-    const input = {
+    const input = attempt ?? {
       ...scope,
       operationId,
       description: description.trim() || null,
@@ -305,6 +313,9 @@ export default function InventoryOpeningForm({
       }))
     }
 
+    if (!isInventoryOpeningBatchRequest(input)) return
+    submissionLock.current = true
+    setAttempt(input)
     try {
       const result = await mutation.execute(async () => {
         if (!isInventoryOpeningBatchRequest(input)) {
@@ -331,9 +342,17 @@ export default function InventoryOpeningForm({
         setCompletion(true)
       }
     } catch (error: unknown) {
-      if (mounted.current && inventoryErrorKey(error) === 'errors.PRODUCT_OPENING_CURRENCY_INVALID')
-        currencyResource.retry()
-    }
+      if (mounted.current) {
+        const key = inventoryErrorKey(error)
+        // Specific validation failures reject the transaction; an unknown outcome keeps the original payload.
+        if (['errors.PRODUCT_OPENING_CURRENCY_INVALID','errors.PRODUCT_OPENING_COST_INVALID',
+          'errors.PRODUCT_OPENING_PERIOD_REQUIRED','errors.PRODUCT_OPENING_ACCOUNTS_REQUIRED','errors.INVALID_PAYLOAD'].includes(key)) {
+          setAttempt(null)
+          setOperationId(crypto.randomUUID())
+          if (key === 'errors.PRODUCT_OPENING_CURRENCY_INVALID') currencyResource.retry()
+        }
+      }
+    } finally { submissionLock.current = false }
   }
 
   if (completion) {
@@ -377,7 +396,7 @@ export default function InventoryOpeningForm({
       </h2>
 
       <p className="text-xs text-content-secondary">{text.hint}</p>
-      <fieldset disabled={disabled} className="space-y-3">
+      <fieldset disabled={disabled || !!attempt} className="space-y-3">
         <input
           type="search"
           className={inventoryUiControl}
@@ -445,7 +464,7 @@ export default function InventoryOpeningForm({
                         old.some((row) => row.product.id === product.id) ||
                         old.length >= MAX_OPENING_PRODUCTS
                           ? old
-                          : [...old, { product, quantity: '', unitCost: '', costCurrencyCode: '' }]
+                          : [...old, entryFromOption(product)]
                       )
                     }}
                   >
@@ -595,6 +614,7 @@ export default function InventoryOpeningForm({
                     </td>
 
                     <td className="px-3 py-2">
+                      {entry.product.suggestedCost && <p className="text-xs text-content-secondary">{t(entry.product.suggestedCost.source==='STOCK_HISTORY'?'openingPriorCost':'openingReferenceCost')}</p>}
                       <input className={inventoryUiControl} inputMode="decimal" dir="ltr" maxLength={48} required
                         aria-label={t('openingUnitCost')} aria-invalid={minorFor(entry) === null} value={entry.unitCost}
                         onChange={event => setEntries(old => old.map(row => row.product.id === entry.product.id ? { ...row, unitCost: event.target.value } : row))}/>
@@ -649,6 +669,7 @@ export default function InventoryOpeningForm({
         </label>
       </fieldset>
 
+      {attempt && !mutation.saving && <p role="status" className="text-xs text-content-secondary">{t('openingRetrySame')}</p>}
       <InventoryWorkflowFeedback
         saving={mutation.saving}
         error={mutation.error === 'errors.invalidForm' ? null : mutation.error}
@@ -674,10 +695,10 @@ export default function InventoryOpeningForm({
         <button
           type="submit"
           className={`${inventoryUiButton} bg-brand text-white hover:bg-brand/90 inline-flex items-center justify-center gap-2`}
-          disabled={disabled || !ready}
+          disabled={disabled || (!attempt && !ready)}
         >
           <Save size={16} aria-hidden="true" />
-          {text.save}
+          {attempt ? t('actions.retry') : text.save}
         </button>
       </div>
     </form>

@@ -1,3 +1,4 @@
+import { isCurrencyCode } from '../../money'
 // src/shared/contracts/sales/sales-invoices/sales-accounting-setup.ts
 import { hasExactInventoryKeys, isInventoryBranchScope, isInventoryRecord, isInventoryUuid, isInventoryVersion } from '../../inventory-validation'
 
@@ -8,7 +9,7 @@ export const SALES_ACCOUNTING_SETUP_METHODS = {
 
 export const SALES_ACCOUNTING_SETUP_ACTIONS = [
   'CREATE_RECEIVABLE_LEDGER', 'CREATE_REVENUE_LEDGER', 'CREATE_COGS_LEDGER',
-  'CREATE_POSTING_RULES', 'CREATE_CUSTOMER_ACCOUNT', 'LINK_CUSTOMER_ACCOUNT'
+  'EXPAND_RECEIVABLE_CURRENCY', 'CREATE_POSTING_RULES', 'CREATE_CUSTOMER_ACCOUNT', 'LINK_CUSTOMER_ACCOUNT'
 ] as const
 export type SalesAccountingSetupAction = typeof SALES_ACCOUNTING_SETUP_ACTIONS[number]
 export const SALES_ACCOUNTING_SETUP_BLOCKERS = [
@@ -29,7 +30,7 @@ export interface ApplySalesAccountingSetupRequest extends SalesAccountingSetupSc
 }
 export interface SalesAccountingSetupResult extends SalesAccountingSetupScope {
   readonly status: 'BLOCKED' | 'PREVIEW' | 'READY' | 'APPLIED'
-  readonly currencyCode: 'AFN' | 'USD' | null
+  readonly currencyCode: string | null
   readonly actions: readonly SalesAccountingSetupAction[]
   readonly blocker: SalesAccountingSetupBlocker | null
   readonly fingerprint: string | null
@@ -48,7 +49,7 @@ export function isSalesAccountingSetupResult(value: unknown): value is SalesAcco
     !Array.isArray(value.actions) || value.actions.length > SALES_ACCOUNTING_SETUP_ACTIONS.length || new Set(value.actions).size !== value.actions.length ||
     !value.actions.every((action: unknown) => SALES_ACCOUNTING_SETUP_ACTIONS.some(known => known === action))) return false
   if (value.status === 'BLOCKED') return value.actions.length === 0 && value.fingerprint === null &&
-    (value.currencyCode === null || value.currencyCode === 'AFN' || value.currencyCode === 'USD') && SALES_ACCOUNTING_SETUP_BLOCKERS.some(known => known === value.blocker)
-  if (value.blocker !== null || !fingerprintValid(value.fingerprint) || (value.currencyCode !== 'AFN' && value.currencyCode !== 'USD')) return false
+    (value.currencyCode === null || isCurrencyCode(value.currencyCode)) && SALES_ACCOUNTING_SETUP_BLOCKERS.some(known => known === value.blocker)
+  if (value.blocker !== null || !fingerprintValid(value.fingerprint) || (!isCurrencyCode(value.currencyCode))) return false
   return value.status === 'PREVIEW' ? value.actions.length > 0 : value.status === 'READY' ? value.actions.length === 0 : value.status === 'APPLIED' && value.actions.length > 0
 }

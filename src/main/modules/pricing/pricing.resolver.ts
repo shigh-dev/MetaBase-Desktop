@@ -9,6 +9,7 @@ import {
 } from '../../../shared/contracts/price-selection'
 import { calculateLineSubtotalMinor, parseScaledInteger } from '../../platform/money/money'
 import { RpcFault } from '../../platform/ipc/rpc-router'
+import { OperationFault } from '../../platform/ipc/operation-fault'
 
 import { chooseProductPrice } from './pricing.product-prices.service'
 
@@ -127,7 +128,7 @@ export async function resolvePriceQuote(
     for (const list of batch) {
       const choice = chooseProductPrice(byList.get(list.id) ?? [], request, quantity, at, list.unitPriceScale)
       if (choice.state === 'MISSING') continue
-      if (choice.state === 'REVIEW' || !('item' in choice)) throw new RpcFault('CONFLICT')
+      if (choice.state === 'REVIEW' || !('item' in choice)) throw new OperationFault('CONFLICT', 'PRICE_LIST_TIER_REVIEW_REQUIRED')
       const item = choice.item
 
       const subtotalMinor = calculateLineSubtotalMinor({
