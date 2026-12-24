@@ -17,10 +17,12 @@ import { authorizePurchasingOperation,PURCHASING_PERMISSIONS } from '../purchasi
 import { readVerifiedSalesReturnCredits } from '../sales-returns/sales-returns.posting'
 import { authorizeSensitivePayment,authorizePaymentMethodManage,PAYMENTS_PERMISSIONS,requirePaymentsActiveDevice,samePaymentsActor } from './payments.access'
 import { paymentWorkflowDigest } from './payments.workflow.audit'
+import { readOpeningCurrencies } from '../pricing/pricing.exchange-rate.service'
+import { resolvePaymentReference } from './payments.numbering'
 import { prepareSettlementOptions,postPartySettlement,readCashConfiguration } from './payments.party-settlements.posting'
 import { reversePartySettlement } from './payments.party-reversal.service'
 import { readPartySettlementDirectory,readPartySettlementHistory,readPartySettlementTargets,readPaymentReceipt,parseInvoiceReceiptSnapshot,type InvoiceReceiptSnapshot } from './payments.party-statement.service'
-import { readSettlementAccount,requireSettlementAccount,partyProofInclude,settlementSnapshot,fail,type Tx,type Scope } from './payments.party-settlements.integrity'
+import { readSettlementAccount,requireSettlementAccount,readCashPosition,partyProofInclude,settlementSnapshot,fail,type Tx,type Scope } from './payments.party-settlements.integrity'
 import { PARTY_SETTLEMENT_SOURCE,settlementDirection,type PartySettlementAccountQuery,type PartySettlementHistoryQuery,type PartySettlementTargetQuery,type PartySettlementOptionsRequest,type PartySettlementOptions,type PartySettlementPost,type PartySettlementReverse,type PartySettlementReceipt } from '../../../shared/contracts/payments/party-settlements'
 import type { PaymentBranchScope } from '../../../shared/contracts/payments/payment-common'
 const options={isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:60000} as const
@@ -64,12 +66,19 @@ async function readInvoiceOptions(tx:Tx,actor:AuthorizedFeatureActor,scope:Scope
    if(!setup.applied){setupHash=setup.fingerprint;blocker=null}
   }
  }
- const cash=await readCashConfiguration(tx,scope,state.currencyCode,state.currencyCode,direction,now)
+ const currencies=await readOpeningCurrencies(tx,{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId})
+ const rate=currencies.currencies.find(c=>c.code===state.currencyCode)
+ if(!rate)return fail()
+ const base=currencies.baseCurrencyCode
+ // Use the actual selected posting-rule cash account when already configured.
+ // A foreign invoice currency is not the entity's accounting base.
+ const cash=configuration.blocker===null?{cash:configuration.cash,method:configuration.method,position:await readCashPosition(tx,scope,configuration.cash,state.currencyCode,base,now)}:await readCashConfiguration(tx,scope,state.currencyCode,base,direction,now)
+ if(!rate.rate&&blocker===null)blocker='FX_RATE_REQUIRED' 
  if(state.outstanding<=0n||BigInt(view.balanceMinor)<=0n)blocker='NO_OUTSTANDING'
  else if(!incoming&&cash.position.native===0n)blocker='INSUFFICIENT_CASH'
  const target={id:q.targetId,kind:'INVOICE' as const,code:state.invoice.invoiceCode,date:state.invoice.invoiceDate.toISOString(),description:null,amountMinor:state.total.toString(),outstandingMinor:state.outstanding.toString(),verified:true}
- const fingerprint=paymentWorkflowDigest(['party-invoice-options-v1',scope,q.accountId,q.targetId,account.version,view.balanceMinor,state.invoice.version,state.outstanding.toString(),configuration.blocker===null?configuration.fingerprint:null,setupHash,cash.cash?.id??null,cash.position.native.toString(),cash.position.book.toString()])
- const result:PartySettlementOptions={account:view,target,direction,cashMinor:cash.position.native.toString(),currencyRate:'1',rateId:null,methodName:configuration.blocker===null?configuration.method.name:cash.method?.name??null,blocker,fingerprint}
+ const fingerprint=paymentWorkflowDigest(['party-invoice-options-v1',scope,q.accountId,q.targetId,account.version,view.balanceMinor,state.invoice.version,state.outstanding.toString(),configuration.blocker===null?configuration.fingerprint:null,setupHash,base,rate.rate,rate.rateId,cash.cash?.id??null,cash.position.native.toString(),cash.position.book.toString()])
+ const result:PartySettlementOptions={account:view,target,direction,cashMinor:cash.position.native.toString(),currencyRate:rate.rate,rateId:rate.rateId,methodName:configuration.blocker===null?configuration.method.name:cash.method?.name??null,blocker,fingerprint}
  return {result,ref,state,configuration,setupHash,incoming}
 }
 async function postInvoice(tx:Tx,actor:AuthorizedFeatureActor,scope:Scope,q:PartySettlementPost):Promise<PartySettlementReceipt>{
@@ -80,7 +89,6 @@ async function postInvoice(tx:Tx,actor:AuthorizedFeatureActor,scope:Scope,q:Part
   if(replay.legalEntityId!==scope.legalEntityId||replay.partyAccountId!==q.accountId||replay.sourceDocumentId!==q.targetId||replay.createdById!==actor.userId||replay.originDeviceId!==actor.deviceId||snap?.requestHash!==requestHash)return fail()
   return readPaymentReceipt(tx,actor,scope,replay)
  }
- if(await tx.payment.findFirst({where:{...scope,partyAccountId:q.accountId,referenceNumber:q.reference,status:'POSTED'},select:{id:true}}))return fail()
  const now=new Date(),c=await readInvoiceOptions(tx,actor,scope,q,now),amount=BigInt(q.amountMinor)
  if(c.result.blocker||c.result.fingerprint!==q.fingerprint||c.result.account.balanceMinor!==q.expectedBalanceMinor||c.result.target?.outstandingMinor!==q.expectedOutstandingMinor||amount>BigInt(c.result.account.balanceMinor)||amount>c.state.outstanding)return fail()
  if(c.setupHash){
@@ -90,12 +98,14 @@ async function postInvoice(tx:Tx,actor:AuthorizedFeatureActor,scope:Scope,q:Part
  const conf=c.incoming?await sales.configuration(tx,c.state as Awaited<ReturnType<typeof sales.loadInvoice>>,now):await purchase.configuration(tx,c.state as Awaited<ReturnType<typeof purchase.loadInvoice>>,now)
  if(conf.blocker!==null)return fail()
  const [store,user]=await Promise.all([tx.legalEntity.findFirst({where:{tenantId:scope.tenantId,id:scope.legalEntityId},select:{name:true}}),tx.user.findUnique({where:{id:actor.userId},select:{username:true}})])
- const snapshot:InvoiceReceiptSnapshot={format:'party-invoice-settlement-v1',requestHash,before:c.result.account.balanceMinor,after:(BigInt(c.result.account.balanceMinor)-amount).toString(),reference:q.reference,storeName:store?.name??'',operator:user?.username??actor.userId}
+ const codes=c.incoming?await sales.nextCodes(tx,c.state as Awaited<ReturnType<typeof sales.loadInvoice>>):await purchase.nextCodes(tx,c.state as Awaited<ReturnType<typeof purchase.loadInvoice>>)
+ const reference=await resolvePaymentReference(tx,scope,q.accountId,codes.paymentCode,q.reference)
+ const snapshot:InvoiceReceiptSnapshot={format:'party-invoice-settlement-v1',requestHash,before:c.result.account.balanceMinor,after:(BigInt(c.result.account.balanceMinor)-amount).toString(),reference,storeName:store?.name??'',operator:user?.username??actor.userId}
  const payload={...c.ref,version:c.state.invoice.version,currencyCode:c.state.currencyCode,amountMinor:q.amountMinor,expectedOutstandingMinor:c.state.outstanding.toString(),configurationFingerprint:conf.fingerprint,idempotencyKey:q.idempotencyKey,confirmed:true as const}
- const metadata={note:q.description,snapshot:JSON.stringify(snapshot),reference:q.reference}
+ const metadata={note:q.description,snapshot:JSON.stringify(snapshot),reference}
  const settled=c.incoming?await sales.postSalesSettlementInTransaction(tx,actor,{...payload,currencyCode:(c.state as Awaited<ReturnType<typeof sales.loadInvoice>>).currencyCode},readVerifiedSalesReturnCredits,false,metadata):await purchase.postPurchaseSettlementInTransaction(tx,actor,payload,metadata)
  const p=await tx.payment.findFirst({where:{...scope,id:settled.paymentId},include:partyProofInclude})
- if(!p||p.partyAccountId!==q.accountId||parseInvoiceReceiptSnapshot(p.internalNotes)?.requestHash!==requestHash)return fail()
+ if(!p||p.partyAccountId!==q.accountId||p.paymentCode!==codes.paymentCode||p.referenceNumber!==reference||parseInvoiceReceiptSnapshot(p.internalNotes)?.requestHash!==requestHash)return fail()
  if((await readSettlementAccount(tx,scope,q.accountId)).view.balanceMinor!==snapshot.after)return fail()
  return readPaymentReceipt(tx,actor,scope,p)
 }

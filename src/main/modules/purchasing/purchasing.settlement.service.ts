@@ -209,7 +209,7 @@ function view(s: InvoiceState, c: Awaited<ReturnType<typeof configuration>>): Pu
     configurationFingerprint: c.blocker === null && s.outstanding > 0n ? c.fingerprint : null, blocker: s.outstanding === 0n ? 'FULLY_PAID' : c.blocker }
 }
 
-async function nextCodes(tx: Tx, s: InvoiceState): Promise<{ paymentCode: string; journalCode: string }> {
+export async function nextCodes(tx: Tx, s: InvoiceState): Promise<{ paymentCode: string; journalCode: string }> {
   const p = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`SELECT CAST(COALESCE(MAX(CAST(substr(paymentCode,4) AS INTEGER)),0) AS TEXT) AS maximum FROM Payment WHERE tenantId=${s.scope.tenantId} AND legalEntityId=${s.scope.legalEntityId} AND branchId=${s.branch.branchId} AND paymentCode GLOB 'PP-*' AND length(substr(paymentCode,4)) BETWEEN 1 AND 12 AND substr(paymentCode,4) NOT GLOB '*[^0-9]*'`)
   const j = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`SELECT CAST(COALESCE(MAX(CAST(substr(entryCode,5) AS INTEGER)),0) AS TEXT) AS maximum FROM JournalEntry WHERE tenantId=${s.scope.tenantId} AND legalEntityId=${s.scope.legalEntityId} AND entryCode GLOB 'PPJ-*' AND length(substr(entryCode,5)) BETWEEN 1 AND 12 AND substr(entryCode,5) NOT GLOB '*[^0-9]*'`)
   function code(prefix: string, value: string | undefined): string {

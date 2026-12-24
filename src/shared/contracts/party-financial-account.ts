@@ -1,10 +1,12 @@
 import { isPartyOpeningId,type PartyOpeningScope,type PartyFinancialAccountSummary } from './party-opening'
+import { isPaymentMovementKind,type PaymentMovementKind } from './payments/payment-display'
 import { isCurrencyCode } from './money'
 export const PARTY_FINANCIAL_METHODS={STATEMENT:'parties.financial.statement',DIRECTORY:'parties.financial.directory'} as const
 export interface PartyStatementRequest extends PartyOpeningScope {partyId:string; accountId:string; page:number;pageSize:number}
 export interface PartyDirectoryRequest extends PartyOpeningScope {partyIds:readonly string[]}
 export interface PartyStatementEntry {
   id:string;journalId:string;sourceType:string;sourceId:string|null;documentNumber:string|null;accountingDate:string;
+  movementKind?:PaymentMovementKind;invoiceCode?:string|null;receiptNumber?:string|null;
   debitMinor:string;creditMinor:string;balanceAfterMinor:string;status:'POSTED'|'REVERSED'
 }
 export interface PartyStatementResult {account:PartyFinancialAccountSummary;items:readonly PartyStatementEntry[];total:number;page:number;pageSize:number}
@@ -31,5 +33,5 @@ export function isPartyDirectoryResult(x:unknown,q:PartyDirectoryRequest):x is P
  return obj(x)&&Array.isArray(x.items)&&x.items.length===q.partyIds.length&&new Set(x.items.map(i=>obj(i)?i.partyId:null)).size===q.partyIds.length&&x.items.every(i=>obj(i)&&typeof i.partyId==='string'&&q.partyIds.includes(i.partyId)&&Array.isArray(i.accounts)&&i.accounts.every(isPartyFinancialSummary))
 }
 export function isPartyStatementResult(x:unknown,q:PartyStatementRequest):x is PartyStatementResult{
- return obj(x)&&isPartyFinancialSummary(x.account)&&x.account.id===q.accountId&&x.page===q.page&&x.pageSize===q.pageSize&&count(x.total)&&Array.isArray(x.items)&&x.items.length<=q.pageSize&&x.items.every(i=>obj(i)&&isPartyOpeningId(i.id)&&isPartyOpeningId(i.journalId)&&typeof i.sourceType==='string'&&optionalText(i.sourceId)&&optionalText(i.documentNumber)&&typeof i.accountingDate==='string'&&Number.isFinite(Date.parse(i.accountingDate))&&uint(i.debitMinor)&&uint(i.creditMinor)&&signed(i.balanceAfterMinor)&&(i.status==='POSTED'||i.status==='REVERSED'))
+ return obj(x)&&isPartyFinancialSummary(x.account)&&x.account.id===q.accountId&&x.page===q.page&&x.pageSize===q.pageSize&&count(x.total)&&Array.isArray(x.items)&&x.items.length<=q.pageSize&&x.items.every(i=>obj(i)&&isPartyOpeningId(i.id)&&isPartyOpeningId(i.journalId)&&typeof i.sourceType==='string'&&optionalText(i.sourceId)&&optionalText(i.documentNumber)&&typeof i.accountingDate==='string'&&Number.isFinite(Date.parse(i.accountingDate))&&(i.movementKind===undefined||isPaymentMovementKind(i.movementKind))&&(i.invoiceCode===undefined||optionalText(i.invoiceCode))&&(i.receiptNumber===undefined||optionalText(i.receiptNumber))&&uint(i.debitMinor)&&uint(i.creditMinor)&&signed(i.balanceAfterMinor)&&(i.status==='POSTED'||i.status==='REVERSED'))
 }

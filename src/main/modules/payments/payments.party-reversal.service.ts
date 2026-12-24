@@ -3,7 +3,7 @@ import type { PartySettlementReverse } from '../../../shared/contracts/payments/
 import { PARTY_SETTLEMENT_SOURCE } from '../../../shared/contracts/payments/party-settlements'
 import { preparePartyOpeningPeriod } from '../accounting/accounting.party-opening.setup'
 import { paymentWorkflowDigest } from './payments.workflow.audit'
-import { partyProofInclude,verifyPartySettlement,readSettlementAccount,requireSettlementAccount,readCashPosition,validCashMethod,fail,MAX,type Tx,type Scope,type SettlementSnapshot } from './payments.party-settlements.integrity'
+import { partyProofInclude,verifyPartySettlement,settlementSnapshot,readSettlementAccount,requireSettlementAccount,readCashPosition,validCashMethod,fail,MAX,type Tx,type Scope,type SettlementSnapshot } from './payments.party-settlements.integrity'
 import { readAllocationTarget,verifiedCorrection } from './payments.party-allocation.service'
 import { writeSettlement,receiptFromProof } from './payments.party-settlements.posting'
 export async function reversePartySettlement(tx:Tx,actor:AuthorizedFeatureActor,scope:Scope,q:PartySettlementReverse){
@@ -57,10 +57,10 @@ export async function reversePartySettlement(tx:Tx,actor:AuthorizedFeatureActor,
   lines.push({ledger,key:l.lineKey as 'PARTY'|'CASH'|'FX',partyAccountId:l.partyAccountId,currency:l.currencyCode,debit:l.creditMinor,credit:l.debitMinor,baseDebit:l.baseCreditMinor,baseCredit:l.baseDebitMinor,rateId:l.fxRateReference})
  }
  const operator=await tx.user.findUnique({where:{id:actor.userId},select:{username:true}})
- const snapshot:SettlementSnapshot={...old,purpose:'REVERSAL',requestHash,before:before.toString(),after:after.toString(),operator:operator?.username??actor.userId,reference:original.paymentCode}
+ const snapshot:SettlementSnapshot={...old,purpose:'REVERSAL',requestHash,before:before.toString(),after:after.toString(),operator:operator?.username??actor.userId,reference:''}
  const saved=await writeSettlement(tx,{account,scope,actor,method:chosen,period,lines,snapshot,target,amount:original.amountMinor,direction,description:q.reason,operationId:q.idempotencyKey,reversesPaymentId:original.id,now})
  await verifiedCorrection(tx,scope,saved,account)
  if(old.purpose==='REFUND'&&old.targetId)await (await import('./payments.return-refund.service')).readReturnRefundTarget(tx,actor,scope,account,old.targetId)
  if(target){const updated=await readAllocationTarget(tx,scope,account,target.view.kind as 'OPENING'|'CREDIT',target.view.id);if(updated.outstanding!==target.outstanding+original.amountMinor||updated.baseOutstanding!==target.baseOutstanding+BigInt(old.partyBaseMinor))return fail()}
- return receiptFromProof(saved,snapshot)
+ return receiptFromProof(saved,settlementSnapshot(saved))
 }

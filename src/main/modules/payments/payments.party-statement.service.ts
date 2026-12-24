@@ -1,6 +1,6 @@
 import type { AuthorizedFeatureActor } from '../../platform/authorization/feature.authorization'
 import type { Prisma } from '../../../../generated/prisma/client'
-import { PARTY_SETTLEMENT_SOURCE,type PartySettlementAccountQuery,type PartySettlementAccounts,type PartySettlementHistoryQuery,type PartySettlementHistory,type PartySettlementReceipt,type PartySettlementTargetQuery,type PartySettlementTargets } from '../../../shared/contracts/payments/party-settlements'
+import { PARTY_SETTLEMENT_SOURCE,matchesSettlementBalance,type PartySettlementAccountQuery,type PartySettlementAccounts,type PartySettlementHistoryQuery,type PartySettlementHistory,type PartySettlementReceipt,type PartySettlementTargetQuery,type PartySettlementTargets } from '../../../shared/contracts/payments/party-settlements'
 import { readPartyFinancialAccounts } from '../parties/parties.financial-account.service'
 import { loadInvoice as salesInvoice,verifyAccountReceipt } from '../sales/sales.settlement.service'
 import { loadInvoice as purchaseInvoice } from '../purchasing/purchasing.settlement.service'
@@ -8,55 +8,83 @@ import { readVerifiedSalesReturnCredits } from '../sales-returns/sales-returns.p
 import { readAllocationTarget,verifiedCorrection } from './payments.party-allocation.service'
 import { partyProofInclude,verifyPartySettlement,readSettlementAccount,fail,type Scope,type Tx,type PartyPaymentProof } from './payments.party-settlements.integrity'
 import { receiptFromProof } from './payments.party-settlements.posting'
-export async function readPartySettlementDirectory(tx:Tx,scope:Scope,q:PartySettlementAccountQuery):Promise<PartySettlementAccounts>{
- const entity={tenantId:scope.tenantId,legalEntityId:scope.legalEntityId}
- const where:Prisma.PartyAccountWhereInput={...entity,...(q.partyId?{partyId:q.partyId}:{}),...(q.accountType==='ALL'?{}:{accountType:q.accountType}),...(q.invoiceId?{journalLines:{some:{entry:{...scope,status:'POSTED',...(q.accountType==='RECEIVABLE'?{salesInvoiceId:q.invoiceId}:{purchaseInvoiceId:q.invoiceId})}}}}:{}),party:{is:{tenantId:scope.tenantId,mergedIntoPartyId:null,archivedAt:null,...(q.role==='ALL'?{}:{roles:{some:{roleType:q.role,status:'ACTIVE',archivedAt:null}}}),...(q.search?{OR:[{displayName:{contains:q.search}},{code:{contains:q.search}},{normalizedName:{contains:q.search.toLowerCase()}}]}:{})}}}
- const total=await tx.partyAccount.count({where})
- const rows=await tx.partyAccount.findMany({where,include:{party:{select:{displayName:true,code:true}},currency:{select:{minorUnits:true}}},orderBy:[{party:{displayName:'asc'}},{partyId:'asc'},{currencyCode:'asc'},{accountType:'asc'},{id:'asc'}],skip:(q.page-1)*q.pageSize,take:q.pageSize})
- if(!rows.length)return {page:q.page,pageSize:q.pageSize,total,items:[]}
- const accounts=await readPartyFinancialAccounts(tx,scope,[...new Set(rows.map(r=>r.partyId))])
- const items=rows.map(row=>{
-  const summary=accounts.get(row.partyId)?.find(a=>a.id===row.id)
-  if(!summary)return fail()
-  return {id:row.id,partyId:row.partyId,partyName:row.party.displayName,partyCode:row.party.code,accountCode:row.accountCode,accountType:row.accountType,currencyCode:row.currencyCode,minorUnits:row.currency.minorUnits,balanceMinor:summary.balanceMinor,openingMinor:summary.openingMinor,status:row.status}
- })
+// Filter verified financial values before applying the requested page. The
+// bounded database reads keep parameter counts and memory use independent of
+// the total number of accounts/invoices. All reads share the caller transaction.
+async function filteredPage<R,T>(q:{page:number;pageSize:number},read:(skip:number,take:number)=>Promise<readonly R[]>,map:(rows:readonly R[])=>Promise<readonly T[]>):Promise<{page:number;pageSize:number;total:number;items:T[]}>{
+ const items:T[]=[],start=(q.page-1)*q.pageSize,batchSize=100
+ let total=0
+ for(let skip=0;;skip+=batchSize){
+  const rows=await read(skip,batchSize)
+  if(!rows.length)break
+  for(const row of await map(rows)){
+   if(total>=start&&items.length<q.pageSize)items.push(row)
+   total++
+  }
+  if(rows.length<batchSize)break
+ }
  return {page:q.page,pageSize:q.pageSize,total,items}
 }
+export async function readPartySettlementDirectory(tx:Tx,scope:Scope,q:PartySettlementAccountQuery):Promise<PartySettlementAccounts>{
+ const entity={tenantId:scope.tenantId,legalEntityId:scope.legalEntityId}
+ const where:Prisma.PartyAccountWhereInput={...entity,...(q.accountId?{id:q.accountId}:{}),...(q.partyId?{partyId:q.partyId}:{}),...(q.accountType==='ALL'?{}:{accountType:q.accountType}),...(q.invoiceId?{journalLines:{some:{entry:{...scope,status:'POSTED',...(q.accountType==='RECEIVABLE'?{salesInvoiceId:q.invoiceId}:{purchaseInvoiceId:q.invoiceId})}}}}:{}),party:{is:{tenantId:scope.tenantId,mergedIntoPartyId:null,archivedAt:null,...(q.role==='ALL'?{}:{roles:{some:{roleType:q.role,status:'ACTIVE',archivedAt:null}}}),...(q.search?{OR:[{displayName:{contains:q.search}},{code:{contains:q.search}},{normalizedName:{contains:q.search.toLowerCase()}}]}:{})}}}
+ const filter=q.balanceFilter??'ALL'
+ const read=(skip:number,take:number)=>tx.partyAccount.findMany({where,include:{party:{select:{displayName:true,code:true}},currency:{select:{minorUnits:true}}},orderBy:[{party:{displayName:'asc'}},{partyId:'asc'},{currencyCode:'asc'},{accountType:'asc'},{id:'asc'}],skip,take})
+ const map=async(rows:readonly Awaited<ReturnType<typeof read>>[number][])=>{
+  if(!rows.length)return []
+  const accounts=await readPartyFinancialAccounts(tx,scope,[...new Set(rows.map(r=>r.partyId))])
+  const history=filter==='HISTORY'?await tx.journalLine.groupBy({by:['partyAccountId'],where:{...entity,partyAccountId:{in:rows.map(r=>r.id)},entry:{...scope,status:{in:['POSTED','REVERSED']}}}}):[]
+  const known=new Set(history.map(r=>r.partyAccountId))
+  const items:PartySettlementAccounts['items'][number][]=[]
+  for(const row of rows){
+   const summary=accounts.get(row.partyId)?.find(a=>a.id===row.id)
+   if(!summary)return fail()
+   if(!matchesSettlementBalance(filter,summary.balanceMinor,known.has(row.id)))continue
+   items.push({id:row.id,partyId:row.partyId,partyName:row.party.displayName,partyCode:row.party.code,accountCode:row.accountCode,accountType:row.accountType,currencyCode:row.currencyCode,minorUnits:row.currency.minorUnits,balanceMinor:summary.balanceMinor,openingMinor:summary.openingMinor,status:row.status})
+  }
+  return items
+ }
+ if(filter==='ALL'){
+  const total=await tx.partyAccount.count({where})
+  const items=await map(await read((q.page-1)*q.pageSize,q.pageSize))
+  return {page:q.page,pageSize:q.pageSize,total,items}
+ }
+ return filteredPage(q,read,map)
+}
 export async function readPartySettlementTargets(tx:Tx,actor:AuthorizedFeatureActor,scope:Scope,q:PartySettlementTargetQuery):Promise<PartySettlementTargets>{
- const {account}=await readSettlementAccount(tx,scope,q.accountId),skip=(q.page-1)*q.pageSize,take=q.pageSize
+ const {account}=await readSettlementAccount(tx,scope,q.accountId)
+ type Target=PartySettlementTargets['items'][number]
+ const page=async(read:(skip:number,take:number)=>Promise<readonly {id:string}[]>,load:(id:string)=>Promise<Target>)=>filteredPage(q,read,async rows=>{
+  const items:Target[]=[]
+  for(const row of rows){
+   const item=await load(row.id)
+   if(item.verified&&BigInt(item.outstandingMinor)>0n)items.push(item)
+  }
+  return items
+ })
  if(q.kind==='OPENING'){
   const where={...scope,partyAccountId:account.id,partyId:account.partyId,currencyCode:account.currencyCode,accountType:account.accountType,reversesOpeningId:null,reversedBy:null}
-  const [rows,total]=await Promise.all([tx.partyOpening.findMany({where,select:{id:true},orderBy:[{paperDate:'desc'},{id:'desc'}],skip,take}),tx.partyOpening.count({where})])
-  const items: PartySettlementTargets['items'][number][] = [];for(const row of rows)items.push((await readAllocationTarget(tx,scope,account,'OPENING',row.id,true)).view)
-  return {items,total,page:q.page,pageSize:q.pageSize}
+  return page((skip,take)=>tx.partyOpening.findMany({where,select:{id:true},orderBy:[{paperDate:'desc'},{id:'desc'}],skip,take}),async id=>(await readAllocationTarget(tx,scope,account,'OPENING',id,true)).view)
  }
  if(q.kind==='CREDIT'){
-  // New credit documents are source TYPE + unallocated origination, not arbitrary posted payments.
   const where={...scope,partyAccountId:account.id,partyId:account.partyId,currencyCode:account.currencyCode,sourceDocumentType:PARTY_SETTLEMENT_SOURCE,status:'POSTED' as const,reversesPaymentId:null,direction:account.accountType==='RECEIVABLE'?'DISBURSEMENT' as const:'RECEIPT' as const,allocatedAmountMinor:0n,sourceDocumentId:account.id}
-  const [rows,total]=await Promise.all([tx.payment.findMany({where,select:{id:true},orderBy:[{paymentDate:'desc'},{id:'desc'}],skip,take}),tx.payment.count({where})])
-  const items: PartySettlementTargets['items'][number][] = [];for(const row of rows)items.push((await readAllocationTarget(tx,scope,account,'CREDIT',row.id,true)).view)
-  return {items,total,page:q.page,pageSize:q.pageSize}
+  return page((skip,take)=>tx.payment.findMany({where,select:{id:true},orderBy:[{paymentDate:'desc'},{id:'desc'}],skip,take}),async id=>(await readAllocationTarget(tx,scope,account,'CREDIT',id,true)).view)
  }
+ const ref={legalEntityId:scope.legalEntityId,branchId:scope.branchId}
  if(account.accountType==='RECEIVABLE'){
   const where={...scope,...(q.invoiceId?{id:q.invoiceId}:{}),customerPartyId:account.partyId,status:'POSTED' as const,currencyTotals:{some:{currencyCode:account.currencyCode}}}
-  const [rows,total]=await Promise.all([tx.salesInvoice.findMany({where,select:{id:true},orderBy:[{invoiceDate:'desc'},{id:'desc'}],skip,take}),tx.salesInvoice.count({where})])
-  const items: PartySettlementTargets['items'][number][] = []
-  for(const row of rows){
-   const s=await salesInvoice(tx,actor,{legalEntityId:scope.legalEntityId,branchId:scope.branchId,invoiceId:row.id},readVerifiedSalesReturnCredits)
+  return page((skip,take)=>tx.salesInvoice.findMany({where,select:{id:true},orderBy:[{invoiceDate:'desc'},{id:'desc'}],skip,take}),async id=>{
+   const s=await salesInvoice(tx,actor,{...ref,invoiceId:id},readVerifiedSalesReturnCredits)
    if(s.account.id!==account.id)return fail()
-   items.push({id:row.id,kind:q.kind,code:s.invoice.invoiceCode,date:s.invoice.invoiceDate.toISOString(),description:null,amountMinor:s.total.toString(),outstandingMinor:(q.kind==='RETURN'?s.customerCredit:s.outstanding).toString(),verified:true})
-  }
-  return {items,total,page:q.page,pageSize:q.pageSize}
+   return {id,kind:q.kind,code:s.invoice.invoiceCode,date:s.invoice.invoiceDate.toISOString(),description:null,amountMinor:s.total.toString(),outstandingMinor:(q.kind==='RETURN'?s.customerCredit:s.outstanding).toString(),verified:true}
+  })
  }
  const where={...scope,...(q.invoiceId?{id:q.invoiceId}:{}),supplierPartyId:account.partyId,status:'POSTED' as const,journalEntries:{some:{status:'POSTED' as const,lines:{some:{partyAccountId:account.id,currencyCode:account.currencyCode}}}}}
- const [rows,total]=await Promise.all([tx.purchaseInvoice.findMany({where,select:{id:true},orderBy:[{invoiceDate:'desc'},{id:'desc'}],skip,take}),tx.purchaseInvoice.count({where})])
- const items: PartySettlementTargets['items'][number][] = []
- for(const row of rows){
-  const s=await purchaseInvoice(tx,actor,{legalEntityId:scope.legalEntityId,branchId:scope.branchId,invoiceId:row.id})
+ return page((skip,take)=>tx.purchaseInvoice.findMany({where,select:{id:true},orderBy:[{invoiceDate:'desc'},{id:'desc'}],skip,take}),async id=>{
+  const s=await purchaseInvoice(tx,actor,{...ref,invoiceId:id})
   if(s.account.id!==account.id)return fail()
-  items.push({id:row.id,kind:q.kind,code:s.invoice.invoiceCode,date:s.invoice.invoiceDate.toISOString(),description:null,amountMinor:s.total.toString(),outstandingMinor:(q.kind==='RETURN'?s.supplierCredit:s.outstanding).toString(),verified:true})
- }
- return {items,total,page:q.page,pageSize:q.pageSize}
+  return {id,kind:q.kind,code:s.invoice.invoiceCode,date:s.invoice.invoiceDate.toISOString(),description:null,amountMinor:s.total.toString(),outstandingMinor:(q.kind==='RETURN'?s.supplierCredit:s.outstanding).toString(),verified:true}
+ })
 }
 export interface InvoiceReceiptSnapshot {format:'party-invoice-settlement-v1';requestHash:string;before:string;after:string;reference:string;storeName:string;operator:string}
 export function parseInvoiceReceiptSnapshot(v:string|null):InvoiceReceiptSnapshot|null{

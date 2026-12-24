@@ -2,6 +2,7 @@
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
+import { movementKind,settlementPurposeFromNotes,settlementInvoiceFromNotes } from '../../../shared/contracts/payments/payment-display'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizeSensitivePayment, authorizePayment, PAYMENTS_PERMISSIONS, requirePaymentsActiveDevice, authorizePaymentMethodManage } from './payments.access'
 import { authorizeAccounting, ACCOUNTING_PERMISSIONS } from '../accounting/accounting.access'
@@ -22,8 +23,7 @@ export const customerDebtsService={
       const ids=await tx.journalLine.groupBy({by:['partyAccountId'],where:{tenantId:a.tenantId,legalEntityId:q.legalEntityId,partyAccountId:{not:null},partyAccount:{is:{accountType:'RECEIVABLE'}},entry:{branchId:q.branchId,status:'POSTED'}}})
       const accounts:DebtList["accounts"]=[],totals=new Map<string,{currencyCode:string;minorUnits:number;amountMinor:string}>()
       for(const id of ids){if(!id.partyAccountId)continue;const x=(await readAccountLedger(tx,a,{...q,accountId:id.partyAccountId})).view
-        accounts.push(x)
-        if(BigInt(x.balanceMinor)>0n){const prev=totals.get(x.currencyCode);totals.set(x.currencyCode,{currencyCode:x.currencyCode,minorUnits:x.minorUnits,amountMinor:(BigInt(prev?.amountMinor??'0')+BigInt(x.balanceMinor)).toString()})}
+        if(BigInt(x.balanceMinor)>0n){accounts.push(x);const prev=totals.get(x.currencyCode);totals.set(x.currencyCode,{currencyCode:x.currencyCode,minorUnits:x.minorUnits,amountMinor:(BigInt(prev?.amountMinor??'0')+BigInt(x.balanceMinor)).toString()})}
       }
 
       return {accounts,totals:[...totals.values()]}
@@ -82,8 +82,8 @@ export const customerDebtsService={
       await requirePaymentsActiveDevice(tx,actor,q.legalEntityId,q.branchId)
       const scope={...q,tenantId:actor.tenantId},balance=await readDashboardCashLedger(tx,scope,new Date())
       if(balance.status!=='READY')return {balance,movements:[],more:false}
-      const lines=await tx.journalLine.findMany({where:{tenantId:actor.tenantId,legalEntityId:q.legalEntityId,ledgerAccount:{is:{isCashAccount:true}},entry:{...scope,status:'POSTED'}},select:{id:true,currencyCode:true,debitMinor:true,creditMinor:true,entry:{select:{entryCode:true,accountingDate:true,sourceType:true}}},orderBy:[{entry:{accountingDate:'desc'}},{id:'desc'}],take:501})
-      return {balance,more:lines.length>500,movements:lines.slice(0,500).map(l=>({id:l.id,code:l.entry.entryCode,date:l.entry.accountingDate.toISOString(),source:l.entry.sourceType,currencyCode:l.currencyCode,minorUnits:balance.value.find(x=>x.currencyCode===l.currencyCode)?.minorUnits??0,inMinor:l.debitMinor.toString(),outMinor:l.creditMinor.toString()}))}
+      const lines=await tx.journalLine.findMany({where:{tenantId:actor.tenantId,legalEntityId:q.legalEntityId,ledgerAccount:{is:{isCashAccount:true}},entry:{...scope,status:'POSTED'}},select:{id:true,currencyCode:true,debitMinor:true,creditMinor:true,sourceDocumentType:true,entry:{select:{entryCode:true,accountingDate:true,sourceType:true,sourceDocumentNumber:true,documentNumber:true,reversesJournalEntryId:true,salesInvoice:{select:{invoiceCode:true}},purchaseInvoice:{select:{invoiceCode:true}},salesReturn:{select:{originalInvoice:{select:{invoiceCode:true}}}},purchaseReturn:{select:{originalInvoice:{select:{invoiceCode:true}}}},payment:{select:{sourceDocumentType:true,reversesPaymentId:true,internalNotes:true,allocations:{where:{status:'POSTED',targetType:{in:['SALES_INVOICE','PURCHASE_INVOICE']}},select:{targetDocumentNumberSnapshot:true},take:2}}}}}},orderBy:[{entry:{accountingDate:'desc'}},{id:'desc'}],take:501})
+      return {balance,more:lines.length>500,movements:lines.slice(0,500).map(l=>({id:l.id,code:l.entry.entryCode,date:l.entry.accountingDate.toISOString(),source:l.entry.sourceType,movementKind:movementKind(l.entry.sourceType,l.sourceDocumentType,!!l.entry.reversesJournalEntryId||!!l.entry.payment?.reversesPaymentId,l.entry.payment?.sourceDocumentType==='PARTY_SETTLEMENT_V1'?settlementPurposeFromNotes(l.entry.payment.internalNotes):null),invoiceCode:l.entry.salesInvoice?.invoiceCode??l.entry.purchaseInvoice?.invoiceCode??l.entry.salesReturn?.originalInvoice.invoiceCode??l.entry.purchaseReturn?.originalInvoice.invoiceCode??(l.entry.payment?.allocations.length===1?l.entry.payment.allocations[0].targetDocumentNumberSnapshot:null)??(l.entry.payment?.sourceDocumentType==='PARTY_SETTLEMENT_V1'?settlementInvoiceFromNotes(l.entry.payment.internalNotes):null)??(['SALES_INVOICE','PURCHASE_INVOICE'].includes(l.entry.sourceType)?l.entry.sourceDocumentNumber??l.entry.documentNumber:null),currencyCode:l.currencyCode,minorUnits:balance.value.find(x=>x.currencyCode===l.currencyCode)?.minorUnits??0,inMinor:l.debitMinor.toString(),outMinor:l.creditMinor.toString()}))}
     },options)
   }
 }

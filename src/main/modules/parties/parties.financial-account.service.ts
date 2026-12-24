@@ -2,6 +2,7 @@ import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault,type RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizePartyOpening,requirePartyOpeningScope } from '../accounting/accounting.party-opening.setup'
+import { movementKind,numericReceiptNumber,settlementPurposeFromNotes,settlementInvoiceFromNotes } from '../../../shared/contracts/payments/payment-display'
 import { partyAccountNormalMinor } from '../../../shared/contracts/party-accounts'
 import type { PartyFinancialAccountSummary } from '../../../shared/contracts/party-opening'
 import type { PartyStatementRequest,PartyStatementResult,PartyDirectoryRequest,PartyDirectoryResult } from '../../../shared/contracts/party-financial-account'
@@ -67,12 +68,19 @@ export const partyFinancialAccountService={
      WHERE l."tenantId"=${scope.tenantId} AND l."legalEntityId"=${scope.legalEntityId} AND j."branchId"=${scope.branchId}
       AND l."partyAccountId"=${q.accountId} AND l."currencyCode"=${account.currencyCode} AND j.status IN ('POSTED','REVERSED')
    ) ORDER BY date DESC,journalId DESC,id DESC LIMIT ${q.pageSize} OFFSET ${(q.page-1)*q.pageSize}`
-   const rows=await tx.journalLine.findMany({where:{...where,id:{in:index.map(r=>r.id)}},include:{entry:{select:{id:true,sourceType:true,sourceDocumentId:true,sourceDocumentNumber:true,documentNumber:true,accountingDate:true,status:true}}}})
+   const rows=await tx.journalLine.findMany({where:{...where,id:{in:index.map(r=>r.id)}},include:{entry:{select:{id:true,sourceType:true,sourceDocumentId:true,sourceDocumentNumber:true,documentNumber:true,accountingDate:true,status:true,reversesJournalEntryId:true,
+     salesInvoice:{select:{invoiceCode:true}},purchaseInvoice:{select:{invoiceCode:true}},
+     salesReturn:{select:{originalInvoice:{select:{invoiceCode:true}}}},purchaseReturn:{select:{originalInvoice:{select:{invoiceCode:true}}}},
+     payment:{select:{paymentCode:true,reversesPaymentId:true,sourceDocumentType:true,internalNotes:true,allocations:{where:{status:'POSTED',targetType:{in:['SALES_INVOICE','PURCHASE_INVOICE']}},select:{targetDocumentNumberSnapshot:true},take:2}}}
+    }}}})
    const mapped=new Map(rows.map(r=>[r.id,r]))
    const items=index.map(i=>{
     const row=mapped.get(i.id)
     if(!row||(row.entry.status!=='POSTED'&&row.entry.status!=='REVERSED'))return fail()
-    return {id:row.id,journalId:row.entry.id,sourceType:row.entry.sourceType,sourceId:row.entry.sourceDocumentId,documentNumber:row.entry.sourceDocumentNumber??row.entry.documentNumber,accountingDate:row.entry.accountingDate.toISOString(),debitMinor:row.debitMinor.toString(),creditMinor:row.creditMinor.toString(),balanceAfterMinor:BigInt(i.balance).toString(),status:row.entry.status}
+    const entry=row.entry,payment=entry.payment
+    const kind=movementKind(entry.sourceType,row.sourceDocumentType,!!entry.reversesJournalEntryId||!!payment?.reversesPaymentId,payment?.sourceDocumentType==='PARTY_SETTLEMENT_V1'?settlementPurposeFromNotes(payment.internalNotes):null)
+    const invoiceCode=entry.salesInvoice?.invoiceCode??entry.purchaseInvoice?.invoiceCode??entry.salesReturn?.originalInvoice.invoiceCode??entry.purchaseReturn?.originalInvoice.invoiceCode??(payment?.allocations.length===1?payment.allocations[0].targetDocumentNumberSnapshot:null)??(payment?.sourceDocumentType==='PARTY_SETTLEMENT_V1'?settlementInvoiceFromNotes(payment.internalNotes):null)??(['SALES_INVOICE','PURCHASE_INVOICE'].includes(entry.sourceType)?entry.sourceDocumentNumber??entry.documentNumber:null)
+    return {movementKind:kind,invoiceCode,receiptNumber:numericReceiptNumber(payment?.paymentCode),id:row.id,journalId:row.entry.id,sourceType:row.entry.sourceType,sourceId:row.entry.sourceDocumentId,documentNumber:row.entry.sourceDocumentNumber??row.entry.documentNumber,accountingDate:row.entry.accountingDate.toISOString(),debitMinor:row.debitMinor.toString(),creditMinor:row.creditMinor.toString(),balanceAfterMinor:BigInt(i.balance).toString(),status:row.entry.status}
    })
    if(q.page===1&&items.length&&items[0].balanceAfterMinor!==account.balanceMinor)return fail()
    return {account,items,total,page:q.page,pageSize:q.pageSize}

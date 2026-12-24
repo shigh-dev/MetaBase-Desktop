@@ -13,7 +13,13 @@ export const PARTY_SETTLEMENT_OPERATIONS=['SETTLE','LOAN','ADVANCE','REFUND'] as
 export type PartySettlementOperation=typeof PARTY_SETTLEMENT_OPERATIONS[number]
 export type PartySettlementTargetKind='OPENING'|'CREDIT'|'INVOICE'|'RETURN'
 export type PartySettlementRole='ALL'|'CUSTOMER'|'SUPPLIER'
-export interface PartySettlementAccountQuery extends PaymentPageRequest {partyId?:string;invoiceId?:string;search:string;role:PartySettlementRole;accountType:PartyAccountType|'ALL'}
+export const PARTY_SETTLEMENT_BALANCE_FILTERS=['OUTSTANDING','CREDIT','HISTORY','ALL'] as const
+export type PartySettlementBalanceFilter=typeof PARTY_SETTLEMENT_BALANCE_FILTERS[number]
+export interface PartySettlementAccountQuery extends PaymentPageRequest {accountId?:string;partyId?:string;invoiceId?:string;search:string;role:PartySettlementRole;accountType:PartyAccountType|'ALL';balanceFilter?:PartySettlementBalanceFilter}
+export function matchesSettlementBalance(filter:PartySettlementBalanceFilter,balanceMinor:string,hasHistory:boolean):boolean{
+ const amount=BigInt(balanceMinor)
+ return filter==='ALL'||(filter==='OUTSTANDING'?amount>0n:filter==='CREDIT'?amount<0n:amount===0n&&hasHistory)
+}
 export interface PartySettlementAccount {
  id:string;partyId:string;partyName:string;partyCode:string;accountCode:string;accountType:PartyAccountType;currencyCode:string;minorUnits:number;balanceMinor:string;openingMinor:string;status:string
 }
@@ -26,7 +32,7 @@ export interface PartySettlementReceipt {
 export interface PartySettlementOptionsRequest extends PaymentBranchScope {accountId:string;operation:PartySettlementOperation;targetKind:PartySettlementTargetKind|null;targetId:string|null}
 export interface PartySettlementOptions {account:PartySettlementAccount;target:PartySettlementTarget|null;direction:PaymentDirection;cashMinor:string;currencyRate:string|null;rateId:string|null;methodName:string|null;blocker:string|null;fingerprint:string}
 /** Every new movement has explicit intent and a document/reference. The server computes direction, never trusts it from the client. */
-export interface PartySettlementPost extends PartySettlementOptionsRequest {amountMinor:string;expectedBalanceMinor:string;expectedOutstandingMinor:string|null;fingerprint:string;description:string;reference:string;idempotencyKey:string;confirmed:true}
+export interface PartySettlementPost extends PartySettlementOptionsRequest {amountMinor:string;expectedBalanceMinor:string;expectedOutstandingMinor:string|null;fingerprint:string;description:string;reference?:string;idempotencyKey:string;confirmed:true}
 export interface PartySettlementReverse extends PaymentBranchScope {paymentId:string;expectedBalanceMinor:string;reason:string;idempotencyKey:string;confirmed:true}
 export type PartySettlementAccounts=PaymentPageResult<PartySettlementAccount>
 export type PartySettlementTargets=PaymentPageResult<PartySettlementTarget>
@@ -39,7 +45,7 @@ const hash=(v:unknown)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
 const opts=(v:Record<string,unknown>)=>isPaymentScope(v)&&isPaymentId(v.accountId)&&op(v.operation)&&
  (v.operation==='SETTLE'?target(v.targetKind)&&v.targetKind!=='RETURN'&&isPaymentId(v.targetId):v.operation==='REFUND'?v.targetKind==='RETURN'&&isPaymentId(v.targetId):v.targetKind===null&&v.targetId===null)
 export function isPartySettlementAccountQuery(v:unknown):v is PartySettlementAccountQuery{
- return obj(v)&&paymentKeys(v,['legalEntityId','branchId','page','pageSize','search','role','accountType'],['partyId','invoiceId'])&&isPaymentPage(v)&&strictText(v.search,0,120)&&['ALL','CUSTOMER','SUPPLIER'].some(r=>v.role===r)&&(type(v.accountType)||v.accountType==='ALL')&&(v.partyId===undefined||isPaymentId(v.partyId))&&(v.invoiceId===undefined||isPaymentId(v.invoiceId)&&type(v.accountType))
+ return obj(v)&&paymentKeys(v,['legalEntityId','branchId','page','pageSize','search','role','accountType'],['accountId','partyId','invoiceId','balanceFilter'])&&(v.balanceFilter===undefined||PARTY_SETTLEMENT_BALANCE_FILTERS.some(f=>f===v.balanceFilter))&&isPaymentPage(v)&&strictText(v.search,0,120)&&['ALL','CUSTOMER','SUPPLIER'].some(r=>v.role===r)&&(type(v.accountType)||v.accountType==='ALL')&&(v.accountId===undefined||isPaymentId(v.accountId))&&(v.partyId===undefined||isPaymentId(v.partyId))&&(v.invoiceId===undefined||isPaymentId(v.invoiceId)&&type(v.accountType))
 }
 export function isPartySettlementTargetQuery(v:unknown):v is PartySettlementTargetQuery{
  return obj(v)&&paymentKeys(v,['legalEntityId','branchId','page','pageSize','accountId','kind'],['invoiceId'])&&isPaymentPage(v)&&isPaymentId(v.accountId)&&target(v.kind)&&(v.invoiceId===undefined||(v.kind==='INVOICE'||v.kind==='RETURN')&&isPaymentId(v.invoiceId))
@@ -51,7 +57,7 @@ export function isPartySettlementOptionsRequest(v:unknown):v is PartySettlementO
  return obj(v)&&paymentKeys(v,['legalEntityId','branchId','accountId','operation','targetKind','targetId'])&&opts(v)
 }
 export function isPartySettlementPost(v:unknown):v is PartySettlementPost{
- return obj(v)&&paymentKeys(v,['legalEntityId','branchId','accountId','operation','targetKind','targetId','amountMinor','expectedBalanceMinor','expectedOutstandingMinor','fingerprint','description','reference','idempotencyKey','confirmed'])&&opts(v)&&isPaymentMinor(v.amountMinor)&&isPaymentSignedMinor(v.expectedBalanceMinor)&&((v.operation==='SETTLE'||v.operation==='REFUND')?isPaymentMinor(v.expectedOutstandingMinor):v.expectedOutstandingMinor===null)&&hash(v.fingerprint)&&strictText(v.description,1,500)&&strictText(v.reference,1,120)&&isPaymentKey(v.idempotencyKey)&&v.confirmed===true
+ return obj(v)&&paymentKeys(v,['legalEntityId','branchId','accountId','operation','targetKind','targetId','amountMinor','expectedBalanceMinor','expectedOutstandingMinor','fingerprint','description','idempotencyKey','confirmed'],['reference'])&&opts(v)&&isPaymentMinor(v.amountMinor)&&isPaymentSignedMinor(v.expectedBalanceMinor)&&((v.operation==='SETTLE'||v.operation==='REFUND')?isPaymentMinor(v.expectedOutstandingMinor):v.expectedOutstandingMinor===null)&&hash(v.fingerprint)&&strictText(v.description,v.operation==='SETTLE'?0:1,500)&&(v.reference===undefined||strictText(v.reference,1,120))&&isPaymentKey(v.idempotencyKey)&&v.confirmed===true
 }
 export function isPartySettlementReverse(v:unknown):v is PartySettlementReverse{
  return obj(v)&&paymentKeys(v,['legalEntityId','branchId','paymentId','expectedBalanceMinor','reason','idempotencyKey','confirmed'])&&isPaymentScope(v)&&isPaymentId(v.paymentId)&&isPaymentSignedMinor(v.expectedBalanceMinor)&&strictText(v.reason,1,500)&&isPaymentKey(v.idempotencyKey)&&v.confirmed===true

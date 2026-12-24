@@ -6,8 +6,9 @@ import { preparePartyOpeningAccount,preparePartyOpeningPeriod } from '../account
 import { partyOpeningFx } from '../../../shared/contracts/party-opening'
 import { PARTY_SETTLEMENT_SOURCE,settlementDirection,settlementNormalDelta,settlementCashBase,type PartySettlementPost,type PartySettlementOptionsRequest,type PartySettlementReceipt } from '../../../shared/contracts/payments/party-settlements'
 import { appendPaymentWorkflowAudit,paymentWorkflowDigest } from './payments.workflow.audit'
+import { nextPartySettlementCodes,resolvePaymentReference } from './payments.numbering'
 import { readAllocationTarget,type AllocationTarget } from './payments.party-allocation.service'
-import { fail,MAX,partyProofInclude,partyPaymentHash,verifyPartySettlement,settlementAudit,readSettlementAccount,requireSettlementAccount,validCash,validCashMethod,readCashPosition,type Tx,type Scope,type SettlementSnapshot,type PartyPaymentProof } from './payments.party-settlements.integrity'
+import { fail,MAX,partyProofInclude,partyPaymentHash,verifyPartySettlement,settlementSnapshot,settlementAudit,readSettlementAccount,requireSettlementAccount,validCash,validCashMethod,readCashPosition,type Tx,type Scope,type SettlementSnapshot,type PartyPaymentProof } from './payments.party-settlements.integrity'
 type Actor=AuthorizedFeatureActor
 type Account=Awaited<ReturnType<typeof readSettlementAccount>>['account']
 const actorFields=(a:Actor)=>({createdById:a.userId,updatedById:a.userId,originDeviceId:a.deviceId})
@@ -74,8 +75,10 @@ export function receiptFromProof(p:PartyPaymentProof,s:SettlementSnapshot,alread
 type LineSpec={ledger:LedgerAccount;key:'PARTY'|'CASH'|'FX';partyAccountId:string|null;currency:string;debit:bigint;credit:bigint;baseDebit:bigint;baseCredit:bigint;rateId:string|null}
 interface WriteInput {account:Account;scope:Scope;actor:Actor;method:PaymentMethod;period:AccountingPeriod;lines:LineSpec[];snapshot:SettlementSnapshot;target:AllocationTarget|null;amount:bigint;direction:'RECEIPT'|'DISBURSEMENT';description:string;operationId:string;reversesPaymentId:string|null;now:Date}
 export async function writeSettlement(tx:Tx,x:WriteInput){
- const {scope,actor,account,method,period,lines,snapshot:s,target,amount,direction,description,operationId,reversesPaymentId,now}=x,entity=entityOf(scope),fields=actorFields(actor)
- const id=randomUUID(),journalId=randomUUID(),code=`PS-${id}`,proofRef=`PARTY_SETTLEMENT:${s.requestHash}`
+ const {scope,actor,account,method,period,lines,snapshot,target,amount,direction,description,operationId,reversesPaymentId,now}=x,entity=entityOf(scope),fields=actorFields(actor)
+ const id=randomUUID(),journalId=randomUUID(),codes=await nextPartySettlementCodes(tx,scope),code=codes.paymentCode
+ const s={...snapshot,reference:await resolvePaymentReference(tx,scope,account.id,code,snapshot.reference||undefined)}
+ const proofRef=`PARTY_SETTLEMENT:${s.requestHash}`
  const totalDebit=lines.reduce((n,l)=>n+l.baseDebit,0n),totalCredit=lines.reduce((n,l)=>n+l.baseCredit,0n)
  if(totalDebit!==totalCredit||totalDebit<=0n||totalDebit>MAX)return fail()
  const p=await tx.payment.create({data:{...scope,...fields,id,paymentCode:code,documentNumber:code,partyId:account.partyId,partyAccountId:account.id,paymentMethodId:method.id,paymentMethodCodeSnapshot:method.code,paymentMethodNameSnapshot:method.name,partyAccountCodeSnapshot:account.accountCode,partyCodeSnapshot:account.party.code,partyNameSnapshot:account.party.displayName,currencyCode:account.currencyCode,direction,status:'POSTED',source:'SYSTEM',sourceDocumentType:PARTY_SETTLEMENT_SOURCE,sourceDocumentId:s.targetId??account.id,settlementStatus:'NOT_REQUIRED',amountMinor:amount,allocatedAmountMinor:target?amount:0n,unallocatedAmountMinor:target?0n:amount,isAdvancePayment:s.purpose==='ADVANCE',isSystemGenerated:true,referenceNumber:s.reference,description,internalNotes:JSON.stringify(s),reversesPaymentId,reversalReasonCode:reversesPaymentId?'PARTY_SETTLEMENT_CORRECTION':null,idempotencyKey:operationId,paymentDate:now,effectiveAt:now,lastAllocatedAt:target?now:null,requiresApproval:true,approvedAt:now,approvedById:actor.userId,approvalReference:proofRef,postedAt:now,postedById:actor.userId}})
@@ -83,7 +86,7 @@ export async function writeSettlement(tx:Tx,x:WriteInput){
   const reverse=s.purpose==='REVERSAL'
   await tx.paymentAllocation.create({data:{...scope,...fields,paymentId:id,partyAccountId:account.id,currencyCode:account.currencyCode,allocationKey:'PARTY_SETTLEMENT',allocationNumber:1,kind:reverse?'REVERSE':'APPLY',status:'POSTED',targetType:s.targetKind==='OPENING'?'PARTY_OPENING':'PARTY_PAYMENT',partyOpeningId:s.targetKind==='OPENING'?s.targetId:null,partyPaymentId:s.targetKind==='CREDIT'?s.targetId:null,amountMinor:amount,targetDocumentNumberSnapshot:target.view.code,targetDocumentDateSnapshot:target.date,targetCurrencyCodeSnapshot:account.currencyCode,targetTotalMinorSnapshot:target.total,targetOutstandingBeforeMinor:target.outstanding,targetOutstandingAfterMinor:target.outstanding+(reverse?amount:-amount),paymentAmountMinorSnapshot:amount,paymentUnallocatedBeforeMinor:amount,paymentUnallocatedAfterMinor:0n,description,reasonCode:reverse?'PARTY_SETTLEMENT_CORRECTION':null,sourceDocumentType:PARTY_SETTLEMENT_SOURCE,sourceDocumentId:s.targetId,allocatedById:actor.userId,postedById:actor.userId,allocatedAt:now,postedAt:now,effectiveAt:now}})
  }
- await tx.journalEntry.create({data:{...scope,...fields,id:journalId,accountingPeriodId:period.id,baseCurrencyCode:s.baseCurrencyCode,entryCode:`PSJ-${id}`,documentNumber:code,type:'AUTOMATIC',status:'POSTED',sourceType:'PAYMENT',paymentId:id,sourceDocumentId:id,sourceDocumentNumber:code,sourceAggregateVersion:1,description:description,accountingDate:now,documentDate:now,effectiveAt:now,baseDebitMinor:totalDebit,baseCreditMinor:totalCredit,lineCount:lines.length,postedLineCount:lines.length,isSystemGenerated:true,requiresApproval:true,approvedAt:now,approvedById:actor.userId,approvalReference:proofRef,calculationHash:s.requestHash,idempotencyKey:`party-settlement:${id}`,postedAt:now,postedById:actor.userId}})
+ await tx.journalEntry.create({data:{...scope,...fields,id:journalId,accountingPeriodId:period.id,baseCurrencyCode:s.baseCurrencyCode,entryCode:codes.journalCode,documentNumber:code,type:'AUTOMATIC',status:'POSTED',sourceType:'PAYMENT',paymentId:id,sourceDocumentId:id,sourceDocumentNumber:code,sourceAggregateVersion:1,description:description,accountingDate:now,documentDate:now,effectiveAt:now,baseDebitMinor:totalDebit,baseCreditMinor:totalCredit,lineCount:lines.length,postedLineCount:lines.length,isSystemGenerated:true,requiresApproval:true,approvedAt:now,approvedById:actor.userId,approvalReference:proofRef,calculationHash:s.requestHash,idempotencyKey:`party-settlement:${id}`,postedAt:now,postedById:actor.userId}})
  for(const [i,l] of lines.entries()){
   const foreign=l.currency!==s.baseCurrencyCode
   const native=l.debit+l.credit,book=l.baseDebit+l.baseCredit
@@ -117,7 +120,6 @@ export async function postPartySettlement(tx:Tx,actor:Actor,scope:Scope,q:PartyS
   const reversed=await tx.payment.count({where:{tenantId:scope.tenantId,reversesPaymentId:replay.id,status:'POSTED'}})
   return receiptFromProof(replay,s,!!reversed)
  }
- if(await tx.payment.findFirst({where:{...scope,partyAccountId:q.accountId,referenceNumber:q.reference,status:'POSTED'},select:{id:true}}))return fail()
  const now=new Date(),c=await prepareSettlementOptions(tx,actor,scope,q,now),amount=BigInt(q.amountMinor)
  if(c.blocker||c.fingerprint!==q.fingerprint||c.view.balanceMinor!==q.expectedBalanceMinor||q.expectedOutstandingMinor!==(c.target?.outstanding.toString()??null)||!c.currency.rate)return fail()
  const before=BigInt(c.view.balanceMinor),after=before+settlementNormalDelta(q.operation,amount)
@@ -153,9 +155,9 @@ export async function postPartySettlement(tx:Tx,actor:Actor,scope:Scope,q:PartyS
  const diff=receipt?cashBase-partyBase:partyBase-cashBase
  if(diff!==0n){const ledger=await prepareFx(tx,actor,scope,diff>0n,now);lines.push({ledger,key:'FX',partyAccountId:null,currency:c.base.code,debit:diff<0n?-diff:0n,credit:diff>0n?diff:0n,baseDebit:diff<0n?-diff:0n,baseCredit:diff>0n?diff:0n,rateId:null})}
  const [store,operator]=await Promise.all([tx.legalEntity.findFirst({where:{tenantId:scope.tenantId,id:scope.legalEntityId},select:{name:true}}),tx.user.findUnique({where:{id:actor.userId},select:{username:true}})])
- const snapshot:SettlementSnapshot={format:'party-settlement-v1',requestHash,accountType:account.accountType,purpose:q.operation,targetKind:q.targetKind as 'OPENING'|'CREDIT'|'RETURN'|null,targetId:q.targetId,targetCode:c.target?.view.code??null,before:before.toString(),after:after.toString(),partyBaseMinor:partyBase.toString(),cashBaseMinor:cashBase.toString(),minorUnits:c.currency.minorUnits,baseCurrencyCode:c.base.code,storeName:store?.name??'',operator:operator?.username??actor.userId,reference:q.reference,rateId:c.currency.rateId}
+ const snapshot:SettlementSnapshot={format:'party-settlement-v1',requestHash,accountType:account.accountType,purpose:q.operation,targetKind:q.targetKind as 'OPENING'|'CREDIT'|'RETURN'|null,targetId:q.targetId,targetCode:c.target?.view.code??null,before:before.toString(),after:after.toString(),partyBaseMinor:partyBase.toString(),cashBaseMinor:cashBase.toString(),minorUnits:c.currency.minorUnits,baseCurrencyCode:c.base.code,storeName:store?.name??'',operator:operator?.username??actor.userId,reference:q.reference??'',rateId:c.currency.rateId}
  const saved=await writeSettlement(tx,{account,scope,actor,method,period,lines,snapshot,target:q.operation==='REFUND'?null:c.target,amount,direction:c.direction,description:q.description,operationId:q.idempotencyKey,reversesPaymentId:null,now})
  if(q.operation==='REFUND'&&c.target){const target=await (await import('./payments.return-refund.service')).readReturnRefundTarget(tx,actor,scope,account,c.target.view.id);if(target.outstanding!==c.target.outstanding-amount||target.baseOutstanding!==c.target.baseOutstanding-partyBase)return fail()}
  else if(c.target){const target=await readAllocationTarget(tx,scope,account,c.target.view.kind as 'OPENING'|'CREDIT',c.target.view.id);if(target.outstanding!==c.target.outstanding-amount||target.baseOutstanding!==c.target.baseOutstanding-partyBase)return fail()}
- return receiptFromProof(saved,snapshot)
+ return receiptFromProof(saved,settlementSnapshot(saved))
 }
