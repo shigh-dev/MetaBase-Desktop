@@ -201,6 +201,22 @@ class PasswordRecoveryService {
     }
   }
 
+  // Internal-only snapshot for authenticated/automatic backup. Never an RPC.
+  async readForPortableBackup(expected: { tenantId:string; deviceId:string; userId:string }): Promise<RecoveryRecord | null> {
+    const initial = await resolveOwner()
+    return withAccountLock(initial.key, async () => {
+      const owner = await resolveOwner()
+      if (!sameOwner(initial,owner) || owner.tenantId !== expected.tenantId ||
+          owner.deviceId !== expected.deviceId || owner.userId !== expected.userId) fail('ACCESS_DENIED')
+      const factor = await this.activeFactor(owner)
+      if (!factor) return null
+      const record = await readRecoveryRecord()
+      if (!record || !matchesRecoveryBinding(record, { ...binding(owner), factorId:factor.id })) fail('UNAVAILABLE')
+      const dbStep = factor.lastUsedAt ? Math.floor(factor.lastUsedAt.getTime() / (RECOVERY_LIMITS.periodSeconds * 1000)) : 0
+      return { ...record, lastStep:Math.max(record.lastStep,dbStep) }
+    })
+  }
+
   async status(senderId: number, authenticated: boolean): Promise<RecoveryStatus> {
     return this.withOwner(senderId, authenticated, owner => this.statusFor(owner))
   }

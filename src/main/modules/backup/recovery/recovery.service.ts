@@ -22,6 +22,6 @@ export async function stageRecovery(task:RecoveryTask,verify:(hash:string,passwo
     const m=await importLogicalBackup(task.input,key,workspace.database,task.bundle,new Set(task.reviewedTables),signal,task.maxStagingBytes);checkCancelled(signal)
     const db=openBackupDb(workspace.database,false);let ownerId:string
     try{if(task.maxStagingBytes!==undefined)limitDatabaseSize(db,task.maxStagingBytes);ownerId=await verifyStagedOwner(db,m.tenantId,task.usernameNormalized,task.password,verify);checkCancelled(signal);applyTrustedMigrations(db,task.bundle);inspectPolicyCoverage(readSchema(db));assertDatabaseIntegrity(db);verifyBackupLicense(m.portableLicense,m.tenantId)}finally{db.close()}
-    checkCancelled(signal);return {workspace,manifest:m,ownerId}
+    if(m.portableRecovery && m.portableRecovery.userId!==ownerId)throw new BackupError('AUTHENTICATION_FAILED');checkCancelled(signal);return {workspace,manifest:m,ownerId}
   }catch(e){await workspace?.dispose();throw e}finally{key.fill(0)}
 }

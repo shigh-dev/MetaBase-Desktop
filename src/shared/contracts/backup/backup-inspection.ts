@@ -3,7 +3,7 @@ import { UUID_PATTERN } from '../license-portable'
 import { isAuthUsername,isAuthPasswordInput,isAuthLoginRequest } from '../auth'
 export const BACKUP_INSPECTION_METHOD = 'backup.inspect' as const
 export interface BackupInspectionRequest { username:string; password:string; recoveryKey:string; restoreNew?:boolean; selectionId?:string; confirmed?:true }
-export type BackupInspectionResult = {status:'CANCELLED'} | {status:'RESTORE_PREPARED'} | {status:'VERIFIED';createdAt:string;recordCount:string;tableCount:number;mediaIncluded:false;activationAvailable:false} | {status:'FAILED';reason:'INVALID_BACKUP'|'UNAVAILABLE'|'INSUFFICIENT_SPACE'|'RATE_LIMITED'|'BUSY'|'NOT_EMPTY'|'DEVICE_LICENSE_REQUIRED'|'ORIGINAL_IDENTITY_UNAVAILABLE'}
+export type BackupInspectionResult = {status:'CANCELLED'} | {status:'RESTORE_PREPARED'} | {status:'CODE_REQUIRED';challengeId:string} | {status:'VERIFIED';createdAt:string;recordCount:string;tableCount:number;mediaIncluded:false;activationAvailable:false} | {status:'FAILED';reason:'INVALID_BACKUP'|'UNAVAILABLE'|'INSUFFICIENT_SPACE'|'RATE_LIMITED'|'BUSY'|'NOT_EMPTY'|'DEVICE_LICENSE_REQUIRED'|'ORIGINAL_IDENTITY_UNAVAILABLE'|'AUTHENTICATOR_REQUIRED'|'INVALID_CODE'|'CHALLENGE_EXPIRED'}
 export function isBackupInspectionRequest(v:unknown):v is BackupInspectionRequest {
   if(!v||typeof v!=='object'||Array.isArray(v))return false
   const x=v as Record<string,unknown>
@@ -31,3 +31,18 @@ export function isBackupPreloginRestoreRequest(v:unknown):v is BackupPreloginRes
 }
 
 export type BackupPreloginExportResult = {status:'CREATED';result:import('./backup').BackupResult}|{status:'FAILED';reason:'BUSY'|'UNAVAILABLE'|'SETUP_REQUIRED'}
+
+export const BACKUP_CONFIRM_PORTABLE_METHOD = 'backup.confirm-portable' as const
+export const BACKUP_CANCEL_PORTABLE_METHOD = 'backup.cancel-portable' as const
+export interface BackupPortableConfirmation { challengeId:string; code:string }
+export interface BackupPortableCancellation { challengeId:string }
+export function isBackupPortableConfirmation(v:unknown):v is BackupPortableConfirmation {
+  if(!v||typeof v!=='object'||Array.isArray(v))return false
+  const x=v as Record<string,unknown>
+  return Object.keys(x).length===2&&typeof x.challengeId==='string'&&UUID_PATTERN.test(x.challengeId)&&typeof x.code==='string'&&/^[0-9]{6}$/.test(x.code)
+}
+export function isBackupPortableCancellation(v:unknown):v is BackupPortableCancellation {
+  if(!v||typeof v!=='object'||Array.isArray(v))return false
+  const x=v as Record<string,unknown>
+  return Object.keys(x).length===1&&typeof x.challengeId==='string'&&UUID_PATTERN.test(x.challengeId)
+}

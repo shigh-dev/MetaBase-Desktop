@@ -10,11 +10,12 @@ import { backupRuntime } from './backup.runtime'
 import { validateBackupDestination } from './backup.local-paths'
 import { BackupKeyLifecycle } from './backup.key-lifecycle'
 import { BACKUP_INSPECTION_METHOD,isBackupInspectionRequest,BACKUP_LOCAL_RESTORE_METHOD,isBackupLocalRestoreRequest,BACKUP_SELECT_METHOD,BACKUP_PRELOGIN_EXPORT_METHOD,BACKUP_PRELOGIN_RESTORE_METHOD,isBackupPreloginRestoreRequest } from '../../../shared/contracts/backup/backup-inspection'
-import { inspectSelectedBackup,restoreSelectedLocal,restoreBeforeLogin } from './recovery/recovery.inspection'
+import { BACKUP_CONFIRM_PORTABLE_METHOD,BACKUP_CANCEL_PORTABLE_METHOD,isBackupPortableConfirmation,isBackupPortableCancellation } from '../../../shared/contracts/backup/backup-inspection'
+import { inspectSelectedBackup,restoreSelectedLocal,restoreBeforeLogin,confirmPortableRecovery,cancelPortableRecovery } from './recovery/recovery.inspection'
 import { isAuthLoginRequest } from '../../../shared/contracts/auth'
 import { exportBeforeLogin } from './backup.prelogin'
 import { selectRecoveryFile } from './recovery/recovery.selection'
-async function status(actor:{tenantId:string;deviceId:string}){const active=await licenseService.requireActiveLicenseWithDevice();if(active.claims.tenantId!==actor.tenantId||active.deviceId!==actor.deviceId)throw new RpcFault('ACCESS_DENIED');return backupRuntime.status(actor.tenantId,actor.deviceId,true)}
+async function status(actor:{tenantId:string;deviceId:string;userId:string}){const active=await licenseService.requireActiveLicenseWithDevice();if(active.claims.tenantId!==actor.tenantId||active.deviceId!==actor.deviceId)throw new RpcFault('ACCESS_DENIED');return backupRuntime.status(actor.tenantId,actor.deviceId,true,actor.userId)}
 // A setup key is issued by main, never chosen by a renderer. Bind it to the
 // authenticated session and consume it only when configuration is accepted.
 const pendingKeys=new BackupKeyLifecycle()
@@ -39,6 +40,8 @@ export default defineBackendModule({id:'backup',operations:[
   defineRpcOperation({method:BACKUP_PRELOGIN_EXPORT_METHOD,access:'public',validate:isAuthLoginRequest,handle:(ctx,q)=>exportBeforeLogin(ctx.senderId,q)}),
   defineRpcOperation({method:BACKUP_PRELOGIN_RESTORE_METHOD,access:'public',validate:isBackupPreloginRestoreRequest,handle:(ctx,q)=>restoreBeforeLogin(ctx.senderId,q)}),
   defineRpcOperation({method:BACKUP_INSPECTION_METHOD,access:'public',validate:isBackupInspectionRequest,handle:(ctx,q)=>inspectSelectedBackup(ctx.senderId,q)}),
+  defineRpcOperation({method:BACKUP_CONFIRM_PORTABLE_METHOD,access:'public',validate:isBackupPortableConfirmation,handle:(ctx,q)=>confirmPortableRecovery(ctx.senderId,q)}),
+  defineRpcOperation({method:BACKUP_CANCEL_PORTABLE_METHOD,access:'public',validate:isBackupPortableCancellation,handle:(ctx,q)=>cancelPortableRecovery(ctx.senderId,q)}),
   defineRpcOperation({method:BACKUP_LOCAL_RESTORE_METHOD,access:'session',policy,validate:isBackupLocalRestoreRequest,handle:restoreSelectedLocal}),
   defineRpcOperation({method:M.STATUS,access:'session',policy,validate:isBackupEmpty,handle:async ctx=>{const a=await backupActor(ctx);return status(a)}}),
   defineRpcOperation({method:M.DESTINATION,access:'session',policy,validate:isBackupEmpty,handle:ctx=>controlled(async()=>{await backupActor(ctx);const wc=webContents.fromId(ctx.senderId),win=wc&&BrowserWindow.fromWebContents(wc);if(!win)throw new RpcFault('ACCESS_DENIED');const result=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});await backupActor(ctx);return {destination:result.canceled?null:await validateBackupDestination(result.filePaths[0])}})}),

@@ -1,5 +1,9 @@
 // src/main/modules/backup/backup.worker.ts
 
+import type { PortableRecoveryV1 } from '../../../shared/contracts/backup/backup-manifest'
+import type { RecoveryRecord } from '../password-recovery/password-recovery.store'
+import { validatePortableEntitlement } from '../license/license.portable.service'
+import { hashBackupFile } from './backup.verification'
 import { verifyBackupLicense,verifyOriginalBackupLicense } from './backup.license'
 import { BackupError } from '../../../shared/contracts/backup/backup'
 import { openBackupDb,assertDatabaseIntegrity } from './backup.sqlite'
@@ -37,9 +41,9 @@ if(!isMainThread&&parentPort&&workerData?.kind==='metabase-inspection-v1'){
 import { enrollRecoveredDevice,findOriginalRecoveryCredential } from './recovery/recovery.identity'
 import type { InstallationIdentity } from '../registration/registration.security'
 export interface OriginalRecoveryCandidate {identity:InstallationIdentity;tenantId:string;token:string}
-export type PreparedRecoveryWorkerResult = {status:'PREPARED';directory:string;tenantId:string;token:string;originalIndex?:number} | {status:'FAILED';reason?:'DEVICE_LICENSE_REQUIRED'|'ORIGINAL_IDENTITY_UNAVAILABLE'}
+export type PreparedRecoveryWorkerResult = {status:'PREPARED';directory:string;tenantId:string;token:string;originalIndex?:number;portable?:{ownerId:string;record:PortableRecoveryV1;databaseHash:string;createdAtMs:number}} | {status:'FAILED';reason?:'DEVICE_LICENSE_REQUIRED'|'ORIGINAL_IDENTITY_UNAVAILABLE'|'AUTHENTICATOR_REQUIRED'}
 if(!isMainThread&&parentPort&&workerData?.kind==='metabase-fresh-recovery-v1'){
-  const port=parentPort,task=workerData.task as RecoveryTask,identity=workerData.identity as InstallationIdentity
+  const port=parentPort,task=workerData.task as RecoveryTask
   void (async():Promise<PreparedRecoveryWorkerResult>=>{
     const staged=await stageRecovery(task,(h,p)=>argon2.verify(h,p))
     try{
@@ -49,7 +53,7 @@ if(!isMainThread&&parentPort&&workerData?.kind==='metabase-fresh-recovery-v1'){
           if(candidate.tenantId!==staged.manifest.tenantId)return false
           try{verifyOriginalBackupLicense(staged.manifest.portableLicense,candidate.token,candidate.tenantId,candidate.identity);return true}catch{return false}
         })
-        if(matches.length!==1){await staged.workspace.dispose();return {status:'FAILED',reason:'ORIGINAL_IDENTITY_UNAVAILABLE'}}
+        if(matches.length!==1){await staged.workspace.dispose();return {status:'FAILED',reason:matches.length===0&&(!candidates||candidates.length===0)?'DEVICE_LICENSE_REQUIRED':'ORIGINAL_IDENTITY_UNAVAILABLE'}}
         const {candidate,index}=matches[0]
         let credential:ReturnType<typeof findOriginalRecoveryCredential>
         try{credential=findOriginalRecoveryCredential(staged.workspace.database,candidate.tenantId,candidate.identity)}catch(e){
@@ -59,8 +63,12 @@ if(!isMainThread&&parentPort&&workerData?.kind==='metabase-fresh-recovery-v1'){
         bindLocalRecovery(staged.workspace.database,candidate.tenantId,staged.ownerId,candidate.identity,credential.credentialVersion,credential.credentialExpiresAt)
         return {status:'PREPARED',directory:staged.workspace.directory,tenantId:candidate.tenantId,token:candidate.token,originalIndex:index}
       }
-      enrollRecoveredDevice(staged.workspace.database,staged.manifest.tenantId,staged.ownerId,staged.manifest.portableLicense,identity)
-      return {status:'PREPARED',directory:staged.workspace.directory,tenantId:staged.manifest.tenantId,token:staged.manifest.portableLicense}
+      // Validate an issuer-signed, unexpired entitlement before asking for the code.
+      try{validatePortableEntitlement(staged.manifest.portableLicense,staged.manifest.tenantId,Date.now(),Date.parse(staged.manifest.createdAt))}catch{await staged.workspace.dispose();return {status:'FAILED',reason:'DEVICE_LICENSE_REQUIRED'}}
+      const record=staged.manifest.portableRecovery
+      if(!record||record.userId!==staged.ownerId){await staged.workspace.dispose();return {status:'FAILED',reason:'AUTHENTICATOR_REQUIRED'}}
+      // Keep the DB inactive until the main process verifies the short-lived code.
+      return {status:'PREPARED',directory:staged.workspace.directory,tenantId:staged.manifest.tenantId,token:staged.manifest.portableLicense,portable:{ownerId:staged.ownerId,record,createdAtMs:Date.parse(staged.manifest.createdAt),databaseHash:await hashBackupFile(staged.workspace.database)}}
     }catch(e){await staged.workspace.dispose();throw e}
   })().then(result=>port.postMessage(result),()=>port.postMessage({status:'FAILED'} satisfies PreparedRecoveryWorkerResult)).finally(()=>{if(task.rootKey instanceof Uint8Array)task.rootKey.fill(0);port.close()})
 }
@@ -94,3 +102,17 @@ if(!isMainThread&&parentPort&&workerData?.kind==='metabase-local-recovery-v1'){
   }catch(e){await staged.workspace.dispose();throw e}
  })().then(result=>port.postMessage(result),()=>port.postMessage({status:'FAILED'} satisfies PreparedRecoveryWorkerResult)).finally(()=>{if(task.rootKey instanceof Uint8Array)task.rootKey.fill(0);port.close()})
 }
+
+export interface CompletePortableTask {
+  path:string; databaseHash:string; tenantId:string; ownerId:string; token:string
+  identity:InstallationIdentity; authenticator:RecoveryRecord
+}
+if(!isMainThread&&parentPort&&workerData?.kind==='metabase-confirm-portable-v1'){
+  const port=parentPort,task=workerData.completion as CompletePortableTask
+  void (async()=>{
+    if(await hashBackupFile(task.path)!==task.databaseHash)throw new BackupError('INTEGRITY_FAILED')
+    enrollRecoveredDevice(task.path,task.tenantId,task.ownerId,task.token,task.identity,task.authenticator)
+    return true
+  })().then(ok=>port.postMessage(ok),()=>port.postMessage(false)).finally(()=>port.close())
+}
+

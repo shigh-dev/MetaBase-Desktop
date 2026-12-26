@@ -38,8 +38,7 @@ function missing(error: unknown): boolean {
 
 // Keep the secret outside the database and bound to the existing installation vault.
 // No plaintext fallback. Do not touch registration or license files.
-async function directory(create: boolean): Promise<string | null> {
-  const root = getSecurityDirectory()
+async function directory(create: boolean, root = getSecurityDirectory()): Promise<string | null> {
   assertSafeDirectory(root)
   const path = join(root, 'password-recovery')
   if (create) await mkdir(path, { mode: 0o700, recursive: true })
@@ -68,8 +67,8 @@ async function checkFile(path: string): Promise<boolean> {
   }
 }
 
-export async function readRecoveryRecord(): Promise<RecoveryRecord | null> {
-  const dir = await directory(false)
+export async function readRecoveryRecord(root?:string): Promise<RecoveryRecord | null> {
+  const dir = await directory(false,root)
   if (!dir) return null
   const path = join(dir, FILE)
   if (!await checkFile(path)) return null
@@ -82,12 +81,12 @@ export async function readRecoveryRecord(): Promise<RecoveryRecord | null> {
   return parsed.data
 }
 
-export async function writeRecoveryRecord(record: RecoveryRecord): Promise<void> {
+export async function writeRecoveryRecord(record: RecoveryRecord, root?:string): Promise<void> {
   const checked = recordSchema.parse(record)
   if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('RECOVERY_ENCRYPTION_UNAVAILABLE')
   const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(checked))
   if (!encrypted.length || encrypted.length > MAX_BYTES) throw new Error('RECOVERY_STORAGE_INVALID')
-  const dir = await directory(true)
+  const dir = await directory(true,root)
   if (!dir) throw new Error('RECOVERY_STORAGE_UNAVAILABLE')
   const target = join(dir, FILE)
   const temporary = join(dir, randomUUID() + '.tmp')

@@ -1,4 +1,5 @@
 // src/main/modules/backup/backup.service.ts
+import { isPortableAuthorizationToken } from '../license/license.portable.service'
 
 import { stat, lstat, realpath } from 'node:fs/promises'
 import { resolve, dirname } from 'node:path'
@@ -12,8 +13,10 @@ import { logicalBlocks, visitBackup } from './backup.record-stream'
 import { encryptBackup } from './backup.crypto'
 import { publishVerifiedBackup } from './backup.storage'
 import { hashBackupFile } from './backup.verification'
+import type { PortableRecoveryV1 } from '../../../shared/contracts/backup/backup-manifest'
+import { isPortableRecovery } from './backup.manifest'
 import { validateImportedData } from './recovery/recovery.validation'
-export interface BackupTask { readonly source:string; readonly privateRoot:string; readonly destination:string; readonly tenantId:string; readonly portableLicense:string; readonly rootKey:Uint8Array; readonly reviewedTables:readonly string[] }
+export interface BackupTask { readonly source:string; readonly privateRoot:string; readonly destination:string; readonly tenantId:string; readonly portableLicense:string; readonly rootKey:Uint8Array; readonly reviewedTables:readonly string[]; readonly portableRecovery?:PortableRecoveryV1 }
 // Internal worker contract only. Session/owner authorization and destination selection must be enforced by the caller.
 export async function createLogicalBackup(task:BackupTask,signal?:AbortSignal,progress?:(v:BackupProgress)=>void):Promise<BackupResult>{
   if(task.rootKey.byteLength!==32||resolve(task.source)===resolve(task.destination)||!task.destination.endsWith('.mbbackup'))throw new BackupError('FORMAT_INVALID')
@@ -25,7 +28,18 @@ export async function createLogicalBackup(task:BackupTask,signal?:AbortSignal,pr
   try{source=openBackupDb(task.source,true);report('snapshot')
     return await withBackupSnapshot(source,task.privateRoot,async path=>{
       const db=openBackupDb(path,false);try{
-        assertDatabaseIntegrity(db);sanitizeSnapshot(db,new Set(task.reviewedTables));const manifest=makeManifest(db,task.tenantId,task.portableLicense);validateImportedData(db,manifest,new Set(task.reviewedTables));report('export')
+        assertDatabaseIntegrity(db)
+        let portableRecovery=task.portableRecovery
+        if(portableRecovery){
+          if(!isPortableRecovery(portableRecovery)||!isPortableAuthorizationToken(task.portableLicense))throw new BackupError('POLICY_PENDING')
+          const factor=db.prepare("SELECT lastUsedAt FROM UserAuthenticator WHERE id=? AND userId=? AND authenticatorType='TOTP' AND status='ACTIVE' AND revokedAt IS NULL AND suspendedAt IS NULL AND name='MetaBase Password Recovery' AND secretStorageRef='password-recovery/v1' AND algorithm='SHA1' AND digits=6 AND periodSeconds=30").get(portableRecovery.factorId,portableRecovery.userId) as {lastUsedAt:string|number|null}|undefined
+          const device=db.prepare("SELECT 1 FROM Device WHERE id=? AND tenantId=? AND status='ACTIVE' AND isHub=1 AND trustStatus='VERIFIED'").get(portableRecovery.deviceId,task.tenantId)
+          if(!factor||!device)throw new BackupError('POLICY_PENDING')
+          const last=factor.lastUsedAt===null?0:typeof factor.lastUsedAt==='number'?factor.lastUsedAt:Date.parse(factor.lastUsedAt)
+          if(!Number.isSafeInteger(last)||last<0)throw new BackupError('INTEGRITY_FAILED')
+          portableRecovery={...portableRecovery,lastStep:Math.max(portableRecovery.lastStep,Math.floor(last/30_000))}
+        }
+        sanitizeSnapshot(db,new Set(task.reviewedTables));const manifest=makeManifest(db,task.tenantId,task.portableLicense,portableRecovery);validateImportedData(db,manifest,new Set(task.reviewedTables));report('export')
         let size=0n;const encrypted=encryptBackup(logicalBlocks(db,manifest,signal),key)
         async function* output(){for await(const b of encrypted){size+=BigInt(b.length);yield b}}
         let digest='';await publishVerifiedBackup(task.destination,output(),async temp=>{

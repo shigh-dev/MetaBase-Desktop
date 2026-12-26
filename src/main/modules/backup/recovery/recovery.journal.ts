@@ -17,6 +17,7 @@ import { inspectPolicyCoverage } from '../backup.policy'
 import { openBackupDb,readSchema } from '../backup.sqlite'
 import { quoteIdentifier as q } from '../backup.schema'
 import type { OriginalRecoveryCandidate } from '../backup.worker'
+import { readRecoveryRecord } from '../../password-recovery/password-recovery.store'
 import { markRecoveryPending } from './recovery.gate'
 
 const VAULT_FILES=['installation-device.json','registration-complete.dat','license-activation.dat'] as const
@@ -34,12 +35,13 @@ async function regularHash(p:string):Promise<string>{const st=await exists(p);if
 async function noSidecars(p:string){for(const s of ['-wal','-shm','-journal'])if(await exists(p+s))fail()}
 async function vaultHashes(p:string):Promise<string[]>{
   await safeDirectory(p)
-  const names=(await readdir(p)).sort(),base=[...VAULT_FILES].sort()
-  const withConfig=[...base,'backup-v1'].sort()
-  const hasConfig=JSON.stringify(names)===JSON.stringify(withConfig)
-  if(!hasConfig&&JSON.stringify(names)!==JSON.stringify(base))return fail()
+  const names=(await readdir(p)).sort(),base=[...VAULT_FILES]
+  const hasConfig=names.includes('backup-v1'),hasRecovery=names.includes('password-recovery')
+  const allowed=[...base,...(hasConfig?['backup-v1']:[]),...(hasRecovery?['password-recovery']:[])].sort()
+  if(JSON.stringify(names)!==JSON.stringify(allowed))return fail()
   const hashes=await Promise.all(VAULT_FILES.map(n=>regularHash(join(p,n))))
   if(hasConfig){const root=join(p,'backup-v1');await safeDirectory(root);if(JSON.stringify(await readdir(root))!==JSON.stringify(['configuration.dat']))return fail();hashes.push(await regularHash(join(root,'configuration.dat')))}
+  if(hasRecovery){const root=join(p,'password-recovery');await safeDirectory(root);if(JSON.stringify(await readdir(root))!==JSON.stringify(['active.dat']))return fail();hashes.push(await regularHash(join(root,'active.dat')))}
   return hashes
 }
 async function emptyVault(p:string):Promise<void>{await safeDirectory(p);if((await readdir(p)).length)fail()}
@@ -54,7 +56,7 @@ async function emptyDb(p:string):Promise<void>{
   }finally{db.close()}
   await noSidecars(p)
 }
-function parse(v:unknown):Journal{if(!v||typeof v!=='object')return fail();const x=v as Journal;if(Object.keys(x).length!==4||x.version!==1||typeof x.id!=='string'||!UUID_PATTERN.test(x.id)||typeof x.databaseHash!=='string'||!HEX.test(x.databaseHash)||!Array.isArray(x.vaultHashes)||![3,4].includes(x.vaultHashes.length)||x.vaultHashes.some(h=>typeof h!=='string'||!HEX.test(h)))return fail();return x}
+function parse(v:unknown):Journal{if(!v||typeof v!=='object')return fail();const x=v as Journal;if(Object.keys(x).length!==4||x.version!==1||typeof x.id!=='string'||!UUID_PATTERN.test(x.id)||typeof x.databaseHash!=='string'||!HEX.test(x.databaseHash)||!Array.isArray(x.vaultHashes)||![3,4,5].includes(x.vaultHashes.length)||x.vaultHashes.some(h=>typeof h!=='string'||!HEX.test(h)))return fail();return x}
 
 /** Fresh installation only. The old database and old (empty) vault are never deleted. */
 export async function createFreshRecoveryWorkspace(){
@@ -90,16 +92,19 @@ export async function assertVault(path:string,j?:Journal){
   if(!seal||seal.deviceId!==identity.deviceId||!stored||stored.version!==1||stored.deviceId!==seal.deviceId||stored.tenantId!==seal.tenantId||typeof stored.licenseKey!=='string'||typeof stored.lastObservedAt!=='string')return fail()
   const lastObservedMs=Date.parse(stored.lastObservedAt)
   const claims=verifyLiveBackupLicense(stored.licenseKey,seal.tenantId,identity,Date.now(),lastObservedMs)
-  if(j?.vaultHashes.length===4){
+  if(j&&await exists(join(path,'backup-v1'))){
     if(claims.version!==1)return fail()
     const config=await loadEnrollment(join(path,'backup-v1','configuration.dat'))
     if(!config||config.settings.enabled)return fail()
     assertEnrollmentLicense(config,claims,identity.deviceId,stored.licenseKey)
   }
-  return {identity,seal,claims,token:stored.licenseKey,lastObservedMs}
+  const recoveryRecord=j?await readRecoveryRecord(path):null
+  if(j&&claims.version===2&&!recoveryRecord)return fail()
+  if(recoveryRecord&&(recoveryRecord.tenantId!==seal.tenantId||recoveryRecord.deviceId!==identity.deviceId))return fail()
+  return {identity,seal,claims,token:stored.licenseKey,lastObservedMs,recoveryRecord}
 }
 export async function assertPair(database:string,vault:string,j?:Journal):Promise<void>{
-  const {identity,seal,claims}=await assertVault(vault,j)
+  const {identity,seal,claims,recoveryRecord}=await assertVault(vault,j)
   const db=openBackupDb(database,true)
   try{
     const tenant=db.prepare("SELECT id,status FROM Tenant LIMIT 2").all() as {id:string;status:string}[]
@@ -107,6 +112,11 @@ export async function assertPair(database:string,vault:string,j?:Journal):Promis
     const d=devices[0]
     if(tenant.length!==1||tenant[0].id!==seal.tenantId||tenant[0].status!=='ACTIVE'||devices.length!==1||d.id!==identity.deviceId||d.tenantId!==seal.tenantId||d.installationIdHash!==identity.installationIdHash||d.publicKeyFingerprint!==identity.publicKeyFingerprint||d.trustStatus!=='VERIFIED'||d.requiresReauthentication!==0||d.activeCredentialVersion<1)fail()
     if(!db.prepare("SELECT 1 FROM DeviceCredential WHERE tenantId=? AND deviceId=? AND credentialVersion=? AND purpose='AUTHENTICATION' AND status='ACTIVE' AND keyAlgorithm='ED25519' AND publicKey=? AND publicKeyFingerprint=? AND proofOfPossessionVerifiedAt IS NOT NULL AND (CASE WHEN typeof(validFrom)='integer' THEN julianday(validFrom/1000.0,'unixepoch') ELSE julianday(validFrom) END)<=julianday(?) AND (expiresAt IS NULL OR (CASE WHEN typeof(expiresAt)='integer' THEN julianday(expiresAt/1000.0,'unixepoch') ELSE julianday(expiresAt) END)>julianday(?)) LIMIT 1").get(seal.tenantId,d.id,d.activeCredentialVersion,identity.publicKeyPem,identity.publicKeyFingerprint,new Date().toISOString(),new Date().toISOString()))fail()
+    if(recoveryRecord){
+      const factor=db.prepare("SELECT a.id,a.lastUsedAt FROM UserAuthenticator a JOIN Device d ON d.assignedUserId=a.userId WHERE d.id=? AND d.tenantId=? AND a.id=? AND a.userId=? AND a.status='ACTIVE' AND a.authenticatorType='TOTP' AND a.name='MetaBase Password Recovery' AND a.secretStorageRef='password-recovery/v1' AND a.revokedAt IS NULL AND a.algorithm='SHA1' AND a.digits=6 AND a.periodSeconds=30").get(identity.deviceId,seal.tenantId,recoveryRecord.factorId,recoveryRecord.userId) as {id:string;lastUsedAt:string|number}|undefined
+      const used=factor?(typeof factor.lastUsedAt==='number'?factor.lastUsedAt:Date.parse(factor.lastUsedAt)):NaN
+      if(!factor||used!==recoveryRecord.lastStep*30_000)return fail()
+    }
     const seats=db.prepare("SELECT count(*) AS n FROM UserMembership WHERE tenantId=? AND status='ACTIVE'").safeIntegers(true).get(seal.tenantId) as {n:bigint}
     if(seats.n>BigInt(claims.maxUsers))fail()
   }finally{db.close()}

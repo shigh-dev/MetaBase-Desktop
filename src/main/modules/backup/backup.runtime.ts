@@ -1,4 +1,8 @@
 // src/main/modules/backup/backup.runtime.ts
+import { createRecoveryAuthorization,isPortableAuthorizationToken,validatePortableEntitlement } from '../license/license.portable.service'
+import { getExistingInstallationIdentity,signInstallationProof } from '../registration/registration.security'
+import type { PortableRecoveryV1 } from '../../../shared/contracts/backup/backup-manifest'
+import type { PortableBackupReadiness } from '../../../shared/contracts/backup/backup-control'
 import {maintenance} from '../../platform/lifecycle/maintenance.gate'
 
 import { randomUUID } from 'node:crypto'
@@ -35,7 +39,34 @@ class BackupRuntime {
   private serial<T>(fn:()=>Promise<T>):Promise<T>{const operation=this.queue.then(fn);this.queue=operation.then(()=>undefined,()=>undefined);return operation}
   async initialize():Promise<void>{return this.serial(async()=>{if(this.stopped)return;const p=backupPaths();const loaded=await loadEnrollment(p.configuration);if(!loaded){this.preferences=await loadPreferences(p.preferences);return}await ensureBackupPaths();const history=await loadCatalog(p.catalog);const schedule=(await readLocalBackupSettings(p.schedule)).schedule;this.enrollment=loaded;this.history=history;this.schedule=schedule;this.arm()}).catch(e=>{this.initializationFailed=true;throw e})}
   private arm(){this.scheduler?.stop();const generation=++this.schedulerGeneration;if(this.stopped||!this.enrollment||isRecoveryPending())return;this.scheduler=new BackupScheduler(()=>this.jobs.busy?{...(this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS),enabled:false}:this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS,()=>this.schedule,async()=>{const job=await this.serial(()=>{if(maintenance()||generation!==this.schedulerGeneration||this.jobs.busy||this.stopped||isRecoveryPending())throw new Error('BACKUP_SCHEDULE_STALE');return this.start(true)});await job.done},async s=>{await this.serial(async()=>{if(generation!==this.schedulerGeneration||this.stopped)return;const next={lastSuccessMs:Math.max(s.lastSuccessMs,this.schedule.lastSuccessMs),lastAttemptMs:Math.max(s.lastAttemptMs,this.schedule.lastAttemptMs)};await writeLocalBackupSettings(backupPaths().schedule,{version:1,settings:this.enrollment?.settings??DEFAULT_BACKUP_SETTINGS,schedule:next});this.schedule=next})},e=>{if(generation===this.schedulerGeneration&&!this.stopped&&!(e instanceof Error&&e.message==='BACKUP_SCHEDULE_STALE'))this.lastError='BACKUP_AUTOMATIC_FAILED'});this.scheduler.start()}
-  status(tenantId:string,deviceId:string,licenseReady:boolean):Promise<BackupControlStatus>{return this.serial(async()=>{if(this.initializationFailed)throw new Error('BACKUP_INITIALIZATION_FAILED');const valid=this.enrollment?.tenantId===tenantId&&this.enrollment.deviceId===deviceId;const prefs=this.preferences?.tenantId===tenantId&&this.preferences.deviceId===deviceId?this.preferences.settings:DEFAULT_BACKUP_SETTINGS;const generation=valid?keyGeneration(this.enrollment!.recoveryKey):null;const history=this.history.filter(e=>e.tenantId===tenantId).slice(0,50).map(e=>({...e.result,keyStatus:e.keyGeneration===undefined||generation===null?'UNKNOWN' as const:e.keyGeneration===generation?'CURRENT' as const:'HISTORICAL' as const}));return {configured:valid,licenseReady,settings:valid?{...this.enrollment!.settings}:{...prefs,enabled:false},running:valid&&this.jobs.busy,jobId:valid?this.jobId:null,progress:valid?this.progress:null,lastResult:valid&&this.lastResult?{...this.lastResult}:null,lastError:valid?this.lastError:null,history,keyGeneration:generation,keyChangedAt:valid?this.enrollment!.keyChangedAt??null:null,rotating:valid&&this.rotating}})}
+  private async portableRecovery(tenantId:string,deviceId:string,userId:string,token:string):Promise<PortableRecoveryV1|undefined>{
+    if(!token.startsWith('MB1.')&&!isPortableAuthorizationToken(token))return undefined
+    const {passwordRecoveryService}=await import('../password-recovery/password-recovery.service')
+    const record=await passwordRecoveryService.readForPortableBackup({tenantId,deviceId,userId})
+    if(!record)return undefined
+    return {version:1,userId:record.userId,deviceId:record.deviceId,factorId:record.factorId,secret:record.secret,lastStep:record.lastStep}
+  }
+  private async archiveAuthorization(token:string,tenantId:string,deviceId:string):Promise<string>{
+    if(isPortableAuthorizationToken(token)){
+      validatePortableEntitlement(token,tenantId)
+      return token
+    }
+    const identity=await getExistingInstallationIdentity()
+    if(identity.deviceId!==deviceId)throw new Error('BACKUP_LICENSE_MISMATCH')
+    return createRecoveryAuthorization(token,tenantId,identity,signInstallationProof)
+  }
+  private async portableReadiness(tenantId:string,deviceId:string,userId:string):Promise<PortableBackupReadiness>{
+    let token:string
+    try{
+      const live=await licenseService.getActiveBackupAuthorization()
+      if(live.claims.tenantId!==tenantId||live.deviceId!==deviceId||(!live.token.startsWith('MB1.')&&!isPortableAuthorizationToken(live.token)))return 'LICENSE_REQUIRED'
+      if(isPortableAuthorizationToken(live.token))validatePortableEntitlement(live.token,tenantId)
+      token=live.token
+    }catch{return 'LICENSE_REQUIRED'}
+    try{return await this.portableRecovery(tenantId,deviceId,userId,token)?'READY':'AUTHENTICATOR_REQUIRED'}
+    catch{return 'AUTHENTICATOR_REQUIRED'}
+  }
+  status(tenantId:string,deviceId:string,licenseReady:boolean,userId?:string):Promise<BackupControlStatus>{return this.serial(async()=>{if(this.initializationFailed)throw new Error('BACKUP_INITIALIZATION_FAILED');const valid=this.enrollment?.tenantId===tenantId&&this.enrollment.deviceId===deviceId;const prefs=this.preferences?.tenantId===tenantId&&this.preferences.deviceId===deviceId?this.preferences.settings:DEFAULT_BACKUP_SETTINGS;const generation=valid?keyGeneration(this.enrollment!.recoveryKey):null;const history=this.history.filter(e=>e.tenantId===tenantId).slice(0,50).map(e=>({...e.result,keyStatus:e.keyGeneration===undefined||generation===null?'UNKNOWN' as const:e.keyGeneration===generation?'CURRENT' as const:'HISTORICAL' as const}));const portableReadiness=userId?await this.portableReadiness(tenantId,deviceId,userId):undefined;return {configured:valid,licenseReady,...(portableReadiness?{portableReadiness}:{}),settings:valid?{...this.enrollment!.settings}:{...prefs,enabled:false},running:valid&&this.jobs.busy,jobId:valid?this.jobId:null,progress:valid?this.progress:null,lastResult:valid&&this.lastResult?{...this.lastResult}:null,lastError:valid?this.lastError:null,history,keyGeneration:generation,keyChangedAt:valid?this.enrollment!.keyChangedAt??null:null,rotating:valid&&this.rotating}})}
   configure(actor:{tenantId:string;userId:string;deviceId:string},input:BackupConfigurationRequest,reauthorize:()=>Promise<void>):Promise<void>{return this.serial(async()=>{
     if(this.initializationFailed||this.stopped||this.jobs.busy||isRecoveryPending())throw new Error('BACKUP_BUSY')
     const {claims,deviceId,token}=await licenseService.getActiveBackupAuthorization();assertCurrentOwner(actor.tenantId,actor.userId)
@@ -110,7 +141,11 @@ class BackupRuntime {
     const job=this.jobs.start(async(signal,report)=>{
       const key=decodeRecoveryKey(next.recoveryKey)
       try{
-        const result=await executeBackupWorker({source:p.source,privateRoot:p.privateRoot,destination:path,tenantId:next.tenantId,portableLicense:token,rootKey:key,reviewedTables:REVIEWED_BACKUP_TABLES},signal,report)
+        const portableRecovery=await this.portableRecovery(next.tenantId,next.deviceId,next.ownerId,token)
+        // Only a backup with the verified owner Authenticator carries a new
+        // recovery grant. The source's stored MB1 is not replaced or reissued.
+        const archiveToken=portableRecovery?await this.archiveAuthorization(token,next.tenantId,next.deviceId):token
+        const result=await executeBackupWorker({source:p.source,privateRoot:p.privateRoot,destination:path,tenantId:next.tenantId,portableLicense:archiveToken,rootKey:key,reviewedTables:REVIEWED_BACKUP_TABLES,...(portableRecovery?{portableRecovery}:{})},signal,report)
         const entry:CatalogEntry={path,tenantId:next.tenantId,createdAt:result.createdAt,sha256:result.sha256,verified:true,automatic,protected:!automatic,result,keyGeneration:keyGeneration(next.recoveryKey)}
         const entries=[entry,...this.history];await saveCatalog(p.catalog,entries);this.history=entries
         if(replacement){

@@ -1,7 +1,9 @@
 // src/main/modules/backup/recovery/recovery.validation.ts
+import { isPortableAuthorizationToken } from '../../license/license.portable.service'
 
 import { BackupError } from '../../../../shared/contracts/backup/backup'
 import { databaseSchemaHash, tableSchemaHash, quoteIdentifier as q } from '../backup.schema'
+import { isPortableRecovery } from '../backup.manifest'
 import type { RecordManifest } from '../backup.manifest'
 import { assertDatabaseIntegrity, countRows, readSchema, type BackupDb } from '../backup.sqlite'
 import { assertSingleTenant, assertBackupEntitlement } from '../backup.security'
@@ -35,6 +37,12 @@ export function validateImportedData(db:BackupDb,m:RecordManifest,reviewed:Reado
     "SELECT 1 FROM PosSession WHERE status NOT IN ('CLOSED','FORCE_CLOSED','CANCELLED')"
   ]
   for(const sql of unsafe)if(db.prepare(sql+' LIMIT 1').get())throw new BackupError('INTEGRITY_FAILED')
+  if(m.portableRecovery){
+    const r=m.portableRecovery
+    if(!isPortableRecovery(r)||!isPortableAuthorizationToken(m.portableLicense)||
+      !db.prepare("SELECT 1 FROM UserAuthenticator WHERE id=? AND userId=? AND name='MetaBase Password Recovery' AND authenticatorType='TOTP' AND status='REVOKED' AND revokedAt IS NULL AND suspendedAt IS NULL AND algorithm='SHA1' AND digits=6 AND periodSeconds=30").get(r.factorId,r.userId)||
+      !db.prepare("SELECT 1 FROM Device WHERE id=? AND tenantId=? AND status='RETIRED' AND isHub=1 AND trustStatus='VERIFIED' AND revokedAt IS NULL AND lostAt IS NULL").get(r.deviceId,m.tenantId))throw new BackupError('INTEGRITY_FAILED')
+  }
   assertFinalPolicy(db)
   const modes=inspectPolicyCoverage(readSchema(db));const transformed=new Set([...FINAL_POLICY_TABLES,'Device','DeviceCredential','DeviceRevocation','DocumentAttachment','DocumentPrintHistory','SecurityEvent','CredentialEvent','BranchProfile','BusinessProfile','UserProfile','UserProfilePhotoHistory','DocumentTemplate','Attachment','UserSession','AuthChallenge','UserAuthenticator','PosTerminal','PrintJob'])
   for(const t of m.tables)if(modes[t.name]==='TRANSFORM_REQUIRED'&&!transformed.has(t.name)&&countRows(db,q(t.name))>0n)throw new BackupError('POLICY_PENDING')

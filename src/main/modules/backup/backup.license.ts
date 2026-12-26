@@ -1,15 +1,15 @@
 // src/main/modules/backup/backup.license.ts
 import { LICENSE_FULL_SUITE_FEATURE } from '../../../shared/contracts/license'
 import { verifyLicenseSignature,assertLicenseNotRevoked } from '../license/license.crypto'
-import { verifyPortableLicenseSignature } from '../license/license.portable.crypto'
+import { verifyPortableAuthorization } from '../license/license.portable.service'
 
 /** A signed archive credential is evidence of its tenant, never activation on a new device.
  * Historical archives remain readable after license expiry; live operations must independently
  * authorize the current installation. No signing key or device private key is exported. */
 export function verifyBackupLicense(token:string,tenantId:string){
-  const claims=token.startsWith('MB1.')?verifyLicenseSignature(token):verifyPortableLicenseSignature(token)
+  const claims=token.startsWith('MB1.')?verifyLicenseSignature(token):verifyPortableAuthorization(token)
   assertLicenseNotRevoked(claims.licenseId)
-  if(claims.tenantId!==tenantId||(claims.version===2&&!claims.features.includes(LICENSE_FULL_SUITE_FEATURE)))throw new Error('BACKUP_LICENSE_MISMATCH')
+  if(claims.tenantId!==tenantId||(token.startsWith('MB2.')&&!claims.features.includes(LICENSE_FULL_SUITE_FEATURE)))throw new Error('BACKUP_LICENSE_MISMATCH')
   return claims
 }
 export function verifyLiveBackupLicense(token:string,tenantId:string,identity:{installationIdHash:string;publicKeyFingerprint:string},now=Date.now(),lastObserved=0){

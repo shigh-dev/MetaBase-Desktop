@@ -16,7 +16,8 @@ export const BACKUP_CONTROL_ERROR_CODES=['BACKUP_COPY_EXPIRED','BACKUP_CLIPBOARD
 export type BackupControlErrorCode=typeof BACKUP_CONTROL_ERROR_CODES[number]
 export interface BackupPasswordRequest {password:string}
 export interface BackupHistoryResult extends BackupResult {keyStatus:'CURRENT'|'HISTORICAL'|'UNKNOWN'}
-export interface BackupControlStatus {configured:boolean;licenseReady:boolean;settings:BackupSettings;running:boolean;jobId:string|null;progress:BackupProgress|null;lastResult:BackupResult|null;lastError:string|null;history:readonly BackupHistoryResult[];keyGeneration:string|null;keyChangedAt:number|null;rotating:boolean}
+export type PortableBackupReadiness = 'READY' | 'LICENSE_REQUIRED' | 'AUTHENTICATOR_REQUIRED'
+export interface BackupControlStatus {portableReadiness?:PortableBackupReadiness;configured:boolean;licenseReady:boolean;settings:BackupSettings;running:boolean;jobId:string|null;progress:BackupProgress|null;lastResult:BackupResult|null;lastError:string|null;history:readonly BackupHistoryResult[];keyGeneration:string|null;keyChangedAt:number|null;rotating:boolean}
 function record(v:unknown):v is Record<string,unknown>{return !!v&&typeof v==='object'&&!Array.isArray(v)}
 export function isBackupEmpty(v:unknown):v is Record<string,never>{return record(v)&&Object.keys(v).length===0}
 export function isBackupPassword(v:unknown):v is BackupPasswordRequest{return record(v)&&Object.keys(v).length===1&&typeof v.password==='string'&&v.password.length>0&&v.password.length<=1024}

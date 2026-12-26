@@ -10,6 +10,7 @@ export function makeRecoveryBinding(token:string,tenantId:string,newIdentity:{in
 }
 
 import { randomUUID,createPublicKey,createHash } from 'node:crypto'
+import type { RecoveryRecord } from '../../password-recovery/password-recovery.store'
 import type { InstallationIdentity } from '../../registration/registration.security'
 import { openBackupDb,assertDatabaseIntegrity } from '../backup.sqlite'
 import { BackupError } from '../../../../shared/contracts/backup/backup'
@@ -18,8 +19,9 @@ import { UUID_PATTERN } from '../../../../shared/contracts/license-portable'
 /** Called only in the worker, after authenticated import and successful owner proof.
  * No historical IDs are overwritten. The old hub becomes historical, and exactly
  * one new local device/credential is enrolled. No old private key is imported. */
-export function enrollRecoveredDevice(path:string,tenantId:string,ownerId:string,token:string,identity:InstallationIdentity):void {
+export function enrollRecoveredDevice(path:string,tenantId:string,ownerId:string,token:string,identity:InstallationIdentity,authenticator:RecoveryRecord):void {
   const claims=validatePortableEntitlement(token,tenantId)
+  if(authenticator.tenantId!==tenantId||authenticator.userId!==ownerId||authenticator.deviceId!==identity.deviceId||!UUID_PATTERN.test(authenticator.factorId)||!Number.isSafeInteger(authenticator.lastStep)||authenticator.lastStep<0)throw new BackupError('INTEGRITY_FAILED')
   if(!UUID_PATTERN.test(identity.deviceId)||!UUID_PATTERN.test(ownerId)||!/^([a-f0-9]{64})$/.test(identity.installationIdHash)) throw new BackupError('INTEGRITY_FAILED')
   const key=createPublicKey(identity.publicKeyPem)
   if(key.asymmetricKeyType!=='ed25519'||createHash('sha256').update(key.export({type:'spki',format:'der'})).digest('hex')!==identity.publicKeyFingerprint)throw new BackupError('INTEGRITY_FAILED')
@@ -34,6 +36,9 @@ export function enrollRecoveredDevice(path:string,tenantId:string,ownerId:string
       db.prepare('UPDATE Device SET isHub=0 WHERE tenantId=? AND isHub=1').run(tenantId)
       db.prepare(`INSERT INTO Device(id,tenantId,legalEntityId,branchId,assignedUserId,deviceCode,displayName,kind,status,trustStatus,installationIdHash,publicKeyFingerprint,activeCredentialVersion,isManaged,isHub,requiresReauthentication,enrolledAt,approvedAt,activatedAt,lastTrustVerifiedAt,updatedAt) VALUES(?,?,?,?,?,?,?,'DESKTOP_WORKSTATION','ACTIVE','VERIFIED',?,?,1,1,1,0,?,?,?,?,?)`).run(identity.deviceId,tenantId,hub[0].legalEntityId,hub[0].branchId,ownerId,'RECOVERY-'+identity.deviceId,'MetaBase Desktop',identity.installationIdHash,identity.publicKeyFingerprint,now,now,now,now,now)
       db.prepare(`INSERT INTO DeviceCredential(id,tenantId,deviceId,credentialVersion,purpose,status,keyAlgorithm,publicKey,publicKeyFingerprint,proofOfPossessionVerifiedAt,validFrom,activatedAt,updatedAt) VALUES(?,?,?,1,'AUTHENTICATION','ACTIVE','ED25519',?,?,?,?,?,?)`).run(randomUUID(),tenantId,identity.deviceId,identity.publicKeyPem,identity.publicKeyFingerprint,now,now,now,now)
+      if(db.prepare("SELECT 1 FROM UserAuthenticator WHERE userId=? AND status='ACTIVE'").get(ownerId))throw new BackupError('INTEGRITY_FAILED')
+      const usedAt=new Date(authenticator.lastStep*30_000).toISOString()
+      db.prepare(`INSERT INTO UserAuthenticator(id,userId,authenticatorType,status,name,secretStorageRef,secretKeyVersion,issuer,accountLabel,algorithm,digits,periodSeconds,isPrimary,activatedAt,lastVerifiedAt,lastUsedAt,createdAt,updatedAt) VALUES(?,?,'TOTP','ACTIVE','MetaBase Password Recovery','password-recovery/v1',1,'MetaBase','Owner','SHA1',6,30,0,?,?,?,?,?)`).run(authenticator.factorId,ownerId,now,now,usedAt,now,now)
       assertDatabaseIntegrity(db)
     })()
     db.pragma('journal_mode = DELETE')

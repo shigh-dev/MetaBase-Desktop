@@ -1,5 +1,10 @@
 // src/renderer/src/features/backup/BackupPage.tsx
 import { Link } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import portableEn from '../../i18n/backup/en'
+import portableFa from '../../i18n/backup/fa'
+import portablePs from '../../i18n/backup/ps'
+
 import { useCallback,useEffect,useRef,useState } from 'react'
 import { Database,RefreshCw } from 'lucide-react'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
@@ -29,6 +34,8 @@ const field='w-full min-h-9 rounded-lg border border-line bg-field p-2 text-sm t
 const button='min-h-9 rounded-lg border border-line px-4 py-2 text-sm font-medium hover:bg-surface-secondary disabled:opacity-50'
 function Content(){
  const t=useBackupCopy(),{status,unavailable,refresh,setStatus}=useBackup()
+ const {i18n}=useTranslation()
+ const portableText=i18n.language.startsWith('ps')?portablePs:i18n.language.startsWith('en')?portableEn:portableFa
  const [settings,setSettings]=useState<BackupSettings>({...DEFAULT_BACKUP_SETTINGS})
  const [password,setPassword]=useState(''),[recoveryKey,setRecoveryKey]=useState(''),[savedKey,setSavedKey]=useState(false),[copyToken,setCopyToken]=useState(''),[copied,setCopied]=useState(false)
  const [busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[saved,setSaved]=useState(false),[authOpen,setAuthOpen]=useState(false),[mode,setMode]=useState<'manual'|'automatic'|'rotate'|'reveal'>('manual'),[rotationGeneration,setRotationGeneration]=useState<string|null>(null)
@@ -84,6 +91,9 @@ function Content(){
  return <div className="space-y-3"><header className="flex flex-wrap items-center justify-between gap-3"><h1 className="flex items-center gap-2 text-2xl font-bold"><Database size={23}/>{t.title}</h1><button type="button" className={button} onClick={()=>void refresh()}><RefreshCw size={16} className="inline me-2"/>{t.refresh}</button></header>
  {unavailable&&<p role="alert" className="rounded-app-md border border-line p-4 text-danger">{t.access}</p>}
  {status&&<>
+ {status.portableReadiness&&<p role="status" className="rounded-app-md border border-line bg-surface-secondary p-3 text-sm">
+ {status.portableReadiness==='READY'?portableText.portableReady:status.portableReadiness==='LICENSE_REQUIRED'?portableText.portableLicenseNeeded:portableText.portableAuthenticatorNeeded}
+ </p>}
  <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-app-md border border-line bg-surface p-4"><p className="text-sm text-content-secondary">{t.result}</p><p className="mt-2 font-semibold">{latest?new Date(latest.createdAt).toLocaleString():t.empty}</p>{latest&&<p dir="ltr" className="text-xs text-content-secondary">{(Number(latest.sizeBytes)/1048576).toFixed(2)} MiB</p>}</div><div className="rounded-app-md border border-line bg-surface p-4"><p className="text-sm text-content-secondary">{t.automatic}</p><p className="mt-2 font-semibold">{status.configured&&status.settings.enabled?t.scheduled:t.notReady}</p></div></div>
  <section className="space-y-3 rounded-app-md border border-line bg-surface p-4"><h2 className="font-semibold">{t.configure}</h2><fieldset disabled={disabled} className="space-y-3 disabled:opacity-60"><label className="block text-sm">{t.destination}<span className="mt-1 flex flex-wrap gap-2"><input className={`${field} flex-1`} readOnly value={settings.destination} dir="ltr"/><button type="button" className={button} onClick={()=>void act('choose',async()=>{const v=await window.api.rpc.invoke<{destination:string|null}>(M.DESTINATION,{});if(v.destination&&active.current)change('destination',v.destination)})}>{t.choose}</button></span></label>
  <label className="flex gap-2"><input type="checkbox" checked={settings.enabled} onChange={e=>change('enabled',e.target.checked)}/>{t.automatic}</label>

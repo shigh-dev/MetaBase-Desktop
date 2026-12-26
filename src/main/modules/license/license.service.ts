@@ -439,7 +439,7 @@ export class LicenseService {
     let claims: LicenseClaimsV1
 
     try {
-      claims = claimsForInstallation(stored.value.licenseKey, context)
+      claims = claimsForInstallation(stored.value.licenseKey, context, true)
     } catch (error: unknown) {
       if (error instanceof LicenseSignatureError) {
         throw new LicenseFault(error.state)
@@ -573,7 +573,7 @@ export class LicenseService {
       const active = await this.inspectActive()
       const stored = await this.readVault()
       if (!stored || stored.value.tenantId !== active.claims.tenantId || stored.value.deviceId !== active.deviceId) throw new LicenseFault('BLOCKED')
-      const claims = claimsForInstallation(stored.value.licenseKey, active.claims)
+      const claims = claimsForInstallation(stored.value.licenseKey, active.claims, true)
       if (claims.licenseId !== active.claims.licenseId || claims.installationIdHash !== active.claims.installationIdHash || claims.devicePublicKeyFingerprint !== active.claims.devicePublicKeyFingerprint || JSON.stringify(claims) !== JSON.stringify(active.claims)) throw new LicenseFault('BLOCKED')
       return {...active,token:stored.value.licenseKey}
     })
