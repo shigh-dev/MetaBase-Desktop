@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { DashboardContextRequest, DashboardPeriodSelection } from '../../../../../shared/contracts/dashboard/dashboard'
 import type { DashboardLanguage } from './lib/dashboard-formatters'
 import { useDashboardData, useDashboardAnalytics, useDashboardAlerts, useDashboardActivity } from './hooks/useDashboardData'
+import DashboardLaborPanel from './components/DashboardLaborPanel'
 import DashboardHeader from './components/DashboardHeader'
 import DashboardFilters from './components/DashboardFilters'
 import DashboardStates from './components/DashboardStates'
@@ -65,6 +66,7 @@ export default function WorkspaceDashboard({ licenseExpiresAt, language, legalEn
         <>
           {activity.state.data && <DashboardQuickActions actions={activity.state.data.actions} />}
           <DashboardKpiGrid snapshot={overview.state.data} language={language} />
+          <DashboardLaborPanel key={JSON.stringify([sessionKey,request])} request={request} identity={sessionKey} language={language} enabled={enabled}/>
           <section className="min-w-0 space-y-3" aria-label={t('analytics.title')}>
             <DashboardStates state={analytics.state} retry={analytics.refresh} />
             {analytics.state.data && (

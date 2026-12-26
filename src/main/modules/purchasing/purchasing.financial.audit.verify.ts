@@ -32,7 +32,7 @@ export async function auditPurchaseInvoiceDraftIntegrity(
     const totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot).map((row) => ({
       currencyCode: row.currencyCode, grossMinor: row.grossMinor,
       discountMinor: row.discountMinor, taxMinor: row.taxMinor,
-      totalMinor: row.totalMinor
+      totalMinor: row.totalMinor, ...(row.laborFeeMinor ? { laborFeeMinor: row.laborFeeMinor } : {})
     }))
     expectedTotalsDigest = createHash('sha256')
       .update(JSON.stringify(totals), 'utf8').digest('hex')

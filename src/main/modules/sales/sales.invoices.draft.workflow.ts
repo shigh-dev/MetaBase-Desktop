@@ -35,7 +35,7 @@ export async function createSalesInvoiceDraft(
 ): Promise<SalesInvoiceRecord> {
   await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
   const sourceKey = createHash('sha256').update(JSON.stringify({
-    deliveryId: input.deliveryId, mode: 'AUTO_INVOICE_V1'
+    deliveryId: input.deliveryId, mode: 'AUTO_INVOICE_V1', ...(input.labor ? { labor: { currencyCode: input.labor.currencyCode, amountMinor: input.labor.amountMinor } } : {})
   })).digest('hex')
   const earlier = await tx.salesInvoice.findFirst({ where: {
     tenantId: actor.tenantId,
@@ -45,9 +45,9 @@ export async function createSalesInvoiceDraft(
     const legacyKey = createHash('sha256').update(JSON.stringify({
       deliveryId: input.deliveryId, invoiceCode: earlier.invoiceCode
     })).digest('hex')
-    const sameRequest = earlier.sourceKey === sourceKey || (earlier.sourceKey === legacyKey &&
+    const sameRequest = earlier.sourceKey === sourceKey || (!input.labor && earlier.sourceKey === legacyKey &&
       (input.invoiceCode === undefined || input.invoiceCode === earlier.invoiceCode))
-    if (!sameRequest || earlier.legalEntityId !== input.legalEntityId || earlier.source !== 'DELIVERY_NOTE' ||
+    if (!sameRequest || earlier.currencyTotals.some(row => row.laborFeeMinor !== (input.labor?.currencyCode === row.currencyCode ? BigInt(input.labor.amountMinor) : 0n)) || earlier.legalEntityId !== input.legalEntityId || earlier.source !== 'DELIVERY_NOTE' ||
       earlier.deliveryNoteId !== input.deliveryId) throw new RpcFault('CONFLICT')
     if (!earlier.customerPartyId) throw new RpcFault('CONFLICT')
     await verifySalesCustomer(tx, actor, earlier.customerPartyId, sensitiveRead)
@@ -76,6 +76,7 @@ export async function createSalesInvoiceDraft(
       taxableAmountMinor: item.taxable.toString(),
       taxAmountMinor: item.tax.toString(),
       totalAmountMinor: item.total.toString(), lineCount: item.count,
+      ...(item.labor > 0n ? { laborFeeMinor: item.labor.toString() } : {}),
       isFinalized: false
     })),
     createdById: actor.userId, updatedById: actor.userId,
@@ -132,7 +133,7 @@ export async function createSalesInvoiceDraft(
       grossAmountMinor: row.gross, lineDiscountMinor: row.discount,
       totalDiscountMinor: row.discount,
       taxableAmountMinor: row.taxable, taxAmountMinor: row.tax,
-      totalAmountMinor: row.total, isFinalized: false,
+      totalAmountMinor: row.total, laborFeeMinor: row.labor, isFinalized: false,
       calculationVersion: 1, snapshotVersion: 1
     } })
   }
@@ -145,7 +146,7 @@ export async function createSalesInvoiceDraft(
   if (changed.count !== 1) throw new RpcFault('CONFLICT')
   const totalsDigest = createHash('sha256').update(JSON.stringify(
     totals.map((row) => [row.currencyCode, row.count,
-      row.gross.toString(), row.tax.toString(), row.total.toString()])
+      row.gross.toString(), row.tax.toString(), row.total.toString(), ...(row.labor > 0n ? [row.labor.toString()] : [])])
   )).digest('hex')
   await appendSalesInvoiceDraftAudit(tx, actor, {
     legalEntityId: input.legalEntityId, branchId: input.branchId,

@@ -2,6 +2,7 @@
 import type { TranslationDictionary } from '..'
 
 const translations = {
+  "labor": { "label": "مزدوری", "optional": "مزدوری (اختیاری)" },
   "title": "مدیریت فروش",
   "subtitle": "سفارش‌ها، تحویل‌ها و فاکتورهای مشتری",
   "navigation": "بخش‌های فروش",

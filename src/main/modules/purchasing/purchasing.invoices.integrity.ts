@@ -296,13 +296,15 @@ export async function inspectPurchaseInvoiceIntegrityEvidence(
   }
   let currencyTotals: PurchaseInvoiceIntegrityResult['currencyTotals'] = []
   try {
-    const calculated = calculatePurchaseInvoiceTotals(moneyLines)
+    if (invoice.laborFeeMinor < 0n || (invoice.laborFeeMinor === 0n) !== (invoice.laborFeeCurrencyCode === null)) throw new Error('INVALID_LABOR')
+    const calculated = calculatePurchaseInvoiceTotals(moneyLines, invoice.laborFeeMinor > 0n && invoice.laborFeeCurrencyCode ? { currencyCode: invoice.laborFeeCurrencyCode, amountMinor: invoice.laborFeeMinor.toString() } : undefined)
     const stored = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)
     if (calculated.length !== stored.length || calculated.some((row, index) =>
       row.currencyCode !== stored[index].currencyCode ||
       row.grossMinor !== stored[index].grossMinor ||
       row.discountMinor !== stored[index].discountMinor ||
       row.taxMinor !== stored[index].taxMinor ||
+      row.laborFeeMinor !== stored[index].laborFeeMinor ||
       row.totalMinor !== stored[index].totalMinor)) {
       issues.add('INVOICE_CURRENCY_TOTAL_MISMATCH')
     }
@@ -378,7 +380,9 @@ export async function findVerifiedPurchaseInvoiceJournal(tx: Tx, actor: Purchasi
   let totals: ReturnType<typeof invoiceCurrencyTotals>
   try { totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot) } catch { return null }
   const tax = totals.length === 1 ? BigInt(totals[0].taxMinor) : 0n
-  const lineCount = tax > 0n ? 3 : 2
+  const labor = invoice.laborFeeMinor
+  if (labor < 0n || (labor === 0n ? invoice.laborFeeCurrencyCode !== null : invoice.laborFeeCurrencyCode !== totals[0]?.currencyCode) || labor.toString() !== (totals[0]?.laborFeeMinor ?? '0')) return null
+  const lineCount = (tax > 0n ? 3 : 2) + (labor > 0n ? 1 : 0)
   if (totals.length !== 1 || BigInt(totals[0].totalMinor) <= 0n ||
     j.status !== 'POSTED' || j.type !== 'AUTOMATIC' || j.sourceType !== 'PURCHASE_INVOICE' ||
     j.sourceDocumentId !== invoice.id || j.sourceDocumentNumber !== invoice.invoiceCode ||
@@ -397,7 +401,7 @@ export async function findVerifiedPurchaseInvoiceJournal(tx: Tx, actor: Purchasi
   const debit = j.lines.find(line => line.lineNumber === 1)
   const credit = j.lines.find(line => line.lineNumber === 2)
   if (!debit || !credit || debit.ledgerAccountId === credit.ledgerAccountId || debit.partyAccountId !== null ||
-    !credit.partyAccountId || debit.debitMinor !== j.baseDebitMinor - tax || debit.creditMinor !== 0n ||
+    !credit.partyAccountId || debit.debitMinor !== j.baseDebitMinor - tax - labor || debit.creditMinor !== 0n ||
     credit.debitMinor !== 0n || credit.creditMinor !== j.baseCreditMinor ||
     debit.accountTypeSnapshot !== 'ASSET' || debit.normalBalanceSnapshot !== 'DEBIT' ||
     credit.accountTypeSnapshot !== 'LIABILITY' || credit.normalBalanceSnapshot !== 'CREDIT') return null
@@ -407,6 +411,10 @@ export async function findVerifiedPurchaseInvoiceJournal(tx: Tx, actor: Purchasi
       taxLine.ledgerAccountId === debit.ledgerAccountId || taxLine.ledgerAccountId === credit.ledgerAccountId ||
       taxLine.debitMinor !== tax || taxLine.creditMinor !== 0n || taxLine.accountTypeSnapshot !== 'ASSET' ||
       taxLine.normalBalanceSnapshot !== 'DEBIT') return null
+  }
+  if (labor > 0n) {
+    const feeLine = j.lines.find(line => line.lineNumber === lineCount)
+    if (!feeLine || feeLine.lineKey !== 'LABOR_EXPENSE' || feeLine.partyAccountId !== null || feeLine.debitMinor !== labor || feeLine.creditMinor !== 0n || feeLine.accountTypeSnapshot !== 'EXPENSE' || feeLine.normalBalanceSnapshot !== 'DEBIT' || j.lines.some(line => line.id !== feeLine.id && line.ledgerAccountId === feeLine.ledgerAccountId)) return null
   }
   const payable = await tx.partyAccount.findFirst({ where: { tenantId: actor.tenantId,
     legalEntityId: invoice.legalEntityId, id: credit.partyAccountId, partyId: invoice.supplierPartyId,

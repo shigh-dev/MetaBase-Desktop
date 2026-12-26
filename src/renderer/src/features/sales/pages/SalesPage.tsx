@@ -34,9 +34,10 @@ interface BranchSalesProps {
   readonly identityKey: string
   readonly requestedTab: Tab
   readonly initialInvoiceId: string | null
+  readonly initialBranchId: string | null
 }
 
-function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: BranchSalesProps): React.JSX.Element {
+function BranchSales({context, identityKey, requestedTab, initialInvoiceId, initialBranchId}: BranchSalesProps): React.JSX.Element {
   const {t, i18n} = useTranslation('sales')
   const tr = (fa: string, ps: string, en: string) => i18n.language.startsWith('ps') ? ps : i18n.language.startsWith('fa') ? fa : en
   const navigate = useNavigate()
@@ -44,7 +45,7 @@ function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: Bra
     permitted(context, P.ORDERS_VIEW, branch) ||
     permitted(context, P.DELIVERIES_VIEW, branch) ||
     permitted(context, P.INVOICES_VIEW, branch)), [context])
-  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(context.activeBranchId)
+  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(initialBranchId ?? context.activeBranchId)
   const branch = branches.find((value) => value.id === selectedBranchId) ??
     branches.find((value) => value.id === context.activeBranchId) ?? branches[0] ?? null
   const can = (code: string): boolean => !!branch && permitted(context, code, branch)
@@ -122,15 +123,18 @@ function BranchSales({context, identityKey, requestedTab, initialInvoiceId}: Bra
 export default function SalesPage(): React.JSX.Element | null {
   const [ready, setReady] = useState(false)
   const {pathname, search} = useLocation()
-  const invoiceParam = new URLSearchParams(search).get('invoice')
+  const params = new URLSearchParams(search)
+  const invoiceParam = params.get('invoice')
+  const branchParam = params.get('branch')
+  const initialBranchId = isInventoryUuid(branchParam) ? branchParam : null
   const initialInvoiceId = isInventoryUuid(invoiceParam) ? invoiceParam : null
   const requestedTab: Tab = pathname.endsWith('/deliveries') ? 'deliveries' :
     pathname.endsWith('/invoices') ? 'invoices' : 'orders'
   useEffect(() => {ensureSalesTranslations(); setReady(true)}, [])
   if (!ready) return null
   return <WorkspaceLayout>{({auth, workspace}) => <BranchSales
-    key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${workspace.activeBranchId ?? ''}`}
+    key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${workspace.activeBranchId ?? ''}:${initialBranchId ?? ''}`}
     context={workspace}
     identityKey={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}`}
-    requestedTab={requestedTab} initialInvoiceId={initialInvoiceId}/>}</WorkspaceLayout>
+    requestedTab={requestedTab} initialInvoiceId={initialInvoiceId} initialBranchId={initialBranchId}/>}</WorkspaceLayout>
 }

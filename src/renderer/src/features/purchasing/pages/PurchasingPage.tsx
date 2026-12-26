@@ -28,7 +28,9 @@ interface PurchasingNavigationState {
   invoiceId?: string
 }
 
-function readNavigationState(value: unknown, identityKey: string): PurchasingNavigationState | null {
+function readNavigationState(value: unknown, identityKey: string, search = ''): PurchasingNavigationState | null {
+  const params = new URLSearchParams(search), branchId = params.get('branch'), invoiceId = params.get('invoice')
+  if (isInventoryUuid(branchId) && isInventoryUuid(invoiceId)) return { identityKey, branchId, invoiceId }
   if (!value || typeof value !== 'object') return null
   const candidate = value as Partial<PurchasingNavigationState>
   if (candidate.identityKey !== identityKey || !isInventoryUuid(candidate.branchId)) return null
@@ -57,8 +59,8 @@ function PurchasingWorkspace({ context, identityKey, requestedTab }: PurchasingW
     hasPermission(context, P.ORDERS_VIEW, branch) ||
     hasPermission(context, P.RECEIPTS_VIEW, branch) ||
     hasPermission(context, P.INVOICES_VIEW, branch)), [context])
-  const { state } = useLocation()
-  const navigationState = readNavigationState(state, identityKey)
+  const { state, search } = useLocation()
+  const navigationState = readNavigationState(state, identityKey, search)
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(navigationState?.branchId ?? context.activeBranchId)
   const [directOpen, setDirectOpen] = useState(false)
   const activeBranch = branches.find((branch) => branch.id === selectedBranchId) ??
@@ -98,7 +100,7 @@ function PurchasingBranchWorkspace({ identityKey, navigationIdentityKey, context
   ]
   const navigate = useNavigate()
   const location = useLocation()
-  const navigationState = readNavigationState(location.state, navigationIdentityKey)
+  const navigationState = readNavigationState(location.state, navigationIdentityKey, location.search)
   const setCurrentTab = (tab: Tab, id?: string): void => {
     if (!tabs.includes(tab)) return
     if (tab !== requestedTab || id) void navigate(`/purchasing/${tab}`, { state: {
@@ -162,13 +164,13 @@ function PurchasingBranchWorkspace({ identityKey, navigationIdentityKey, context
 
 export default function PurchasingPage(): React.JSX.Element | null {
   const [ready, setReady] = useState(false)
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const requestedTab: Tab = pathname.endsWith('/receipts') ? 'receipts' :
     pathname.endsWith('/invoices') ? 'invoices' : 'orders'
   useEffect(() => { ensurePurchasingTranslations(); setReady(true) }, [])
   if (!ready) return null
   return <WorkspaceLayout>{({ auth, workspace }) => <PurchasingWorkspace
-    key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${workspace.activeBranchId ?? ''}`}
+    key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${workspace.activeBranchId ?? ''}:${new URLSearchParams(search).get('branch') ?? ''}`}
     identityKey={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}`}
     context={workspace} requestedTab={requestedTab}/>}</WorkspaceLayout>
 }

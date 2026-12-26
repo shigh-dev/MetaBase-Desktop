@@ -44,11 +44,12 @@ export function invoiceCurrencyTotals(
       !isPurchaseNonnegativeInt64(item.taxMinor) ||
       !isPurchaseNonnegativeInt64(item.discountMinor) ||
       !isPurchaseNonnegativeInt64(item.totalMinor) ||
+      (item.laborFeeMinor !== undefined && (!isPurchaseNonnegativeInt64(item.laborFeeMinor) || item.laborFeeMinor === '0')) ||
       BigInt(item.discountMinor) > BigInt(item.grossMinor) ||
-      BigInt(item.totalMinor) !== BigInt(item.grossMinor) - BigInt(item.discountMinor) + BigInt(item.taxMinor)) throw new RpcFault('CONFLICT')
+      BigInt(item.totalMinor) !== BigInt(item.grossMinor) - BigInt(item.discountMinor) + BigInt(item.taxMinor) + BigInt(typeof item.laborFeeMinor === 'string' ? item.laborFeeMinor : '0')) throw new RpcFault('CONFLICT')
     totals.push({ currencyCode: item.currencyCode, grossMinor: item.grossMinor,
       taxMinor: item.taxMinor, discountMinor: item.discountMinor,
-      totalMinor: item.totalMinor })
+      totalMinor: item.totalMinor, ...(typeof item.laborFeeMinor === 'string' ? { laborFeeMinor: item.laborFeeMinor } : {}) })
   }
   if (new Set(totals.map((item) => item.currencyCode)).size !== totals.length) {
     throw new RpcFault('CONFLICT')

@@ -100,5 +100,5 @@ export async function resolvePostedInvoiceSource(
     deliveryNoteLineId: { in: note.lines.map((line) => line.id) }
   } })
   if (anyLineAlreadyInvoiced !== 0) throw new RpcFault('CONFLICT')
-  return { note, order, lines, totals: sumSalesInvoiceCurrencies(lines), customer }
+  return { note, order, lines, totals: sumSalesInvoiceCurrencies(lines, input.labor), customer }
 }

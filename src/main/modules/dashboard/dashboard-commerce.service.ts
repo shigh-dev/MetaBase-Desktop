@@ -101,12 +101,12 @@ export async function readDashboardNetSales(
   if (missingInvoice || missingReturn || invalidInvoice || invalidReturn) return dashboardUnavailable('INCOMPLETE_SOURCE')
   const [sales, returns] = await Promise.all([
     tx.salesInvoiceCurrencyTotal.groupBy({ by: ['currencyCode'],
-      where: { ...scope, isFinalized: true, invoice: invoiceWhere }, _sum: { taxableAmountMinor: true } }),
+      where: { ...scope, isFinalized: true, invoice: invoiceWhere }, _sum: { taxableAmountMinor: true, laborFeeMinor: true } }),
     tx.salesReturnLine.groupBy({ by: ['currencyCode'],
       where: { ...scope, status: 'POSTED', salesReturn: returnWhere }, _sum: { taxableAmountMinor: true } })
   ])
   const amounts = new Map<string, bigint>()
-  for (const row of sales) addDashboardAmount(amounts, row.currencyCode, row._sum.taxableAmountMinor ?? 0n)
+  for (const row of sales) addDashboardAmount(amounts, row.currencyCode, (row._sum.taxableAmountMinor ?? 0n) + (row._sum.laborFeeMinor ?? 0n))
   for (const row of returns) addDashboardAmount(amounts, row.currencyCode, -(row._sum.taxableAmountMinor ?? 0n))
   return dashboardMoneyFromAmounts(tx, amounts)
 }

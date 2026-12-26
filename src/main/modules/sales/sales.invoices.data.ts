@@ -61,6 +61,7 @@ export function salesInvoiceRecord(row: Full): SalesInvoiceRecord {
       taxableAmountMinor: entry.taxableAmountMinor.toString(),
       taxAmountMinor: entry.taxAmountMinor.toString(),
       totalAmountMinor: entry.totalAmountMinor.toString(),
+      ...(entry.laborFeeMinor > 0n ? { laborFeeMinor: entry.laborFeeMinor.toString() } : {}),
       isFinalized: entry.isFinalized
     })) }
 }

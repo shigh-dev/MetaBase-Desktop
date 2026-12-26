@@ -2,6 +2,7 @@
 import type { TranslationDictionary } from '..'
 
 const translations = {
+  "labor": { "label": "مزدوري", "optional": "مزدوري (اختیاري)" },
   "title": "د پلور مدیریت",
   "subtitle": "امرونه، سپارنې او د پېرودونکو بیلونه",
   "navigation": "د پلور برخې",

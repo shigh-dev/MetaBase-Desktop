@@ -7,6 +7,9 @@ import {
 } from './purchasing-validation'
 import type { PurchaseCurrency } from './purchasing-validation'
 
+import { isInvoiceLabor, laborAmount } from './invoice-labor'
+import type { InvoiceLabor } from './invoice-labor'
+
 export const PURCHASE_INVOICE_METHODS = {
   LIST: 'purchasing.invoices.list',
   GET: 'purchasing.invoices.get',
@@ -29,6 +32,7 @@ export interface CreatePurchaseInvoiceFromReceiptRequest {
   readonly invoiceCode?: string
   readonly idempotencyKey: string
   readonly discountBasisPoints?: number
+  readonly labor?: InvoiceLabor
   readonly expectedPricingFingerprint?: string
   readonly supplierInvoiceNumber?: string | null
   readonly supplierInvoiceDate?: string | null
@@ -117,6 +121,7 @@ export interface PurchaseInvoiceRecord extends PurchaseInvoiceSummary {
     readonly taxMinor: string
     readonly discountMinor: string
     readonly totalMinor: string
+    readonly laborFeeMinor?: string
   }[]
   readonly lines: readonly PurchaseInvoiceLineRecord[]
 }
@@ -135,11 +140,12 @@ export function isCreatePurchaseInvoiceFromReceiptRequest(
   return isInventoryRecord(value) && hasOnlyInventoryKeys(value, [
     'legalEntityId', 'branchId', 'goodsReceiptId', 'invoiceCode',
     'idempotencyKey', 'supplierInvoiceNumber', 'supplierInvoiceDate', 'description',
-    'discountBasisPoints', 'expectedPricingFingerprint'
+    'discountBasisPoints', 'expectedPricingFingerprint', 'labor'
   ]) && isInventoryUuid(value.legalEntityId) && isInventoryUuid(value.branchId) &&
     isInventoryUuid(value.goodsReceiptId) &&
     isInventoryOptional(value, 'invoiceCode', isInventoryCode) &&
     isInventoryEventKey(value.idempotencyKey) &&
+    isInventoryOptional(value, 'labor', isInvoiceLabor) &&
     isInventoryOptional(value, 'discountBasisPoints', v => isInventoryInteger(v, 0, 9999)) &&
     isInventoryOptional(value, 'expectedPricingFingerprint', v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)) &&
     isInventoryOptional(value, 'supplierInvoiceNumber',
@@ -253,6 +259,7 @@ export interface PurchaseInvoicePricingPreview {
     readonly taxMinor: string
     readonly withholdingMinor: string
     readonly totalMinor: string
+    readonly laborFeeMinor?: string
   }[]
 }
 
@@ -269,9 +276,10 @@ export function isMatchingPurchaseInvoicePricingPreview(value: unknown, request:
       !isPurchaseNonnegativeInt64(row.discountMinor) || !isPurchaseNonnegativeInt64(row.taxMinor) ||
       !isPurchaseNonnegativeInt64(row.withholdingMinor) || !isPurchaseNonnegativeInt64(row.totalMinor)) return false
     const gross = BigInt(row.grossMinor), discount = BigInt(row.discountMinor), tax = BigInt(row.taxMinor), withholding = BigInt(row.withholdingMinor)
-    if (discount > gross || gross - discount + tax - withholding !== BigInt(row.totalMinor)) return false
+    const fee = laborAmount(request.labor, row.currencyCode)
+    if ((row.laborFeeMinor ?? '0') !== fee.toString() || discount > gross || gross - discount + tax - withholding + fee !== BigInt(row.totalMinor)) return false
     if (withholding !== 0n || BigInt(row.totalMinor) <= 0n) blocked = true
     codes.add(row.currencyCode)
   }
-  return value.canCreate === !blocked
+  return (!request.labor || codes.has(request.labor.currencyCode)) && value.canCreate === !blocked
 }

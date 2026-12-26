@@ -1,5 +1,6 @@
 // src/renderer/src/i18n/purchasing/ps.ts
 const translations = {
+  "labor": { "label": "مزدوري", "optional": "مزدوري (اختیاري)" },
   "title": "پېرود",
   "subtitle": "د پېرود امرونه، د توکو ترلاسه کول او د عرضه کوونکي بیلونه",
   "navigation": "د پېرود برخې",

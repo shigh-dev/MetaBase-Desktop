@@ -81,6 +81,9 @@ export function resolveDashboardPeriod(
     case 'LAST_7_DAYS':
       fromDate = shiftDate(today, -6)
       break
+    case 'THIS_WEEK':
+      fromDate = shiftDate(today, -((new Date(today).getUTCDay() + 1) % 7))
+      break
     case 'THIS_MONTH':
       fromDate = `${today.slice(0, 7)}-01`
       break

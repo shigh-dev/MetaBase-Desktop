@@ -3,6 +3,10 @@ import { hasOnlyInventoryKeys, isInventoryBranchScope, isInventoryCode,
   isInventoryEventKey, isInventoryPage, isInventoryRecord,
   isInventoryUuid, isInventoryText } from '../../inventory-validation'
 
+import { isInvoiceLabor } from '../../invoice-labor'
+import { isCurrencyCode, isCurrencyMinorUnits } from '../../money'
+import type { InvoiceLabor } from '../../invoice-labor'
+
 export const SALES_INVOICE_METHODS = {
   LIST: 'sales.invoices.list', GET: 'sales.invoices.get',
   CREATE_DRAFT: 'sales.invoices.create-draft',
@@ -16,6 +20,7 @@ export interface CreateSalesInvoiceDraftRequest {
   readonly branchId: string
   readonly deliveryId: string
   readonly invoiceCode?: string
+  readonly labor?: InvoiceLabor
   readonly idempotencyKey: string
 }
 
@@ -79,6 +84,7 @@ export interface SalesInvoiceCurrencyRecord {
   readonly discountMinor: string
   readonly taxableAmountMinor: string
   readonly taxAmountMinor: string
+  readonly laborFeeMinor?: string
   readonly totalAmountMinor: string
   readonly isFinalized: boolean
 }
@@ -102,8 +108,9 @@ export interface SalesInvoiceListResult {
 export function isCreateSalesInvoiceDraftRequest(value: unknown):
   value is CreateSalesInvoiceDraftRequest {
   return isInventoryRecord(value) && hasOnlyInventoryKeys(value,
-    ['legalEntityId', 'branchId', 'deliveryId', 'invoiceCode', 'idempotencyKey']) &&
+    ['legalEntityId', 'branchId', 'deliveryId', 'invoiceCode', 'idempotencyKey', 'labor']) &&
     isInventoryBranchScope(value) && isInventoryUuid(value.deliveryId) &&
+    (value.labor === undefined || isInvoiceLabor(value.labor)) &&
     (value.invoiceCode === undefined || isInventoryCode(value.invoiceCode)) && isInventoryEventKey(value.idempotencyKey)
 }
 
@@ -136,6 +143,7 @@ export interface SalesInvoiceSourceOption {
   readonly orderCode: string
   readonly customerName: string
   readonly postedAt: string
+  readonly currencies?: readonly { currencyCode: string; minorUnits: number }[]
 }
 export interface SalesInvoiceSourceResult {
   readonly items: readonly SalesInvoiceSourceOption[]
@@ -160,6 +168,7 @@ export function isSalesInvoiceSourceResult(value: unknown, request: SalesInvoice
       typeof item.version !== 'number' || !Number.isSafeInteger(item.version) || item.version < 1 ||
       !isInventoryCode(item.deliveryCode) || !isInventoryCode(item.orderCode) ||
       !isInventoryText(item.customerName, 512, true) || typeof item.postedAt !== 'string' || !Number.isFinite(Date.parse(item.postedAt))) return false
+    if (item.currencies !== undefined && (!Array.isArray(item.currencies) || item.currencies.length > 2 || item.currencies.some(c=>!isInventoryRecord(c)||!isCurrencyCode(c.currencyCode)||!isCurrencyMinorUnits(c.minorUnits)) || new Set(item.currencies.map(c=>c.currencyCode)).size!==item.currencies.length)) return false
     seen.add(item.id)
     return true
   })

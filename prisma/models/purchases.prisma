@@ -95,6 +95,8 @@ model PurchaseInvoice {
   paymentTermsSnapshot Json?
   taxSummarySnapshot Json?
   currencyTotalsSnapshot Json?
+  laborFeeMinor BigInt @default(0)
+  laborFeeCurrencyCode String?
 
   currencyTotalsSchemaVersion Int @default(1)
 

@@ -5,6 +5,9 @@ import { isCreatePurchaseOrderRequest } from './purchase-orders'
 import type { CreatePurchaseOrderRequest } from './purchase-orders'
 import type { PurchaseCurrency } from './purchasing-validation'
 
+import { isInvoiceLabor } from './invoice-labor'
+import type { InvoiceLabor } from './invoice-labor'
+
 export const PURCHASE_DIRECT_METHOD = 'purchasing.direct.execute'
 export const MAX_DIRECT_PURCHASE_LINES = 20
 
@@ -24,6 +27,7 @@ export interface DirectPurchaseRequest {
   readonly confirmed: true
   readonly discountBasisPoints?: number
   readonly payment?: DirectPurchasePayment
+  readonly labor?: InvoiceLabor
 }
 export interface DirectPurchaseResult {
   readonly legalEntityId: string
@@ -43,11 +47,12 @@ export interface DirectPurchaseResult {
   readonly initialPayment?: DirectPurchasePaymentResult
 }
 export function isDirectPurchaseRequest(value: unknown): value is DirectPurchaseRequest {
-  if (!isInventoryRecord(value) || !hasOnlyInventoryKeys(value, ['order', 'confirmed', 'discountBasisPoints', 'payment']) ||
+  if (!isInventoryRecord(value) || !hasOnlyInventoryKeys(value, ['order', 'confirmed', 'discountBasisPoints', 'payment', 'labor']) ||
     value.confirmed !== true || (Object.hasOwn(value, 'discountBasisPoints') &&
       !(typeof value.discountBasisPoints === 'number' && Number.isInteger(value.discountBasisPoints) && value.discountBasisPoints >= 0 && value.discountBasisPoints <= 9999)) || !isCreatePurchaseOrderRequest(value.order)) return false
   if (Object.hasOwn(value, 'payment') && !isDirectPurchasePayment(value.payment)) return false
   const q = value.order
+  if (value.labor !== undefined && (!isInvoiceLabor(value.labor) || value.labor.currencyCode !== q.lines[0]?.currencyCode)) return false
   return isInventoryRecord(q) && hasOnlyInventoryKeys(q, ['legalEntityId', 'branchId', 'supplierPartyId', 'receivingWarehouseId',
     'description', 'idempotencyKey', 'lines']) && isInventoryUuid(q.receivingWarehouseId) &&
     q.lines.length <= MAX_DIRECT_PURCHASE_LINES && q.lines.every(l => l.currencyCode === q.lines[0].currencyCode) &&

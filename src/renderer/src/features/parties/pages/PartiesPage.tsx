@@ -60,6 +60,7 @@ import { useSettings } from '../../settings/SettingsProvider'
 
 import PartyForm from '../components/PartyForm'
 import { usePartyFinancialDirectory } from '../hooks/usePartyFinancialAccount'
+import PartyAnalyticsPanel from '../components/PartyAnalyticsPanel'
 import PartyFinancialPanel from '../components/PartyFinancialPanel'
 import PartyListTable, { PartyRoleLabels, PartyStatusLabel } from '../components/PartyListTable'
 
@@ -96,6 +97,7 @@ type Editor =
 
 type DetailSection =
   | 'details'
+  | 'analytics'
   | 'contacts'
   | 'addresses'
   | 'roles'
@@ -106,6 +108,7 @@ type DetailSection =
 
 const mainSections: readonly DetailSection[] = [
   'details',
+  'analytics',
   'contacts',
   'addresses',
   'roles',
@@ -114,7 +117,7 @@ const mainSections: readonly DetailSection[] = [
 
 const advancedSections: readonly DetailSection[] = ['creditTerms', 'relationships', 'lifecycle']
 
-const sectionIcons = { details: UserRound, contacts: Phone, addresses: MapPin, roles: ContactRound, accounts: Landmark, creditTerms: CalendarClock, relationships: Network, lifecycle: ShieldCheck } as const
+const sectionIcons = { details: UserRound, analytics: Landmark, contacts: Phone, addresses: MapPin, roles: ContactRound, accounts: Landmark, creditTerms: CalendarClock, relationships: Network, lifecycle: ShieldCheck } as const
 
 const transitions: Record<PartyStatus, readonly PartyOperationalStatus[]> = {
   DRAFT: ['ACTIVE', 'INACTIVE'],
@@ -811,6 +814,9 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
       case 'details':
         return <PartyOverview party={party} canViewSensitive={canViewSensitive} />
 
+      case 'analytics':
+        return financeRead && financeScope ? <PartyAnalyticsPanel key={`${key}:analytics:${financeScope.branchId}`} partyId={party.id} identityKey={identityKey} scope={financeScope} branchName={financeBranch?.name ?? ''}/> : <p role="alert" className="text-sm text-content-secondary">{t('invoiceAnalytics.error')}</p>
+
       case 'contacts':
         return <PartyContactManager key={`${key}:contacts`} {...common} />
 
@@ -1008,7 +1014,7 @@ function PageContent({ identityKey, workspace }: ContentProps): React.JSX.Elemen
                 className="flex flex-wrap items-center justify-between gap-2 rounded-app-md border border-line bg-surface p-2"
               >
                 <div className="flex flex-wrap gap-1">
-                  {[...mainSections, ...(advanced ? advancedSections : [])].map((item) => {
+                  {[...mainSections, ...(advanced ? advancedSections : [])].filter(item=>item!=='analytics'||financeRead||section==='analytics').map((item) => {
                     const Icon = sectionIcons[item]
                     return (
                     <button

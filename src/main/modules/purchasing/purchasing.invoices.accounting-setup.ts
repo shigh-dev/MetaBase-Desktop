@@ -21,6 +21,10 @@ const payableCode = 'PUR-AP'
 const taxCode = 'PUR-TAX-REC'
 const taxRuleCode = 'PUR-TAX-DR'
 const ruleSet = 'METABASE-PURCHASE-V1'
+const laborCode = 'PUR-LABOR'
+const laborRuleCode = 'PUR-LABOR-DR'
+const laborPurpose = 'INVOICE_LABOR'
+const laborSetupKey = 'METABASE:PURCHASE_LABOR_V1'
 const conflict = (): never => { throw new RpcFault('CONFLICT') }
 const denied = (): never => { throw new RpcFault('ACCESS_DENIED') }
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v, (_, x) => {
@@ -187,7 +191,7 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
   } else if (!debit || !credit || accounts.length !== (taxAccount ? 3 : 2) || debit.type !== 'ASSET' || debit.normalBalance !== 'DEBIT' || debit.requiresPartyAccount ||
     credit.type !== 'LIABILITY' || credit.normalBalance !== 'CREDIT' || !credit.requiresPartyAccount ||
     !validSetupAccount(debit, false) || !validSetupAccount(credit, false) || (taxAccount && !validSetupAccount(taxAccount, true))) return conflict()
-  const rules: PostingRule[] = await tx.postingRule.findMany({ where: { ...scope, OR: [
+  const rules: PostingRule[] = await tx.postingRule.findMany({ where: { ...scope, NOT: { ruleSetKey: ruleSet, ruleCode: laborRuleCode, postingPurpose: laborPurpose, lineNumber: 4 }, OR: [
     { sourceType: 'PURCHASE_INVOICE' }, { ruleSetKey: ruleSet }, { ruleCode: { in: ['PUR-INV-DR', 'PUR-AP-CR', taxRuleCode] } }
   ] }, take: 6, orderBy: [{ ruleVersion: 'asc' }, { lineNumber: 'asc' }] })
   const v1 = rules.filter(r => r.ruleVersion === 1)
@@ -323,6 +327,62 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
     await log('PARTY_ACCOUNT', payable.id, { ledgerAccountId: null }, { ledgerAccountId: creditId }, payable.version)
   }
   return result
+}
+
+/**
+ * Creates the optional expense account and rule only when an authorized owner
+ * explicitly posts a purchase with labor. Existing primary rules stay intact.
+ */
+export async function preparePurchaseLabor(tx: Tx, actor: PurchasingActor, legalEntityId: string,
+  primary: PostingRule, now: Date): Promise<{ account: LedgerAccount; rule: PostingRule }> {
+  await assertSoleOwner(tx, actor, now)
+  const scope = { tenantId: actor.tenantId, legalEntityId }
+  if (primary.ruleSetKey !== ruleSet || primary.branchId !== null ||
+    (primary.ruleVersion !== 1 && primary.ruleVersion !== 2)) return conflict()
+  const actorFields = { createdById: actor.userId, updatedById: actor.userId, originDeviceId: actor.deviceId }
+  let account = await tx.ledgerAccount.findFirst({ where: { ...scope, code: laborCode } })
+  if (!account) {
+    const name = 'Purchase labor expense'
+    account = await tx.ledgerAccount.create({ data: { ...scope, ...actorFields, code: laborCode, name,
+      normalizedName: name.toLowerCase(), type: 'EXPENSE', normalBalance: 'DEBIT',
+      currencyPolicy: 'BASE_ONLY', status: 'ACTIVE', activatedAt: now, isPostable: true,
+      allowManualPosting: false, allowAutomaticPosting: true, requiresPartyAccount: false,
+      sourceKey: laborSetupKey } })
+    await audit(tx, actor, legalEntityId, 'LEDGER_ACCOUNT', account.id, null, {
+      code: laborCode, type: 'EXPENSE', normalBalance: 'DEBIT', status: 'ACTIVE', sourceKey: laborSetupKey
+    }, null, account.version)
+  }
+  if (account.sourceKey !== laborSetupKey || account.type !== 'EXPENSE' || account.normalBalance !== 'DEBIT' ||
+    account.status !== 'ACTIVE' || account.archivedAt || !account.isPostable || !account.allowAutomaticPosting ||
+    account.allowManualPosting || account.requiresPartyAccount || account.isCashAccount || account.isBankAccount ||
+    account.isTaxAccount || account.requiresBankReconciliation || account.currencyPolicy !== 'BASE_ONLY' ||
+    account.currencyCode !== null) return conflict()
+  const fingerprint = hash([laborSetupKey, scope, account.id, primary.ruleSetKey, primary.ruleVersion])
+  let rule = await tx.postingRule.findFirst({ where: { ...scope, ruleCode: laborRuleCode, ruleVersion: primary.ruleVersion } })
+  if (!rule) {
+    rule = await tx.postingRule.create({ data: { ...scope, ...actorFields, branchId: null,
+      ruleSetKey: primary.ruleSetKey, ruleCode: laborRuleCode, ruleVersion: primary.ruleVersion,
+      lineNumber: 4, name: 'Purchase labor expense', ledgerAccountId: account.id, status: 'ACTIVE',
+      sourceType: 'PURCHASE_INVOICE', postingPurpose: laborPurpose, side: 'DEBIT', amountSource: 'FEE_AMOUNT',
+      accountSource: 'FIXED', currencyBasis: 'BASE_CURRENCY', effectiveFrom: now,
+      approvedById: actor.userId, approvedAt: now, activatedAt: now, approvalReference: `LOCAL_OWNER_SETUP:${fingerprint}` } })
+    await audit(tx, actor, legalEntityId, 'POSTING_RULE', rule.id, null, {
+      ruleCode: laborRuleCode, ruleSetKey: primary.ruleSetKey, ruleVersion: primary.ruleVersion,
+      ledgerAccountId: account.id, amountSource: 'FEE_AMOUNT', side: 'DEBIT', status: 'ACTIVE'
+    }, null, rule.version)
+  }
+  if (rule.ruleSetKey !== primary.ruleSetKey || rule.ledgerAccountId !== account.id || rule.branchId !== null ||
+    rule.lineNumber !== 4 || rule.sourceType !== 'PURCHASE_INVOICE' || rule.postingPurpose !== laborPurpose ||
+    rule.status !== 'ACTIVE' || rule.archivedAt || rule.suspendedAt || rule.supersededAt ||
+    rule.effectiveFrom > now || rule.effectiveUntil !== null || !rule.approvedAt || rule.approvedAt > now ||
+    !rule.activatedAt || rule.activatedAt > now || !rule.approvedById ||
+    rule.approvalReference !== `LOCAL_OWNER_SETUP:${fingerprint}` || rule.side !== 'DEBIT' ||
+    rule.amountSource !== 'FEE_AMOUNT' || rule.accountSource !== 'FIXED' || rule.currencyBasis !== 'BASE_CURRENCY' ||
+    rule.requiresPartyAccount || rule.appliesToReturns || rule.appliesToReversals || !rule.requireNonNegativeAmount ||
+    rule.transactionTypeKey || rule.documentSubtypeKey || rule.taxCategoryCode || rule.paymentMethodCode ||
+    rule.productCategoryCode || rule.matchingConditions !== null || rule.calculationSettings !== null ||
+    rule.accountResolutionSettings !== null) return conflict()
+  return { account, rule }
 }
 
 export async function setupPurchaseAccounting(context: RpcContext, input: PurchaseAccountingSetupRequest): Promise<PurchaseAccountingSetupResult> {

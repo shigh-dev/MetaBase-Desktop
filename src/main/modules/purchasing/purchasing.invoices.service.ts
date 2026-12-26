@@ -36,6 +36,14 @@ async function authorizePost(context: RpcContext, scope: PurchaseInvoiceIdReques
   return actor
 }
 
+async function maySetupLabor(context: RpcContext, scope: PurchaseInvoiceIdRequest, actor: Awaited<ReturnType<typeof authorizePost>>): Promise<boolean> {
+  try { return sameActor(actor, await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.ACCOUNTS_MANAGE, scope.legalEntityId)) }
+  catch (error) {
+    if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return false
+    throw error
+  }
+}
+
 export async function mayViewSensitiveInvoiceSupplier(context: RpcContext): Promise<boolean> {
   try {
     await authorizePartiesOperation(context, PARTIES_PERMISSIONS.SENSITIVE_VIEW)
@@ -117,6 +125,7 @@ export const purchaseInvoicesService = {
         if (!(error instanceof RpcFault) || error.code !== 'ACCESS_DENIED') throw error
       }
     }
+    const allowLaborSetup = postingActor ? await maySetupLabor(context, request, postingActor) : false
     return db.$transaction(async tx => {
       const row = await tx.purchaseInvoice.findFirst({ where, include: { lines: true } })
       if (!row) return null
@@ -137,7 +146,7 @@ export const purchaseInvoicesService = {
         if (postingActor) {
           try {
             await requireAccountingDevice(tx, postingActor, request.legalEntityId, request.branchId)
-            postingBlocker = (await planPurchaseInvoicePosting(tx, postingActor, row, new Date())).blocker
+            postingBlocker = (await planPurchaseInvoicePosting(tx, postingActor, row, new Date(), allowLaborSetup)).blocker
           } catch (error: unknown) {
             if (!(error instanceof RpcFault) || error.code !== 'ACCESS_DENIED') throw error
           }
@@ -166,10 +175,11 @@ export const purchaseInvoicesService = {
   async post(context: RpcContext, request: PostPurchaseInvoiceRequest): Promise<PurchaseInvoiceRecord> {
     if (!isPostPurchaseInvoiceRequest(request)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizePost(context, request)
+    const allowLaborSetup = await maySetupLabor(context, request, actor)
     const sensitiveRead = await mayViewSensitiveInvoiceSupplier(context)
     const db = await connectDatabase()
     try {
-      return await db.$transaction(tx => postPurchaseInvoice(tx, actor, request, sensitiveRead),
+      return await db.$transaction(tx => postPurchaseInvoice(tx, actor, request, sensitiveRead, allowLaborSetup),
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 })
     } catch (error: unknown) { return mapPurchaseInvoiceFailure(error) }
   },

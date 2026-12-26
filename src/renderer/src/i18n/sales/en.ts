@@ -2,6 +2,7 @@
 import type { TranslationDictionary } from '..'
 
 const translations = {
+  "labor": { "label": "Labor fee", "optional": "Labor fee (optional)" },
   "title": "Sales management",
   "subtitle": "Orders, deliveries and customer invoices",
   "navigation": "Sales navigation",

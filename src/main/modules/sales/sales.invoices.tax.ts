@@ -16,6 +16,9 @@ export interface DerivedInvoiceLine {
   readonly total: bigint
 }
 
+import { isInvoiceLabor } from '../../../shared/contracts/invoice-labor'
+import type { InvoiceLabor } from '../../../shared/contracts/invoice-labor'
+
 const LIMIT = 9223372036854775807n
 
 function exactPart(amount: bigint, part: bigint, whole: bigint): bigint {
@@ -75,10 +78,11 @@ export interface InvoiceCurrencyTotals {
   readonly taxable: bigint
   readonly tax: bigint
   readonly total: bigint
+  readonly labor: bigint
 }
 
 export function sumSalesInvoiceCurrencies(
-  lines: readonly DerivedInvoiceLine[]
+  lines: readonly DerivedInvoiceLine[], labor?: InvoiceLabor
 ): readonly InvoiceCurrencyTotals[] {
   const rows = new Map<string, InvoiceCurrencyTotals>()
   for (const line of lines) {
@@ -91,12 +95,18 @@ export function sumSalesInvoiceCurrencies(
       discount: (before?.discount ?? 0n) + line.discount,
       taxable: (before?.taxable ?? 0n) + line.taxable,
       tax: (before?.tax ?? 0n) + line.tax,
-      total: (before?.total ?? 0n) + line.total
+      labor: 0n, total: (before?.total ?? 0n) + line.total
     }
     if (row.gross > LIMIT || row.discount > LIMIT || row.taxable > LIMIT ||
       row.tax > LIMIT || row.total > LIMIT) throw new RpcFault('CONFLICT')
     rows.set(key, row)
   }
   if (!lines.length || rows.size < 1 || rows.size > 2) throw new RpcFault('CONFLICT')
+  if (labor !== undefined) {
+    if (!isInvoiceLabor(labor)) throw new RpcFault('INVALID_REQUEST')
+    const row = rows.get(labor.currencyCode), fee = BigInt(labor.amountMinor)
+    if (!row || row.total + fee > LIMIT) throw new RpcFault('INVALID_REQUEST')
+    rows.set(labor.currencyCode, { ...row, labor: fee, total: row.total + fee })
+  }
   return [...rows.values()].sort((a, b) => a.currencyCode.localeCompare(b.currencyCode))
 }

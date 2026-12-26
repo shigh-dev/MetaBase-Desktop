@@ -20,7 +20,7 @@ export async function inspectSalesInvoiceSource(
     resourceId: invoice.id, actionCode: 'SALES_INVOICE_CREATE_DRAFT',
     resourceVersionAfter: 1, outcome: 'SUCCESS'
   }, select: { afterSnapshot: true, afterStateHash: true }, take: 2 })
-  const totalsDigest = createHash('sha256').update(JSON.stringify([...invoice.currencyTotals].sort((a,b) => a.currencyCode.localeCompare(b.currencyCode)).map(row => [row.currencyCode,row.lineCount,row.grossAmountMinor.toString(),row.taxAmountMinor.toString(),row.totalAmountMinor.toString()]))).digest('hex')
+  const totalsDigest = createHash('sha256').update(JSON.stringify([...invoice.currencyTotals].sort((a,b) => a.currencyCode.localeCompare(b.currencyCode)).map(row => [row.currencyCode,row.lineCount,row.grossAmountMinor.toString(),row.taxAmountMinor.toString(),row.totalAmountMinor.toString(), ...(row.laborFeeMinor > 0n ? [row.laborFeeMinor.toString()] : [])]))).digest('hex')
   const snapshot = audits[0]?.afterSnapshot
   const auditFound = audits.length === 1 && isInventoryRecord(snapshot) && snapshot.invoiceId === invoice.id &&
     snapshot.orderId === invoice.salesOrderId && snapshot.deliveryId === invoice.deliveryNoteId &&

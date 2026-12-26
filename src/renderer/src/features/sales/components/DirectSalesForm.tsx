@@ -16,6 +16,7 @@ import SalesResourcePicker, {
   SalesLineEditor, directStockRequest, ordinarySalesStock,
   salesStockEnough, validSalesStockResponse
 } from './SalesResourcePicker'
+import { parseLaborMinor } from '../../../../../shared/contracts/invoice-labor'
 import { parseSalesReceiptAmount } from './SalesSettlementPanel'
 
 interface Props {
@@ -62,8 +63,9 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   const [lines, setLines] = useState<SalesOrderLineDraft[]>(() => [blank()])
   const [mode, setMode] = useState<DirectSaleMode>(() => canCollect ? 'FULL' : 'CREDIT')
   const [amount, setAmount] = useState('')
+  const [laborInput, setLaborInput] = useState('')
   const [quote, setQuote] = useState<{
-    totalMinor: string; minorUnits: number; currencyCode: string; expectedLines: DirectSaleExpectedLine[]
+    totalMinor: string; laborMinor: string; minorUnits: number; currencyCode: string; expectedLines: DirectSaleExpectedLine[]
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -185,8 +187,11 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         }
       }
       if (total <= 0n || minorUnits === null) throw new Error('INVALID_FORM')
+      const fee = parseLaborMinor(laborInput, minorUnits)
+      if (fee === null || total + fee > MAX_INT64) throw new Error('INVALID_FORM')
+      total += fee
       if (current()) {
-        setQuote({totalMinor: total.toString(), minorUnits, currencyCode: draft.lines[0].currencyCode, expectedLines})
+        setQuote({totalMinor: total.toString(), laborMinor: fee.toString(), minorUnits, currencyCode: draft.lines[0].currencyCode, expectedLines})
       }
     })
   }
@@ -202,7 +207,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
       (!retry && (!valid || !quote || minor === null || !ready))) return
     const request: DirectSaleRequest | null = retry ?? (quote && minor !== null ? {
       order: order(), currencyCode: quote.currencyCode, expectedTotalMinor: quote.totalMinor,
-      receivedMinor: minor, expectedLines: quote.expectedLines, mode, confirmed: true, allowSetup: setupAllowed
+      receivedMinor: minor, ...(quote.laborMinor !== '0' ? { labor: { currencyCode: quote.currencyCode, amountMinor: quote.laborMinor } } : {}), expectedLines: quote.expectedLines, mode, confirmed: true, allowSetup: setupAllowed
     } : null)
     if (!request || !isDirectSaleRequest(request)) {
       setError('errors.invalidForm')
@@ -246,7 +251,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     <div className="grid gap-3 sm:grid-cols-2">
       <SalesResourcePicker identityKey={identityKey} tenantId={customerAccess.tenantId} scope={scope}
         kind="PRICE_LIST" label={t('fields.priceList')} value={priceList?.id??''} disabled={!edit}
-        onSelect={row=>{if(!row.currencyCode||row.id===priceList?.id)return;setPriceList({id:row.id,currencyCode:row.currencyCode});setLines([blank(row.id,row.currencyCode)]);invalidate()}}/>
+        onSelect={row=>{if(!row.currencyCode||row.id===priceList?.id)return;setPriceList({id:row.id,currencyCode:row.currencyCode});setLaborInput('');setLines([blank(row.id,row.currencyCode)]);invalidate()}}/>
       <SalesCustomerPicker access={customerAccess} value={customer} disabled={!edit}
         onValidated={setValidated} onChange={id => { setCustomer(id); setValidated(''); invalidate() }}/>
       <SalesResourcePicker identityKey={identityKey} tenantId={customerAccess.tenantId}
@@ -263,6 +268,9 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         }}
         onRemove={() => {setLines(old => old.filter(item => item.lineKey !== line.lineKey)); invalidate()}}/>) }
     </div>
+    <label className="block text-sm">{t('labor.optional')} {priceList?.currencyCode ?? ''}
+      <input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={30} placeholder="0" disabled={!edit || !priceList} value={laborInput} onChange={e=>{setLaborInput(e.target.value);invalidate()}}/>
+    </label>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !priceList || !warehouse || lines.length >= 50}
         onClick={() => {setLines(old => [...old, blank(priceList?.id,priceList?.currencyCode)]); invalidate()}}>
@@ -275,6 +283,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
       {tr('در حال بررسی یا ثبت…', 'کتنه یا ثبت روان دی…', 'Checking or posting…')}
     </p>}
     {quote && <div className="space-y-3 rounded-app-md border border-line bg-surface-secondary/50 p-3">
+      {quote.laborMinor !== '0' && <p className="flex justify-between gap-2 text-sm"><span>{t('labor.label')}</span><bdi>{formatSalesScaled(quote.laborMinor,quote.minorUnits)} {quote.currencyCode}</bdi></p>}
       <p className="text-xl font-semibold tabular-nums"><bdi>{formatSalesScaled(quote.totalMinor, quote.minorUnits)} {quote.currencyCode}</bdi></p>
       <label className="block text-sm">{tr('نوع پرداخت', 'د تادیې ډول', 'Payment mode')}
         <select className={`${salesUiControl} rounded-app-md!`} disabled={!edit} value={mode}

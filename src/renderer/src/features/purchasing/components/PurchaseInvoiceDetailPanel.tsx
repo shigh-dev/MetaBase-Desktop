@@ -129,6 +129,7 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
     <section className="space-y-2" aria-label={t('sections.currencyTotals')}>
       <h3 className="font-semibold">{t('sections.currencyTotals')}</h3>
       {record.currencyTotals.map(value => <div key={value.currencyCode} className="space-y-1 rounded-app-sm border border-line p-2 text-sm">
+        {value.laborFeeMinor && <p className="flex justify-between gap-3"><span>{t('labor.label')}</span><bdi className="font-mono">{formatPurchaseScaled(value.laborFeeMinor,record.currencyMinorUnits?.[value.currencyCode] ?? -1)} {value.currencyCode}</bdi></p>}
         {[value.grossMinor, value.discountMinor, value.taxMinor, value.totalMinor].map((amount, index) => <p key={index} className="flex justify-between gap-3">
           <span>{moneyLabels[index]}</span><bdi className="font-mono">{formatPurchaseScaled(amount, record.currencyMinorUnits?.[value.currencyCode] ?? -1)} {value.currencyCode}</bdi></p>)}</div>)}
     </section>

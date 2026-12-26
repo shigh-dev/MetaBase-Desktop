@@ -1,5 +1,6 @@
 // src/renderer/src/i18n/purchasing/en.ts
 const translations = {
+  "labor": { "label": "Labor fee", "optional": "Labor fee (optional)" },
   "title": "Purchasing",
   "subtitle": "Purchase orders, goods receipts and supplier invoices",
   "navigation": "Purchasing navigation",

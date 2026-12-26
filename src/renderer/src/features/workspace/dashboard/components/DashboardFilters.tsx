@@ -9,7 +9,7 @@ import { dashboardRangeLabel } from '../lib/dashboard-formatters'
 import type { DashboardLanguage } from '../lib/dashboard-formatters'
 
 const LABELS: Record<DashboardPeriodPreset | 'CUSTOM', string> = {
-  TODAY: 'today', YESTERDAY: 'yesterday', LAST_7_DAYS: 'last7Days', THIS_MONTH: 'thisMonth', THIS_YEAR: 'thisYear', CUSTOM: 'custom'
+  TODAY: 'today', YESTERDAY: 'yesterday', LAST_7_DAYS: 'last7Days', THIS_WEEK: 'thisWeek', THIS_MONTH: 'thisMonth', THIS_YEAR: 'thisYear', CUSTOM: 'custom'
 }
 
 interface Props {

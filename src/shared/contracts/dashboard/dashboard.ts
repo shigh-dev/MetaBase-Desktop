@@ -11,7 +11,7 @@ export const DASHBOARD_METHODS = {
 } as const
 
 export const DASHBOARD_PERIOD_PRESETS = [
-  'TODAY', 'YESTERDAY', 'LAST_7_DAYS', 'THIS_MONTH', 'THIS_YEAR'
+  'TODAY', 'YESTERDAY', 'LAST_7_DAYS', 'THIS_WEEK', 'THIS_MONTH', 'THIS_YEAR'
 ] as const
 
 export type DashboardPeriodPreset = typeof DASHBOARD_PERIOD_PRESETS[number]

@@ -402,6 +402,7 @@ model SalesInvoiceCurrencyTotal {
 
   shippingAmountMinor BigInt @default(0)
   additionalChargesMinor BigInt @default(0)
+  laborFeeMinor BigInt @default(0)
 
   roundingAdjustmentMinor BigInt @default(0)
   totalAmountMinor BigInt @default(0)

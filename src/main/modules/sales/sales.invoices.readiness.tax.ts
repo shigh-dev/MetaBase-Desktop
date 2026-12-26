@@ -62,7 +62,7 @@ export function verifySalesInvoiceDraftTax(invoice: Invoice): {
         row.invoiceDiscountMinor === 0n &&
         sum.taxable === row.taxableAmountMinor &&
         sum.tax === row.taxAmountMinor &&
-        sum.total === row.totalAmountMinor && row.isFinalized === approved &&
+        row.laborFeeMinor >= 0n && sum.total + row.laborFeeMinor === row.totalAmountMinor && row.totalAmountMinor <= 9223372036854775807n && row.isFinalized === approved &&
         row.shippingAmountMinor === 0n && row.additionalChargesMinor === 0n &&
         row.roundingAdjustmentMinor === 0n && !row.taxIncluded &&
         (approved ? !!row.finalizedAt : row.finalizedAt === null)

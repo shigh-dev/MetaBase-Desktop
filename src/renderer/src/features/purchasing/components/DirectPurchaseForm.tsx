@@ -11,6 +11,7 @@ import type { PurchaseOrderLineDraft } from '../../../../../shared/contracts/pur
 import { purchasingUiButton, purchasingUiControl, purchasingUiCard, usePurchasingMutation } from '../hooks/usePurchasingResources'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import PurchaseResourcePicker, { usePurchaseResources } from './PurchaseResourcePicker'
+import { parseLaborMinor, MAX_INVOICE_MINOR } from '../../../../../shared/contracts/invoice-labor'
 import { exactPurchaseSubtotalMinor } from '../../../../../shared/contracts/purchasing-validation'
 import { formatPurchaseScaled } from '../hooks/usePurchasingResources'
 import PurchaseOrderLineEditor, { newPurchaseOrderLine } from './PurchaseOrderLineEditor'
@@ -47,6 +48,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
   const [warehouse, setWarehouse] = useState('')
   const [notes, setNotes] = useState('')
   const [discount, setDiscount] = useState('0')
+  const [laborInput,setLaborInput] = useState('')
   const discountLabel = i18n.language.startsWith('ps') ? 'د هر توکي تخفیف (%)' : i18n.language.startsWith('en') ? 'Discount per item (%)' : 'تخفیف هر قلم (%)'
   const parsedDiscount = parsePurchaseDecimal(discount.trim() || '0', 2)
   const basisPoints = parsedDiscount && BigInt(parsedDiscount.scaled) <= 9999n ? Number(parsedDiscount.scaled) : null
@@ -86,6 +88,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
   const mutation = usePurchasingMutation()
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const locked = mutation.saving || attempt !== null
+  const feeMinor = currency?.minorUnits != null ? parseLaborMinor(laborInput, currency.minorUnits) : null
   const total = useMemo((): bigint | null => {
     if (!currency || currency.minorUnits === null || basisPoints === null) return null
     let sum = 0n
@@ -95,8 +98,8 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
       if (gross === null) return null
       sum += gross - (gross * BigInt(basisPoints) + 5000n) / 10000n
     }
-    return sum
-  }, [currency, basisPoints, lines])
+    return feeMinor === null || sum + feeMinor > MAX_INVOICE_MINOR ? null : sum + feeMinor
+  }, [currency, basisPoints, lines, feeMinor])
   const parsedAmount = currency?.minorUnits != null ? (paymentMode === 'FULL' && total !== null
     ? { scaled: total.toString() } : parsePurchaseDecimal(paymentAmount, currency.minorUnits)) : null
   const payment = paymentMode !== 'CREDIT' && parsedAmount && paymentConfirmed ? { mode: paymentMode, amountMinor: parsedAmount.scaled, confirmed: true as const } : undefined
@@ -108,7 +111,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     if (busy.current) return
     if (!pending.current && (basisPoints === null || !validPayment || !selectedProductValid || total === null)) { setInvalid(true); return }
     const request = pending.current ?? { order: { ...scope, supplierPartyId: supplier, receivingWarehouseId: warehouse,
-      description: notes.trim() || null, lines, idempotencyKey: token }, confirmed: true as const, ...(basisPoints ? { discountBasisPoints: basisPoints } : {}), ...(payment ? { payment } : {}) }
+      description: notes.trim() || null, lines, idempotencyKey: token }, confirmed: true as const, ...(basisPoints ? { discountBasisPoints: basisPoints } : {}), ...(payment ? { payment } : {}), ...(feeMinor && currency ? { labor: { currencyCode: currency.code, amountMinor: feeMinor.toString() } } : {}) }
     if ((!pending.current && !confirmed) || !isDirectPurchaseRequest(request)) { setInvalid(true); return }
     pending.current = request; setAttempt(request); setInvalid(false); setFailed(false); busy.current = true
     try {
@@ -150,6 +153,9 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
         <span className="flex items-center gap-2 text-sm"><Wallet size={18} aria-hidden="true"/>{paymentText.total}</span>
         <bdi className="text-xl font-bold tabular-nums">{total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(),currency.minorUnits) : '—'} {currency?.code ?? ''}</bdi>
       </div>
+      <label className="block text-sm">{t('labor.optional')} {currency?.code ?? ''}
+        <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={30} placeholder="0" disabled={!currency} value={laborInput} onChange={e=>{setLaborInput(e.target.value);changed()}}/>
+      </label>
       {paymentMode !== 'CREDIT' && <div className="space-y-2">
         <label className="block text-sm">{paymentText.amount} ({currency?.code ?? '—'})
           <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} readOnly={paymentMode === 'FULL'} value={paymentMode === 'FULL' && total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(), currency.minorUnits) : paymentAmount}

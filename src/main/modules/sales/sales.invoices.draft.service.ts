@@ -51,12 +51,15 @@ export const salesInvoicesDraftService = {
       const total = await tx.deliveryNote.count({ where })
       const rows = await tx.deliveryNote.findMany({ where, select: { id: true, legalEntityId: true,
         branchId: true, version: true, deliveryCode: true, postedAt: true,
-        customer: { select: { displayName: true } }, salesOrder: { select: { orderCode: true } } },
+        customer: { select: { displayName: true } }, lines: { select: { salesOrderLineId: true } }, salesOrder: { select: { orderCode: true, lines: { select: { id: true, currencyCode: true } } } } },
         orderBy: [{ postedAt: 'desc' }, { id: 'desc' }], skip: (input.page - 1) * input.pageSize, take: input.pageSize })
+      const codes = [...new Set(rows.flatMap(row => row.salesOrder?.lines.map(line => line.currencyCode) ?? []))]
+      const currencies = await tx.currency.findMany({ where: { code: { in: codes } }, select: { code: true, minorUnits: true } })
       return { items: rows.map(row => {
         if (!row.postedAt || !row.salesOrder) throw new RpcFault('CONFLICT')
         return { id: row.id, legalEntityId: row.legalEntityId, branchId: row.branchId, version: row.version,
           deliveryCode: row.deliveryCode, orderCode: row.salesOrder.orderCode, customerName: row.customer.displayName,
+          currencies: currencies.filter(currency => row.salesOrder!.lines.some(line => line.currencyCode === currency.code && row.lines.some(delivery => delivery.salesOrderLineId === line.id))).map(currency => ({ currencyCode: currency.code, minorUnits: currency.minorUnits })),
           postedAt: row.postedAt.toISOString() }
       }), page: input.page, pageSize: input.pageSize, total, totalPages: Math.ceil(total / input.pageSize) }
     })

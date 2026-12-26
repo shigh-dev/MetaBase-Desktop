@@ -73,7 +73,7 @@ export function salesInvoiceApprovalDigest(invoice: Invoice): string {
       net: line.taxableAmountMinor.toString(), total: line.lineTotalMinor.toString() })),
     totals: [...invoice.currencyTotals].sort((a,b) => a.currencyCode.localeCompare(b.currencyCode)).map(row => ({
       currency: row.currencyCode, lineCount: row.lineCount, gross: row.grossAmountMinor.toString(),
-      discount: row.totalDiscountMinor.toString(), tax: row.taxAmountMinor.toString(), total: row.totalAmountMinor.toString() })) })
+      discount: row.totalDiscountMinor.toString(), tax: row.taxAmountMinor.toString(), total: row.totalAmountMinor.toString(), ...(row.laborFeeMinor > 0n ? { laborFeeMinor: row.laborFeeMinor.toString() } : {}) })) })
 }
 
 export async function appendLocalInvoiceApproval(tx: Prisma.TransactionClient, actor: SalesActor, invoice: Invoice): Promise<string> {

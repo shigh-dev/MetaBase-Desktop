@@ -66,7 +66,7 @@ export function inspectSalesInvoices(
           row.discount !== currency.lineDiscountMinor + currency.invoiceDiscountMinor ||
           row.taxable !== currency.taxableAmountMinor ||
           row.tax !== currency.taxAmountMinor ||
-          row.total !== currency.totalAmountMinor
+          currency.laborFeeMinor < 0n || row.total + currency.laborFeeMinor !== currency.totalAmountMinor
       })) issues.push('INVOICE_CURRENCY_MISMATCH')
   }
   return { examined: invoices.length, valid: issues.length === 0,

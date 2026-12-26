@@ -144,7 +144,7 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
   markStage('delivery-post-stock')
   await postSalesDeliveryStock(tx,actor,{...scope,deliveryId:delivery.id,version:delivery.version,confirmed:true},true)
   markStage('invoice-create')
-  const draft=await createSalesInvoiceDraft(tx,actor,{...scope,deliveryId:delivery.id,idempotencyKey:keys.invoice},true)
+  const draft=await createSalesInvoiceDraft(tx,actor,{...scope,deliveryId:delivery.id,idempotencyKey:keys.invoice,...(q.labor?{labor:q.labor}:{})},true)
   markStage('invoice-approve')
   const approved=await approveLocalSalesInvoice(tx,actor,{...scope,invoiceId:draft.id,version:draft.version,confirmed:true,acceptsCustomerCredit:true})
   const invoiceScope={...scope,invoiceId:approved.id}

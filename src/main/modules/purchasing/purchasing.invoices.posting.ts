@@ -12,6 +12,7 @@ import { purchaseInvoiceRecord, invoiceCurrencyTotals } from './purchasing.invoi
 import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 import type { PurchasingActor } from './purchasing.permission-definitions'
 import type { PurchaseInvoicePostingBlocker, PostPurchaseInvoiceRequest } from '../../../shared/contracts/purchase-invoices'
+import { preparePurchaseLabor } from './purchasing.invoices.accounting-setup'
 import { MAX_ACCOUNTING_MINOR } from '../../../shared/contracts/accounting/accounting-common'
 
 type Tx = Prisma.TransactionClient
@@ -19,7 +20,7 @@ type Blocked = { readonly blocker: PurchaseInvoicePostingBlocker }
 
 function blocked(blocker: PurchaseInvoicePostingBlocker): Blocked { return { blocker } }
 
-export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor, invoice: Invoice, now: Date) {
+export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor, invoice: Invoice, now: Date, allowLaborSetup = false) {
   if (invoice.status !== 'APPROVED' || invoice.version !== 2 ||
     invoice.tenantId !== actor.tenantId || invoice.approvedById !== actor.userId ||
     invoice.lines.some(line => line.version !== 2) || invoice.accountingDate !== null ||
@@ -35,7 +36,9 @@ export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor,
   const stored = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)[0]
   const tax = BigInt(stored.taxMinor)
   const amount = BigInt(currency.totalMinor)
-  const net = amount - tax
+  const labor = invoice.laborFeeMinor
+  if (labor < 0n || (labor > 0n && !allowLaborSetup)) return blocked('ACCESS_DENIED')
+  const net = amount - tax - labor
   if (net <= 0n) return blocked('INVOICE_INVALID')
   if (amount <= 0n || amount > MAX_ACCOUNTING_MINOR) return blocked('INVOICE_INVALID')
   const periods = await tx.accountingPeriod.findMany({ where: { ...scope, status: 'OPEN',
@@ -102,10 +105,10 @@ export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor,
     { sourceType: 'STOCK_MOVEMENT', sourceDocumentId: { in: receiptMovementIds } }
   ] }, select: { id: true } })
   if (journal) return blocked('RECEIPT_ALREADY_ACCOUNTED')
-  return { blocker: null, scope, period, debit, credit, payable, dr, cr, tr, taxAccount, tax, net, currencyCode: currency.currencyCode, amount } as const
+  return { blocker: null, scope, period, debit, credit, payable, dr, cr, tr, taxAccount, tax, net, labor, currencyCode: currency.currencyCode, amount } as const
 }
 
-export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, request: PostPurchaseInvoiceRequest, sensitiveRead: boolean) {
+export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, request: PostPurchaseInvoiceRequest, sensitiveRead: boolean, allowLaborSetup = false) {
   await verifyPurchaseOrderScope(tx, actor, request.legalEntityId, request.branchId)
   await requireAccountingDevice(tx, actor, request.legalEntityId, request.branchId)
   const where = { tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
@@ -120,14 +123,17 @@ export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, reques
   }
   if (invoice.version !== request.version) throw new RpcFault('CONFLICT')
   const now = new Date()
-  const plan = await planPurchaseInvoicePosting(tx, actor, invoice, now)
+  const plan = await planPurchaseInvoicePosting(tx, actor, invoice, now, allowLaborSetup)
   if (plan.blocker !== null) throw new RpcFault(plan.blocker === 'ACCESS_DENIED' ? 'ACCESS_DENIED' : 'CONFLICT')
-  const { scope, period, debit, credit, payable, dr, cr, tr, taxAccount, tax, net, amount, currencyCode } = plan
-  const lineCount = tax > 0n ? 3 : 2
+  const { scope, period, debit, credit, payable, dr, cr, tr, taxAccount, tax, net, amount, labor, currencyCode } = plan
+  const fee = labor > 0n ? await preparePurchaseLabor(tx, actor, invoice.legalEntityId, dr, now) : null
+  if (fee && [debit.id, credit.id, taxAccount?.id].includes(fee.account.id)) throw new RpcFault('CONFLICT')
+  const lineCount = (tax > 0n ? 3 : 2) + (fee ? 1 : 0)
   const entries = [
     { account: debit, rule: dr, party: null, d: net, c: 0n, key: 'INVENTORY' },
     { account: credit, rule: cr, party: payable, d: 0n, c: amount, key: 'PAYABLE' },
-    ...(tax > 0n && tr && taxAccount ? [{ account: taxAccount, rule: tr, party: null, d: tax, c: 0n, key: 'RECOVERABLE_TAX' }] : [])
+    ...(tax > 0n && tr && taxAccount ? [{ account: taxAccount, rule: tr, party: null, d: tax, c: 0n, key: 'RECOVERABLE_TAX' }] : []),
+    ...(fee ? [{ account: fee.account, rule: fee.rule, party: null, d: labor, c: 0n, key: 'LABOR_EXPENSE' }] : [])
   ]
   if (entries.length !== lineCount) throw new RpcFault('CONFLICT')
   const journalId = randomUUID()

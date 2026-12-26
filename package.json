@@ -1,6 +1,6 @@
 {
   "name": "metabase",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "description": "A secure business management and accounting platform. From S Platforms.",
   "main": "./out/main/index.js",
   "author": "metabase.af",

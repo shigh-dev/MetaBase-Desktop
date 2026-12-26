@@ -114,6 +114,7 @@ export default function SalesInvoiceWorkspace({identityKey, scope, canView,
           <h4 className="font-semibold">{t('sections.currencyTotals')}</h4>
           <div className="grid gap-2 sm:grid-cols-2">{record.currencyTotals.map(total => <div key={total.currencyCode} className="rounded-app-sm border border-line p-3 text-sm">
             <span className="text-xs text-content-secondary">{total.currencyCode}</span>
+            {total.laborFeeMinor && <p className="flex gap-2 text-xs"><span>{t('labor.label')}:</span><bdi>{total.laborFeeMinor}</bdi> {t('common.minorUnits')}</p>}
             <p className="font-semibold tabular-nums" dir="ltr"><bdi>{total.totalAmountMinor}</bdi> {t('common.minorUnits')}</p>
           </div>)}</div>
           <h4 className="font-semibold">{t('fields.lines')}</h4>

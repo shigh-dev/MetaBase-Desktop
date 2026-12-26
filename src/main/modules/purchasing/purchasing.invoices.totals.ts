@@ -5,6 +5,9 @@ import { exactPurchaseSubtotalMinor, isPurchaseCurrency } from
   '../../../shared/contracts/purchasing-validation'
 import type { PurchaseCurrency } from '../../../shared/contracts/purchasing-validation'
 
+import { isInvoiceLabor, laborAmount } from '../../../shared/contracts/invoice-labor'
+import type { InvoiceLabor } from '../../../shared/contracts/invoice-labor'
+
 export interface PurchaseInvoiceMoneyLine {
   readonly currencyCode: string
   readonly quantityScaled: bigint
@@ -32,9 +35,9 @@ export function invoiceAmountForQuantity(input: {
 }
 
 export function calculatePurchaseInvoiceTotals(
-  lines: readonly PurchaseInvoiceMoneyLine[]
+  lines: readonly PurchaseInvoiceMoneyLine[], labor?: InvoiceLabor
 ): readonly { currencyCode: PurchaseCurrency; grossMinor: string;
-  taxMinor: string; discountMinor: string; totalMinor: string }[] {
+  taxMinor: string; discountMinor: string; totalMinor: string; laborFeeMinor?: string }[] {
   if (lines.length < 1 || lines.length > 100) throw new RpcFault('INVALID_REQUEST')
   const byCurrency = new Map<PurchaseCurrency, { gross: bigint; discount: bigint; tax: bigint; total: bigint }>()
   for (const item of lines) {
@@ -47,9 +50,13 @@ export function calculatePurchaseInvoiceTotals(
     if (Object.values(next).some(v => v < 0n || v > INVENTORY_INT64_MAX)) throw new RpcFault('INVALID_REQUEST')
     byCurrency.set(item.currencyCode, next)
   }
+  if (labor !== undefined && (!isInvoiceLabor(labor) || !isPurchaseCurrency(labor.currencyCode) || !byCurrency.has(labor.currencyCode))) throw new RpcFault('INVALID_REQUEST')
   if (byCurrency.size > 2) throw new RpcFault('INVALID_REQUEST')
-  return [...byCurrency.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currencyCode, amount]) => ({ currencyCode,
-    grossMinor: amount.gross.toString(), discountMinor: amount.discount.toString(), taxMinor: amount.tax.toString(), totalMinor: amount.total.toString() }))
+  return [...byCurrency.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currencyCode, amount]) => {
+    const fee = laborAmount(labor, currencyCode), total = amount.total + fee
+    if (total > INVENTORY_INT64_MAX) throw new RpcFault('INVALID_REQUEST')
+    return { currencyCode, grossMinor: amount.gross.toString(), discountMinor: amount.discount.toString(), taxMinor: amount.tax.toString(), totalMinor: total.toString(), ...(fee > 0n ? { laborFeeMinor: fee.toString() } : {}) }
+  })
 }
 
 export function purchaseLineDiscount(gross: bigint, basisPoints: number): bigint {

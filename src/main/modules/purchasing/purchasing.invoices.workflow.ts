@@ -12,6 +12,7 @@ import { calculatePurchaseInvoiceTotals, purchaseLineDiscount } from './purchasi
 import type { EligibleInvoiceSource, InvoiceSourceLine } from './purchasing.invoices.eligibility'
 import type { PurchaseInvoiceMoneyLine } from './purchasing.invoices.totals'
 import type { PurchaseInvoicePricingPreview } from '../../../shared/contracts/purchase-invoices'
+import { isInvoiceLabor, laborAmount } from '../../../shared/contracts/invoice-labor'
 import { INVENTORY_INT64_MAX } from '../../../shared/contracts/inventory-validation'
 import { calculateTaxInTransaction } from '../tax/tax.calculator'
 import { appendPurchaseInvoiceDraftAudit } from './purchasing.invoices.audit'
@@ -56,7 +57,7 @@ export async function createPurchaseInvoiceFromPostedReceipt(
     unitPriceScale: orderLine.unitPriceScale,
     grossMinor: amountMinor, taxMinor, discountMinor: discount,
     lineTotalMinor: totalMinor
-  })))
+  })), request.labor)
   const codes = await tx.$queryRaw<{ maximum: string }[]>(Prisma.sql`
     SELECT CAST(COALESCE(MAX(CAST(substr(invoiceCode, 4) AS INTEGER)), 0) AS TEXT) AS maximum
     FROM PurchaseInvoice WHERE tenantId = ${actor.tenantId}
@@ -80,6 +81,7 @@ export async function createPurchaseInvoiceFromPostedReceipt(
     description: request.description ?? null,
     supplierNameSnapshot: supplierName,
     currencyTotalsSnapshot: totals.map((item) => ({ ...item })),
+    laborFeeMinor: BigInt(request.labor?.amountMinor ?? '0'), laborFeeCurrencyCode: request.labor?.currencyCode ?? null,
     taxSummarySnapshot: lines.some(line => line.taxMinor > 0n) ? { format: 'PURCHASE_TAX_V1',
       discountBasisPoints: preview.discountBasisPoints, lines: lines.map(line => ({ receiptLineId: line.receiptLine.id, taxMinor: line.taxMinor.toString(),
         components: line.taxComponents.map(component => ({ ...component })) })) } :
@@ -305,9 +307,12 @@ export async function pricePurchaseInvoice(tx: Tx, actor: PurchasingActor, reque
     sums.set(line.currencyCode, next)
     priced.push({ ...row, discount, taxMinor: added, withholdingMinor: withheld, totalMinor: total, taxComponents })
   }
-  const currencies = [...sums.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([currencyCode, sum]) => ({ currencyCode,
-    minorUnits: sum.minorUnits, grossMinor: sum.gross.toString(), discountMinor: sum.discount.toString(),
-    taxMinor: sum.tax.toString(), withholdingMinor: sum.withholding.toString(), totalMinor: sum.total.toString() }))
+  if (request.labor && (!isInvoiceLabor(request.labor) || !sums.has(request.labor.currencyCode))) throw new RpcFault('INVALID_REQUEST')
+  const currencies = [...sums.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([currencyCode, sum]) => {
+    const fee = laborAmount(request.labor, currencyCode), total = sum.total + fee
+    if (total > INVENTORY_INT64_MAX) throw new RpcFault('INVALID_REQUEST')
+    return { currencyCode, minorUnits: sum.minorUnits, grossMinor: sum.gross.toString(), discountMinor: sum.discount.toString(), taxMinor: sum.tax.toString(), withholdingMinor: sum.withholding.toString(), totalMinor: total.toString(), ...(fee > 0n ? { laborFeeMinor: fee.toString() } : {}) }
+  })
   if (!currencies.length || currencies.length > 2) throw new RpcFault('INVALID_REQUEST')
   const fingerprint = createHash('sha256').update(JSON.stringify([actor.tenantId, request.legalEntityId, request.branchId,
     request.goodsReceiptId, basisPoints, currencies, [...priced].sort((a,b) => a.receiptLine.id.localeCompare(b.receiptLine.id)).map(row => [

@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCreateSalesInvoiceDraftRequest, SALES_INVOICE_METHODS } from '../../../../../shared/contracts/sales/sales-invoices/sales-invoices'
 import type { SalesInvoiceRecord, SalesInvoiceSourceOption } from '../../../../../shared/contracts/sales/sales-invoices/sales-invoices'
+import { parseLaborMinor } from '../../../../../shared/contracts/invoice-labor'
 import { salesDocumentApi, useSalesInvoiceSources } from '../hooks/useSalesDocumentResources'
 import { salesErrorKey, salesUiButton, salesUiCard, salesUiControl } from '../hooks/useSalesOrderResources'
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
@@ -25,6 +26,8 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
   const text = labels[i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa']
   const [selected,setSelected] = useState<SalesInvoiceSourceOption|null>(null)
   const [search,setSearch] = useState('')
+  const [laborInput,setLaborInput] = useState('')
+  const [laborCurrency,setLaborCurrency] = useState('')
   const [query,setQuery] = useState({search:'',page:1})
   const [requestKey,setRequestKey] = useState(() => crypto.randomUUID())
   const [saving,setSaving] = useState(false)
@@ -41,12 +44,15 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
   const choose=(row:SalesInvoiceSourceOption):void=>{
     if(busy.current||attempted||row.legalEntityId!==scope.legalEntityId||row.branchId!==scope.branchId||
       sources.loading||!!sources.error||query.search!==search.trim())return
-    setSelected(row);setRequestKey(crypto.randomUUID());setError(null);setCopyFailed(false)
+    setSelected(row);setLaborInput('');setLaborCurrency(row.currencies?.[0]?.currencyCode ?? '');setRequestKey(crypto.randomUUID());setError(null);setCopyFailed(false)
   }
   const submit=async(event:FormEvent<HTMLFormElement>):Promise<void>=>{
     event.preventDefault()
     if(busy.current||!selected||selected.legalEntityId!==scope.legalEntityId||selected.branchId!==scope.branchId)return
-    const input={...scope,deliveryId:selected.id,idempotencyKey:requestKey}
+    const currency = selected.currencies?.find(row=>row.currencyCode===laborCurrency)
+    const fee = laborInput.trim() ? (currency ? parseLaborMinor(laborInput,currency.minorUnits) : null) : 0n
+    if (fee === null) {setError('errors.invalidForm');return}
+    const input={...scope,deliveryId:selected.id,idempotencyKey:requestKey,...(fee>0n?{labor:{currencyCode:laborCurrency,amountMinor:fee.toString()}}:{})}
     if(!isCreateSalesInvoiceDraftRequest(input)){setError('errors.invalidForm');return}
     busy.current=true;setSaving(true);setAttempted(true);setError(null)
     const submittedIdentity=key
@@ -74,6 +80,7 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
       {!sources.loading&&!sources.error&&!sources.items.length&&<p className="text-sm">{text.empty}</p>}
       <div className="flex items-center justify-between gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page<=1||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{t('actions.previous')}</button><span>{query.page} / {pages}</span><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page>=pages||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{t('actions.next')}</button><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={sources.loading} onClick={sources.refresh}>{text.retry}</button></div>
     </>}
+    {selected && !!selected.currencies?.length && <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">{t('labor.optional')}<input className={`${salesUiControl} rounded-app-md!`} dir="ltr" inputMode="decimal" placeholder="0" maxLength={30} disabled={saving||attempted} value={laborInput} onChange={e=>setLaborInput(e.target.value)}/></label><label className="text-sm">{t('fields.currencyCode')}<select className={`${salesUiControl} rounded-app-md!`} value={laborCurrency} disabled={saving||attempted} onChange={e=>{setLaborCurrency(e.target.value);setLaborInput('')}}>{selected.currencies.map(c=><option key={c.currencyCode}>{c.currencyCode}</option>)}</select></label></div>}
     {!selected&&<p className="text-xs">{text.choose}</p>}
     <SalesOrderWorkflowFeedback loading={saving} error={error}/>
     {attempted&&error&&<p role="alert" className="text-xs">{text.locked}</p>}

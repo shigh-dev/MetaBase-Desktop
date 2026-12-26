@@ -1,5 +1,6 @@
 // src/renderer/src/i18n/purchasing/fa.ts
 const translations = {
+  "labor": { "label": "مزدوری", "optional": "مزدوری (اختیاری)" },
   "title": "خرید",
   "subtitle": "سفارش‌های خرید، دریافت کالا و فاکتورهای تأمین‌کننده",
   "navigation": "بخش‌های خرید",

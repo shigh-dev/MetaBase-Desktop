@@ -48,7 +48,8 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
   const draft: CreatePurchaseOrderRequest = { ...q, idempotencyKey: ids.order, allowPartialDelivery: false }
   const signature = input.payment ? 'direct-paid-v1:' + createHash('sha256').update(JSON.stringify([
     requestSignature(draft), input.payment.mode, input.payment.amountMinor, input.discountBasisPoints ?? 0
-  ]), 'utf8').digest('hex') : requestSignature(draft)
+    , ...(input.labor ? [input.labor.currencyCode, input.labor.amountMinor] : [])
+  ]), 'utf8').digest('hex') : input.labor ? 'direct-labor-v1:' + createHash('sha256').update(JSON.stringify([requestSignature(draft), input.discountBasisPoints ?? 0, input.labor.currencyCode, input.labor.amountMinor])).digest('hex') : requestSignature(draft)
   await verifyPurchaseOrderScope(tx, actor, scope.legalEntityId, scope.branchId)
   await requireAccountingDevice(tx, actor, scope.legalEntityId, scope.branchId)
   await verifyPurchaseSupplier(tx, actor, q.supplierPartyId, sensitive)
@@ -72,7 +73,7 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
       invoice.supplierPartyId !== q.supplierPartyId || invoice.postedById !== actor.userId ||
       invoice.expectedLineCount !== q.lines.length) throw new RpcFault('CONFLICT')
     const expectedInvoiceRequest = { ...scope, goodsReceiptId: receipt.id, idempotencyKey: ids.invoice,
-      description: q.description ?? null, ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}) }
+      description: q.description ?? null, ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}), ...(input.labor ? { labor: input.labor } : {}) }
     const expectedSignature = createHash('sha256').update(JSON.stringify(expectedInvoiceRequest), 'utf8').digest('hex')
     if (invoice.sourceKey !== expectedSignature || invoice.lines.some(line => line.taxMinor !== 0n)) throw new RpcFault('CONFLICT')
     const { report, journalCode } = await inspectPurchaseInvoiceIntegrityEvidence(tx, actor, invoice)
@@ -127,13 +128,13 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
     receipt.expectedLineCount !== q.lines.length) throw new RpcFault('CONFLICT')
   const invoice = await createPurchaseInvoiceFromPostedReceipt(tx, actor, { ...scope,
     goodsReceiptId: receipt.id, idempotencyKey: ids.invoice, description: q.description ?? null,
-    ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}) }, sensitive)
+    ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}), ...(input.labor ? { labor: input.labor } : {}) }, sensitive)
   if (invoice.lines.some(line => line.taxMinor !== '0')) throw new RpcFault('INVALID_REQUEST')
   const confirmed = await confirmLocalPurchaseInvoice(tx, actor, { ...scope, invoiceId: invoice.id,
     version: invoice.version, confirmed: true }, sensitive)
   if (confirmed.status !== 'APPROVED') throw new RpcFault('CONFLICT')
   const posted = await postPurchaseInvoice(tx, actor, { ...scope, invoiceId: confirmed.id,
-    version: confirmed.version, confirmed: true }, sensitive)
+    version: confirmed.version, confirmed: true }, sensitive, !!input.labor)
   if (posted.status !== 'POSTED' || !posted.journalCode || posted.id !== confirmed.id ||
     posted.purchaseOrderId !== order.id || posted.goodsReceiptId !== receipt.id ||
     posted.supplierPartyId !== q.supplierPartyId || posted.expectedLineCount !== q.lines.length ||
@@ -173,7 +174,8 @@ export async function executeDirectPurchase(context: RpcContext, input: DirectPu
     ...permissions.map(p => authorizePurchasingOperation(context, p, legalEntityId, branchId)),
     authorizeFeatureOperation(context, 'settings.manage', { scope: 'TENANT' }),
     authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.BALANCES_VIEW, legalEntityId, branchId),
-    authorizeAccounting(context, ACCOUNTING_PERMISSIONS.POSTING_MANAGE, legalEntityId)
+    authorizeAccounting(context, ACCOUNTING_PERMISSIONS.POSTING_MANAGE, legalEntityId),
+    ...(input.labor ? [authorizeAccounting(context, ACCOUNTING_PERMISSIONS.ACCOUNTS_MANAGE, legalEntityId)] : [])
   ])
   if (!actor || others.some(other => !sameActor(actor, other))) throw new RpcFault('ACCESS_DENIED')
   if (input.payment) {

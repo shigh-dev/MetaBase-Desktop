@@ -128,7 +128,7 @@ export async function approveLocalSalesInvoice(tx: Tx, actor: SalesActor, input:
       sourceOrderId: invoice.salesOrderId, sourceDeliveryId: invoice.deliveryNoteId, calculationMode: 'R08_NO_APPLICABLE_RULE', calculatedAt: now.toISOString() },
     currencyTotalsSnapshot: invoice.currencyTotals.map(row => ({ currencyCode: row.currencyCode, grossAmountMinor: row.grossAmountMinor.toString(),
       discountMinor: row.totalDiscountMinor.toString(), taxableAmountMinor: row.taxableAmountMinor.toString(), taxAmountMinor: row.taxAmountMinor.toString(),
-      totalAmountMinor: row.totalAmountMinor.toString(), lineCount: row.lineCount, isFinalized: true })),
+      totalAmountMinor: row.totalAmountMinor.toString(), ...(row.laborFeeMinor > 0n ? { laborFeeMinor: row.laborFeeMinor.toString() } : {}), lineCount: row.lineCount, isFinalized: true })),
     updatedById: actor.userId, version: { increment: 1 } } })
   if (changed.count !== 1) throw new RpcFault('CONFLICT')
   for (const line of invoice.lines) {
