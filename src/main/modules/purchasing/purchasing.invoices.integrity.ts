@@ -34,7 +34,8 @@ export function purchaseInvoiceFingerprint(invoice: Invoice): string {
       line.invoicedBaseQuantityScaled.toString(), line.receivedQuantityScaled.toString(),
       line.unitPriceScaled.toString(), line.unitPriceScale, line.grossAmountMinor.toString(),
       line.taxableAmountMinor.toString(), line.taxMinor.toString(), line.discountMinor.toString(),
-      line.lineTotalMinor.toString(), line.isStockItem, line.requiresStockMovement, line.isTaxIncluded
+      line.lineTotalMinor.toString(), line.isStockItem, line.requiresStockMovement, line.isTaxIncluded,
+      ...(line.priceSelectionMode?[line.priceSelectionMode,line.priceListIdSnapshot,line.priceListItemIdSnapshot]:[])
     ]),
     ...(invoice.taxSummarySnapshot == null ? [] : [invoice.taxSummarySnapshot])
   ])).digest('hex')
@@ -116,23 +117,24 @@ export async function inspectPurchaseInvoiceIntegrityEvidence(
     invoice.lines.length !== invoice.expectedLineCount) {
     issues.add('INVOICE_LINE_COUNT_MISMATCH')
   }
-  const receipt = sourceReceiptId ? await tx.goodsReceipt.findFirst({ where: {
+  const receiptIds=[...new Set(invoice.lines.flatMap(line=>line.goodsReceiptId?[line.goodsReceiptId]:[]))]
+  const receipts = sourceReceiptId ? await tx.goodsReceipt.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
-    branchId: invoice.branchId, id: sourceReceiptId,
+    branchId: invoice.branchId, id:{in:receiptIds},
     purchaseOrderId: invoice.purchaseOrderId ?? undefined,
     supplierPartyId: invoice.supplierPartyId
-  }, include: { lines: true } }) : null
+  }, include: { lines: true } }) : []
+  const receipt=receipts.find(row=>row.id===sourceReceiptId)
+  const receiptsById=new Map(receipts.map(row=>[row.id,row]))
   const order = invoice.purchaseOrderId ? await tx.purchaseOrder.findFirst({ where: {
     tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
     branchId: invoice.branchId, id: invoice.purchaseOrderId,
     supplierPartyId: invoice.supplierPartyId
   }, include: { lines: true } }) : null
-  if (!receipt || receipt.status !== 'POSTED' ||
-    receipt.postedLineCount !== receipt.expectedLineCount || !receipt.approvalReference ||
-    receipt.sourceEventId !== receipt.id) issues.add('INVOICE_SOURCE_RECEIPT_INVALID')
+  if (!receipt || receipts.length!==receiptIds.length || receipts.some(r=>r.status!=='POSTED'||r.postedLineCount!==r.expectedLineCount||!r.approvalReference||r.sourceEventId!==r.id)) issues.add('INVOICE_SOURCE_RECEIPT_INVALID')
   if (!order || !(posted ? ['PARTIALLY_RECEIVED', 'RECEIVED', 'CLOSED'] : ['PARTIALLY_RECEIVED', 'RECEIVED']).includes(order.status) ||
     !order.approvalReference || !order.approvedAt) issues.add('INVOICE_SOURCE_ORDER_INVALID')
-  const sourceLines = new Map(receipt?.lines.map((line) => [line.id, line]) ?? [])
+  const sourceLines = new Map(receipts.flatMap(r=>r.lines.map(line=>[line.id,line] as const)))
   const orderLines = new Map(order?.lines.map((line) => [line.id, line]) ?? [])
   const rowKeys = new Set<string>()
   const lineIds = new Set<string>()
@@ -147,12 +149,13 @@ export async function inspectPurchaseInvoiceIntegrityEvidence(
   for (const line of invoice.lines) {
     const source = line.goodsReceiptLineId ? sourceLines.get(line.goodsReceiptLineId) : undefined
     const orderLine = line.purchaseOrderLineId ? orderLines.get(line.purchaseOrderLineId) : undefined
+    const lineReceipt=line.goodsReceiptId?receiptsById.get(line.goodsReceiptId):undefined
     if (lineIds.has(line.id) || rowKeys.has(line.lineKey) ||
       line.status !== invoice.status || (posted ? line.version !== 3 || !line.postedAt ||
         line.postedAt.getTime() !== invoice.postedAt?.getTime() : line.postedAt !== null) ||
       (!approved && line.approvedAt !== null) || !line.goodsReceiptLineId ||
-      seenSources.has(line.goodsReceiptLineId) || line.goodsReceiptId !== sourceReceiptId ||
-      line.warehouseId !== receipt?.warehouseId ||
+      seenSources.has(line.goodsReceiptLineId) || !lineReceipt ||
+      line.warehouseId !== lineReceipt.warehouseId || source?.goodsReceiptId!==lineReceipt.id ||
       line.purchaseOrderId !== invoice.purchaseOrderId ||
       line.requiresStockMovement || !line.isStockItem || line.isTaxIncluded ||
       !source || !orderLine || source.status !== 'POSTED' || source.condition !== 'GOOD' ||
@@ -174,7 +177,8 @@ export async function inspectPurchaseInvoiceIntegrityEvidence(
       !orderLine || orderLine.id !== source.purchaseOrderLineId ||
       orderLine.currencyCode !== line.currencyCode ||
       orderLine.unitPriceScaled !== line.unitPriceScaled ||
-      orderLine.unitPriceScale !== line.unitPriceScale) {
+      orderLine.unitPriceScale !== line.unitPriceScale || (orderLine.warehouseId??order?.receivingWarehouseId)!==line.warehouseId ||
+      orderLine.priceSelectionMode!==line.priceSelectionMode||orderLine.priceListIdSnapshot!==line.priceListIdSnapshot||orderLine.priceListItemIdSnapshot!==line.priceListItemIdSnapshot) {
       issues.add('INVOICE_SOURCE_LINE_MISMATCH')
     }
     if (line.goodsReceiptLineId) seenSources.add(line.goodsReceiptLineId)
@@ -250,15 +254,15 @@ export async function inspectPurchaseInvoiceIntegrityEvidence(
         issues.add('INVOICE_AMOUNT_MISMATCH')
     } catch { issues.add('INVOICE_AMOUNT_MISMATCH') }
   }
-  if (receipt && receipt.lines.length !== invoice.lines.length) {
+  if (receipts.reduce((sum,r)=>sum+r.lines.length,0) !== invoice.lines.length) {
     issues.add('INVOICE_SOURCE_LINE_MISMATCH')
   }
   const ledger = receipt ? await tx.stockMovement.findMany({ where: {
     tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
     branchId: invoice.branchId, sourceType: 'GOODS_RECEIPT',
     movementType: 'PURCHASE_RECEIPT', OR: [
-      { sourceEventId: receipt.id, sourceDocumentId: receipt.id },
-      { goodsReceiptId: receipt.id }
+      { sourceEventId: {in:receiptIds}, sourceDocumentId: {in:receiptIds} },
+      { goodsReceiptId: {in:receiptIds} }
     ]
   }, select: { id: true, sourceEventId: true, sourceDocumentId: true, sourceLineKey: true, quantityDeltaScaled: true,
     baseQuantityDeltaScaled: true, warehouseId: true, productId: true, productVariantId: true,
@@ -267,13 +271,14 @@ export async function inspectPurchaseInvoiceIntegrityEvidence(
     conversionNumerator: true, conversionDenominator: true }, take: 101 }) : []
   const ledgerByKey = new Map<string, typeof ledger>()
   for (const movement of ledger) {
-    const rows = ledgerByKey.get(movement.sourceLineKey) ?? []
+    const key=JSON.stringify([movement.goodsReceiptId,movement.sourceLineKey])
+    const rows = ledgerByKey.get(key) ?? []
     rows.push(movement)
-    ledgerByKey.set(movement.sourceLineKey, rows)
+    ledgerByKey.set(key, rows)
   }
-  if (!receipt || ledger.length !== receipt.lines.length ||
-    receipt.lines.some((line) => {
-      const movements = ledgerByKey.get(line.lineKey) ?? []
+  if (!receipt || ledger.length !== invoice.lines.length ||
+    receipts.some(receipt=>receipt.lines.some((line) => {
+      const movements = ledgerByKey.get(JSON.stringify([receipt.id,line.lineKey])) ?? []
       return movements.length !== 1 ||
         movements[0].sourceEventId !== receipt.id || movements[0].sourceDocumentId !== receipt.id ||
         movements[0].warehouseId !== receipt.warehouseId || movements[0].goodsReceiptId !== receipt.id ||
@@ -284,11 +289,11 @@ export async function inspectPurchaseInvoiceIntegrityEvidence(
         movements[0].conversionNumerator !== line.conversionNumerator || movements[0].conversionDenominator !== line.conversionDenominator ||
         movements[0].quantityDeltaScaled !== line.acceptedQuantityScaled ||
         movements[0].baseQuantityDeltaScaled !== line.acceptedBaseQuantityScaled
-    })) issues.add('INVOICE_SOURCE_LEDGER_MISMATCH')
+    }))) issues.add('INVOICE_SOURCE_LEDGER_MISMATCH')
   if (sourceReceiptId) {
     const duplicate = await tx.purchaseInvoiceLine.findFirst({ where: {
       tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
-      branchId: invoice.branchId, goodsReceiptId: sourceReceiptId,
+      branchId: invoice.branchId, goodsReceiptId: {in:receiptIds},
       purchaseInvoiceId: { not: invoice.id },
       invoice: { is: { status: { notIn: ['CANCELLED', 'VOIDED'] } } }
     }, select: { id: true } })

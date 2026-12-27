@@ -70,7 +70,8 @@ export function salesInvoiceApprovalDigest(invoice: Invoice): string {
       scale: line.quantityScale, baseScale: line.baseQuantityScale, conversionNumerator: line.conversionNumerator.toString(),
       conversionDenominator: line.conversionDenominator.toString(), lineKey: line.lineKey, price: line.unitPriceScaled.toString(), priceScale: line.unitPriceScale,
       gross: line.grossAmountMinor.toString(), discount: line.discountMinor.toString(), tax: line.taxMinor.toString(),
-      net: line.taxableAmountMinor.toString(), total: line.lineTotalMinor.toString() })),
+      net: line.taxableAmountMinor.toString(), total: line.lineTotalMinor.toString(),
+      ...(line.priceSelectionMode?{sourceDelivery:line.deliveryNoteId,priceSelectionMode:line.priceSelectionMode,priceListIdSnapshot:line.priceListIdSnapshot,priceListItemIdSnapshot:line.priceListItemIdSnapshot}:{}) })),
     totals: [...invoice.currencyTotals].sort((a,b) => a.currencyCode.localeCompare(b.currencyCode)).map(row => ({
       currency: row.currencyCode, lineCount: row.lineCount, gross: row.grossAmountMinor.toString(),
       discount: row.totalDiscountMinor.toString(), tax: row.taxAmountMinor.toString(), total: row.totalAmountMinor.toString(), ...(row.laborFeeMinor > 0n ? { laborFeeMinor: row.laborFeeMinor.toString() } : {}) })) })

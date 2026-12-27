@@ -59,6 +59,8 @@ function lineRecord(row: LineRow): PurchaseOrderLineRecord {
     conversionDenominator: row.conversionDenominator.toString(),
     unitPriceScaled: row.unitPriceScaled.toString(),
     unitPriceScale: row.unitPriceScale,
+    warehouseId:row.warehouseId,priceListId:row.priceListIdSnapshot,priceListItemIdSnapshot:row.priceListItemIdSnapshot,
+    priceSelectionMode:row.priceSelectionMode==='LIST'||row.priceSelectionMode==='MANUAL'?row.priceSelectionMode:null,
     subtotalMinor: row.subtotalMinor?.toString() ?? null,
     lineTotalMinor: row.lineTotalMinor?.toString() ?? null,
     version: row.version

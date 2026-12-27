@@ -139,7 +139,8 @@ export interface ProductBasicValues {
 }
 
 export interface CreateProductRequest extends ProductBasicValues {
-  presetUnitCode: PresetUnitCode
+  presetUnitCode?: PresetUnitCode
+  baseUnitId?: string
   defaultLocale: ProductLocale
   openingStock?: ProductOpeningStockRequest
 }
@@ -165,13 +166,14 @@ export function isZeroProductOpeningQuantity(value: string): boolean {
   return value.length <= 48 && /^(?:0(?:[.٫]0+)?|)$/.test(normalizeMoneyDigits(value.trim()))
 }
 
-export function isProductOpeningStockRequest(value: unknown, unitCode: PresetUnitCode): value is ProductOpeningStockRequest {
-  const preset = findPresetUnit(unitCode)
-  return !!preset && isProductObject(value) &&
+export function isProductOpeningStockRequest(value: unknown, unitCode: PresetUnitCode | number): value is ProductOpeningStockRequest {
+  const preset = typeof unitCode === "number" ? undefined : findPresetUnit(unitCode)
+  const scale = typeof unitCode === "number" ? unitCode : preset ? (preset.fractional ? 6 : 0) : -1
+  return Number.isInteger(scale) && scale >= 0 && scale <= 6 && isProductObject(value) &&
     hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'unitCostMinor', 'costCurrencyCode', 'confirmed', ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]) &&
     (!Object.hasOwn(value, 'fx') || isOpeningFx(value.fx)) &&
     isInventoryWarehouseScope(value) && value.confirmed === true && isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
-    typeof value.quantity === 'string' && parseOpeningQuantity(value.quantity, preset.fractional ? 6 : 0) !== null
+    typeof value.quantity === 'string' && parseOpeningQuantity(value.quantity, scale) !== null
 }
 
 export function isProductOpeningStockResult(value: unknown): value is ProductOpeningStockResult {
@@ -593,11 +595,11 @@ function isBasicProductValues(value: Record<string, unknown>): boolean {
 
 export function isCreateProductRequest(value: unknown): value is CreateProductRequest {
   return isProductObject(value) &&
-    hasProductKeys(value, [...BASIC_PRODUCT_KEYS, 'presetUnitCode', 'defaultLocale'], ['openingStock']) &&
+    hasProductKeys(value, [...BASIC_PRODUCT_KEYS, 'defaultLocale'], ['openingStock', 'presetUnitCode', 'baseUnitId']) &&
     isBasicProductValues(value) &&
-    findPresetUnit(value.presetUnitCode) !== undefined &&
+    ((isProductId(value.baseUnitId) && !Object.hasOwn(value, "presetUnitCode")) || (!Object.hasOwn(value, "baseUnitId") && findPresetUnit(value.presetUnitCode) !== undefined)) &&
     PRODUCT_LOCALES.includes(value.defaultLocale as ProductLocale) &&
-    (!Object.hasOwn(value, 'openingStock') || isProductOpeningStockRequest(value.openingStock, value.presetUnitCode as PresetUnitCode))
+    (!Object.hasOwn(value, 'openingStock') || isProductOpeningStockRequest(value.openingStock, isProductId(value.baseUnitId) ? 6 : value.presetUnitCode as PresetUnitCode))
 }
 
 export function isUpdateProductRequest(value: unknown): value is UpdateProductRequest {

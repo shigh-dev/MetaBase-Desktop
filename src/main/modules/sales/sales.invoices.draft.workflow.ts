@@ -6,6 +6,7 @@ import type { SalesActor } from './sales.permission-definitions'
 import type { CreateSalesInvoiceDraftRequest, SalesInvoiceRecord } from
   '../../../shared/contracts/sales/sales-invoices/sales-invoices'
 import { salesInvoiceRecord } from './sales.invoices.data'
+import { sumSalesInvoiceCurrencies } from './sales.invoices.tax'
 import { resolvePostedInvoiceSource } from './sales.invoices.eligibility'
 import { appendSalesInvoiceDraftAudit } from './sales.invoices.audit'
 import { verifySalesScope, verifySalesCustomer } from './sales.orders.eligibility'
@@ -31,11 +32,13 @@ export async function nextSalesInvoiceCode(tx: Tx, actor: SalesActor, legalEntit
 
 export async function createSalesInvoiceDraft(
   tx: Tx, actor: SalesActor, input: CreateSalesInvoiceDraftRequest,
-  sensitiveRead: boolean
+  sensitiveRead: boolean, additionalDeliveryIds: readonly string[] = []
 ): Promise<SalesInvoiceRecord> {
   await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
+  const deliveryIds=[input.deliveryId,...additionalDeliveryIds]
+  if(deliveryIds.length>100||new Set(deliveryIds).size!==deliveryIds.length)throw new RpcFault('INVALID_REQUEST')
   const sourceKey = createHash('sha256').update(JSON.stringify({
-    deliveryId: input.deliveryId, mode: 'AUTO_INVOICE_V1', ...(input.labor ? { labor: { currencyCode: input.labor.currencyCode, amountMinor: input.labor.amountMinor } } : {})
+    deliveryId: input.deliveryId, mode: 'AUTO_INVOICE_V1', ...(additionalDeliveryIds.length?{deliveryIds}:{}), ...(input.labor ? { labor: { currencyCode: input.labor.currencyCode, amountMinor: input.labor.amountMinor } } : {})
   })).digest('hex')
   const earlier = await tx.salesInvoice.findFirst({ where: {
     tenantId: actor.tenantId,
@@ -53,8 +56,12 @@ export async function createSalesInvoiceDraft(
     await verifySalesCustomer(tx, actor, earlier.customerPartyId, sensitiveRead)
     return salesInvoiceRecord(earlier)
   }
-  const { note, order, lines, totals, customer } =
-    await resolvePostedInvoiceSource(tx, actor, input, sensitiveRead)
+  const parts: Awaited<ReturnType<typeof resolvePostedInvoiceSource>>[]=[]
+  for(const deliveryId of deliveryIds)parts.push(await resolvePostedInvoiceSource(tx, actor, {...input,deliveryId,labor:undefined}, sensitiveRead))
+  const {note,order,customer}=parts[0]
+  const lines=parts.flatMap(part=>part.lines)
+  if(parts.some(part=>part.order.id!==order.id||part.note.customerPartyId!==note.customerPartyId)||lines.length>100||new Set(lines.map(line=>line.delivery.lineKey)).size!==lines.length)throw new RpcFault('CONFLICT')
+  const totals=sumSalesInvoiceCurrencies(lines,input.labor)
   const invoice = await tx.salesInvoice.create({ data: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, customerPartyId: note.customerPartyId,
@@ -69,7 +76,7 @@ export async function createSalesInvoiceDraft(
     sourceKey, idempotencyKey: input.idempotencyKey,
     taxSummarySnapshot: { calculationStatus: 'SOURCE_VERIFIED_INVOICE_PENDING',
       finalTaxDetermined: false, sourceOrderTaxFinal: true, sourceOrderId: order.id,
-      sourceDeliveryId: note.id, sourceOrderVersion: order.version },
+      sourceDeliveryId: note.id, ...(additionalDeliveryIds.length?{sourceDeliveryIds:deliveryIds}:{}), sourceOrderVersion: order.version },
     currencyTotalsSnapshot: totals.map((item) => ({
       currencyCode: item.currencyCode, grossAmountMinor: item.gross.toString(),
       discountMinor: item.discount.toString(),
@@ -88,8 +95,8 @@ export async function createSalesInvoiceDraft(
       tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
       branchId: input.branchId, salesInvoiceId: invoice.id,
       salesOrderId: order.id, salesOrderLineId: source.id,
-      deliveryNoteId: note.id, deliveryNoteLineId: delivery.id,
-      warehouseId: note.warehouseId,
+      deliveryNoteId: delivery.deliveryNoteId, deliveryNoteLineId: delivery.id,
+      warehouseId: delivery.warehouseId,
       productId: source.productId, productVariantId: source.productVariantId,
       unitId: source.unitId, unitOwnerKey: source.unitOwnerKey,
       currencyCode: source.currencyCode, lineKey: delivery.lineKey,
@@ -120,6 +127,7 @@ export async function createSalesInvoiceDraft(
       taxRateDenominatorSnapshot: source.taxRateDenominatorSnapshot,
       priceSourceReference: source.priceSourceReference,
       priceListItemIdSnapshot: source.priceListItemIdSnapshot,
+      priceListIdSnapshot:source.priceListIdSnapshot,priceSelectionMode:source.priceSelectionMode,
       requiresLotTracking: false, requiresSerialTracking: false,
       requiresExpiryCheck: false, createdById: actor.userId,
       updatedById: actor.userId, originDeviceId: actor.deviceId

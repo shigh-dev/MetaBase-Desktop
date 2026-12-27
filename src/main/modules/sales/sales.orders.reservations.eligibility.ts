@@ -19,23 +19,16 @@ export async function inspectSalesReservationReadiness(
   await verifySalesScope(tx, actor, order.legalEntityId, order.branchId)
   await verifySalesCustomer(tx, actor, order.customerPartyId, sensitiveRead)
   const blockers: SalesReservationBlocker[] = [...await inspectSalesReservationSource(tx, actor, order)]
-  const warehouse = order.fulfillmentWarehouseId ? await tx.warehouse.findFirst({ where: {
-    tenantId: actor.tenantId, legalEntityId: order.legalEntityId,
-    branchId: order.branchId, id: order.fulfillmentWarehouseId
-  }, select: { status: true, allowShipping: true, allowSalesFulfillment: true,
-    allowReservations: true, requireLocationTracking: true, requireBinTracking: true,
-    isQuarantineWarehouse: true, isVirtualWarehouse: true } }) : null
-  if (!warehouse || warehouse.status !== 'ACTIVE' || !warehouse.allowShipping ||
-    !warehouse.allowSalesFulfillment || !warehouse.allowReservations ||
-    warehouse.isQuarantineWarehouse || warehouse.isVirtualWarehouse) {
-    blockers.push('WAREHOUSE_UNAVAILABLE')
-  }
-  if (warehouse?.requireLocationTracking || warehouse?.requireBinTracking) {
-    blockers.push('WAREHOUSE_REQUIRES_LOCATIONS')
-  }
+  const warehouseIds=[...new Set(order.lines.flatMap(line=>{const id=line.warehouseId??order.fulfillmentWarehouseId;return id?[id]:[]}))]
+  const warehouses=await tx.warehouse.findMany({where:{tenantId:actor.tenantId,legalEntityId:order.legalEntityId,branchId:order.branchId,id:{in:warehouseIds}},select:{id:true,status:true,allowShipping:true,allowSalesFulfillment:true,allowReservations:true,requireLocationTracking:true,requireBinTracking:true,isQuarantineWarehouse:true,isVirtualWarehouse:true}})
+  const byWarehouse=new Map(warehouses.map(row=>[row.id,row]))
   const lines: SalesOrderReservationLineReadiness[] = []
   for (const line of [...order.lines].sort((a, b) => a.lineNumber - b.lineNumber)) {
     const issues: SalesReservationBlocker[] = []
+    const warehouseId=line.warehouseId??order.fulfillmentWarehouseId
+    const warehouse=warehouseId?byWarehouse.get(warehouseId):undefined
+    if(!warehouse||warehouse.status!=='ACTIVE'||!warehouse.allowShipping||!warehouse.allowSalesFulfillment||!warehouse.allowReservations||warehouse.isQuarantineWarehouse||warehouse.isVirtualWarehouse)issues.push('WAREHOUSE_UNAVAILABLE')
+    if(warehouse?.requireLocationTracking||warehouse?.requireBinTracking)issues.push('WAREHOUSE_REQUIRES_LOCATIONS')
     if (!line.isStockItem || !line.requiresStockReservation || !line.requiresDelivery) {
       issues.push('NON_STOCK_LINE')
     }
@@ -57,7 +50,7 @@ export async function inspectSalesReservationReadiness(
     const [reservations, allocations] = await Promise.all([
       tx.stockReservation.findMany({ where: {
         tenantId: actor.tenantId, legalEntityId: order.legalEntityId,
-        branchId: order.branchId, warehouseId: order.fulfillmentWarehouseId ?? undefined,
+        branchId: order.branchId, warehouseId: warehouseId ?? undefined,
         sourceType: 'SALES_ORDER', sourceDocumentId: order.id, sourceLineKey: line.lineKey,
         status: { in: ['ACTIVE', 'PARTIALLY_FULFILLED'] }
       }, take: 101, select: { productId: true, productVariantId: true, unitId: true,
@@ -67,7 +60,7 @@ export async function inspectSalesReservationReadiness(
         salesOrderLineId: true } }),
       tx.stockAllocation.findMany({ where: {
         tenantId: actor.tenantId, legalEntityId: order.legalEntityId,
-        branchId: order.branchId, warehouseId: order.fulfillmentWarehouseId ?? undefined,
+        branchId: order.branchId, warehouseId: warehouseId ?? undefined,
         sourceType: 'SALES_ORDER_LINE', sourceDocumentId: order.id, sourceLineKey: line.lineKey,
         status: { in: ['PENDING', 'RESERVED', 'COMMITTED', 'PARTIALLY_FULFILLED'] }
       }, take: 101, select: { productId: true, productVariantId: true, unitId: true,
@@ -104,11 +97,11 @@ export async function inspectSalesReservationReadiness(
     const remaining = line.orderedQuantityScaled - alreadyReserved - alreadyAllocated
     if (remaining < 0n) issues.push('RESERVATION_EXCEEDS_ORDER')
     let available: bigint | null = null
-    if (order.fulfillmentWarehouseId && !issues.includes('TRACKING_NOT_SUPPORTED') &&
+    if (warehouseId && !issues.includes('TRACKING_NOT_SUPPORTED') &&
       warehouse && !warehouse.requireLocationTracking && !warehouse.requireBinTracking) {
       const stock = await inspectSalesLineStock(tx, {
         tenantId: actor.tenantId, legalEntityId: order.legalEntityId,
-        branchId: order.branchId, warehouseId: order.fulfillmentWarehouseId,
+        branchId: order.branchId, warehouseId,
         productId: line.productId, productVariantId: line.productVariantId,
         unitId: line.unitId
       }, line.quantityScale, remaining > 0n ? remaining : 0n)
@@ -129,7 +122,7 @@ export async function inspectSalesReservationReadiness(
   const groups = new Map<string, { scale: number; required: bigint;
     available: bigint | null; indices: number[] }>()
   for (const [index, line] of lines.entries()) {
-    const key = [order.fulfillmentWarehouseId ?? '', line.productId,
+    const key = [order.lines.find(item=>item.id===line.lineId)?.warehouseId??order.fulfillmentWarehouseId??'', line.productId,
       line.productVariantId, order.lines.find((item) => item.id === line.lineId)?.unitId ?? '']
       .join(':')
     const group = groups.get(key)

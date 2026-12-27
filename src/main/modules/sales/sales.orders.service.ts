@@ -77,8 +77,11 @@ export const salesOrdersService = {
         ...(!sensitiveRead ? { customer: { is: {
           privacyLevel: 'TENANT' as const, isSensitive: false
         } } } : {})
-      }, include: { lines: true } })
-      return row ? salesOrderRecord(row, await readOrderPriceLists(tx, row)) : null
+      }, include: { lines: {include:{warehouse:{select:{name:true}}}},fulfillmentWarehouse:{select:{name:true}} } })
+      if(!row)return null
+      const record=salesOrderRecord(row,await readOrderPriceLists(tx,row))
+      const names=new Map(row.lines.map(line=>[line.id,line.warehouse?.name??row.fulfillmentWarehouse?.name??null]))
+      return {...record,lines:record.lines.map(line=>({...line,warehouseName:names.get(line.id)??null}))}
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   },
 

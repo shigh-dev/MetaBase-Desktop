@@ -1,10 +1,11 @@
-import type { RpcContext } from '../../platform/ipc/rpc-router'
+import { RpcFault,type RpcContext } from '../../platform/ipc/rpc-router'
 import type { StudioScope,StudioListRequest,StudioRevisionRequest,StudioSaveRequest,StudioTemplateSummary,StudioTemplateDetail } from '../../../shared/contracts/design-studio/design-studio'
 import type { StudioProject } from '../../../shared/contracts/design-studio/design-document'
 import { authorizeStudio,type StudioActor } from './design-studio.access'
 import { studioRepository,type StudioMutationRequest } from './design-studio.repository'
 import { assetMeta,assembleStudioProject,cacheStudioAssets,pickStudioAsset,releaseStudioAsset } from './design-studio.assets'
 import { studioCatalog } from './design-studio.catalog'
+import { resolvePrintBranding } from '../printing/printing.branding.service'
 import { createStudioPreview,releaseStudioPreview } from './design-studio.preview'
 import { importStudioTemplate,exportStudioTemplate } from './design-studio.transfer'
 type RecordWithProject={summary:StudioTemplateSummary;project:StudioProject}
@@ -12,7 +13,13 @@ function detail(ctx:RpcContext,a:StudioActor,s:StudioScope,r:RecordWithProject,h
   return {...r.summary,layout:r.project.layout,assets:r.project.assets.map(assetMeta),assetHandle:handle??cacheStudioAssets(ctx,a,s,r.project.assets)}
 }
 export const designStudioService={
-  async catalog(ctx:RpcContext,s:StudioScope){await authorizeStudio(ctx,s);return studioCatalog()},
+  async catalog(ctx:RpcContext,s:StudioScope){
+    const actor=await authorizeStudio(ctx,s)
+    const {logoDataUrl}=await resolvePrintBranding(ctx,s)
+    const current=await authorizeStudio(ctx,s)
+    if(current.sessionId!==actor.sessionId||current.userId!==actor.userId||current.tenantId!==actor.tenantId||current.deviceId!==actor.deviceId||current.membershipId!==actor.membershipId)throw new RpcFault('ACCESS_DENIED')
+    return {...studioCatalog(),...(logoDataUrl?{logoDataUrl}:{})}
+  },
   async list(ctx:RpcContext,s:StudioListRequest){return studioRepository.list(await authorizeStudio(ctx,s),s)},
   async get(ctx:RpcContext,s:StudioRevisionRequest){const a=await authorizeStudio(ctx,s);return detail(ctx,a,s,await studioRepository.get(a,s))},
   async save(ctx:RpcContext,s:StudioSaveRequest){

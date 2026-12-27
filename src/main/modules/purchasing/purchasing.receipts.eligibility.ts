@@ -28,7 +28,6 @@ export async function eligibleReceiptDraftLines(
     branchId: request.branchId, id: request.purchaseOrderId
   }, include: { lines: true } })
   if (!order || !['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(order.status) ||
-    order.receivingWarehouseId !== request.warehouseId ||
     order.receiptCount < 0 || order.expectedLineCount !== order.lines.length ||
     order.approvedLineCount !== order.expectedLineCount ||
     !order.requireApproval || order.allowOverReceiving || order.allowDirectInvoicing ||
@@ -40,7 +39,7 @@ export async function eligibleReceiptDraftLines(
   await verifyPurchaseReceivingWarehouse(tx, actor, request.legalEntityId,
     request.branchId, request.warehouseId)
   await verifyAppliedPurchaseApproval(tx, actor, order)
-  if (!order.allowPartialDelivery && request.lines.length !== order.lines.length) {
+  if (!order.allowPartialDelivery && request.lines.length !== order.lines.filter(line=>(line.warehouseId??order.receivingWarehouseId)===request.warehouseId).length) {
     throw new RpcFault('INVALID_REQUEST')
   }
   if (request.confirmGoodAndPost) {
@@ -69,7 +68,7 @@ export async function eligibleReceiptDraftLines(
   const lines: ApprovedReceiptLine[] = []
   for (const input of request.lines) {
     const source = registered.get(input.purchaseOrderLineId)
-    if (!source || !source.approvedQuantityScaled || !source.approvedBaseQuantityScaled ||
+    if (!source || (source.warehouseId??order.receivingWarehouseId)!==request.warehouseId || !source.approvedQuantityScaled || !source.approvedBaseQuantityScaled ||
       source.allowOverReceiving || !source.approvedAt ||
       source.approvedQuantityScaled <= 0n ||
       source.approvedBaseQuantityScaled <= 0n ||

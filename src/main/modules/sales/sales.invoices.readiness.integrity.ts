@@ -30,10 +30,11 @@ export async function inspectSalesInvoiceSource(
   if (!invoice.salesOrderId || !invoice.deliveryNoteId ||
     !invoice.customerPartyId) return { sourceVerified: false,
     stockVerified: false, auditFound, orderVerified: false, costEvidencePresent: false }
-  const [note, order] = await Promise.all([
-    tx.deliveryNote.findFirst({ where: {
+  const noteIds=[...new Set(invoice.lines.flatMap(line=>line.deliveryNoteId?[line.deliveryNoteId]:[]))]
+  const [notes, order] = await Promise.all([
+    tx.deliveryNote.findMany({ where: {
       tenantId: actor.tenantId, legalEntityId: invoice.legalEntityId,
-      branchId: invoice.branchId, id: invoice.deliveryNoteId,
+      branchId: invoice.branchId, id:{in:noteIds},
       salesOrderId: invoice.salesOrderId, customerPartyId: invoice.customerPartyId
     }, include: { lines: true } }),
     tx.salesOrder.findFirst({ where: {
@@ -48,12 +49,13 @@ export async function inspectSalesInvoiceSource(
     typeof order.taxSummarySnapshot === 'object' &&
     !Array.isArray(order.taxSummarySnapshot) &&
     (order.taxSummarySnapshot as Record<string, unknown>).finalTaxDetermined === true && ['APPLIED','LOCAL'].includes((await salesOrderApprovalEvidence(tx, actor, order)).kind)
-  if (!note || note.status !== 'POSTED' || note.postedAt === null ||
-    !order || !orderVerified || note.lines.length !== invoice.lines.length ||
+  if (!noteIds.includes(invoice.deliveryNoteId)||notes.length!==noteIds.length||notes.some(note=>note.status!=='POSTED'||note.postedAt===null)||
+    !order || !orderVerified || notes.reduce((sum,n)=>sum+n.lines.length,0) !== invoice.lines.length ||
     !invoice.lines.length) return { sourceVerified: false,
       stockVerified: false, auditFound, orderVerified, costEvidencePresent: false }
   const orders = new Map(order.lines.map((line) => [line.id, line]))
-  const deliveries = new Map(note.lines.map((line) => [line.id, line]))
+  const deliveries = new Map(notes.flatMap(note=>note.lines.map(line=>[line.id,line] as const)))
+  const notesById=new Map(notes.map(note=>[note.id,note]))
   let sourceVerified = true
   let stockVerified = true
   let costEvidencePresent = true
@@ -61,8 +63,9 @@ export async function inspectSalesInvoiceSource(
   for (const line of invoice.lines) {
     const src = line.salesOrderLineId ? orders.get(line.salesOrderLineId) : null
     const delivered = line.deliveryNoteLineId ? deliveries.get(line.deliveryNoteLineId) : null
-    if (!src || !delivered || line.salesOrderId !== order.id ||
-      line.deliveryNoteId !== note.id || delivered.salesOrderLineId !== src.id ||
+    const note=line.deliveryNoteId?notesById.get(line.deliveryNoteId):undefined
+    if (!note||!src || !delivered || line.salesOrderId !== order.id ||
+      line.deliveryNoteId !== note.id || delivered.deliveryNoteId!==note.id || (src.warehouseId??order.fulfillmentWarehouseId)!==note.warehouseId || delivered.salesOrderLineId !== src.id ||
       delivered.warehouseId !== note.warehouseId || used.has(delivered.id)) {
       sourceVerified = false
       stockVerified = false
@@ -80,6 +83,7 @@ export async function inspectSalesInvoiceSource(
         line.quantityScale !== src.quantityScale || line.baseQuantityScale !== src.baseQuantityScale ||
         line.conversionNumerator !== src.conversionNumerator || line.conversionDenominator !== src.conversionDenominator ||
         line.unitPriceScaled !== src.unitPriceScaled || line.unitPriceScale !== src.unitPriceScale ||
+        line.priceSelectionMode!==src.priceSelectionMode||line.priceListIdSnapshot!==src.priceListIdSnapshot||line.priceListItemIdSnapshot!==src.priceListItemIdSnapshot||
         line.warehouseId !== note.warehouseId || line.lineKey !== delivered.lineKey ||
         line.grossAmountMinor !== expected.gross ||
         line.discountMinor !== expected.discount ||

@@ -5,11 +5,13 @@ import {
   isInventoryPositiveInt64, isPurchaseNonnegativeInt64, isPurchaseBranchScope,
   isPurchaseCurrency, convertInventoryQuantityExact
 } from './purchasing-validation'
+import { isInvoicePriceTarget, type InvoicePriceTarget } from './invoice-line-selection'
+import { isPurchaseOrderLineDraft, type PurchaseOrderLineDraft } from './purchase-orders'
 import { INVENTORY_INT64_MAX } from './inventory-validation'
 import { normalizeMoneyDigits } from './money-input'
 import type { InventoryBranchScope, InventoryPagedResult } from './inventory-validation'
 
-export const PURCHASE_RESOURCE_KINDS = ['SUPPLIER', 'WAREHOUSE', 'PRODUCT', 'CURRENCY'] as const
+export const PURCHASE_RESOURCE_KINDS = ['SUPPLIER', 'WAREHOUSE', 'PRODUCT', 'CURRENCY', 'PRICE_LIST'] as const
 export type PurchaseResourceKind = (typeof PURCHASE_RESOURCE_KINDS)[number]
 
 export interface PurchaseResourceRequest extends InventoryBranchScope {
@@ -20,6 +22,8 @@ export interface PurchaseResourceRequest extends InventoryBranchScope {
   readonly selectedId?: string
   readonly selectedCode?: string
   readonly baseOnly?: true
+  readonly priceTarget?: InvoicePriceTarget
+  readonly priceCurrencyCode?: string
 }
 
 export interface PurchaseResourceOption extends InventoryBranchScope {
@@ -31,6 +35,7 @@ export interface PurchaseResourceOption extends InventoryBranchScope {
   readonly productId: string | null
   readonly productVariantId: string | null
   readonly minorUnits: number | null
+  readonly currencyCode?: string
 }
 
 export type PurchaseResourceResult = InventoryPagedResult<PurchaseResourceOption>
@@ -62,12 +67,14 @@ export interface PurchaseUnitsResult extends PurchaseUnitsRequest {
 
 export function isPurchaseResourceRequest(value: unknown): value is PurchaseResourceRequest {
   return isInventoryRecord(value) &&
-    hasOnlyInventoryKeys(value, ['legalEntityId', 'branchId', 'kind', 'page', 'pageSize', 'search', 'selectedId', 'selectedCode', 'baseOnly']) &&
+    hasOnlyInventoryKeys(value, ['legalEntityId', 'branchId', 'kind', 'page', 'pageSize', 'search', 'selectedId', 'selectedCode', 'baseOnly', 'priceTarget', 'priceCurrencyCode']) &&
     PURCHASE_RESOURCE_KINDS.some(kind => kind === value.kind) &&
     isInventoryText(value.search, 120) &&
     isInventoryOptional(value, 'selectedId', isInventoryUuid) &&
     isInventoryOptional(value, 'selectedCode', isPurchaseCurrency) &&
     isInventoryOptional(value, 'baseOnly', v => v === true) &&
+    isInventoryOptional(value,'priceCurrencyCode',isPurchaseCurrency) && (!Object.hasOwn(value,'priceCurrencyCode') || value.kind==='PRICE_LIST') &&
+    isInventoryOptional(value,'priceTarget',isInvoicePriceTarget) && (!Object.hasOwn(value,'priceTarget') || value.kind==='WAREHOUSE' || value.kind==='PRICE_LIST') &&
     (!Object.hasOwn(value, 'selectedCode') || (value.kind === 'CURRENCY' && !Object.hasOwn(value, 'selectedId'))) &&
     (!Object.hasOwn(value, 'baseOnly') || value.kind === 'CURRENCY') &&
     (!(Object.hasOwn(value, 'selectedId') || Object.hasOwn(value, 'selectedCode')) || (value.page === 1 && value.search === '')) &&
@@ -87,8 +94,9 @@ export function isMatchingPurchaseResource(
       (value.productVariantId === null ? value.id === value.productId :
         isInventoryUuid(value.productVariantId) && value.id === value.productVariantId) :
       value.productId === null && value.productVariantId === null) &&
-    (request.kind === 'CURRENCY'
-      ? isPurchaseCurrency(value.code) && typeof value.minorUnits === 'number' &&
+    (!request.priceCurrencyCode || value.currencyCode === request.priceCurrencyCode) &&
+    (request.kind === 'PRICE_LIST' || request.kind === 'CURRENCY'
+      ? isPurchaseCurrency(request.kind==='PRICE_LIST'?value.currencyCode:value.code) && typeof value.minorUnits === 'number' &&
         Number.isInteger(value.minorUnits) && value.minorUnits >= 0 && value.minorUnits <= 6
       : value.minorUnits === null)
 }
@@ -143,4 +151,40 @@ export function validPurchaseUnitQuantity(value: string, unit: PurchaseUnitOptio
     convertInventoryQuantityExact({ quantityScaled: value, quantityScale: unit.quantityScale,
       baseQuantityScale: unit.baseQuantityScale, numerator: unit.numerator,
       denominator: unit.denominator }) !== null
+}
+
+export interface PurchaseLineQuoteRequest extends InventoryBranchScope { readonly line: PurchaseOrderLineDraft }
+export interface PurchaseLineQuoteResult extends InventoryBranchScope {
+ readonly tenantId:string
+ readonly line:PurchaseOrderLineDraft
+ readonly priceListId:string
+ readonly priceListItemId:string
+ readonly unitPriceScaled:string
+ readonly unitPriceScale:number
+ readonly subtotalMinor:string
+}
+export function isPurchaseLineQuoteRequest(v:unknown):v is PurchaseLineQuoteRequest {
+ if (!isInventoryRecord(v) ||
+     !hasOnlyInventoryKeys(v, ['legalEntityId', 'branchId', 'line'])) {
+   return false
+ }
+
+ const line = v.line
+
+ return isPurchaseBranchScope(v) &&
+   isPurchaseOrderLineDraft(line) &&
+   line.priceSelectionMode === 'LIST'
+}
+
+export function isMatchingPurchaseLineQuote(v:unknown,q:PurchaseLineQuoteRequest,tenantId:string):v is PurchaseLineQuoteResult {
+  if(!isInventoryRecord(v)||!hasOnlyInventoryKeys(v,['tenantId','legalEntityId','branchId','line','priceListId','priceListItemId','unitPriceScaled','unitPriceScale','subtotalMinor'])||
+     v.tenantId!==tenantId||v.legalEntityId!==q.legalEntityId||v.branchId!==q.branchId||
+     !isPurchaseOrderLineDraft(v.line)||v.priceListId!==q.line.priceListId||!isInventoryUuid(v.priceListItemId)||
+     !isInventoryPositiveInt64(v.unitPriceScaled)||!isInventoryScale(v.unitPriceScale)||!isPurchaseNonnegativeInt64(v.subtotalMinor))return false
+  const a=v.line,b=q.line
+  return a.lineKey===b.lineKey&&a.productId===b.productId&&a.productVariantId===b.productVariantId&&a.unitId===b.unitId&&
+    a.currencyCode===b.currencyCode&&a.orderedQuantityScaled===b.orderedQuantityScaled&&a.quantityScale===b.quantityScale&&
+    a.baseQuantityScale===b.baseQuantityScale&&a.conversionNumerator===b.conversionNumerator&&a.conversionDenominator===b.conversionDenominator&&
+    a.priceListId===b.priceListId&&a.priceSelectionMode===b.priceSelectionMode&&a.warehouseId===b.warehouseId&&
+    a.unitPriceScaled===b.unitPriceScaled&&a.unitPriceScale===b.unitPriceScale
 }

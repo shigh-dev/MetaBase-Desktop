@@ -56,6 +56,8 @@ const manifest: BusinessEventManifest = {
     { method: CATALOG_METHODS.UNITS_UPDATE,
       topics: ['catalog', 'products', 'inventory'],
       didCommit: (result) => record(result) },
+    { method: CATALOG_METHODS.UNITS_VISIBILITY, topics: ['catalog','products'], didCommit: (result) => record(result) },
+    { method: CATALOG_METHODS.UNITS_DELETE, topics: ['catalog','products','inventory','pricing'], didCommit: (result) => object(result) && result.deleted === true && typeof result.id === 'string' },
     { method: CATALOG_METHODS.UNITS_STATUS,
       topics: ['catalog', 'products', 'inventory'],
       didCommit: (result) => record(result) },

@@ -1,4 +1,5 @@
 // src/main/modules/purchasing/purchasing.orders.eligibility.ts
+import { invoiceListQuote } from '../pricing/pricing.invoice-options'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { RpcContext } from '../../platform/ipc/rpc-router'
@@ -249,7 +250,7 @@ const unitSelect = {
 const assignmentSelect = {
   id: true, productId: true, unitId: true, unitOwnerKey: true, productVariantId: true,
   quantityScale: true, quantityStepScaled: true, minimumPurchaseQuantityScaled: true,
-  maximumPurchaseQuantityScaled: true, allowFractionalQuantity: true
+  maximumPurchaseQuantityScaled: true, allowFractionalQuantity: true, priceOverrideAllowed:true
 } as const satisfies Prisma.ProductUnitSelect
 const conversionSelect = {
   productId: true, fromUnitId: true, fromUnitOwnerKey: true, toUnitId: true,
@@ -277,7 +278,7 @@ function group<K, V>(rows: readonly V[], identity: (row: V) => K): Map<K, V[]> {
 
 export async function resolvePurchaseOrderLines(
   tx: Tx, actor: PurchasingActor,
-  inputs: readonly PurchaseOrderLineDraft[], at: Date
+  inputs: readonly PurchaseOrderLineDraft[], at: Date, legalEntityId?:string
 ): Promise<ResolvedPurchaseOrderLine[]> {
   if (inputs.length < 1 || inputs.length > 100) throw new RpcFault('INVALID_REQUEST')
   const variantIds = inputs.map(input => {
@@ -344,7 +345,8 @@ export async function resolvePurchaseOrderLines(
   const assignmentMap = group([...uniqueAssignments.values()], row => key(row.productId, row.unitId, row.unitOwnerKey))
   const conversionMap = group(conversions, row => key(row.productId, row.fromUnitId, row.fromUnitOwnerKey,
     row.toUnitId, row.toUnitOwnerKey))
-  return prepared.map(({ input, product, variant, unit, currency, baseUnit }) => {
+  const result:ResolvedPurchaseOrderLine[]=[]
+  for(const {input,product,variant,unit,currency,baseUnit} of prepared){
     const units = (assignmentMap.get(key(product.id, unit.id, unit.ownerKey)) ?? [])
       .filter(row => row.productVariantId === variant.id || row.productVariantId === null)
     const rows = conversionMap.get(key(product.id, unit.id, unit.ownerKey, baseUnit.id, baseUnit.ownerKey)) ?? []
@@ -448,8 +450,16 @@ export async function resolvePurchaseOrderLines(
       throw new RpcFault('INVALID_REQUEST')
     }
 
-    return {
-      input,
+    let priceListId:string|null=null,priceListItemId:string|null=null
+    const subtotal=resolvePurchaseSubtotal(input,currency.minorUnits)
+    if(input.priceSelectionMode==='LIST'){
+      if(!legalEntityId||!input.priceListId)throw new RpcFault('INVALID_REQUEST')
+      const quote=await invoiceListQuote(tx,actor.tenantId,legalEntityId,at,true,{...input,priceListId:input.priceListId})
+      if(quote.unitPriceScaled!==input.unitPriceScaled||quote.unitPriceScale!==input.unitPriceScale||BigInt(quote.subtotalMinor)!==subtotal)throw new RpcFault('CONFLICT')
+      priceListId=quote.priceListId;priceListItemId=quote.priceListItemId
+    }else if(input.priceSelectionMode==='MANUAL'&&(!purchaseUnit.priceOverrideAllowed||BigInt(input.unitPriceScaled)<=0n))throw new RpcFault('INVALID_REQUEST')
+    result.push({
+      input, priceListId,priceListItemId,
       productCode: product.code,
       productName: product.name,
       variantKey: variant.variantKey,
@@ -458,12 +468,13 @@ export async function resolvePurchaseOrderLines(
       unitCode: unit.code,
       unitName: unit.name,
       baseQuantityScaled: BigInt(base),
-      subtotalMinor: resolvePurchaseSubtotal(input, currency.minorUnits),
+      subtotalMinor: subtotal,
       requiresLotTracking: product.trackLots,
       requiresSerialTracking: product.trackSerialNumbers,
       requiresExpiryDate: product.requiresExpiryDate
-    }
-  })
+    })
+  }
+  return result
 }
 
 export async function resolvePurchaseOrderLine(

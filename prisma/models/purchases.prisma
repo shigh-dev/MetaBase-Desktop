@@ -249,6 +249,9 @@ model PurchaseInvoiceLine {
   conversionNumerator BigInt @default(1)
   conversionDenominator BigInt @default(1)
 
+  priceListIdSnapshot String?
+  priceSelectionMode String?
+  priceListItemIdSnapshot String?
   unitPriceScaled BigInt
   unitPriceScale Int @default(6)
 

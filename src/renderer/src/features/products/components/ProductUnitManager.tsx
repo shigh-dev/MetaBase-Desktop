@@ -214,7 +214,7 @@ export default function ProductUnitManager({
           })
     ]).then(([unitResult, variantResult]) => {
       if (cancelled) return
-      setUnits(unitResult.items)
+      setUnits(unitResult.items.filter(row => !row.hidden))
       setVariants(variantResult.items)
     }).catch(() => {
       if (!cancelled) setReferencesError(true)

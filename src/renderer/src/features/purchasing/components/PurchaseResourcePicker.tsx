@@ -5,6 +5,7 @@ import { ALL_BUSINESS_TOPICS, isBusinessInvalidation } from '../../../../../shar
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_ORDER_METHODS } from '../../../../../shared/contracts/purchase-orders'
 import { isMatchingPurchaseResource } from '../../../../../shared/contracts/purchase-order-options'
+import type { InvoicePriceTarget } from '../../../../../shared/contracts/invoice-line-selection'
 import type {
   PurchaseResourceKind, PurchaseResourceOption, PurchaseResourceRequest, PurchaseResourceResult
 } from '../../../../../shared/contracts/purchase-order-options'
@@ -57,6 +58,9 @@ interface Props {
   readonly value: string
   readonly disabled: boolean
   readonly optional?: boolean
+  readonly priceTarget?: InvoicePriceTarget
+  readonly currencyFilter?: string
+  readonly customOption?: {label:string;selected:boolean;onSelect:()=>void}
   readonly onSelect: (row: PurchaseResourceOption | null) => void
 }
 
@@ -67,7 +71,7 @@ const labels = {
 } as const
 
 function Picker({ identityKey, scope, kind, label, value,
-  disabled, optional = false, onSelect }: Props): React.JSX.Element {
+  disabled, optional = false, priceTarget, currencyFilter, customOption, onSelect }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('purchasing')
   const text = labels[i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa']
   const panelId = useId()
@@ -96,13 +100,13 @@ function Picker({ identityKey, scope, kind, label, value,
   }, [search, open, disabled])
 
   const lookup = usePurchaseResources(identityKey, value && !cachedMatch && !disabled ? {
-    ...scope, kind, page: 1, pageSize: 1, search: '',
+    ...scope, kind, ...(priceTarget?{priceTarget}:{}), ...(currencyFilter?{priceCurrencyCode:currencyFilter}:{}), page: 1, pageSize: 1, search: '',
     ...(kind === 'CURRENCY' ? { selectedCode: value } : { selectedId: value })
   } : null)
   useEffect(() => {
     if (!disabled && !lookup.loading && !lookup.error && lookup.items[0]) setCached(lookup.items[0])
   }, [disabled, lookup.loading, lookup.error, lookup.items])
-  const state = usePurchaseResources(identityKey, open && !disabled ? { ...scope, kind, ...query, pageSize: 20 } : null)
+  const state = usePurchaseResources(identityKey, open && !disabled ? { ...scope, kind, ...(priceTarget?{priceTarget}:{}), ...(currencyFilter?{priceCurrencyCode:currencyFilter}:{}), ...query, pageSize: 20 } : null)
   const selected = cachedMatch ?? lookup.items[0]
   const pages = Math.max(1, Math.ceil(state.total / 20))
   const blocked = disabled || state.loading || !!state.error || query.search !== search.trim()
@@ -135,7 +139,7 @@ function Picker({ identityKey, scope, kind, label, value,
           autoComplete="off" maxLength={120} disabled={disabled}
           className="w-full min-w-0 flex-1 bg-transparent py-1 text-sm text-content outline-none placeholder:text-content-secondary"
           placeholder={value ? text.change : text.search}
-          value={open ? search : selected ? `${selected.name} · ${selected.code}` : value ? (lookup.loading ? t('messages.loading') : text.unavailable) : ''}
+          value={open ? search : customOption?.selected?customOption.label:selected ? `${selected.name} · ${selected.currencyCode??selected.code}` : value ? (lookup.loading ? t('messages.loading') : text.unavailable) : ''}
           onFocus={() => { if (disabled) return; setOpen(true); setSearch(''); setQuery({ search: '', page: 1 }); setActiveIndex(0) }}
           onChange={event => { setSearch(event.target.value); setActiveIndex(0); if (!open) setOpen(true) }}
           onKeyDown={event => {
@@ -162,11 +166,12 @@ function Picker({ identityKey, scope, kind, label, value,
       {state.loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
       {state.error && <p role="alert" className="text-xs text-danger">{t(state.error)}</p>}
       <div id={panelId} role="listbox" aria-label={label} className="max-h-48 overflow-y-auto divide-y divide-line">
+        {customOption&&<button type="button" role="option" aria-selected={customOption.selected} className="flex w-full items-center justify-between gap-2 rounded-app-sm p-2 text-start text-sm font-medium hover:bg-surface-secondary" onClick={()=>{setOpen(false);setCached(null);customOption.onSelect()}}>{customOption.label}{customOption.selected&&<Check size={16}/>}</button>}
         {state.items.map((row, index) => <button type="button" role="option" id={`${panelId}-option-${index}`}
           key={row.id} disabled={blocked} aria-selected={(kind === 'CURRENCY' ? row.code : row.id) === value}
           className={`flex w-full items-center justify-between gap-2 rounded-app-sm p-2 text-start text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand ${activeIndex === index && !blocked ? 'bg-surface-secondary' : ''}`}
           onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(row)}>
-          <span>{row.name} · <bdi className="text-content-secondary">{row.code}</bdi></span>
+          <span>{row.name} · <bdi className="text-content-secondary">{row.currencyCode??row.code}</bdi></span>
           {(kind === 'CURRENCY' ? row.code : row.id) === value && <Check size={16} aria-hidden="true"/>}
         </button>)}
         {!blocked && !state.items.length && <p className="p-2 text-sm" role="status">{t('messages.noRecords')}</p>}
@@ -186,5 +191,5 @@ function Picker({ identityKey, scope, kind, label, value,
 }
 
 export default function PurchaseResourcePicker(props: Props): React.JSX.Element {
-  return <Picker key={JSON.stringify([props.identityKey, props.scope.legalEntityId, props.scope.branchId, props.kind])} {...props}/>
+  return <Picker key={JSON.stringify([props.identityKey, props.scope.legalEntityId, props.scope.branchId, props.kind, props.priceTarget, props.currencyFilter])} {...props}/>
 }

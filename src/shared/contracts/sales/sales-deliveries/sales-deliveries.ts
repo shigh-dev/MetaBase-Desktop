@@ -134,6 +134,8 @@ export interface SalesDeliverySourceRequest {
 }
 export interface SalesDeliverySourceLine {
   readonly id: string
+  readonly warehouseId?: string
+  readonly warehouseName?: string
   readonly productName: string
   readonly unitName: string
   readonly quantityScaled: string
@@ -175,6 +177,7 @@ export function isSalesDeliverySourceResult(value: unknown, request: SalesDelive
     const lineIds = new Set<string>()
     return row.lines.every((line: unknown) => {
       if (!isInventoryRecord(line) || !isInventoryUuid(line.id) || lineIds.has(line.id) ||
+        (line.warehouseId!==undefined&&!isInventoryUuid(line.warehouseId))||(line.warehouseName!==undefined&&!isInventoryText(line.warehouseName,512,true))||
         !isInventoryText(line.productName, 512, true) || !isInventoryText(line.unitName, 512, true) ||
         !isInventoryPositiveInt64(line.quantityScaled) || !isInventoryScale(line.quantityScale)) return false
       lineIds.add(line.id)

@@ -1,5 +1,7 @@
 // src/main/modules/products/products.presets.service.ts
 
+import { requireSelectableUnit } from "../catalog/catalog.unit-visibility"
+import type { CreateProductRequest } from "../../../shared/contracts/products"
 import type { Prisma } from '../../../../generated/prisma/client'
 
 import {
@@ -73,6 +75,13 @@ export async function resolvePresetUnit(
     throw new RpcFault('PRODUCT_BASE_UNIT_INVALID')
   }
 
+  return unit
+}
+
+export async function resolveProductCreationUnit(tx: Prisma.TransactionClient, tenantId: string, request: CreateProductRequest) {
+  const id = request.baseUnitId ?? (request.presetUnitCode ? (await resolvePresetUnit(tx, request.presetUnitCode)).id : null)
+  const unit = id ? await requireSelectableUnit(tx, tenantId, id) : null
+  if (!unit || !Number.isInteger(unit.quantityScale) || unit.quantityScale < 0 || unit.quantityScale > 6) throw new RpcFault('PRODUCT_BASE_UNIT_INVALID')
   return unit
 }
 

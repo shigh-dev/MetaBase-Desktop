@@ -11,6 +11,7 @@ import {
 } from './sales.permission-definitions'
 
 import { verifySalesScope } from './sales.orders.eligibility'
+import { invoicePriceListWhere } from '../pricing/pricing.invoice-options'
 import { readSalesFx } from './sales.exchange-rate.service'
 import { resolveSalesOrderLine } from './sales.orders.pricing'
 
@@ -86,12 +87,15 @@ async function resources(tx: Tx, tenantId: string, q: SalesResourceRequest): Pro
   if(q.kind==='WAREHOUSE'){
     const where:Prisma.WarehouseWhereInput={tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId,...selected,status:'ACTIVE',archivedAt:null,
       allowShipping:true,allowSalesFulfillment:true,isVirtualWarehouse:false,isQuarantineWarehouse:false,requireLocationTracking:false,requireBinTracking:false,
+      ...(q.priceTarget?{stockBalances:{some:{tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId,
+        productId:q.priceTarget.productId,...(q.priceTarget.productVariantId?{productVariantId:q.priceTarget.productVariantId}:{}),unitId:q.priceTarget.unitId,
+        status:'CURRENT',storageLocationId:null,storageBinId:null,lotId:null,availableQuantityScaled:{gt:0n}}}}:{}),
       ...(term?{OR:[{name:{contains:term}},{normalizedName:{contains:name}},{code:{contains:code}}]}:{})}
     const [total,rows]=await Promise.all([tx.warehouse.count({where}),tx.warehouse.findMany({where,...paging,orderBy:[{isDefault:'desc'},{name:'asc'},{id:'asc'}],select:{id:true,code:true,name:true}})])
     return {total,rows:rows.map(r=>({...r,productId:null,minorUnits:null}))}
   }
   if(q.kind==='PRICE_LIST'){
-    const base=listWhere(tenantId,q.legalEntityId,now)
+    const base=invoicePriceListWhere(tenantId,q.legalEntityId,now,false,q.priceTarget)
     const where:Prisma.PriceListWhereInput={...base,...selected,...(term?{OR:[{name:{contains:term}},{code:{contains:code}}]}:{})}
     const [total,rows]=await Promise.all([tx.priceList.count({where}),tx.priceList.findMany({where,...paging,orderBy:[{isDefault:'desc'},{name:'asc'},{id:'asc'}],
       select:{id:true,code:true,name:true,currencyCode:true,currency:{select:{minorUnits:true}}}})])
@@ -103,7 +107,14 @@ async function resources(tx: Tx, tenantId: string, q: SalesResourceRequest): Pro
     const [total,rows]=await Promise.all([tx.currency.count({where}),tx.currency.findMany({where,...paging,orderBy:{code:'asc'},select:{id:true,code:true,name:true,minorUnits:true}})])
     return {total,rows:rows.map(r=>({...r,productId:null}))}
   }
-  if(!q.priceListId||!q.warehouseId) throw new RpcFault('INVALID_PAYLOAD')
+  if(!q.priceListId||!q.warehouseId) {
+    const where:Prisma.ProductVariantWhereInput={tenantId,...selected,status:'ACTIVE',archivedAt:null,isSellable:true,
+      product:{is:{tenantId,status:'ACTIVE',archivedAt:null,kind:'STOCK_ITEM',isSellable:true,trackInventory:true,baseUnitId:{not:null},trackLots:false,trackSerialNumbers:false,requiresExpiryDate:false}},
+      ...(term?{OR:[{product:{is:{normalizedName:{contains:name}}}},{product:{is:{code:{contains:code}}}},{displayName:{contains:term}},{name:{contains:term}},{variantKey:{contains:code}}]}:{})}
+    const [total,rows]=await Promise.all([tx.productVariant.count({where}),tx.productVariant.findMany({where,...paging,
+      orderBy:[{product:{name:'asc'}},{variantKey:'asc'},{id:'asc'}],select:{id:true,productId:true,variantKey:true,displayName:true,name:true,isDefault:true,product:{select:{name:true,code:true,hasVariants:true}}}})])
+    return {total,rows:rows.map(row=>({id:row.id,productId:row.productId,code:row.product.code,name:!row.product.hasVariants&&row.isDefault?row.product.name:`${row.product.name} · ${row.displayName||row.name||row.variantKey}`,minorUnits:null}))}
+  }
   const ctx=await saleContext(tx,tenantId,{...q,priceListId:q.priceListId,warehouseId:q.warehouseId},now)
   const fallback={...ctx.price,productVariantId:null}
   const where:Prisma.ProductVariantWhereInput={tenantId,...selected,status:'ACTIVE',archivedAt:null,isSellable:true,
@@ -412,7 +423,8 @@ async function units(
     }
   }
 
-  const ctx=await saleContext(tx,tenantId,input,now)
+  if(!input.priceListId||!input.warehouseId)return result.filter(row=>row.id===base.id&&row.numerator==='1'&&row.denominator==='1')
+  const ctx=await saleContext(tx,tenantId,{...input,priceListId:input.priceListId,warehouseId:input.warehouseId},now)
   const [priced,stock]=await Promise.all([
     tx.priceListItem.findMany({where:{...ctx.price,productId:input.productId,unitId:base.id,
       AND:[{OR:[{productVariantId:input.productVariantId},{productVariantId:null}]}]},select:{id:true},take:1}),

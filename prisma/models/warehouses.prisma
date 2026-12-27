@@ -151,6 +151,8 @@ model Warehouse {
   storageLocations StorageLocation[] @relation("StorageLocationWarehouse")
 
   stockMovements StockMovement[] @relation("StockMovementWarehouse")
+  salesOrderLines SalesOrderLine[] @relation("MC12SalesOrderLineWarehouse")
+  purchaseOrderLines PurchaseOrderLine[] @relation("MC12PurchaseOrderLineWarehouse")
   stockBalances StockBalance[] @relation("StockBalanceWarehouse")
   stockReservations StockReservation[] @relation("StockReservationWarehouse")
   stockAdjustments StockAdjustment[] @relation("StockAdjustmentWarehouse")

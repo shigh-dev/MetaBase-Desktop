@@ -13,7 +13,7 @@ import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import SalesOrderWorkflowFeedback from './SalesOrderWorkflowFeedback'
 import SalesCustomerPicker from './SalesCustomerPicker'
 import type { SalesCustomerAccess } from './SalesCustomerPicker'
-import SalesResourcePicker, { SalesLineEditor } from './SalesResourcePicker'
+import { SalesLineEditor } from './SalesResourcePicker'
 
 type EditableLine = SalesOrderLineDraft
 function blankLine(priceListId?:string,currencyCode='AFN'): EditableLine {
@@ -22,15 +22,17 @@ function blankLine(priceListId?:string,currencyCode='AFN'): EditableLine {
     baseQuantityScale: 0, conversionNumerator: '1', conversionDenominator: '1' }
 }
 function existingLines(record: SalesOrderRecord | null): EditableLine[] {
-  return record ? record.lines.map((line) => ({
+  return record ? record.lines.map((line) => {const warehouseId=line.warehouseId??record.fulfillmentWarehouseId;return ({
     lineKey: line.lineKey, productId: line.productId,
     productVariantId: line.productVariantId, unitId: line.unitId,
     currencyCode: line.currencyCode, orderedQuantityScaled: line.orderedQuantityScaled,
     quantityScale: line.quantityScale, baseQuantityScale: line.baseQuantityScale,
     conversionNumerator: line.conversionNumerator,
     conversionDenominator: line.conversionDenominator,
-    priceListId: line.priceListId
-  })) : [blankLine()]
+    priceListId: line.priceListId,
+    ...(warehouseId?{warehouseId}:{}),
+    ...(line.priceSelectionMode==='MANUAL'?{manualPrice:{unitPriceScaled:line.unitPriceScaled,unitPriceScale:line.unitPriceScale}}:{})
+  })}) : [blankLine()]
 }
 
 export interface SalesOrderDraftFormProps {
@@ -48,11 +50,8 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
   const {t,i18n} = useTranslation('sales')
   const locale = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
   const autoCode = {fa:'شماره سفارش به‌صورت خودکار ثبت می‌شود',ps:'د فرمایش شمېره په اتومات ډول ټاکل کېږي',en:'Order number is assigned automatically'}[locale]
-  const warehouseLabel = {fa:'گدام فروش',ps:'د پلور ګدام',en:'Sales warehouse'}[locale]
   const [customerPartyId, setCustomerPartyId] = useState('')
   const [validatedCustomerId, setValidatedCustomerId] = useState('')
-  const [fulfillmentWarehouseId, setFulfillmentWarehouseId] = useState('')
-  const [priceList,setPriceList]=useState<{id:string;currencyCode:string}|null>(null)
   const [description, setDescription] = useState('')
   const [allowPartialDelivery, setAllowPartialDelivery] = useState(true)
   const [lines, setLines] = useState<EditableLine[]>(() => existingLines(initial))
@@ -66,13 +65,9 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
     activeIdentity.current = formIdentity
     setCustomerPartyId(initial?.customerPartyId ?? '')
     setValidatedCustomerId('')
-    setFulfillmentWarehouseId(initial?.fulfillmentWarehouseId ?? '')
     setDescription(initial?.description ?? '')
     setAllowPartialDelivery(initial?.allowPartialDelivery ?? true)
-    const first=initial?.lines[0]
-    const list=first?.priceListId && initial?.lines.every(l=>l.priceListId===first.priceListId&&l.currencyCode===first.currencyCode) ? {id:first.priceListId,currencyCode:first.currencyCode}:null
-    setPriceList(list)
-    setLines(list ? existingLines(initial):[blankLine()])
+    setLines(existingLines(initial))
     setRequestKey(crypto.randomUUID())
     setFormError(null)
     return () => { activeIdentity.current = '' }
@@ -81,9 +76,9 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
     initial.branchId === scope.branchId && initial.status === 'DRAFT')
   const editable = canManage && sameScope && !mutation.saving
   const customerReady = customerAccess.canView && customerPartyId !== '' && validatedCustomerId === customerPartyId
-  const warehouseReady = fulfillmentWarehouseId.length > 0 && !!priceList
+  const warehouseReady = lines.every(line=>!!line.warehouseId)
   const hasLines = lines.length > 0 && lines.every(line => line.productId && line.productVariantId &&
-    line.unitId && line.orderedQuantityScaled && line.currencyCode && line.priceListId)
+    line.unitId && line.orderedQuantityScaled && line.currencyCode && (line.priceListId || line.manualPrice))
   const setLine = (updated: EditableLine) => {
     setLines((current) => current.map((line) => line.lineKey === updated.lineKey ? updated : line))
     setRequestKey(crypto.randomUUID())
@@ -97,7 +92,7 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
       return
     }
     const fields = {customerPartyId: customerPartyId.trim(),
-      fulfillmentWarehouseId: fulfillmentWarehouseId.trim(), description: description.trim(),
+      fulfillmentWarehouseId: lines[0]?.warehouseId??'', description: description.trim(),
       allowPartialDelivery, lines}
     const request = initial ? {...scope, orderId: initial.id, version: initial.version, ...fields} :
       {...scope, idempotencyKey: requestKey, ...fields}
@@ -117,7 +112,7 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
         saved.version !== (initial ? initial.version + 1 : 1) ||
         !Array.isArray(saved.lines) || saved.lines.length !== lines.length ||
         lines.some(line => !saved.lines.some(row => row.lineKey === line.lineKey &&
-          row.priceListId === line.priceListId && row.currencyCode === line.currencyCode))) {
+          row.priceListId === line.priceListId && row.currencyCode === line.currencyCode && (row.warehouseId??saved.fulfillmentWarehouseId)===line.warehouseId))) {
         setFormError('errors.invalidResponse')
         return
       }
@@ -134,12 +129,6 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
         disabled={!editable} onValidated={setValidatedCustomerId}
         onChange={(id) => {setCustomerPartyId(id); setValidatedCustomerId('');
           setRequestKey(crypto.randomUUID()); mutation.clearError(); setFormError(null)}}/>
-      <SalesResourcePicker key={`${formIdentity}:price-list`} identityKey={formIdentity} tenantId={customerAccess.tenantId}
-        scope={scope} kind="PRICE_LIST" label={t('fields.priceList')} value={priceList?.id??''} disabled={!editable}
-        onSelect={row=>{if(!row.currencyCode||row.id===priceList?.id)return;setPriceList({id:row.id,currencyCode:row.currencyCode});setLines([blankLine(row.id,row.currencyCode)]);setRequestKey(crypto.randomUUID());mutation.clearError();setFormError(null)}}/>
-      <SalesResourcePicker key={`${formIdentity}:warehouse`} identityKey={formIdentity} tenantId={customerAccess.tenantId}
-        scope={scope} kind="WAREHOUSE" label={warehouseLabel} value={fulfillmentWarehouseId} disabled={!editable||!priceList}
-        onSelect={row=>{if(row.id===fulfillmentWarehouseId)return;setFulfillmentWarehouseId(row.id);setLines([blankLine(priceList?.id,priceList?.currencyCode)]);setRequestKey(crypto.randomUUID());mutation.clearError();setFormError(null)}}/>
       <label className="text-sm">{t('fields.description', {defaultValue: 'Description'})}
         <textarea className={`${salesUiControl} rounded-app-md!`} rows={2} maxLength={1000} disabled={!editable}
           value={description} onChange={(event) => {setDescription(event.target.value);
@@ -151,13 +140,13 @@ export default function SalesOrderDraftForm({identityKey, scope, initial,
     </div>
     <div className="flex items-center justify-between gap-2">
       <h4 className="font-semibold">{t('fields.lines', {defaultValue: 'Order lines'})}</h4>
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!editable || !warehouseReady || lines.length >= 100}
-        onClick={() => {setLines((current) => [...current, blankLine(priceList?.id,priceList?.currencyCode)]);
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!editable || !customerReady || lines.length >= 100}
+        onClick={() => {setLines((current) => [...current, blankLine(undefined,lines[0]?.currencyCode)]);
           setRequestKey(crypto.randomUUID()); mutation.clearError()}}>{t('actions.addLine', {defaultValue: 'Add line'})}</button>
     </div>
     <div className="space-y-3">{lines.map((line,index)=><SalesLineEditor key={`${formIdentity}:${line.lineKey}`}
-      identityKey={formIdentity} tenantId={customerAccess.tenantId} scope={scope} warehouseId={fulfillmentWarehouseId} line={line} index={index}
-      disabled={!editable||!warehouseReady} canRemove={lines.length>1} onChange={setLine}
+      identityKey={formIdentity} tenantId={customerAccess.tenantId} scope={scope} line={line} index={index}
+      disabled={!editable||!customerReady} canRemove={lines.length>1} onChange={setLine}
       onRemove={()=>{setLines(current=>current.filter(item=>item.lineKey!==line.lineKey));setRequestKey(crypto.randomUUID()); mutation.clearError()}}/>)}</div>
     <p className="text-xs text-content-secondary">{t('messages.serverPricing', {
       defaultValue: 'Prices are resolved on the server. Tax and credit approval remain pending until the required workflow is implemented.'})}</p>

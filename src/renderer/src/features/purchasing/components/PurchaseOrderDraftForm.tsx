@@ -73,7 +73,6 @@ function Content({
 
   const [supplierPartyId, setSupplierPartyId] = useState(initial?.supplierPartyId ?? '')
 
-  const [warehouseId, setWarehouseId] = useState(initial?.receivingWarehouseId ?? '')
 
   const [description, setDescription] = useState(initial?.description ?? '')
 
@@ -81,7 +80,7 @@ function Content({
 
   const [lines, setLines] = useState<readonly PurchaseOrderLineDraft[]>(() =>
     initial
-      ? initial.lines.map((line) => ({
+      ? initial.lines.map((line) => {const warehouseId=line.warehouseId??initial.receivingWarehouseId;return ({
           lineKey: line.lineKey,
           productId: line.productId,
           productVariantId: line.productVariantId,
@@ -93,11 +92,14 @@ function Content({
           conversionNumerator: line.conversionNumerator,
           conversionDenominator: line.conversionDenominator,
           unitPriceScaled: line.unitPriceScaled,
-          unitPriceScale: line.unitPriceScale
-        }))
+          unitPriceScale: line.unitPriceScale,
+          ...(warehouseId?{warehouseId}:{}),
+          priceListId:line.priceListId??null,priceSelectionMode:line.priceSelectionMode??'MANUAL'
+        })})
       : [newPurchaseOrderLine()]
   )
 
+  const warehouseId=lines[0]?.warehouseId??''
   const [idempotencyKey] = useState(() => crypto.randomUUID())
 
   const [validation, setValidation] = useState<string | null>(null)
@@ -117,6 +119,7 @@ function Content({
 
     if (disabled || busy.current || (initial && (initial.legalEntityId !== scope.legalEntityId || initial.branchId !== scope.branchId))) return
 
+    if(!pending.current&&lines.some(line=>!line.warehouseId||!line.priceSelectionMode||!line.unitPriceScaled)){setValidation('errors.invalidForm');return}
     const fields = {
       supplierPartyId,
       receivingWarehouseId: warehouseId || null,
@@ -228,23 +231,13 @@ function Content({
             onSelect={(row) => setSupplierPartyId(row?.id ?? '')}
           />
 
-          <PurchaseResourcePicker
-            identityKey={identityKey}
-            scope={scope}
-            kind="WAREHOUSE"
-            label={text.warehouse}
-            value={warehouseId}
-            disabled={disabled || locked}
-            optional
-            onSelect={(row) => setWarehouseId(row?.id ?? '')}
-          />
         </div>
 
         <PurchaseOrderLineEditor
           identityKey={identityKey}
           scope={scope}
           lines={lines}
-          disabled={disabled || locked}
+          disabled={disabled || locked || !supplierPartyId}
           onChange={setLines}
         />
 

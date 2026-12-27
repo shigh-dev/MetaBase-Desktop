@@ -8,6 +8,7 @@ import {
   isPurchaseBranchScope, isPurchaseCurrency, isPurchaseNonnegativeInt64,
   isPurchaseOptionalNote
 } from './purchasing-validation'
+import type { InvoicePriceSelectionMode } from './invoice-line-selection'
 import type { PurchaseCurrency } from './purchasing-validation'
 
 export const PURCHASE_ORDER_STATUSES = [
@@ -22,7 +23,8 @@ export const PURCHASE_ORDER_METHODS = {
   CREATE: 'purchasing.orders.create',
   REPLACE_DRAFT: 'purchasing.orders.replace-draft',
   OPTIONS: 'purchasing.orders.options',
-  UNITS: 'purchasing.orders.units'
+  UNITS: 'purchasing.orders.units',
+  QUOTE: 'purchasing.orders.quote'
 } as const
 
 export interface PurchaseOrderLineDraft {
@@ -38,6 +40,9 @@ export interface PurchaseOrderLineDraft {
   readonly conversionDenominator: string
   readonly unitPriceScaled: string
   readonly unitPriceScale: number
+  readonly warehouseId?: string
+  readonly priceListId?: string | null
+  readonly priceSelectionMode?: InvoicePriceSelectionMode
 }
 
 export interface PurchaseOrderDraftFields {
@@ -103,6 +108,11 @@ export interface PurchaseOrderLineRecord {
   readonly conversionDenominator: string
   readonly unitPriceScaled: string
   readonly unitPriceScale: number
+  readonly warehouseId?: string | null
+  readonly warehouseName?: string | null
+  readonly priceListId?: string | null
+  readonly priceSelectionMode?: InvoicePriceSelectionMode | null
+  readonly priceListItemIdSnapshot?: string | null
   readonly subtotalMinor: string | null
   readonly lineTotalMinor: string | null
   readonly version: number
@@ -151,7 +161,7 @@ export interface PurchaseOrderListResult {
 const lineKeys = [
   'lineKey', 'productId', 'productVariantId', 'unitId', 'currencyCode',
   'orderedQuantityScaled', 'quantityScale', 'baseQuantityScale',
-  'conversionNumerator', 'conversionDenominator', 'unitPriceScaled', 'unitPriceScale'
+  'conversionNumerator', 'conversionDenominator', 'unitPriceScaled', 'unitPriceScale', 'warehouseId', 'priceListId', 'priceSelectionMode'
 ] as const
 
 const headerKeys = [
@@ -169,7 +179,12 @@ export function isPurchaseOrderLineDraft(input: unknown): input is PurchaseOrder
     !isInventoryPositiveInt64(input.conversionNumerator) ||
     !isInventoryPositiveInt64(input.conversionDenominator) ||
     !isPurchaseNonnegativeInt64(input.unitPriceScaled) ||
-    !isInventoryScale(input.unitPriceScale)) return false
+    !isInventoryScale(input.unitPriceScale) ||
+    !isInventoryOptional(input,'warehouseId',isInventoryUuid) ||
+    !isInventoryOptional(input,'priceListId',v=>v===null||isInventoryUuid(v)) ||
+    !isInventoryOptional(input,'priceSelectionMode',v=>v==='LIST'||v==='MANUAL') ||
+    (input.priceSelectionMode==='LIST' && !isInventoryUuid(input.priceListId)) ||
+    (input.priceSelectionMode!=='LIST' && input.priceListId!=null)) return false
   const base = convertInventoryQuantityExact({
     quantityScaled: input.orderedQuantityScaled,
     quantityScale: input.quantityScale, baseQuantityScale: input.baseQuantityScale,

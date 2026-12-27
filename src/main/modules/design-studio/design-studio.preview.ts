@@ -24,7 +24,9 @@ export async function createStudioPreview(ctx:RpcContext,q:StudioPreviewRequest)
     const project=assembleStudioProject(ctx,actor,q,q.layout,q.assetHandles)
     const settings=project.layout.settings
     const provider=q.source?getPrintProvider(q.source.documentType):null
-    const doc=q.source&&provider?{...await provider.load(ctx,q.source,settings),branding:await resolvePrintBranding(ctx,q.source)}:sampleStudioDocument(q.documentType,settings.locale)
+    const base=q.source&&provider?await provider.load(ctx,q.source,settings):sampleStudioDocument(q.documentType,settings.locale)
+    const branding=await resolvePrintBranding(ctx,q.source??q)
+    const doc={...base,branding:q.source?branding:{...base.branding,...(branding.logoDataUrl?{logoDataUrl:branding.logoDataUrl}:{})}}
     const bytes=await generatePrintPdf(renderStudioDocument(doc,project,settings),settings)
     const current=await authorizeStudio(ctx,q)
     if(current.sessionId!==actor.sessionId)throw new RpcFault('ACCESS_DENIED')

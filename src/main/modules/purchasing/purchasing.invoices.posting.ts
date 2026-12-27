@@ -100,7 +100,7 @@ export async function planPurchaseInvoicePosting(tx: Tx, actor: PurchasingActor,
   const journal = await tx.journalEntry.findFirst({ where: { ...scope, OR: [
     { sourceType: 'PURCHASE_INVOICE', sourceDocumentId: invoice.id },
     { purchaseInvoiceId: invoice.id },
-    { sourceDocumentId: invoice.sourceEventId },
+    { sourceDocumentId: {in:[...new Set(invoice.lines.flatMap(line=>line.goodsReceiptId?[line.goodsReceiptId]:[]))]} },
     { stockMovementId: { in: receiptMovementIds } },
     { sourceType: 'STOCK_MOVEMENT', sourceDocumentId: { in: receiptMovementIds } }
   ] }, select: { id: true } })

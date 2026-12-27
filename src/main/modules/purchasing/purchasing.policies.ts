@@ -16,6 +16,8 @@ export interface ResolvedPurchaseOrderLine {
   readonly unitName: string
   readonly baseQuantityScaled: bigint
   readonly subtotalMinor: bigint
+  readonly priceListId?: string | null
+  readonly priceListItemId?: string | null
   readonly requiresLotTracking: boolean
   readonly requiresSerialTracking: boolean
   readonly requiresExpiryDate: boolean

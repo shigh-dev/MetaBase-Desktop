@@ -12,7 +12,7 @@ import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import { formatSalesScaled, salesErrorKey, salesUiButton, salesUiCard, salesUiControl } from '../hooks/useSalesOrderResources'
 import SalesCustomerPicker from './SalesCustomerPicker'
 import type { SalesCustomerAccess } from './SalesCustomerPicker'
-import SalesResourcePicker, {
+import {
   SalesLineEditor, directStockRequest, ordinarySalesStock,
   salesStockEnough, validSalesStockResponse
 } from './SalesResourcePicker'
@@ -58,8 +58,6 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     i18n.language.startsWith('ps') ? ps : i18n.language.startsWith('en') ? en : fa
   const [customer, setCustomer] = useState('')
   const [validated, setValidated] = useState('')
-  const [warehouse, setWarehouse] = useState('')
-  const [priceList,setPriceList]=useState<{id:string;currencyCode:string}|null>(null)
   const [lines, setLines] = useState<SalesOrderLineDraft[]>(() => [blank()])
   const [mode, setMode] = useState<DirectSaleMode>(() => canCollect ? 'FULL' : 'CREDIT')
   const [amount, setAmount] = useState('')
@@ -93,7 +91,8 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   const edit = canSell && !busy && !retry && !result
   const paymentAllowed = (retry?.mode ?? mode) === 'CREDIT' || canCollect
   const setupAllowed = canSetupAccounting && ((retry?.mode ?? mode) === 'CREDIT' || canSetupReceipt)
-  const ready = customerAccess.canView && !!customer && validated === customer && !!warehouse && !!priceList
+  const customerReady = customerAccess.canView && !!customer && validated === customer
+  const ready = customerReady && lines.every(line=>!!line.warehouseId && (!!line.priceListId || !!line.manualPrice))
 
   function invalidate(): void {
     quoteRevision.current += 1
@@ -104,7 +103,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
 
   function order() {
     return {
-      ...scope, customerPartyId: customer, fulfillmentWarehouseId: warehouse,
+      ...scope, customerPartyId: customer, fulfillmentWarehouseId: lines[0]?.warehouseId??'',
       allowPartialDelivery: false as const, lines, idempotencyKey: crypto.randomUUID()
     }
   }
@@ -136,13 +135,13 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     await run(async () => {
       const draft = order()
       if (!isCreateSalesOrderRequest(draft) || draft.lines.length > 50 ||
-        draft.lines.some(line => !line.priceListId || line.currencyCode !== draft.lines[0].currencyCode ||
+        draft.lines.some(line => (!line.priceListId && !line.manualPrice) || !line.warehouseId || line.currencyCode !== draft.lines[0].currencyCode ||
           line.conversionNumerator !== '1' || line.conversionDenominator !== '1')) {
         throw new Error('INVALID_FORM')
       }
       const demand = new Map<string, SalesOrderLineDraft>()
       for (const line of draft.lines) {
-        const key = JSON.stringify([line.productId, line.productVariantId, line.unitId])
+        const key = JSON.stringify([line.warehouseId,line.productId, line.productVariantId, line.unitId])
         const previous = demand.get(key)
         const scale = Math.max(previous?.quantityScale ?? 0, line.quantityScale)
         const total = BigInt(line.orderedQuantityScaled) * 10n ** BigInt(scale - line.quantityScale) +
@@ -151,7 +150,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
         demand.set(key, {...line, quantityScale: scale, orderedQuantityScaled: total.toString()})
       }
       await runLimited([...demand.values()], async line => {
-        const request = directStockRequest(scope, warehouse, line)
+        const request = directStockRequest(scope, line.warehouseId!, line)
         const response: unknown = await window.api.rpc.invoke(STOCK_BALANCE_METHODS.LIST, request)
         if (!validSalesStockResponse(response, request, customerAccess.tenantId)) {
           throw new Error('INVALID_RESPONSE')
@@ -249,31 +248,25 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
   return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
     <h3 className="font-semibold">{tr('فروش مستقیم', 'مستقیم پلور', 'Direct sale')}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
-      <SalesResourcePicker identityKey={identityKey} tenantId={customerAccess.tenantId} scope={scope}
-        kind="PRICE_LIST" label={t('fields.priceList')} value={priceList?.id??''} disabled={!edit}
-        onSelect={row=>{if(!row.currencyCode||row.id===priceList?.id)return;setPriceList({id:row.id,currencyCode:row.currencyCode});setLaborInput('');setLines([blank(row.id,row.currencyCode)]);invalidate()}}/>
       <SalesCustomerPicker access={customerAccess} value={customer} disabled={!edit}
         onValidated={setValidated} onChange={id => { setCustomer(id); setValidated(''); invalidate() }}/>
-      <SalesResourcePicker identityKey={identityKey} tenantId={customerAccess.tenantId}
-        scope={scope} kind="WAREHOUSE" label={tr('گدام فروش', 'د پلور ګدام', 'Sales warehouse')}
-        value={warehouse} disabled={!edit||!priceList} onSelect={row => {if(row.id===warehouse)return;setWarehouse(row.id);setLines([blank(priceList?.id,priceList?.currencyCode)]);invalidate()}}/>
     </div>
     <div className="space-y-3">
       {lines.map((line, index) => <SalesLineEditor key={line.lineKey} identityKey={identityKey}
-        tenantId={customerAccess.tenantId} scope={scope} warehouseId={warehouse}
-        line={line} index={index} disabled={!edit||!priceList||!warehouse} canRemove={lines.length > 1}
+        tenantId={customerAccess.tenantId} scope={scope}
+        line={line} index={index} disabled={!edit||!customerReady} canRemove={lines.length > 1}
         onChange={updated => {
           setLines(old => old.map(item => item.lineKey === updated.lineKey ? updated : item))
           invalidate()
         }}
         onRemove={() => {setLines(old => old.filter(item => item.lineKey !== line.lineKey)); invalidate()}}/>) }
     </div>
-    <label className="block text-sm">{t('labor.optional')} {priceList?.currencyCode ?? ''}
-      <input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={30} placeholder="0" disabled={!edit || !priceList} value={laborInput} onChange={e=>{setLaborInput(e.target.value);invalidate()}}/>
+    <label className="block text-sm">{t('labor.optional')} {lines[0]?.currencyCode ?? ''}
+      <input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={30} placeholder="0" disabled={!edit || !customerReady} value={laborInput} onChange={e=>{setLaborInput(e.target.value);invalidate()}}/>
     </label>
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !priceList || !warehouse || lines.length >= 50}
-        onClick={() => {setLines(old => [...old, blank(priceList?.id,priceList?.currencyCode)]); invalidate()}}>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !customerReady || lines.length >= 50}
+        onClick={() => {setLines(old => [...old, blank(undefined,lines[0]?.currencyCode)]); invalidate()}}>
         {tr('افزودن قلم', 'توکی زیاتول', 'Add item')}
       </button>
       <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !ready}

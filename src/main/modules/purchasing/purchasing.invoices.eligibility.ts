@@ -57,8 +57,7 @@ export async function verifyPostedReceiptForInvoice(
   if (!order || !['PARTIALLY_RECEIVED', 'RECEIVED'].includes(order.status) ||
     !order.approvalReference || !order.approvedAt || !order.requireApproval ||
     order.allowOverReceiving || order.allowDirectInvoicing ||
-    order.expectedLineCount !== order.lines.length ||
-    order.receivingWarehouseId !== receipt.warehouseId) throw new RpcFault('INVALID_REQUEST')
+    order.expectedLineCount !== order.lines.length) throw new RpcFault('INVALID_REQUEST')
   await verifyPurchaseSupplier(tx, actor, order.supplierPartyId, sensitiveRead)
   const supplier = await tx.party.findFirst({ where: {
     tenantId: actor.tenantId, id: order.supplierPartyId,
@@ -87,7 +86,7 @@ export async function verifyPostedReceiptForInvoice(
   for (const source of receipt.lines) {
     const orderLine = source.purchaseOrderLineId
       ? orderLines.get(source.purchaseOrderLineId) : undefined
-    if (!orderLine || !source.purchaseOrderLineId ||
+    if (!orderLine || (orderLine.warehouseId??order.receivingWarehouseId)!==receipt.warehouseId || source.warehouseId!==receipt.warehouseId || !source.purchaseOrderLineId ||
       seenLines.has(source.purchaseOrderLineId) ||
       source.purchaseOrderId !== order.id ||
       source.status !== 'POSTED' || source.condition !== 'GOOD' ||

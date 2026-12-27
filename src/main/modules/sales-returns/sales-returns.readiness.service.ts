@@ -114,13 +114,14 @@ export const salesReturnReadinessService = {
         verifiedReceipts === ret.postedLineCount
       if (!stockReceiptsVerified) blockers.add('RETURN_STOCK_RECEIPT_INCONSISTENT')
       let sourceIssuesVerified = true
-      const delivery = invoice.deliveryNoteId ? await tx.deliveryNote.findFirst({ where: {
-        ...scope, id: invoice.deliveryNoteId, status: 'POSTED'
-      }, include: { lines: true } }) : null
+      const noteIds=[...new Set(invoice.lines.flatMap(line=>line.deliveryNoteId?[line.deliveryNoteId]:[]))]
+      const deliveries=await tx.deliveryNote.findMany({where:{...scope,id:{in:noteIds},salesOrderId:invoice.salesOrderId,status:'POSTED'},include:{lines:true}})
+      const byNoteId=new Map(deliveries.map(note=>[note.id,note]))
       for (const line of ret.lines) {
         const source = invoiceLines.get(line.originalSalesInvoiceLineId)
         if (!source) { sourceIssuesVerified = false; continue }
-        const deliveryLine = delivery?.lines.find(row => row.id === source.deliveryNoteLineId)
+        const delivery=source.deliveryNoteId?byNoteId.get(source.deliveryNoteId):undefined
+        const deliveryLine = delivery?.lines.find(row => row.id === source.deliveryNoteLineId && row.warehouseId===source.warehouseId)
         if (!source.requiresStockMovement && (!delivery || !deliveryLine ||
           !deliveryLine.sourceStockMovementId || !deliveryLine.sourceStockMovementEventId)) {
           sourceIssuesVerified = false

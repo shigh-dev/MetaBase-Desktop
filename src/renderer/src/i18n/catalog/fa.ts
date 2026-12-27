@@ -1,6 +1,19 @@
 // src/renderer/src/i18n/catalog/fa.ts
 
 const fa = {
+  mc12Symbol: 'نماد',
+  mc12Fraction: 'مقدار اعشاری',
+  mc12Scale: 'رقم اعشار',
+  mc12Cancel: 'لغو',
+  mc12Save: 'ذخیره',
+  mc12Hidden: 'پنهان',
+  mc12Show: 'نمایش',
+  mc12Hide: 'پنهان‌کردن',
+  mc12Edit: 'ویرایش',
+  mc12Delete: 'حذف',
+  mc12ConfirmDelete: 'واحد بدون وابستگی حذف شود؟',
+  mc12Add: 'واحد جدید',
+
   automaticCode: 'کد خودکار',
   loadingCode: 'در حال دریافت کد بعدی...',
   automaticCodeHint: 'کد نهایی هنگام ذخیره تعیین می‌شود.',

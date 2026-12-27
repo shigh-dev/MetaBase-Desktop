@@ -4,8 +4,8 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_ORDER_METHODS } from '../../../../../shared/contracts/purchase-orders'
 import type { PurchaseOrderLineDraft } from '../../../../../shared/contracts/purchase-orders'
-import { isMatchingPurchaseUnits, parsePurchaseDecimal, validPurchaseUnitQuantity } from '../../../../../shared/contracts/purchase-order-options'
-import type { PurchaseResourceOption, PurchaseUnitsRequest, PurchaseUnitOption } from '../../../../../shared/contracts/purchase-order-options'
+import { isMatchingPurchaseUnits, parsePurchaseDecimal, validPurchaseUnitQuantity, isMatchingPurchaseLineQuote } from '../../../../../shared/contracts/purchase-order-options'
+import type { PurchaseResourceOption, PurchaseUnitsRequest, PurchaseUnitOption, PurchaseLineQuoteRequest } from '../../../../../shared/contracts/purchase-order-options'
 import { isPurchaseCurrency, exactPurchaseSubtotalMinor } from '../../../../../shared/contracts/purchasing-validation'
 import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
 import { formatPurchaseScaled, purchasingErrorKey, purchasingUiButton, purchasingUiControl } from '../hooks/usePurchasingResources'
@@ -78,6 +78,8 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
   const text = labels[lang]
   const [quantity, setQuantity] = useState(line.productId ? decimal(line.orderedQuantityScaled, line.quantityScale) : '1')
   const [price, setPrice] = useState(decimal(line.unitPriceScaled, line.unitPriceScale))
+  const [quoteError,setQuoteError]=useState<string|null>(null)
+  const [quoteRevision,setQuoteRevision]=useState(0)
   const [reload, setReload] = useState(0)
   const [state, setState] = useState<{ key: string; items: readonly PurchaseUnitOption[]; error: string | null } | null>(null)
   const latest = useRef({ line, quantity, onChange, disabled })
@@ -121,20 +123,50 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
   const currencyLookup = usePurchaseResources(identityKey, !disabled && !baseCurrencyOnly && !baseMatch && isPurchaseCurrency(line.currencyCode)
     ? { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', selectedCode: line.currencyCode } : null)
   const currency = baseMatch ?? currencyLookup.items.find(row => row.code === line.currencyCode)
-  const subtotal = currency?.minorUnits != null ? exactPurchaseSubtotalMinor(line.orderedQuantityScaled,
+  const subtotal = currency?.minorUnits != null && line.unitPriceScaled!=='' ? exactPurchaseSubtotalMinor(line.orderedQuantityScaled,
     line.quantityScale, line.unitPriceScaled, line.unitPriceScale, currency.minorUnits) : null
   const validUnit = selected && selected.quantityScale === line.quantityScale &&
     selected.baseQuantityScale === line.baseQuantityScale && selected.numerator === line.conversionNumerator &&
     selected.denominator === line.conversionDenominator
   const quantityValid = validUnit && validPurchaseUnitQuantity(line.orderedQuantityScaled, selected)
 
+  const target=validUnit?{productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId}:undefined
+  const tr=(fa:string,ps:string,en:string)=>lang==='fa'?fa:lang==='ps'?ps:en
+  const quoteRequest:PurchaseLineQuoteRequest|null=!disabled&&quantityValid&&line.priceSelectionMode==='LIST'&&line.priceListId&&currency?
+    {...scope,line:{...line,unitPriceScaled:'0',unitPriceScale:0}}:null
+  const quoteKey=quoteRequest?JSON.stringify(quoteRequest):null
+  useEffect(()=>{
+    if(!quoteKey)return
+    let active=true
+    setQuoteError(null)
+    const input=JSON.parse(quoteKey) as PurchaseLineQuoteRequest
+    const timer=window.setTimeout(()=>{
+      void window.api.rpc.invoke<unknown>(PURCHASE_ORDER_METHODS.QUOTE,input).then(value=>{
+        if(!active)return
+        if(!isMatchingPurchaseLineQuote(value,input,identityKey.split(':')[0]))throw new Error('INVALID_RESPONSE')
+        const now=latest.current
+        if(now.disabled||now.line.priceListId!==input.line.priceListId||now.line.lineKey!==input.line.lineKey||
+          now.line.orderedQuantityScaled!==input.line.orderedQuantityScaled||now.line.unitId!==input.line.unitId||
+          now.line.currencyCode!==input.line.currencyCode||now.line.productId!==input.line.productId||
+          now.line.productVariantId!==input.line.productVariantId||now.line.warehouseId!==input.line.warehouseId)return
+        if(now.line.unitPriceScaled!==value.unitPriceScaled||now.line.unitPriceScale!==value.unitPriceScale)
+          now.onChange({...now.line,unitPriceScaled:value.unitPriceScaled,unitPriceScale:value.unitPriceScale})
+      }).catch(err=>{if(active){setQuoteError(purchasingErrorKey(err));const now=latest.current;if(now.line.priceSelectionMode==='LIST'&&now.line.unitPriceScaled!=='')now.onChange({...now.line,unitPriceScaled:'',unitPriceScale:0})}})
+    },250)
+    return()=>{active=false;window.clearTimeout(timer)}
+  },[quoteKey,identityKey,quoteRevision])
+  function resetPrice(next:PurchaseOrderLineDraft){
+    setPrice('')
+    const {warehouseId:_warehouse,priceSelectionMode:_mode,...rest}=next
+    onChange({...rest,priceListId:null,unitPriceScaled:'',unitPriceScale:0})
+  }
   return <fieldset disabled={disabled} className="space-y-2 rounded-app-md border border-line p-3">
     <legend className="px-2 text-sm font-medium">{t('fields.line')} {index + 1}</legend>
     <PurchaseResourcePicker key={JSON.stringify([identityKey, scope.legalEntityId, scope.branchId, line.lineKey])} identityKey={identityKey} scope={scope} kind="PRODUCT"
       label={text.product} value={line.productVariantId ?? line.productId} disabled={disabled} onSelect={row => {
         if (!row?.productId || (row.productId === line.productId && row.productVariantId === line.productVariantId)) return
         setQuantity('1'); setPrice('')
-        onChange({ ...line, productId: row.productId, productVariantId: row.productVariantId, unitId: '',
+        resetPrice({ ...line, productId: row.productId, productVariantId: row.productVariantId, unitId: '',
           orderedQuantityScaled: '', quantityScale: 0, baseQuantityScale: 0,
           conversionNumerator: '1', conversionDenominator: '1', unitPriceScaled: '', unitPriceScale: 0 })
       }}/>
@@ -145,7 +177,7 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
             const unit = units.find(row => row.id === e.target.value)
             if (!unit) return
             const next = withUnit(line, unit, quantity)
-            if (unit.id !== line.unitId) { setPrice(''); onChange({ ...next, unitPriceScaled: '', unitPriceScale: 0 }) }
+            if (unit.id !== line.unitId) resetPrice(next)
             else onChange(next)
           }}>
           <option value="">{text.choose}</option>
@@ -155,28 +187,34 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
       <label className="text-sm">{text.quantity} *
         <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={quantity}
           disabled={!validUnit} aria-invalid={!!quantity && !!validUnit && !quantityValid}
-          onChange={e => { setQuantity(e.target.value); if (selected) onChange(withUnit(line, selected, e.target.value)) }}/>
+          onChange={e => { setQuantity(e.target.value); if (selected) {const next=withUnit(line,selected,e.target.value);onChange(line.priceSelectionMode==='LIST'?{...next,unitPriceScaled:'',unitPriceScale:0}:next)} }}/>
       </label>
+      <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="WAREHOUSE" label={tr('گدام مقصد','د مقصد ګدام','Receiving warehouse')} value={line.warehouseId??''} priceTarget={target} disabled={disabled||!target} onSelect={row=>{if(row)onChange({...line,warehouseId:row.id})}}/>
+      <div className="space-y-1">
+        <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="PRICE_LIST" label={tr('لیست قیمت','د بیو لېست','Price list')} value={line.priceListId??''} customOption={{label:tr('تخفیف / قیمت اختصاصی','تخفیف / ځانګړې بیه','Discount / custom price'),selected:line.priceSelectionMode==='MANUAL',onSelect:()=>{setPrice('');onChange({...line,priceListId:null,priceSelectionMode:'MANUAL',unitPriceScaled:'',unitPriceScale:0})}}} priceTarget={target} currencyFilter={baseCurrencyOnly?baseCurrency?.code:undefined} disabled={disabled||!target||(baseCurrencyOnly&&!baseCurrency)} onSelect={row=>{if(!row?.currencyCode)return;setPrice('');onChange({...line,currencyCode:row.currencyCode,priceListId:row.id,priceSelectionMode:'LIST',unitPriceScaled:'',unitPriceScale:0})}}/>
+
+      </div>
       <label className="text-sm">{text.price} *
-        <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={price} disabled={!currency}
-          onChange={e => { setPrice(e.target.value); const parsed = parsePurchaseDecimal(e.target.value);
+        <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={line.priceSelectionMode==='LIST'?decimal(line.unitPriceScaled,line.unitPriceScale):price} readOnly={line.priceSelectionMode==='LIST'} disabled={!currency||!target||line.priceSelectionMode===undefined}
+          onChange={e => { if(line.priceSelectionMode==='LIST')return; setPrice(e.target.value); const parsed = parsePurchaseDecimal(e.target.value);
             onChange({ ...line, unitPriceScaled: parsed?.scaled ?? '', unitPriceScale: parsed?.scale ?? 0 }) }}/>
       </label>
       {baseCurrencyOnly ? <div className="text-sm">{text.currency} *
         <div className={`${purchasingUiControl} rounded-app-md!`}>{baseMatch ? <bdi>{baseMatch.code}</bdi> : '—'}</div>
       </div> : <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="CURRENCY"
-        label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row => {
+        label={text.currency} value={line.currencyCode} disabled={disabled||line.priceSelectionMode==='LIST'} onSelect={row => {
           if (!row || !isPurchaseCurrency(row.code) || row.code === line.currencyCode) return
           setPrice('')
-          onChange({ ...line, currencyCode: row.code, unitPriceScaled: '', unitPriceScale: 0 })
+          onChange({ ...line, currencyCode: row.code, priceListId:null,priceSelectionMode:'MANUAL',unitPriceScaled: '', unitPriceScale: 0 })
         }}/>}
     </div>
+    {quoteError&&line.priceSelectionMode==='LIST'&&<div role="alert" className="flex items-center gap-2 text-xs text-danger">{t(quoteError)}<button type="button" className={purchasingUiButton} onClick={()=>setQuoteRevision(n=>n+1)}>{t('actions.refresh')}</button></div>}
     {loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}
     {current?.error && <div className="flex items-center gap-2"><p role="alert" className="text-xs text-danger">{t(current.error)}</p>
       <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => setReload(n => n + 1)}>{t('actions.refresh')}</button></div>}
     {current && !current.error && !units.length && <p role="status" className="text-xs">{text.noUnit}</p>}
     {validUnit && quantity && !quantityValid && <p role="alert" className="text-xs text-danger">{text.invalid}</p>}
-    {quantityValid && price && currency && subtotal === null && <p role="alert" className="text-xs text-danger">{text.invalidTotal}</p>}
+    {quantityValid && line.unitPriceScaled && currency && subtotal === null && <p role="alert" className="text-xs text-danger">{text.invalidTotal}</p>}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-sm">{text.total}: <bdi className="font-semibold">{subtotal !== null && currency?.minorUnits != null
         ? `${formatPurchaseScaled(subtotal.toString(), currency.minorUnits)} ${currency.code}` : '—'}</bdi></span>

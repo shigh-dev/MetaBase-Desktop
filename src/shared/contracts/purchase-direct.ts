@@ -38,6 +38,7 @@ export interface DirectPurchaseResult {
   readonly orderCode: string
   readonly receiptId: string
   readonly receiptCode: string
+  readonly receipts?: readonly {id:string;code:string;warehouseId:string}[]
   readonly invoiceId: string
   readonly invoiceCode: string
   readonly journalCode: string
@@ -56,7 +57,7 @@ export function isDirectPurchaseRequest(value: unknown): value is DirectPurchase
   return isInventoryRecord(q) && hasOnlyInventoryKeys(q, ['legalEntityId', 'branchId', 'supplierPartyId', 'receivingWarehouseId',
     'description', 'idempotencyKey', 'lines']) && isInventoryUuid(q.receivingWarehouseId) &&
     q.lines.length <= MAX_DIRECT_PURCHASE_LINES && q.lines.every(l => l.currencyCode === q.lines[0].currencyCode) &&
-    new Set(q.lines.map(l => [l.productId.toLowerCase(), l.productVariantId?.toLowerCase() ?? '', l.unitId.toLowerCase()].join(':'))).size === q.lines.length
+    new Set(q.lines.map(l => [l.productId.toLowerCase(), l.productVariantId?.toLowerCase() ?? '', l.unitId.toLowerCase(),l.warehouseId??q.receivingWarehouseId].join(':'))).size === q.lines.length
 }
 export function isDirectPurchasePayment(value: unknown): value is DirectPurchasePayment {
   return isInventoryRecord(value) && hasOnlyInventoryKeys(value, ['mode', 'amountMinor', 'confirmed']) &&
@@ -77,6 +78,7 @@ export function isMatchingDirectPurchase(value: unknown, q: DirectPurchaseReques
   return isInventoryRecord(value) && value.legalEntityId === q.order.legalEntityId &&
     value.branchId === q.order.branchId && value.supplierPartyId === q.order.supplierPartyId &&
     value.warehouseId === q.order.receivingWarehouseId && value.status === 'POSTED' &&
+    (value.receipts===undefined||(Array.isArray(value.receipts)&&value.receipts.length>0&&value.receipts.every(r=>isInventoryRecord(r)&&isInventoryUuid(r.id)&&isInventoryUuid(r.warehouseId)&&typeof r.code==='string'&&/^GR-\d{6,12}$/.test(r.code))&&value.receipts.some(r=>r.id===value.receiptId&&r.code===value.receiptCode))) &&
     isInventoryUuid(value.orderId) && isInventoryUuid(value.receiptId) && isInventoryUuid(value.invoiceId) &&
     new Set([value.orderId, value.receiptId, value.invoiceId]).size === 3 &&
     typeof value.orderCode === 'string' && /^PO-\d{6,12}$/.test(value.orderCode) &&

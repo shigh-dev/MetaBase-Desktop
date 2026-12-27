@@ -1,4 +1,5 @@
 // src/main/modules/sales/sales.orders.workflow.ts
+import { invoiceWarehouseGroups } from '../inventory/inventory.invoice-warehouses'
 import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
 import { balanceIdentityWhere,rescaleStockQuantity,assertInventoryInt64 } from '../inventory/inventory.balances.projection'
 import { createHash } from 'node:crypto'
@@ -20,17 +21,19 @@ import { appendSalesDraftAudit, fingerprintSalesOrderLines } from './sales.order
 type Tx = Prisma.TransactionClient
 
 export async function verifySalesDraftStock(tx:Tx,actor:SalesActor,input:CreateSalesOrderRequest|ReplaceDraftSalesOrderRequest){
-  const scope={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,warehouseId:input.fulfillmentWarehouseId}
+  const scope={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId}
+  const warehouseGroups=invoiceWarehouseGroups(input.lines,input.fulfillmentWarehouseId)
+  for(const warehouseId of warehouseGroups.keys())await verifySalesWarehouse(tx,actor,input.legalEntityId,input.branchId,warehouseId)
   const groups=new Map<string,typeof input.lines[number][]>()
   for(const line of input.lines){
     if(line.conversionNumerator!=='1'||line.conversionDenominator!=='1')throw new RpcFault('INVALID_REQUEST')
-    const identity={...scope,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,serialNumberId:null}
+    const identity={...scope,warehouseId:line.warehouseId??input.fulfillmentWarehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,serialNumberId:null}
     const key=deriveStockBalanceKey(identity),group=groups.get(key)??[]
     group.push(line);groups.set(key,group)
   }
   for(const [balanceKey,lines] of groups){
     const line=lines[0]
-    const balance=await tx.stockBalance.findFirst({where:{...balanceIdentityWhere({...scope,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null}),balanceKey}})
+    const balance=await tx.stockBalance.findFirst({where:{...balanceIdentityWhere({...scope,warehouseId:line.warehouseId??input.fulfillmentWarehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null}),balanceKey}})
     if(!balance||balance.status!=='CURRENT')throw new RpcFault('SALES_STOCK_UNVERIFIED')
     let required=0n
     for(const item of lines)required=assertInventoryInt64(required+rescaleStockQuantity(BigInt(item.orderedQuantityScaled),item.quantityScale,balance.quantityScale))
@@ -103,7 +106,10 @@ async function writeLines(
       discountMinor: 0n, taxableAmountMinor: row.grossAmountMinor,
       taxMinor: 0n, lineTotalMinor: row.grossAmountMinor,
       taxIncluded: false,
-      priceSourceReference: 'pricing.price-list.v1',
+      warehouseId: v.warehouseId ?? null,
+      priceSelectionMode: v.manualPrice ? 'MANUAL' : 'LIST',
+      priceListIdSnapshot: row.priceListId,
+      priceSourceReference: v.manualPrice ? 'pricing.manual.v1' : 'pricing.price-list.v1',
       priceListItemIdSnapshot: row.priceListItemId,
       requiresLotTracking: row.requiresLotTracking,
       requiresSerialTracking: row.requiresSerialTracking,
@@ -148,7 +154,7 @@ export async function createSalesDraft(
   await verifySalesWarehouse(tx, actor, input.legalEntityId,
     input.branchId, input.fulfillmentWarehouseId)
   const now = new Date()
-  if (input.lines.some(line => !line.priceListId || line.priceListId !== input.lines[0].priceListId || line.currencyCode !== input.lines[0].currencyCode)) throw new RpcFault('SALES_PRICE_REQUIRED')
+  if (input.lines.some(line => (!line.priceListId && !line.manualPrice) || line.currencyCode !== input.lines[0].currencyCode)) throw new RpcFault('SALES_PRICE_REQUIRED')
   const priced = await resolveSalesOrderLines(tx, actor, input.lines, input.legalEntityId, now)
   await verifySalesDraftStock(tx,actor,input)
   const totals = draftSalesTotals(priced)
@@ -213,7 +219,7 @@ export async function replaceSalesDraft(
   const customer = await verifySalesCustomer(tx, actor, input.customerPartyId, sensitiveRead)
   await verifySalesWarehouse(tx, actor, input.legalEntityId,
     input.branchId, input.fulfillmentWarehouseId)
-  if (input.lines.some(line => !line.priceListId || line.priceListId !== input.lines[0].priceListId || line.currencyCode !== input.lines[0].currencyCode)) throw new RpcFault('SALES_PRICE_REQUIRED')
+  if (input.lines.some(line => (!line.priceListId && !line.manualPrice) || line.currencyCode !== input.lines[0].currencyCode)) throw new RpcFault('SALES_PRICE_REQUIRED')
   const priced = await resolveSalesOrderLines(tx, actor, input.lines,
     input.legalEntityId, new Date())
   await verifySalesDraftStock(tx,actor,input)

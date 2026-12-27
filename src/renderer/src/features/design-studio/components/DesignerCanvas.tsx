@@ -5,7 +5,7 @@ import type {StudioText} from '../../../i18n/design-studio/en'
 import {createGrapesEditor,type CanvasState} from '../editor/grapes-editor'
 import {ZoomControls,type FitMode} from '../../printing/components/ViewportControls'
 import '../../printing/printing-view.css'
-interface Props{layout:StudioLayout;type:string;assets:readonly StudioAssetView[];selected:string|null;disabled:boolean;t:StudioText;onSelect:(id:string)=>void;onChange:(l:StudioLayout)=>void}
+interface Props{logoDataUrl?:string;layout:StudioLayout;type:string;assets:readonly StudioAssetView[];selected:string|null;disabled:boolean;t:StudioText;onSelect:(id:string)=>void;onChange:(l:StudioLayout)=>void}
 export default function DesignerCanvas(p:Props){
  const host=useRef<HTMLDivElement>(null),api=useRef<ReturnType<typeof createGrapesEditor>|null>(null),latest=useRef(p),[ready,setReady]=useState(false),[failed,setFailed]=useState(false)
  const [zoom,setZoom]=useState(.75),[mode,setMode]=useState<FitMode>('page')
@@ -14,7 +14,7 @@ export default function DesignerCanvas(p:Props){
   try{editor=createGrapesEditor(host.current,():CanvasState=>latest.current,id=>latest.current.onSelect(id),l=>latest.current.onChange(l),()=>{if(live)setReady(true)},z=>{if(live)setZoom(z)});api.current=editor}catch{setFailed(true)}
   return()=>{live=false;api.current=null;editor?.destroy()}
  },[])
- useEffect(()=>{api.current?.paint();api.current?.select(p.selected)},[p.layout,p.assets,p.type,p.selected,ready])
+ useEffect(()=>{api.current?.paint();api.current?.select(p.selected)},[p.layout,p.assets,p.type,p.logoDataUrl,p.selected,ready])
  const fit=(next:'page'|'width')=>{setMode(next);api.current?.setView(next)}
  const manual=(value:number)=>{setMode('manual');api.current?.setView('manual',value)}
  return <section className="ds-canvas" aria-label={p.t.title}>

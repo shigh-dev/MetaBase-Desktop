@@ -29,6 +29,7 @@ export function createStudioEditorStore(scope:StudioScope,documentType:string,lo
  const alive=(g:number)=>started&&generation===g
  const revision=(r:StudioTemplateSummary)=>({...scope,id:r.id,revision:r.revision})
  const mutation=(r:StudioTemplateSummary):StudioMutationRequest=>({...revision(r),expectedVersion:r.version})
+ const updateCatalog=async(g:number)=>{const catalog=await studioApi.catalog(scope);if(alive(g))patch({catalog})}
  const updateList=async(g:number)=>{const rows=await studioApi.list(listRequest);if(alive(g))patch({templates:rows})}
  async function assetView(meta:StudioAssetMeta,handle:string):Promise<StudioAssetView>{
   const bytes=await studioApi.read({...scope,kind:'asset',handle,assetId:meta.id})
@@ -59,11 +60,11 @@ export function createStudioEditorStore(scope:StudioScope,documentType:string,lo
   if(ids.size!==state.assets.filter(x=>ids.has(x.id)).length)throw new Error('MISSING_STUDIO_ASSET')
   return [...current]
  }
- function start(){started=true;generation++;locked=false;state=initial();patch({});void run(async g=>{const c=await studioApi.catalog(scope);if(!alive(g))return;patch({catalog:c});await updateList(g)})}
+ function start(){started=true;generation++;locked=false;state=initial();patch({});void run(async g=>{await updateCatalog(g);if(alive(g))await updateList(g)})}
  function stop(){started=false;generation++;locked=false;cleanup(state.assets,groupHandle,previewHandle);groupHandle=null;previewHandle=null;state=initial()}
  return {
   getSnapshot:()=>state,subscribe:(f:()=>void)=>{listeners.add(f);return()=>{listeners.delete(f)}},start,stop,
-  refresh:()=>run(updateList),
+  refresh:()=>run(async g=>{await updateCatalog(g);if(alive(g))await updateList(g)}),
   newDraft:()=>{if(!started||locked)return;cleanup(state.assets,groupHandle,previewHandle);groupHandle=null;previewHandle=null;patch({current:null,name:'',layout:fresh(),assets:[],dirty:false,error:null,previewBytes:null})},
   open:(r:StudioTemplateSummary)=>run(async g=>{await adopt(await studioApi.get(revision(r)),g)}),
   setName:(name:string)=>{if(!locked&&name!==state.name){clearPreview();patch({name:name.slice(0,100),dirty:true})}},

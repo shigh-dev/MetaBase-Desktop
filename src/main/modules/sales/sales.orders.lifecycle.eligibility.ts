@@ -38,8 +38,7 @@ export async function inspectSalesOrderLifecycle(
   }
   if (order.expiresAt && order.expiresAt <= new Date()) blockers.push('ORDER_EXPIRED')
   if (!order.fulfillmentWarehouseId) blockers.push('CUSTOMER_NOT_ELIGIBLE')
-  else await verifySalesWarehouse(tx, actor, order.legalEntityId,
-    order.branchId, order.fulfillmentWarehouseId)
+  else for(const warehouseId of new Set(order.lines.map(line=>line.warehouseId??order.fulfillmentWarehouseId!))) await verifySalesWarehouse(tx, actor, order.legalEntityId,order.branchId,warehouseId)
   if (order.lines.some((line) => line.orderedQuantityScaled <= 0n ||
     line.orderedBaseQuantityScaled <= 0n || line.quantityScale < 0 ||
     line.baseQuantityScale < 0 || line.unitPriceScaled <= 0n ||

@@ -23,11 +23,13 @@ import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 export async function createPurchaseInvoiceFromPostedReceipt(
   tx: Prisma.TransactionClient, actor: PurchasingActor,
   request: CreatePurchaseInvoiceFromReceiptRequest,
-  sensitiveRead: boolean
+  sensitiveRead: boolean, additionalReceiptIds:readonly string[]=[]
 ) {
   await verifyPurchaseOrderScope(tx, actor, request.legalEntityId, request.branchId)
+  const receiptIds=[request.goodsReceiptId,...additionalReceiptIds]
+  if(receiptIds.length>100||new Set(receiptIds).size!==receiptIds.length)throw new RpcFault('INVALID_REQUEST')
   const signature = createHash('sha256')
-    .update(JSON.stringify(request), 'utf8').digest('hex')
+    .update(JSON.stringify(additionalReceiptIds.length?{...request,receiptIds}:request), 'utf8').digest('hex')
   const existing = await tx.purchaseInvoice.findFirst({ where: {
     tenantId: actor.tenantId, branchId: request.branchId,
     idempotencyKey: request.idempotencyKey
@@ -43,7 +45,10 @@ export async function createPurchaseInvoiceFromPostedReceipt(
     await verifyPurchaseSupplier(tx, actor, existing.supplierPartyId, sensitiveRead)
     return purchaseInvoiceRecord(existing)
   }
-  const source = await verifyPostedReceiptForInvoice(tx, actor, request, sensitiveRead)
+  const parts:EligibleInvoiceSource[]=[]
+  for(const goodsReceiptId of receiptIds)parts.push(await verifyPostedReceiptForInvoice(tx,actor,{...request,goodsReceiptId},sensitiveRead))
+  const source:EligibleInvoiceSource={...parts[0],lines:parts.flatMap(part=>part.lines)}
+  if(parts.some(part=>part.order.id!==source.order.id||part.receipt.supplierPartyId!==source.receipt.supplierPartyId)||source.lines.length>100||new Set(source.lines.map(line=>line.receiptLine.lineKey)).size!==source.lines.length)throw new RpcFault('CONFLICT')
   const { receipt, order, supplierName } = source
   const now = new Date()
   const { preview, lines } = await pricePurchaseInvoice(tx, actor, request, source, now)
@@ -100,8 +105,9 @@ export async function createPurchaseInvoiceFromPostedReceipt(
       tenantId: actor.tenantId, legalEntityId: request.legalEntityId,
       branchId: request.branchId, purchaseInvoiceId: created.id,
       purchaseOrderId: order.id, purchaseOrderLineId: orderLine.id,
-      warehouseId: receipt.warehouseId,
-      goodsReceiptId: receipt.id, goodsReceiptLineId: receiptLine.id,
+      warehouseId: receiptLine.warehouseId,
+      goodsReceiptId: receiptLine.goodsReceiptId, goodsReceiptLineId: receiptLine.id,
+      priceSelectionMode:orderLine.priceSelectionMode,priceListIdSnapshot:orderLine.priceListIdSnapshot,priceListItemIdSnapshot:orderLine.priceListItemIdSnapshot,
       productId: receiptLine.productId,
       productVariantId: receiptLine.productVariantId,
       unitId: receiptLine.unitId, unitOwnerKey: receiptLine.unitOwnerKey,

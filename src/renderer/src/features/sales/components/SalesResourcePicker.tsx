@@ -1,7 +1,9 @@
 // src/renderer/src/features/sales/components/SalesResourcePicker.tsx
+import { ChevronDown, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SALES_ORDER_METHODS } from '../../../../../shared/contracts/sales/sales-orders'
+import type { InvoicePriceTarget } from '../../../../../shared/contracts/invoice-line-selection'
 import type { SalesOrderLineDraft } from '../../../../../shared/contracts/sales/sales-orders'
 import { isSalesResourceResult, isMatchingSalesUnits, isMatchingSalesLineQuote, parseSalesQuantity, validSalesUnitQuantity } from '../../../../../shared/contracts/sales/sales-order-options'
 import type { SalesResourceRequest, SalesResourceResult, SalesResourceOption, SalesResourceKind,
@@ -85,18 +87,18 @@ function Notice({method,error,retry}:{method:string;error:string;retry:()=>void}
 interface PickerProps {
   readonly identityKey:string; readonly tenantId:string; readonly scope:SalesBranchScope;
   readonly kind:SalesResourceKind; readonly label:string; readonly value:string;
-  readonly priceListId?: string; readonly warehouseId?: string
+  readonly priceListId?: string; readonly warehouseId?: string; readonly priceTarget?: InvoicePriceTarget; readonly customOption?: {label:string;selected:boolean;onSelect:()=>void}
   readonly disabled:boolean; readonly onSelect:(row:SalesResourceOption)=>void
 }
-export default function SalesResourcePicker({identityKey,tenantId,scope,kind,label,value,disabled,onSelect,priceListId,warehouseId}:PickerProps):React.JSX.Element {
+export default function SalesResourcePicker({identityKey,tenantId,scope,kind,label,value,disabled,onSelect,priceListId,warehouseId,priceTarget,customOption}:PickerProps):React.JSX.Element {
   const text=useLabels()
   const [open,setOpen]=useState(false); const [search,setSearch]=useState(''); const [query,setQuery]=useState({search:'',page:1})
   useEffect(()=>{
     const timer=window.setTimeout(()=>setQuery(old=>old.search===search.trim()?old:{search:search.trim(),page:1}),250)
     return ()=>window.clearTimeout(timer)
   },[search])
-  const target = kind==='PRODUCT' && priceListId && warehouseId ? {priceListId,warehouseId} : {}
-  const lookup=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,value&&(kind!=='PRODUCT'||!!priceListId&&!!warehouseId)?{
+  const target = kind==='PRODUCT' && priceListId && warehouseId ? {priceListId,warehouseId} : priceTarget ? {priceTarget} : {}
+  const lookup=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,value?{
     ...scope,kind,...target,page:1,pageSize:1,search:'',...(kind==='CURRENCY'?{selectedCode:value}:{selectedId:value})}:null,isSalesResourceResult)
   const list=useLookup<SalesResourceResult,SalesResourceRequest>(identityKey,tenantId,SALES_ORDER_METHODS.OPTIONS,
     open&&!disabled?{...scope,kind,...target,...query,pageSize:25}:null,isSalesResourceResult)
@@ -104,14 +106,15 @@ export default function SalesResourcePicker({identityKey,tenantId,scope,kind,lab
   const blocked=list.loading||!!list.error||query.search!==search.trim()
   return <div className="min-w-0 space-y-1">
     <span className="text-sm font-medium">{label}</span>
-    <button type="button" className={`${salesUiControl} rounded-app-md! text-start`} disabled={disabled} aria-expanded={open&&!disabled} aria-haspopup="dialog"
-      onClick={()=>setOpen(v=>!v)}>{selected?<>{selected.name} · <bdi>{selected.currencyCode ?? selected.code}</bdi></>:value?(lookup.loading?text.loading:text.unavailable):text.choose}</button>
+    <button type="button" className={`${salesUiControl} rounded-app-md! flex items-center justify-between gap-2 text-start`} disabled={disabled} aria-expanded={open&&!disabled} aria-haspopup="dialog"
+      onClick={()=>setOpen(v=>!v)}>{customOption?.selected?customOption.label:selected?<>{selected.name} · <bdi>{selected.currencyCode ?? selected.code}</bdi></>:value?(lookup.loading?text.loading:text.unavailable):text.choose}<ChevronDown size={16} aria-hidden="true"/></button>
     {lookup.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={lookup.error} retry={lookup.retry}/>}
     {open&&!disabled&&<div role="dialog" aria-label={label} onKeyDown={event => {if(event.key === 'Escape'){event.stopPropagation();setOpen(false)}}} className="space-y-2 rounded-app-sm border border-line p-2">
       <input type="search" className={`${salesUiControl} rounded-app-md!`} aria-label={text.search} placeholder={text.search} maxLength={120} value={search} onChange={e=>setSearch(e.target.value)}/>
       {list.loading&&<p role="status" className="text-xs">{text.loading}</p>}
       {list.error&&<Notice method={SALES_ORDER_METHODS.OPTIONS} error={list.error} retry={list.retry}/>}
       <div className="max-h-48 overflow-y-auto divide-y divide-line">
+        {customOption&&<button type="button" className="block w-full rounded-app-sm p-2 text-start text-sm font-medium hover:bg-surface-secondary" onClick={()=>{customOption.onSelect();setOpen(false)}}>{customOption.label}</button>}
         {list.data?.items.map(row=><button type="button" key={row.id} disabled={blocked} className="block w-full rounded-app-sm p-2 text-start text-sm hover:bg-surface-secondary"
           onClick={()=>{onSelect(row);setOpen(false)}}>{row.name} · <bdi className="text-content-secondary">{row.currencyCode ?? row.code}</bdi></button>)}
         {!blocked&&!list.data?.items.length&&<p className="p-2 text-xs">{text.empty}</p>}
@@ -126,15 +129,19 @@ interface LineProps {
   readonly warehouseId?:string; readonly line:SalesOrderLineDraft; readonly disabled:boolean; readonly index:number; readonly canRemove:boolean;
   readonly onChange:(line:SalesOrderLineDraft)=>void; readonly onRemove:()=>void
 }
-export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,disabled,index,canRemove,onChange,onRemove}:LineProps):React.JSX.Element {
+export function SalesLineEditor({identityKey,tenantId,scope,warehouseId:headerWarehouseId,line,disabled,index,canRemove,onChange,onRemove}:LineProps):React.JSX.Element {
   const text=useLabels()
+  const warehouseId=line.warehouseId??headerWarehouseId
+  const [manual,setManual]=useState(line.manualPrice!==undefined)
+  const [manualInput,setManualInput]=useState(()=>line.manualPrice?formatSalesScaled(line.manualPrice.unitPriceScaled,line.manualPrice.unitPriceScale):'')
   const [quantity,setQuantity]=useState(()=>line.orderedQuantityScaled?formatSalesScaled(line.orderedQuantityScaled,line.quantityScale):'1')
   const units=useLookup<SalesUnitsResult,SalesUnitsRequest>(identityKey,tenantId,SALES_ORDER_METHODS.UNITS,
-    line.productId&&line.productVariantId&&line.priceListId&&warehouseId?{...scope,productId:line.productId,productVariantId:line.productVariantId,priceListId:line.priceListId,warehouseId}:null,isMatchingSalesUnits)
-  const selected=units.data?.items.find(row=>row.id===line.unitId)
+    line.productId&&line.productVariantId?{...scope,productId:line.productId,productVariantId:line.productVariantId}:null,isMatchingSalesUnits)
+  const unitOptions=units.data?.items.filter(row=>row.numerator==='1'&&row.denominator==='1')??[]
+  const selected=unitOptions.find(row=>row.id===line.unitId)
   const {i18n}=useTranslation('sales')
   const stockText=(fa:string,ps:string,en:string)=>i18n.language.startsWith('ps')?ps:i18n.language.startsWith('en')?en:fa
-  const selectedUnit = units.data?.items.find(row=>row.id===line.unitId)
+  const selectedUnit = selected
   const unitValid = !!selectedUnit && selectedUnit.quantityScale===line.quantityScale &&
     selectedUnit.baseQuantityScale===line.baseQuantityScale && selectedUnit.numerator===line.conversionNumerator &&
     selectedUnit.denominator===line.conversionDenominator && validSalesUnitQuantity(line.orderedQuantityScaled,selectedUnit)
@@ -144,7 +151,7 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
   const insufficient=!!stock&&!!line.orderedQuantityScaled&&line.conversionNumerator==='1'&&line.conversionDenominator==='1'&&!salesStockEnough(stock,line)
 
   const unitMatches=!!selected&&selected.quantityScale===line.quantityScale&&selected.baseQuantityScale===line.baseQuantityScale&&selected.numerator===line.conversionNumerator&&selected.denominator===line.conversionDenominator
-  const candidate:SalesLineQuoteRequest|null = line.priceListId&&selected&&unitMatches&&validSalesUnitQuantity(line.orderedQuantityScaled,selected)?{...scope,line}:null
+  const candidate:SalesLineQuoteRequest|null = (line.priceListId||line.manualPrice)&&selected&&unitMatches&&validSalesUnitQuantity(line.orderedQuantityScaled,selected)?{...scope,line}:null
   const candidateText = candidate?JSON.stringify(candidate):null
   const [quoteText,setQuoteText]=useState<string|null>(null)
   useEffect(()=>{
@@ -156,22 +163,45 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
     quoteText&&quoteText===candidateText?JSON.parse(quoteText) as SalesLineQuoteRequest:null,isMatchingSalesLineQuote)
   function applyUnit(unit:SalesUnitOption) {
     const scaled=parseSalesQuantity(quantity,unit.quantityScale)
-    onChange({...line,unitId:unit.id,quantityScale:unit.quantityScale,baseQuantityScale:unit.baseQuantityScale,
+    const {warehouseId:_warehouse,manualPrice:_manual,...rest}=line
+    setManual(false);setManualInput('')
+    onChange({...rest,priceListId:null,unitId:unit.id,quantityScale:unit.quantityScale,baseQuantityScale:unit.baseQuantityScale,
       conversionNumerator:unit.numerator,conversionDenominator:unit.denominator,
       orderedQuantityScaled:scaled&&validSalesUnitQuantity(scaled,unit)?scaled:''})
   }
+  const target=unitMatches?{productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId}:undefined
+  useEffect(()=>{
+    if(disabled||line.unitId||!units.data)return
+    const preferred=unitOptions.filter(u=>u.preferred)
+    const unit=preferred.length===1?preferred[0]:unitOptions.length===1?unitOptions[0]:null
+    if(unit)applyUnit(unit)
+  },[disabled,line.unitId,units.data])
+  function updateManual(raw:string,currencyCode=line.currencyCode){
+    setManualInput(raw)
+    const normalized=raw.trim().replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/٫/g,'.')
+    const scale=normalized.split('.')[1]?.length??0
+    const value=parseSalesQuantity(normalized,scale)
+    const {manualPrice:_old,...rest}=line
+    onChange({...rest,currencyCode,priceListId:null,...(value?{manualPrice:{unitPriceScaled:value,unitPriceScale:scale}}:{})})
+  }
   return <fieldset className="grid min-w-0 gap-3 rounded-app-sm border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
     <legend className="px-1 text-xs font-semibold"><bdi>{index+1}</bdi></legend>
-    <div className="sm:col-span-2"><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="PRODUCT" label={text.product} value={line.productVariantId} priceListId={line.priceListId??undefined} warehouseId={warehouseId} disabled={disabled||!line.priceListId||!warehouseId}
-      onSelect={row=>{if(!row.productId||row.id===line.productVariantId)return;setQuantity('1');onChange({...line,productId:row.productId,productVariantId:row.id,unitId:'',orderedQuantityScaled:'',quantityScale:0,baseQuantityScale:0,conversionNumerator:'1',conversionDenominator:'1'})}}/></div>
-    <label className="min-w-0 text-sm">{text.unit}<select className={`${salesUiControl} rounded-app-md!`} value={unitMatches?selected?.id??'':''} disabled={disabled||units.loading||!!units.error||!units.data?.items.length}
-      onChange={e=>{const unit=units.data?.items.find(row=>row.id===e.target.value);if(unit)applyUnit(unit)}}>
-      <option value="">{text.choose}</option>{units.data?.items.map(row=><option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}</select>
+    <div className="sm:col-span-2"><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="PRODUCT" label={text.product} value={line.productVariantId} disabled={disabled}
+      onSelect={row=>{if(!row.productId||row.id===line.productVariantId)return;setQuantity('1');setManual(false);setManualInput('');const {warehouseId:_wh,manualPrice:_mp,...rest}=line;onChange({...rest,priceListId:null,productId:row.productId,productVariantId:row.id,unitId:'',orderedQuantityScaled:'',quantityScale:0,baseQuantityScale:0,conversionNumerator:'1',conversionDenominator:'1'})}}/></div>
+    <label className="min-w-0 text-sm">{text.unit}<select className={`${salesUiControl} rounded-app-md!`} value={unitMatches?selected?.id??'':''} disabled={disabled||units.loading||!!units.error||!unitOptions.length}
+      onChange={e=>{const unit=unitOptions.find(row=>row.id===e.target.value);if(unit)applyUnit(unit)}}>
+      <option value="">{text.choose}</option>{unitOptions.map(row=><option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}</select>
       {units.loading&&<span role="status" className="text-xs">{text.loading}</span>}
     </label>
     <label className="text-sm">{text.quantity}<input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} value={quantity} disabled={disabled||!unitMatches} aria-invalid={!!selected&&unitMatches&&!validSalesUnitQuantity(line.orderedQuantityScaled,selected)}
       onChange={e=>{const raw=e.target.value;setQuantity(raw);const scaled=selected?parseSalesQuantity(raw,selected.quantityScale):null;onChange({...line,orderedQuantityScaled:selected&&scaled&&validSalesUnitQuantity(scaled,selected)?scaled:''})}}/></label>
-    <div className="flex items-end"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled||!canRemove} onClick={onRemove}>{text.remove}</button></div>
+    <SalesResourcePicker key={`warehouse:${line.productVariantId}:${line.unitId}`} identityKey={identityKey} tenantId={tenantId} scope={scope} kind="WAREHOUSE" label={stockText('گدام','ګدام','Warehouse')} value={warehouseId??''} priceTarget={target} disabled={disabled||!target} onSelect={row=>onChange({...line,warehouseId:row.id})}/>
+    <div className="space-y-1">
+      <SalesResourcePicker key={`price:${line.productVariantId}:${line.unitId}`} identityKey={identityKey} tenantId={tenantId} scope={scope} kind="PRICE_LIST" label={stockText('لیست قیمت','د بیو لېست','Price list')} value={manual?'':line.priceListId??''} customOption={{label:stockText('تخفیف / قیمت اختصاصی','تخفیف / ځانګړې بیه','Discount / custom price'),selected:manual,onSelect:()=>{setManual(true);updateManual('')}}} priceTarget={target} disabled={disabled||!target} onSelect={row=>{if(!row.currencyCode)return;const {manualPrice:_old,...rest}=line;setManual(false);setManualInput('');onChange({...rest,currencyCode:row.currencyCode,priceListId:row.id})}}/>
+
+    </div>
+    {manual&&<><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="CURRENCY" label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row=>updateManual(manualInput,row.code)}/><label className="text-sm">{text.price}<input className={salesUiControl} dir="ltr" inputMode="decimal" maxLength={48} disabled={disabled} value={manualInput} onChange={e=>updateManual(e.target.value)}/></label></>}
+    <div className="flex items-end"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} title={text.remove} aria-label={text.remove} disabled={disabled||!canRemove} onClick={onRemove}><Trash2 size={16}/></button></div>
     {stockLookup.loading&&<p role="status" className="text-xs sm:col-span-2">{stockText('بررسی موجودی…','زېرمه کتل کېږي…','Checking stock…')}</p>}
     {stockLookup.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={STOCK_BALANCE_METHODS.LIST} error={stockLookup.error} retry={stockLookup.retry}/></div>}
     {stockLookup.data&&stockLookup.data.total===0&&<p role="alert" className="text-xs text-danger sm:col-span-2">{stockText('برای این محصول در گدام انتخاب‌شده موجودی ثبت نشده است.','په ټاکلي ګدام کې د دې توکي زېرمه نه ده ثبت شوې.','No stock is registered for this item in the selected warehouse.')}</p>}
@@ -184,7 +214,7 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId,line,dis
     {(quote.loading||candidateText&&quoteText!==candidateText)&&<p role="status" className="text-xs sm:col-span-2">{text.loading}</p>}
     {quote.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={SALES_ORDER_METHODS.QUOTE} error={quote.error} retry={quote.retry}/></div>}
     {units.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={SALES_ORDER_METHODS.UNITS} error={units.error} retry={units.retry}/></div>}
-    {units.data&&!units.data.items.length&&<p role="alert" className="text-xs text-danger sm:col-span-2">{text.noUnits}</p>}
+    {units.data&&!unitOptions.length&&<p role="alert" className="text-xs text-danger sm:col-span-2">{text.noUnits}</p>}
     {units.data&&line.unitId&&!unitMatches&&<p role="alert" className="text-xs text-danger sm:col-span-2">{text.changed}</p>}
     {selected&&unitMatches&&!validSalesUnitQuantity(line.orderedQuantityScaled,selected)&&<p role="alert" className="text-xs text-danger sm:col-span-2">{text.invalid}</p>}
   </fieldset>

@@ -8,8 +8,9 @@ import { PackagePlus, Save, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { isCreateProductRequest, isUpdateProductRequest, isProductText, isProductMultilineText, isProductNullableText, isZeroProductOpeningQuantity, isProductOpeningStockRequest } from '../../../../../shared/contracts/products'
 import type { ProductRecord, ProductBasicValues, ProductReference, ProductOpeningStockRequest, ProductOpeningStockResult } from '../../../../../shared/contracts/products'
-import { DEFAULT_PRESET_UNIT, PRESET_UNITS, PRESET_UNIT_GROUPS, findPresetUnit } from '../../../../../shared/contracts/product-presets'
-import type { PresetUnitCode, PresetLanguage } from '../../../../../shared/contracts/product-presets'
+import { CATALOG_METHODS, type CatalogUnit, type CatalogUnitListRequest } from '../../../../../shared/contracts/catalog'
+import { useCatalogList } from '../../catalog/hooks/useCatalog'
+import type { PresetLanguage } from '../../../../../shared/contracts/product-presets'
 import { productsApi, useProductMutation, productErrorKey } from '../hooks/useProducts'
 import { productUnitLabel } from '../product-presentation'
 import ProductCategoryPicker from './ProductCategoryPicker'
@@ -50,7 +51,15 @@ export default function ProductForm({ product = null, identityKey, canManage, op
   const [category, setCategory] = useState<ProductReference | null>(product?.category ?? null)
   const [description, setDescription] = useState(product?.description ?? '')
   const [model, setModel] = useState(product?.modelName ?? '')
-  const [presetCode, setPresetCode] = useState<PresetUnitCode>(DEFAULT_PRESET_UNIT)
+  const units = useCatalogList<CatalogUnit, CatalogUnitListRequest>(CATALOG_METHODS.UNITS_LIST, { page: 1, pageSize: 100, status: 'ACTIVE' }, identityKey)
+  const [unit, setUnit] = useState<CatalogUnit | null>(null)
+  const selectedUnit = unit
+  useEffect(() => {
+    if (!unit && !units.loading && !units.error && !units.query.search && units.query.page === 1) {
+      const defaultUnit = units.items.find(row => row.code === 'AF-PCS')
+      if (defaultUnit) setUnit(defaultUnit)
+    }
+  }, [unit, units.items, units.loading, units.error, units.query.search, units.query.page])
   const [localError, setLocalError] = useState<string | null>(null)
   const [baseVersion, setBaseVersion] = useState(product?.version ?? null)
   const [dirty, setDirty] = useState(false)
@@ -107,20 +116,21 @@ export default function ProductForm({ product = null, identityKey, canManage, op
         if (!isUpdateProductRequest(request)) { fail('errors.invalidRequest'); return }
         saved = await mutation.execute(() => productsApi.update(request))
       } else {
+        if (!selectedUnit || units.loading || units.error) { fail("errors.invalidRequest"); return }
         let openingStock: ProductOpeningStockRequest | undefined
         if (!isZeroProductOpeningQuantity(quantity)) {
-          const preset = findPresetUnit(presetCode)
-          if (!preset || parseOpeningQuantity(quantity, preset.fractional ? 6 : 0) === null) { fail('opening.quantityInvalid'); return }
+          const scale = selectedUnit.quantityScale
+          if (parseOpeningQuantity(quantity, scale) === null) { fail('opening.quantityInvalid'); return }
           if (!openingScope || !canOpenStock) { fail('opening.permission'); return }
           if (!warehouseId) { fail('opening.warehouseRequired'); return }
           if (!openingFx) { fail('opening.currencyInvalid'); return }
           const unitCostMinor = parseOpeningUnitCost(unitCost, openingFx.sourceScale)
-          if (unitCostMinor === null || !calculateOpeningFx(BigInt(unitCostMinor), BigInt(parseOpeningQuantity(quantity, preset.fractional ? 6 : 0)!), preset.fractional ? 6 : 0, openingFx)) { fail('opening.costInvalid'); return }
+          if (unitCostMinor === null || !calculateOpeningFx(BigInt(unitCostMinor), BigInt(parseOpeningQuantity(quantity, scale)!), scale, openingFx)) { fail('opening.costInvalid'); return }
           if (!openingConfirmed) { fail('opening.confirmRequired'); return }
           openingStock = { ...openingScope, warehouseId, quantity: quantity.trim(), unitCostMinor, costCurrencyCode: selectedCurrency, fx: openingFx, confirmed: true }
-          if (!isProductOpeningStockRequest(openingStock, presetCode)) { fail('opening.quantityInvalid'); return }
+          if (!isProductOpeningStockRequest(openingStock, selectedUnit.quantityScale)) { fail('opening.quantityInvalid'); return }
         }
-        const request = { ...values, presetUnitCode: presetCode, defaultLocale: language === 'en' ? 'en-US' as const : language === 'ps' ? 'ps-AF' as const : 'fa-AF' as const, ...(openingStock ? { openingStock } : {}) }
+        const request = { ...values, baseUnitId: selectedUnit.id, defaultLocale: language === 'en' ? 'en-US' as const : language === 'ps' ? 'ps-AF' as const : 'fa-AF' as const, ...(openingStock ? { openingStock } : {}) }
         if (!isCreateProductRequest(request)) { fail('errors.invalidRequest'); return }
         const salePrices=sale.map(initialPriceFromDraft), purchasePrice=initialPriceFromDraft(purchase)
         if(salePrices.some(price=>price===undefined) || purchasePrice===undefined ||
@@ -128,7 +138,7 @@ export default function ProductForm({ product = null, identityKey, canManage, op
         const selectedSales=salePrices.filter((price): price is NonNullable<typeof price>=>price!=null)
         const [salePrice=null,...additionalSales]=selectedSales
         const threshold=minimum.trim()||null
-        if(threshold!==null && parseOpeningQuantity(threshold,findPresetUnit(presetCode)?.fractional?6:0)===null) {fail('center.invalidMinimum');return}
+        if(threshold!==null && parseOpeningQuantity(threshold,selectedUnit.quantityScale)===null) {fail('center.invalidMinimum');return}
         const payload:ProductCenterCreateRequest={requestId,product:request,scope:openingScope,sale:salePrice,additionalSales,purchase:purchasePrice,minimum:threshold}
         if (!isProductCenterCreateRequest(payload)) {fail('center.invalidPrice');return}
         // Keep the operation UUID stable; a retry after uncertain IPC completion cannot duplicate the product.
@@ -164,15 +174,19 @@ export default function ProductForm({ product = null, identityKey, canManage, op
       <label className="block"><span className={labelClass}>{t('fields.name')} *</span><input required maxLength={160} value={name} placeholder={t('simpleForm.nameExample')} onChange={event => { setName(event.target.value); changed() }} className={fieldClass}/></label>
       <div className="grid gap-3 sm:grid-cols-2">
         <ProductCategoryPicker identityKey={identityKey} value={category} label={t('fields.category')} emptyLabel={t('simpleForm.none')} disabled={readOnly || mutation.saving} onChange={item => { setCategory(item); changed() }}/>
-        <label><span className={labelClass}>{t('fields.baseUnit')} *</span>{product ? <><input readOnly value={productUnitLabel(product, i18n.language)} className={fieldClass}/><span className="mt-1 block text-xs text-content-muted">{t('simpleForm.unitLocked')}</span></> : <select value={presetCode} className={fieldClass} onChange={event => { const unit = findPresetUnit(event.target.value); if (unit) { setPresetCode(unit.code); setOpeningConfirmed(false); changed() } }}>
-          {PRESET_UNIT_GROUPS.filter(group=>PRESET_UNITS.some(unit=>unit.dimension===group)).map(group => <optgroup key={group} label={t(`simpleForm.groups.${group}`)}>{PRESET_UNITS.filter(unit => unit.dimension === group).map(unit => <option key={unit.code} value={unit.code}>{unit.names[language]}</option>)}</optgroup>)}
-        </select>}</label>
+        <label><span className={labelClass}>{t('fields.baseUnit')} *</span>{product ? <><input readOnly value={productUnitLabel(product, i18n.language)} className={fieldClass}/><span className="mt-1 block text-xs text-content-muted">{t('simpleForm.unitLocked')}</span></> : <><input type="search" className={fieldClass} aria-label={t('fields.baseUnit')} placeholder={t('fields.baseUnit')} value={units.query.search ?? ''} onChange={event => units.setQuery(q => ({...q, page: 1, search: event.target.value}))}/>
+        <select value={selectedUnit?.id ?? ''} className={fieldClass} disabled={units.loading || !!units.error} onChange={event => { setUnit(units.items.find(row => row.id === event.target.value) ?? null); setOpeningConfirmed(false); changed() }}>
+          <option value="">—</option>
+          {selectedUnit && !units.items.some(row => row.id === selectedUnit.id) && <option value={selectedUnit.id}>{selectedUnit.name}</option>}
+          {units.items.map(row => <option key={row.id} value={row.id}>{row.name} ({row.code})</option>)}
+        </select>{units.error && <button type="button" onClick={units.refresh}>{t('actions.retry')}</button>}
+        {units.total > units.query.pageSize && <div className="flex gap-2"><button type="button" disabled={units.query.page === 1} onClick={() => units.setQuery(q => ({...q,page:q.page-1}))}>‹</button><span>{units.query.page}</span><button type="button" disabled={units.query.page*units.query.pageSize >= units.total} onClick={() => units.setQuery(q => ({...q,page:q.page+1}))}>›</button></div>}</>}</label>
         <label><span className={labelClass}>{t('fields.modelName')} <span className="font-normal">({t('simpleForm.optional')})</span></span><input maxLength={160} value={model} placeholder={t('simpleForm.modelExample')} onChange={event => { setModel(event.target.value); changed() }} className={fieldClass}/></label>
       </div>
       {!product && <label className="block"><span className={labelClass}>{t('center.minimum')} ({t('simpleForm.optional')})</span><input className={fieldClass} value={minimum} inputMode="decimal" maxLength={48} onChange={event=>{setMinimum(event.target.value);changed()}}/></label>}
       {!product && canPrice && openingScope && <ProductPriceFields identity={identityKey} entityId={openingScope.legalEntityId} sale={sale} purchase={purchase} onSale={draft=>{setSale(draft);changed()}} onPurchase={draft=>{setPurchase(draft);changed()}} disabled={readOnly||mutation.saving}/>}
       {!product && <ProductStockFields identityKey={identityKey} scope={openingScope} allowed={canOpenStock} disabled={readOnly || mutation.saving}
-        unitCode={presetCode} unitCost={unitCost} costCurrencyCode={selectedCurrency} currencyResource={currencyResource}
+        unit={selectedUnit} unitCost={unitCost} costCurrencyCode={selectedCurrency} currencyResource={currencyResource}
         onUnitCost={value => { setUnitCost(value); setOpeningConfirmed(false); changed() }}
         onCostCurrency={value => { setCostCurrencyCode(value); setOpeningConfirmed(false); changed() }} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
         onQuantity={value => { setQuantity(value); setOpeningConfirmed(false); changed() }}

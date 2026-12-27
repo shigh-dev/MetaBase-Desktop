@@ -1,4 +1,5 @@
 // src/main/modules/purchasing/purchasing.orders.options.ts
+import { invoicePriceListWhere, invoiceListQuote } from '../pricing/pricing.invoice-options'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -11,16 +12,16 @@ import { normalizeMoneyDigits } from '../../../shared/contracts/money-input'
 import { isPurchaseCurrency, isInventoryScale } from '../../../shared/contracts/purchasing-validation'
 import {
   isPurchaseResourceRequest, isMatchingPurchaseResource, isPurchaseUnitsRequest,
-  isPurchaseUnitOption
+  isPurchaseUnitOption, isPurchaseLineQuoteRequest
 } from '../../../shared/contracts/purchase-order-options'
 import type {
   PurchaseResourceRequest, PurchaseResourceResult, PurchaseResourceOption,
-  PurchaseUnitsRequest, PurchaseUnitsResult, PurchaseUnitOption
+  PurchaseUnitsRequest, PurchaseUnitsResult, PurchaseUnitOption, PurchaseLineQuoteRequest, PurchaseLineQuoteResult
 } from '../../../shared/contracts/purchase-order-options'
 
 type Tx = Prisma.TransactionClient
 
-type OptionData = Pick<PurchaseResourceOption, 'id' | 'code' | 'name' | 'productId' | 'productVariantId' | 'minorUnits'>
+type OptionData = Pick<PurchaseResourceOption, 'id' | 'code' | 'name' | 'productId' | 'productVariantId' | 'minorUnits' | 'currencyCode'>
 
 async function mayReadSensitive(context: RpcContext): Promise<boolean> {
   try {
@@ -60,10 +61,15 @@ async function resources(tx: Tx, tenantId: string, q: PurchaseResourceRequest, s
   }
 
   if (q.kind === 'WAREHOUSE') {
+    const stock=q.priceTarget?{tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId,productId:q.priceTarget.productId,
+      ...(q.priceTarget.productVariantId?{productVariantId:q.priceTarget.productVariantId}:{}),unitId:q.priceTarget.unitId,status:'CURRENT' as const}:null
+    // Existing product/warehouse associations narrow choices. New products have no balance yet.
+    const hasAssociation=stock?await tx.warehouse.count({where:{tenantId,legalEntityId:q.legalEntityId,branchId:q.branchId,status:'ACTIVE',archivedAt:null,allowReceiving:true,allowPurchaseReceiving:true,isVirtualWarehouse:false,stockBalances:{some:stock}}}):0
     const where: Prisma.WarehouseWhereInput = {
       tenantId, legalEntityId: q.legalEntityId, branchId: q.branchId, ...selected,
       status: 'ACTIVE', archivedAt: null, allowReceiving: true,
       allowPurchaseReceiving: true, isVirtualWarehouse: false,
+      ...(stock && hasAssociation>0?{stockBalances:{some:stock}}:{}),
       ...(term ? { OR: [{ name: { contains: term } }, { normalizedName: { contains: name } },
         { code: { contains: code } }] } : {})
     }
@@ -76,6 +82,13 @@ async function resources(tx: Tx, tenantId: string, q: PurchaseResourceRequest, s
     return { total, rows: rows.map(row => ({ ...row, productId: null, productVariantId: null, minorUnits: null })) }
   }
 
+  if(q.kind==='PRICE_LIST'){
+    const where:Prisma.PriceListWhereInput={...invoicePriceListWhere(tenantId,q.legalEntityId,new Date(),true,q.priceTarget),...selected,...(q.priceCurrencyCode?{currencyCode:q.priceCurrencyCode}:{}),
+      ...(term?{OR:[{name:{contains:term}},{code:{contains:code}}]}:{})}
+    const [total,rows]=await Promise.all([tx.priceList.count({where}),tx.priceList.findMany({where,...paging,orderBy:[{name:'asc'},{id:'asc'}],
+      select:{id:true,code:true,name:true,currencyCode:true,currency:{select:{minorUnits:true}}}})])
+    return {total,rows:rows.map(r=>({id:r.id,code:r.code,name:r.name,currencyCode:r.currencyCode,minorUnits:r.currency.minorUnits,productId:null,productVariantId:null}))}
+  }
   if (q.kind === 'CURRENCY') {
     const settings = q.baseOnly ? await tx.legalEntitySettings.findFirst({
       where: { tenantId, legalEntityId: q.legalEntityId },
@@ -213,6 +226,16 @@ async function units(tx: Tx, tenantId: string, input: PurchaseUnitsRequest): Pro
 }
 
 export const purchaseOrderOptionsService = {
+  async quote(context:RpcContext,input:PurchaseLineQuoteRequest):Promise<PurchaseLineQuoteResult>{
+    if(!isPurchaseLineQuoteRequest(input)||!input.line.priceListId)throw new RpcFault('INVALID_PAYLOAD')
+    const actor=await authorizePurchasingOperation(context,PURCHASING_PERMISSIONS.ORDERS_MANAGE,input.legalEntityId,input.branchId)
+    const db=await connectDatabase()
+    return db.$transaction(async tx=>{
+      await verifyPurchaseOrderScope(tx,actor,input.legalEntityId,input.branchId)
+      const quote=await invoiceListQuote(tx,actor.tenantId,input.legalEntityId,new Date(),true,{...input.line,priceListId:input.line.priceListId!})
+      return {...input,tenantId:actor.tenantId,priceListId:quote.priceListId,priceListItemId:quote.priceListItemId,unitPriceScaled:quote.unitPriceScaled,unitPriceScale:quote.unitPriceScale,subtotalMinor:quote.subtotalMinor}
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
+  },
   async list(context: RpcContext, input: PurchaseResourceRequest): Promise<PurchaseResourceResult> {
     if (!isPurchaseResourceRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
     const actor = await authorizePurchasingOperation(context, PURCHASING_PERMISSIONS.ORDERS_MANAGE,

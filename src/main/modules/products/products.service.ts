@@ -39,7 +39,7 @@ import {
 
 import {
   allocateProductCode,
-  resolvePresetUnit,
+  resolveProductCreationUnit,
   createDefaultProductUnit
 } from './products.presets.service'
 
@@ -498,10 +498,7 @@ export async function createProductInTransaction(
   opening: Awaited<ReturnType<typeof prepareProductOpening>> | null,
   productId?: string, minimum: string | null = null
 ): Promise<CreateProductResult> {
-  const unit = await resolvePresetUnit(
-    tx,
-    request.presetUnitCode
-  )
+  const unit = await resolveProductCreationUnit(tx, actor.tenantId, request)
 
   if (request.openingStock) {
     const quantity = parseOpeningQuantity(request.openingStock.quantity, unit.quantityScale)

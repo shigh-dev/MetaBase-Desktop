@@ -82,7 +82,7 @@ export async function postGoodsReceipt(
   const orderLines = new Map(order.lines.map((line) => [line.id, line]))
   for (const line of receipt.lines) {
     const source = line.purchaseOrderLineId ? orderLines.get(line.purchaseOrderLineId) : null
-    if (!source || source.purchaseOrderId !== order.id ||
+    if (!source || (source.warehouseId??order.receivingWarehouseId)!==receipt.warehouseId || source.purchaseOrderId !== order.id ||
       source.status === 'DRAFT' || source.status === 'CANCELLED' || source.status === 'CLOSED' ||
       !source.approvedAt || !source.approvedQuantityScaled ||
       !source.approvedBaseQuantityScaled || source.allowOverReceiving ||

@@ -17,8 +17,8 @@ export interface ResolvedSalesOrderLine {
   readonly unitPriceScaled: bigint
   readonly unitPriceScale: number
   readonly grossAmountMinor: bigint
-  readonly priceListItemId: string
-  readonly priceListId: string
+  readonly priceListItemId: string | null
+  readonly priceListId: string | null
   readonly requiresLotTracking: boolean
   readonly requiresSerialTracking: boolean
   readonly requiresExpiryCheck: boolean

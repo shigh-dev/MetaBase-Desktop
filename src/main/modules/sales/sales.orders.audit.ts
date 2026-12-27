@@ -45,6 +45,10 @@ export function fingerprintSalesOrderLines(lines: readonly {
   readonly grossAmountMinor: bigint
   readonly unitPriceScaled: bigint
   readonly unitPriceScale: number
+  readonly warehouseId?: string | null
+  readonly priceListIdSnapshot?: string | null
+  readonly priceSelectionMode?: string | null
+  readonly priceListItemIdSnapshot?: string | null
 }[]): string {
   return sha256([...lines].sort((a, b) => a.lineKey.localeCompare(b.lineKey)).map((line) => ({
     lineKey: line.lineKey, productId: line.productId,
@@ -54,7 +58,8 @@ export function fingerprintSalesOrderLines(lines: readonly {
     orderedBaseQuantityScaled: line.orderedBaseQuantityScaled.toString(),
     grossAmountMinor: line.grossAmountMinor.toString(),
     unitPriceScaled: line.unitPriceScaled.toString(),
-    unitPriceScale: line.unitPriceScale
+    unitPriceScale: line.unitPriceScale,
+    ...(line.priceSelectionMode || line.warehouseId ? {warehouseId:line.warehouseId??null,priceSelectionMode:line.priceSelectionMode??null,priceListIdSnapshot:line.priceListIdSnapshot??null,priceListItemIdSnapshot:line.priceListItemIdSnapshot??null}: {})
   })))
 }
 

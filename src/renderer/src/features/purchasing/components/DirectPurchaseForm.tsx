@@ -45,7 +45,6 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
   const { t, i18n } = useTranslation('purchasing')
   const text = labels[i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa']
   const [supplier, setSupplier] = useState('')
-  const [warehouse, setWarehouse] = useState('')
   const [notes, setNotes] = useState('')
   const [discount, setDiscount] = useState('0')
   const [laborInput,setLaborInput] = useState('')
@@ -62,10 +61,11 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     confirm: 'تأیید می‌کنم که این مبلغ واقعاً به فروشنده پرداخت شده است.', hint: 'پرداخت نقدی به حسابداری آماده و مانده نقدی ثبت‌شده کافی نیاز دارد.' }
   const [paymentMode, setPaymentMode] = useState<'CREDIT' | 'PARTIAL' | 'FULL'>('CREDIT')
   const [paymentAmount, setPaymentAmount] = useState('')
-  const [paymentConfirmed, setPaymentConfirmed] = useState(false)
+  
   const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', baseOnly: true })
   const currency = !currencies.loading && !currencies.error ? currencies.items[0] : undefined
   const [lines, setLines] = useState<readonly PurchaseOrderLineDraft[]>(() => [newPurchaseOrderLine()])
+  const warehouse=lines[0]?.warehouseId??''
   const initialOptions = usePurchaseResources(identityKey, initialProduct ? {...scope,kind:'PRODUCT',page:1,pageSize:25,search:initialProduct.code} : null)
   useEffect(()=>{
     if(!initialProduct||initialOptions.loading||initialOptions.error)return
@@ -77,7 +77,6 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
   const selectedProductValid = !initialProduct || lines.every(line=>line.productId===initialProduct.id)
   const replenishmentText = i18n.language.startsWith('en')?'Choose only the selected product; select its variant if needed.':i18n.language.startsWith('ps')?'یوازې ټاکل شوی محصول وټاکئ؛ که اړتیا وي ډول یې وټاکئ.':'فقط محصول انتخاب‌شده را ثبت کنید؛ در صورت نیاز نوع آن را انتخاب کنید.'
 
-  const [confirmed, setConfirmed] = useState(false)
   const [attempt, setAttempt] = useState<DirectPurchaseRequest | null>(null)
   const [invalid, setInvalid] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -93,7 +92,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     if (!currency || currency.minorUnits === null || basisPoints === null) return null
     let sum = 0n
     for (const line of lines) {
-      if (line.currencyCode !== currency.code) return null
+      if (line.currencyCode !== currency.code || !line.warehouseId || !line.priceSelectionMode || !line.unitPriceScaled || BigInt(line.unitPriceScaled)<=0n) return null
       const gross = exactPurchaseSubtotalMinor(line.orderedQuantityScaled, line.quantityScale, line.unitPriceScaled, line.unitPriceScale, currency.minorUnits)
       if (gross === null) return null
       sum += gross - (gross * BigInt(basisPoints) + 5000n) / 10000n
@@ -102,17 +101,17 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
   }, [currency, basisPoints, lines, feeMinor])
   const parsedAmount = currency?.minorUnits != null ? (paymentMode === 'FULL' && total !== null
     ? { scaled: total.toString() } : parsePurchaseDecimal(paymentAmount, currency.minorUnits)) : null
-  const payment = paymentMode !== 'CREDIT' && parsedAmount && paymentConfirmed ? { mode: paymentMode, amountMinor: parsedAmount.scaled, confirmed: true as const } : undefined
+  const payment = paymentMode !== 'CREDIT' && parsedAmount ? { mode: paymentMode, amountMinor: parsedAmount.scaled, confirmed: true as const } : undefined
   const validPayment = paymentMode === 'CREDIT' || (payment !== undefined && total !== null && matchesDirectPurchasePaymentTotal(payment, total.toString()))
 
-  function changed(): void { setConfirmed(false); setPaymentConfirmed(false); setInvalid(false); mutation.clearError() }
+  function changed(): void { setInvalid(false); mutation.clearError() }
   async function save(e: FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault()
     if (busy.current) return
     if (!pending.current && (basisPoints === null || !validPayment || !selectedProductValid || total === null)) { setInvalid(true); return }
     const request = pending.current ?? { order: { ...scope, supplierPartyId: supplier, receivingWarehouseId: warehouse,
       description: notes.trim() || null, lines, idempotencyKey: token }, confirmed: true as const, ...(basisPoints ? { discountBasisPoints: basisPoints } : {}), ...(payment ? { payment } : {}), ...(feeMinor && currency ? { labor: { currencyCode: currency.code, amountMinor: feeMinor.toString() } } : {}) }
-    if ((!pending.current && !confirmed) || !isDirectPurchaseRequest(request)) { setInvalid(true); return }
+    if (!isDirectPurchaseRequest(request)) { setInvalid(true); return }
     pending.current = request; setAttempt(request); setInvalid(false); setFailed(false); busy.current = true
     try {
       const value = await mutation.execute(async () => {
@@ -134,10 +133,8 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
       <div className="grid gap-3 sm:grid-cols-2">
         <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="SUPPLIER" label={text.supplier}
           value={supplier} disabled={locked} onSelect={row => { setSupplier(row?.id ?? ''); changed() }}/>
-        <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="WAREHOUSE" label={text.warehouse}
-          value={warehouse} disabled={locked} onSelect={row => { setWarehouse(row?.id ?? ''); changed() }}/>
       </div>
-      <PurchaseOrderLineEditor identityKey={identityKey} scope={scope} lines={lines} disabled={locked}
+      <PurchaseOrderLineEditor identityKey={identityKey} scope={scope} lines={lines} disabled={locked||!supplier}
         maxLines={initialProduct ? 1 : MAX_DIRECT_PURCHASE_LINES} baseCurrencyOnly onChange={value => { setLines(value); changed() }}/>
       <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{discountLabel}<input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={12}
         value={discount} aria-invalid={basisPoints === null} onChange={e => { setDiscount(e.target.value); changed() }}/></label>
@@ -161,12 +158,11 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
           <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} readOnly={paymentMode === 'FULL'} value={paymentMode === 'FULL' && total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(), currency.minorUnits) : paymentAmount}
             onChange={e => { setPaymentAmount(e.target.value); changed() }}/></label>
         {total !== null && parsedAmount && currency?.minorUnits != null && BigInt(parsedAmount.scaled) <= total && <p className="text-sm">{paymentText.due}: <bdi>{formatPurchaseScaled((total-BigInt(parsedAmount.scaled)).toString(),currency.minorUnits)} {currency.code}</bdi></p>}
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentConfirmed} onChange={e => { setPaymentConfirmed(e.target.checked); setConfirmed(false) }}/>{paymentText.confirm}</label>
+
       </div>}
       <label className="block text-sm">{text.notes}<textarea className={`${purchasingUiControl} rounded-app-md!`} rows={2} maxLength={1000}
         value={notes} onChange={e => { setNotes(e.target.value); changed() }}/></label>
-      <label className="flex items-start gap-2 rounded-app-md border border-line p-3 text-sm"><input type="checkbox" checked={confirmed}
-        onChange={e => setConfirmed(e.target.checked)}/>{text.confirm}</label>
+
     </fieldset>
     {invalid && <p role="alert" className="text-danger text-sm">{text.invalid}</p>}
     {failed && <p role="alert" className="text-sm">{text.failed}</p>}
@@ -175,7 +171,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
       <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2`} disabled={mutation.saving} onClick={onCancel}>
         <ChevronLeft className="rtl:rotate-180" size={16} aria-hidden="true"/>{attempt ? text.close : t('actions.cancel')}</button>
       <button type="submit" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2 bg-brand! text-on-brand! hover:bg-brand-hover!`}
-        disabled={mutation.saving || (!attempt && (!confirmed || !supplier || !warehouse || basisPoints === null || !validPayment || !selectedProductValid || total === null))}>
+        disabled={mutation.saving || (!attempt && (!supplier || !warehouse || basisPoints === null || !validPayment || !selectedProductValid || total === null))}>
         <CheckCircle2 size={17} aria-hidden="true"/>{attempt ? text.retry : text.save}</button>
     </div>
   </form>

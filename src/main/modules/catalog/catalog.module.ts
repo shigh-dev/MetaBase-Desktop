@@ -16,6 +16,7 @@ import {
   isCatalogUnitCreateRequest,
   isCatalogUnitUpdateRequest,
   isCatalogStatusRequest,
+  isCatalogUnitVisibilityRequest, isCatalogUnitDeleteRequest,
   isCatalogCodePreviewRequest
 } from '../../../shared/contracts/catalog'
 
@@ -168,6 +169,8 @@ export default defineBackendModule({
       policy: CATALOG_PERMISSIONS.UNITS_MANAGE,
       validate: isCatalogStatusRequest,
       handle: (context, payload) => catalogUnitsService.changeStatus(context, payload)
-    })
+    }),
+    defineRpcOperation({method:CATALOG_METHODS.UNITS_VISIBILITY,access:'session',policy:CATALOG_PERMISSIONS.UNITS_MANAGE,validate:isCatalogUnitVisibilityRequest,handle:(context,payload)=>catalogUnitsService.visibility(context,payload)}),
+    defineRpcOperation({method:CATALOG_METHODS.UNITS_DELETE,access:'session',policy:CATALOG_PERMISSIONS.UNITS_MANAGE,validate:isCatalogUnitDeleteRequest,handle:(context,payload)=>catalogUnitsService.delete(context,payload)})
   ]
 })

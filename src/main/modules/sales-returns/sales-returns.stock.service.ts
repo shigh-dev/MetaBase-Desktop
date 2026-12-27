@@ -218,24 +218,23 @@ export const salesReturnStockService = {
             throw new RpcFault('CONFLICT')
           }
         }
-        const delivery = invoice.deliveryNoteId ? await tx.deliveryNote.findFirst({ where: {
-          ...scope, id: invoice.deliveryNoteId, status: 'POSTED'
-        }, include: { lines: true } }) : null
-        if (invoice.deliveryNoteId && (!delivery || !delivery.postedAt || !delivery.postedById)) {
+        const noteIds=[...new Set(invoice.lines.flatMap(line=>line.deliveryNoteId?[line.deliveryNoteId]:[]))]
+        const deliveries=await tx.deliveryNote.findMany({where:{...scope,id:{in:noteIds},salesOrderId:invoice.salesOrderId,status:'POSTED'},include:{lines:true}})
+        if (deliveries.length!==noteIds.length||deliveries.some(note=>!note.postedAt||!note.postedById)) {
           throw new RpcFault('CONFLICT')
         }
-        const deliveredById = new Map((delivery?.lines ?? []).map(line => [line.id, line]))
+        const deliveredById = new Map(deliveries.flatMap(note=>note.lines.map(line=>[line.id,line] as const)))
         const sourceRequests = doc.lines.map(line => {
           const original = line.originalSalesInvoiceLineId ? originalById.get(line.originalSalesInvoiceLineId) : undefined
           if (!original) throw new RpcFault('CONFLICT')
           const delivered = original.deliveryNoteLineId ? deliveredById.get(original.deliveryNoteLineId) : undefined
-          if (!original.requiresStockMovement && (!delivery || !delivered ||
+          if (!original.requiresStockMovement && (!delivered || delivered.deliveryNoteId!==original.deliveryNoteId || delivered.warehouseId!==original.warehouseId ||
             !delivered.sourceStockMovementId || !delivered.sourceStockMovementEventId)) {
             throw new RpcFault('CONFLICT')
           }
           const identity = original.requiresStockMovement
             ? { sourceType: 'SALES_INVOICE' as const, sourceDocumentId: invoice.id, sourceLineKey: original.lineKey }
-            : { sourceType: 'DELIVERY_NOTE' as const, sourceDocumentId: delivery!.id, sourceLineKey: delivered!.lineKey }
+            : { sourceType: 'DELIVERY_NOTE' as const, sourceDocumentId: delivered!.deliveryNoteId, sourceLineKey: delivered!.lineKey }
           return { original, delivered, identity }
         })
         const sourceKey = (row: {sourceType: string; sourceDocumentId: string; sourceLineKey: string}) =>

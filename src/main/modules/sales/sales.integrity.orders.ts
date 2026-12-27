@@ -28,6 +28,10 @@ export function inspectSalesOrderIntegrity(order: Order): SalesIntegritySegment 
       base !== line.orderedBaseQuantityScaled.toString() ||
       line.productVariantId.length === 0 || !isCurrencyCode(line.currencyCode) || line.lineTotalMinor < 0n ||
       line.grossAmountMinor < 0n || line.taxMinor < 0n ||
+      !(line.warehouseId??order.fulfillmentWarehouseId)||
+      (line.priceSelectionMode==='LIST'&&(!line.priceListIdSnapshot||!line.priceListItemIdSnapshot))||
+      (line.priceSelectionMode==='MANUAL'&&(line.priceListIdSnapshot!==null||line.priceListItemIdSnapshot!==null))||
+      (line.priceSelectionMode!==null&&line.priceSelectionMode!=='LIST'&&line.priceSelectionMode!=='MANUAL')||
       line.discountMinor < 0n || line.lineTotalMinor !==
       line.grossAmountMinor - line.discountMinor + line.taxMinor ||
       line.salesOrderId !== order.id || line.tenantId !== order.tenantId ||

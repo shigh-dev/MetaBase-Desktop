@@ -82,8 +82,8 @@ export function purchaseInvoiceRecord(row: InvoiceWithLines): PurchaseInvoiceRec
     row.expectedLineCount !== row.lines.length || row.lines.length === 0 ||
     row.postedLineCount !== (row.status === 'POSTED' ? row.expectedLineCount : 0) ||
     (row.status === 'POSTED' ? !row.postedAt || !row.postedById : !!row.postedAt || !!row.postedById) || !row.sourceEventId ||
-    row.lines.some((line) => line.status !== row.status ||
-      line.goodsReceiptId !== row.sourceEventId)) {
+    !row.lines.some(line=>line.goodsReceiptId===row.sourceEventId)||
+    row.lines.some((line) => line.status !== row.status || !line.goodsReceiptId)) {
     throw new RpcFault('CONFLICT')
   }
   return {

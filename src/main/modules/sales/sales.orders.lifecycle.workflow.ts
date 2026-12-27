@@ -114,6 +114,10 @@ export async function planLocalSalesConfirmation(tx: Tx, actor: SalesActor, orde
     return { blocker: 'LOCAL_ORDER_NOT_READY' }
   salesOrderRecord(order)
   const priceLists = await readOrderPriceLists(tx, order)
+  for(const warehouseId of new Set(order.lines.map(line=>line.warehouseId??order.fulfillmentWarehouseId!))) {
+    await verifySalesWarehouse(tx,actor,order.legalEntityId,order.branchId,warehouseId)
+    if(!await tx.warehouse.findFirst({where:{tenantId:actor.tenantId,legalEntityId:order.legalEntityId,branchId:order.branchId,id:warehouseId,requireLocationTracking:false,requireBinTracking:false},select:{id:true}}))return {blocker:'LOCAL_ORDER_NOT_READY'}
+  }
   await verifySalesWarehouse(tx, actor, order.legalEntityId, order.branchId, order.fulfillmentWarehouseId)
   const scope = { tenantId: actor.tenantId, legalEntityId: order.legalEntityId, branchId: order.branchId }
   const [notes, invoices, holds, allocations, warehouse, entity, terms, accounts] = await Promise.all([
@@ -135,7 +139,6 @@ export async function planLocalSalesConfirmation(tx: Tx, actor: SalesActor, orde
     warehouse.requireBinTracking || !entity) return { blocker: 'LOCAL_ORDER_NOT_READY' }
   if (terms || accounts) return { blocker: 'LOCAL_CREDIT_POLICY_EXISTS' }
   const currencies = new Set(order.lines.map(line => line.currencyCode))
-  if(new Set([...priceLists.values()].map(row=>row.id)).size!==1)return {blocker:'LOCAL_PRICE_CHANGED'}
   const settings = await tx.legalEntitySettings.findFirst({
     where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId },
     select: { functionalCurrencyCode: true }
@@ -153,13 +156,15 @@ export async function planLocalSalesConfirmation(tx: Tx, actor: SalesActor, orde
   for (const line of order.lines) {
     if (!isSalesCurrency(line.currencyCode)) return { blocker: 'LOCAL_CURRENCY_UNSUPPORTED' }
     const priceListId = priceLists.get(line.id)?.id
-    if (!priceListId) return { blocker: 'LOCAL_PRICE_CHANGED' }
+    const manual = line.priceSelectionMode==='MANUAL'
+    if (manual ? (line.priceListItemIdSnapshot!==null || line.priceListIdSnapshot!==null) : (!priceListId || (line.priceListIdSnapshot!==null&&line.priceListIdSnapshot!==priceListId))) return { blocker: 'LOCAL_PRICE_CHANGED' }
     const priced = await resolveSalesOrderLine(tx, actor, {
       lineKey: line.lineKey, productId: line.productId, productVariantId: line.productVariantId,
       unitId: line.unitId, currencyCode: line.currencyCode, orderedQuantityScaled: line.orderedQuantityScaled.toString(),
       quantityScale: line.quantityScale, baseQuantityScale: line.baseQuantityScale,
       conversionNumerator: line.conversionNumerator.toString(), conversionDenominator: line.conversionDenominator.toString(),
-      priceListId
+      ...(manual ? {manualPrice:{unitPriceScaled:line.unitPriceScaled.toString(),unitPriceScale:line.unitPriceScale}} : {priceListId}),
+      warehouseId:line.warehouseId??order.fulfillmentWarehouseId!
     }, order.legalEntityId, at).catch((error: unknown) => {
       if (error instanceof RpcFault && ['SALES_PRICE_UNAVAILABLE','SALES_PRICE_REQUIRED','INVALID_REQUEST'].includes(error.code)) return null
       throw error

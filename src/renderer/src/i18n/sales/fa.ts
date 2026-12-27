@@ -50,6 +50,7 @@ const translations = {
     "no": "نخیر"
   },
   "fields": {
+    "manualPrice": "تخفیف / قیمت اختصاصی",
     "priceList": "لیست قیمت",
     "status": "وضعیت",
     "orderCode": "کد سفارش",

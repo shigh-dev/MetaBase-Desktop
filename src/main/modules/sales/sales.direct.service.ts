@@ -15,7 +15,7 @@ import { authorizePaymentMethodManage } from '../payments/payments.access'
 import { createSalesDraft } from './sales.orders.workflow'
 import { confirmLocalSalesOrder } from './sales.orders.lifecycle.workflow'
 import { localSalesOwnerBlocker } from './sales.orders.lifecycle.approval'
-import { verifySalesScope, verifySalesCustomer, verifySalesWarehouse } from './sales.orders.eligibility'
+import { verifySalesScope, verifySalesCustomer } from './sales.orders.eligibility'
 import { createSalesDeliveryDraft } from './sales.deliveries.draft.workflow'
 import { postSalesDeliveryStock } from './sales.deliveries.posting.workflow'
 import { createSalesInvoiceDraft } from './sales.invoices.draft.workflow'
@@ -28,8 +28,8 @@ import { isDirectSaleRequest, isMatchingDirectSaleResult } from '../../../shared
 import type { DirectSaleRequest, DirectSaleResult } from '../../../shared/contracts/sales/sales-direct'
 
 import { readSalesFx } from './sales.exchange-rate.service'
-import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
-import { balanceIdentityWhere, rescaleStockQuantity, assertInventoryInt64 } from '../inventory/inventory.balances.projection'
+import { invoiceWarehouseGroups } from '../inventory/inventory.invoice-warehouses'
+import { verifySalesDraftStock } from './sales.orders.workflow'
 
 type Tx=Prisma.TransactionClient
 const fail=():never=>{throw new RpcFault('CONFLICT')}
@@ -66,6 +66,8 @@ async function log(tx:Tx,actor:SalesActor,q:DirectSaleRequest,r:DirectSaleResult
 export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleRequest,markStage:(stage:string)=>void=()=>{}):Promise<DirectSaleResult>{
   if(!isDirectSaleRequest(q))throw new RpcFault('INVALID_PAYLOAD')
   const {legalEntityId,branchId}=q.order, scope={legalEntityId,branchId}, dbScope={tenantId:actor.tenantId,...scope}, keys=directSaleKeys(q)
+  const warehouseGroups=invoiceWarehouseGroups(q.order.lines,q.order.fulfillmentWarehouseId)
+  const deliveryKey=(warehouseId:string)=>warehouseId===q.order.fulfillmentWarehouseId?keys.delivery:"direct-delivery:"+hash([keys.delivery,warehouseId])
   markStage('scope')
   await verifySalesScope(tx,actor,legalEntityId,branchId)
   markStage('accounting-device')
@@ -87,8 +89,12 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     const invoice=await tx.salesInvoice.findFirst({where:{...dbScope,id:r.invoiceId,salesOrderId:previous.id,deliveryNoteId:r.deliveryId,idempotencyKey:keys.invoice},include:{lines:true,currencyTotals:true}})
     markStage('idempotency-delivery')
     const delivery=await tx.deliveryNote.findFirst({where:{...dbScope,id:r.deliveryId,salesOrderId:previous.id,idempotencyKey:keys.delivery,status:'POSTED'}})
+    const replayNotes=r.deliveries??[{id:r.deliveryId,code:r.deliveryCode,warehouseId:q.order.fulfillmentWarehouseId}]
+    if(replayNotes.length!==warehouseGroups.size||new Set(replayNotes.map(n=>n.warehouseId)).size!==replayNotes.length||new Set(replayNotes.map(n=>n.id)).size!==replayNotes.length)return fail()
+    for(const n of replayNotes){if(!warehouseGroups.has(n.warehouseId)||!await tx.deliveryNote.findFirst({where:{...dbScope,id:n.id,salesOrderId:previous.id,warehouseId:n.warehouseId,deliveryCode:n.code,idempotencyKey:deliveryKey(n.warehouseId),status:'POSTED'},select:{id:true}}))return fail()}
     markStage('idempotency-journal')
     if(r.orderId!==previous.id||r.orderCode!==previous.orderCode||!invoice||invoice.invoiceCode!==r.invoiceCode||invoice.customerPartyId!==q.order.customerPartyId||!delivery||delivery.deliveryCode!==r.deliveryCode||invoice.currencyTotals.length!==1||invoice.currencyTotals[0].totalAmountMinor.toString()!==r.totalMinor||invoice.currencyTotals[0].currencyCode!==r.currencyCode||await verifyPostedSalesJournal(tx,actor,invoice)!==r.journalCode)return fail()
+    if(new Set(invoice.lines.map(line=>line.deliveryNoteId)).size!==replayNotes.length||invoice.lines.some(line=>!replayNotes.some(note=>note.id===line.deliveryNoteId&&note.warehouseId===line.warehouseId)))return fail()
     if(q.mode!=='CREDIT'){
       markStage('idempotency-receipt')
       const invoiceScope={...scope,invoiceId:invoice.id}
@@ -104,29 +110,7 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
   const fx=await readSalesFx(tx,{tenantId:actor.tenantId,legalEntityId},q.currencyCode,new Date())
   if(q.expectedLines.some(l=>l.fxRateReference!==fx.reference))throw new RpcFault('SALES_PRICE_CHANGED')
   markStage('stock-preflight')
-  await verifySalesWarehouse(tx,actor,legalEntityId,branchId,q.order.fulfillmentWarehouseId)
-  const groups=new Map<string,typeof q.order.lines[number][]>()
-  for(const line of q.order.lines){
-    const identity={...dbScope,warehouseId:q.order.fulfillmentWarehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,serialNumberId:null}
-    const key=deriveStockBalanceKey(identity)
-    const rows=groups.get(key)??[]
-    rows.push(line);groups.set(key,rows)
-  }
-  // Keep every identity predicate; load the requested balances once in this transaction.
-  const balances = await tx.stockBalance.findMany({where:{...dbScope,warehouseId:q.order.fulfillmentWarehouseId,
-    OR:[...groups].map(([balanceKey,lines])=>({...balanceIdentityWhere({...dbScope,warehouseId:q.order.fulfillmentWarehouseId,
-      productId:lines[0].productId,productVariantId:lines[0].productVariantId,unitId:lines[0].unitId,
-      storageLocationId:null,storageBinId:null,lotId:null}),balanceKey}))},
-    select:{balanceKey:true,status:true,availableQuantityScaled:true,quantityScale:true}})
-  const byKey=new Map(balances.map(balance=>[balance.balanceKey,balance]))
-  if(byKey.size!==balances.length)throw new RpcFault('SALES_STOCK_UNVERIFIED')
-  for(const [balanceKey,lines] of groups){
-    const balance=byKey.get(balanceKey)
-    if (!balance || balance.status !== 'CURRENT') throw new RpcFault('SALES_STOCK_UNVERIFIED')
-    let required=0n
-    for(const item of lines)required=assertInventoryInt64(required+rescaleStockQuantity(BigInt(item.orderedQuantityScaled),item.quantityScale,balance.quantityScale))
-    if (required <= 0n || balance.availableQuantityScaled < required) throw new RpcFault('SALES_STOCK_INSUFFICIENT')
-  }
+  await verifySalesDraftStock(tx,actor,q.order)
   markStage('order-create')
   const order=await createSalesDraft(tx,actor,{...q.order,idempotencyKey:keys.order},true)
   const expected = new Map(q.expectedLines.map(line => [line.lineKey, line]))
@@ -139,12 +123,22 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
   })) throw new RpcFault('SALES_PRICE_CHANGED')
   markStage('order-confirm')
   const confirmed=await confirmLocalSalesOrder(tx,actor,{...scope,orderId:order.id,version:order.version,confirmed:true,acceptsCustomerCredit:true},true)
-  markStage('delivery-create')
-  const delivery=await createSalesDeliveryDraft(tx,actor,{...scope,orderId:order.id,orderVersion:confirmed.version,warehouseId:q.order.fulfillmentWarehouseId,idempotencyKey:keys.delivery,deliveryMethod:'CUSTOMER_PICKUP',lines:order.lines.map(l=>({salesOrderLineId:l.id,requestedQuantityScaled:l.orderedQuantityScaled}))},true)
-  markStage('delivery-post-stock')
-  await postSalesDeliveryStock(tx,actor,{...scope,deliveryId:delivery.id,version:delivery.version,confirmed:true},true)
+  const deliveries: {id:string;code:string;warehouseId:string}[]=[]
+  let orderVersion=confirmed.version
+  for(const [warehouseId,group] of warehouseGroups){
+    markStage('delivery-create')
+    const lineKeys=new Set(group.map(line=>line.lineKey))
+    const delivery=await createSalesDeliveryDraft(tx,actor,{...scope,orderId:order.id,orderVersion,warehouseId,idempotencyKey:deliveryKey(warehouseId),deliveryMethod:'CUSTOMER_PICKUP',lines:order.lines.filter(l=>lineKeys.has(l.lineKey)).map(l=>({salesOrderLineId:l.id,requestedQuantityScaled:l.orderedQuantityScaled}))},true)
+    markStage('delivery-post-stock')
+    await postSalesDeliveryStock(tx,actor,{...scope,deliveryId:delivery.id,version:delivery.version,confirmed:true},true)
+    deliveries.push({id:delivery.id,code:delivery.deliveryCode,warehouseId})
+    const current=await tx.salesOrder.findFirst({where:{...dbScope,id:order.id},select:{version:true}})
+    if(!current)return fail()
+    orderVersion=current.version
+  }
+  const delivery=deliveries[0]
   markStage('invoice-create')
-  const draft=await createSalesInvoiceDraft(tx,actor,{...scope,deliveryId:delivery.id,idempotencyKey:keys.invoice,...(q.labor?{labor:q.labor}:{})},true)
+  const draft=await createSalesInvoiceDraft(tx,actor,{...scope,deliveryId:delivery.id,idempotencyKey:keys.invoice,...(q.labor?{labor:q.labor}:{})},true,deliveries.slice(1).map(row=>row.id))
   markStage('invoice-approve')
   const approved=await approveLocalSalesInvoice(tx,actor,{...scope,invoiceId:draft.id,version:draft.version,confirmed:true,acceptsCustomerCredit:true})
   const invoiceScope={...scope,invoiceId:approved.id}
@@ -182,7 +176,7 @@ export async function executeDirectSale(tx:Tx,actor:SalesActor,q:DirectSaleReque
     const receipt=await postSalesSettlementInTransaction(tx,actor,{...invoiceScope,version:posted.version,currencyCode:q.currencyCode,amountMinor:q.receivedMinor,expectedOutstandingMinor:state.outstanding.toString(),configurationFingerprint:config.fingerprint,idempotencyKey:keys.receipt,confirmed:true}, undefined, true)
     receiptCode=receipt.paymentCode;receiptJournalCode=receipt.journalCode
   }
-  const result:DirectSaleResult={...scope,orderId:order.id,orderCode:order.orderCode,deliveryId:delivery.id,deliveryCode:delivery.deliveryCode,invoiceId:posted.id,invoiceCode:posted.invoiceCode,journalCode,receiptCode,receiptJournalCode,currencyCode:q.currencyCode,totalMinor:q.expectedTotalMinor,receivedMinor:q.receivedMinor,outstandingMinor:(BigInt(q.expectedTotalMinor)-BigInt(q.receivedMinor)).toString(),idempotencyKey:q.order.idempotencyKey}
+  const result:DirectSaleResult={...scope,orderId:order.id,orderCode:order.orderCode,deliveryId:delivery.id,deliveryCode:delivery.code,...(deliveries.length>1?{deliveries}:{}),invoiceId:posted.id,invoiceCode:posted.invoiceCode,journalCode,receiptCode,receiptJournalCode,currencyCode:q.currencyCode,totalMinor:q.expectedTotalMinor,receivedMinor:q.receivedMinor,outstandingMinor:(BigInt(q.expectedTotalMinor)-BigInt(q.receivedMinor)).toString(),idempotencyKey:q.order.idempotencyKey}
   if(!isMatchingDirectSaleResult(result,q))return fail()
   markStage('final-order-read')
   const finalOrder=await tx.salesOrder.findFirst({where:{...dbScope,id:order.id},select:{version:true}})

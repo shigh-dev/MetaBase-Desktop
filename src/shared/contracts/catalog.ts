@@ -20,7 +20,9 @@ export const CATALOG_METHODS = {
   UNITS_GET: 'catalog.units.get',
   UNITS_CREATE: 'catalog.units.create',
   UNITS_UPDATE: 'catalog.units.update',
-  UNITS_STATUS: 'catalog.units.status'
+  UNITS_STATUS: 'catalog.units.status',
+  UNITS_VISIBILITY: 'catalog.units.visibility',
+  UNITS_DELETE: 'catalog.units.delete'
 } as const
 
 export const CATALOG_PERMISSIONS = {
@@ -51,6 +53,7 @@ export interface CatalogCategoryListRequest extends CatalogListRequest {
 }
 
 export interface CatalogUnitListRequest extends CatalogListRequest {
+  includeHidden?: boolean
   dimension?: CatalogUnitDimension
   system?: CatalogUnitSystem
 }
@@ -204,6 +207,8 @@ export interface CatalogUnit {
   isStandard: boolean
   isSystemProtected: boolean
   isReadOnly: boolean
+  hidden?: boolean
+  visibilityVersion?: number
   allowsFractionalQuantity: boolean
   quantityScale: number
   sortOrder: number
@@ -357,7 +362,8 @@ export function isCatalogCategoryListRequest(value: unknown): value is CatalogCa
 export function isCatalogUnitListRequest(value: unknown): value is CatalogUnitListRequest {
   return (
     isRecord(value) &&
-    validBaseList(value, ['dimension', 'system']) &&
+    validBaseList(value, ['dimension', 'system','includeHidden']) &&
+    (value.includeHidden === undefined || typeof value.includeHidden === 'boolean') &&
     (value.dimension === undefined ||
       DIMENSIONS.includes(value.dimension as CatalogUnitDimension)) &&
     (value.system === undefined || SYSTEMS.includes(value.system as CatalogUnitSystem))
@@ -476,7 +482,7 @@ function validUnitValues(value: Record<string, unknown>): boolean {
     DIMENSIONS.includes(value.dimension as CatalogUnitDimension) &&
     SYSTEMS.includes(value.system as CatalogUnitSystem) &&
     typeof value.allowsFractionalQuantity === 'boolean' &&
-    isInteger(value.quantityScale, 0, 12) &&
+    isInteger(value.quantityScale, 0, 6) && (value.allowsFractionalQuantity === true || value.quantityScale === 0) &&
     isInteger(value.sortOrder, -100_000, 100_000)
   )
 }
@@ -497,4 +503,13 @@ export function isCatalogUnitUpdateRequest(value: unknown): value is CatalogUnit
 
 export function normalizeCatalogName(value: string): string {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US')
+}
+
+export interface CatalogUnitVisibilityRequest { id: string; hidden: boolean; version: number }
+export interface CatalogUnitDeleteRequest { id: string; version: number; confirm: true }
+export function isCatalogUnitVisibilityRequest(v: unknown): v is CatalogUnitVisibilityRequest {
+  return isRecord(v) && exactKeys(v, ['id','hidden','version']) && isId(v.id) && typeof v.hidden === 'boolean' && isInteger(v.version,0,2147483646)
+}
+export function isCatalogUnitDeleteRequest(v: unknown): v is CatalogUnitDeleteRequest {
+  return isRecord(v) && exactKeys(v,['id','version','confirm']) && isId(v.id) && isInteger(v.version,1,2147483647) && v.confirm === true
 }

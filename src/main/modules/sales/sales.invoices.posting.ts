@@ -28,7 +28,7 @@ export function salesJournalAmounts(revenue: bigint, cost: bigint): { debit: big
   return { debit: revenue + cost, credit: revenue + cost }
 }
 
-async function verifiedCost(tx: Tx, invoice: Invoice, currencyCode: string) {
+async function verifiedDeliveryCost(tx: Tx, invoice: Invoice, currencyCode: string) {
   if (!invoice.deliveryNoteId) return null
   const scope = { tenantId: invoice.tenantId, legalEntityId: invoice.legalEntityId, branchId: invoice.branchId }
   const note = await tx.deliveryNote.findFirst({ where: { ...scope, id: invoice.deliveryNoteId }, include: { lines: true } })
@@ -66,6 +66,21 @@ async function verifiedCost(tx: Tx, invoice: Invoice, currencyCode: string) {
   return { amount, ids: ids.sort(), note }
 }
 
+async function verifiedCost(tx:Tx,invoice:Invoice,currencyCode:string) {
+  if(!invoice.deliveryNoteId)return null
+  const noteIds=[...new Set(invoice.lines.flatMap(line=>line.deliveryNoteId?[line.deliveryNoteId]:[]))]
+  if(!noteIds.includes(invoice.deliveryNoteId)||invoice.lines.some(line=>!line.deliveryNoteId))return null
+  const parts: NonNullable<Awaited<ReturnType<typeof verifiedDeliveryCost>>>[]=[]
+  for(const deliveryNoteId of noteIds){
+    const part=await verifiedDeliveryCost(tx,{...invoice,deliveryNoteId,lines:invoice.lines.filter(line=>line.deliveryNoteId===deliveryNoteId)},currencyCode)
+    if(!part)return null
+    parts.push(part)
+  }
+  const ids=parts.flatMap(part=>part.ids).sort()
+  if(ids.length!==invoice.lines.length||new Set(ids).size!==ids.length)return null
+  return {amount:parts.reduce((sum,part)=>sum+part.amount,0n),ids,notes:parts.map(part=>part.note)}
+}
+
 export async function planSalesInvoicePosting(tx: Tx, actor: SalesActor, invoice: Invoice, now: Date) {
   if (invoice.tenantId !== actor.tenantId || invoice.status !== 'APPROVED' || invoice.version !== 2 ||
     invoice.source !== 'DELIVERY_NOTE' || !invoice.customerPartyId || !invoice.deliveryNoteId || !invoice.salesOrderId ||
@@ -88,13 +103,13 @@ export async function planSalesInvoicePosting(tx: Tx, actor: SalesActor, invoice
   if (!source.sourceVerified || !source.stockVerified || !source.auditFound || !source.orderVerified || !source.costEvidencePresent) return blocked('POSTING_COST_INVALID')
   const cost = await verifiedCost(tx, invoice, baseCurrencyCode)
   if (!cost || revenue <= 0n || cost.amount <= 0n || baseRevenue <= 0n || baseRevenue + cost.amount > MAX_ACCOUNTING_MINOR) return blocked('POSTING_COST_INVALID')
-  try { await verifyAppliedSalesDeliveryApproval(tx, actor, cost.note) }
+  try { for(const note of cost.notes)await verifyAppliedSalesDeliveryApproval(tx, actor, note) }
   catch (error: unknown) { if (error instanceof RpcFault && error.code === 'ACCESS_DENIED') return blocked('POSTING_COST_INVALID'); throw error }
   const journalConflict = await tx.journalEntry.count({ where: { ...scope, OR: [
     { salesInvoiceId: invoice.id }, { sourceType: 'SALES_INVOICE', sourceDocumentId: invoice.id },
-    { sourceDocumentId: invoice.deliveryNoteId }, { stockMovementId: { in: cost.ids } }, { sourceDocumentId: { in: cost.ids } }
+    { sourceDocumentId: {in:cost.notes.map(note=>note.id)} }, { stockMovementId: { in: cost.ids } }, { sourceDocumentId: { in: cost.ids } }
   ] } })
-  if (journalConflict || await tx.salesInvoice.count({ where: { ...scope, deliveryNoteId: invoice.deliveryNoteId, id: { not: invoice.id } } })) return blocked('POSTING_JOURNAL_CONFLICT')
+  if (journalConflict || await tx.salesInvoice.count({ where: { ...scope, id: { not: invoice.id }, OR:[{deliveryNoteId:{in:cost.notes.map(note=>note.id)}},{lines:{some:{deliveryNoteId:{in:cost.notes.map(note=>note.id)}}}}] } })) return blocked('POSTING_JOURNAL_CONFLICT')
   const periods = await tx.accountingPeriod.findMany({ where: { ...scope, status: 'OPEN', startsAt: { lte: now }, endsAt: { gt: now } }, take: 2 })
   const period = periods[0]
   if (periods.length !== 1 || !period || period.type !== 'REGULAR' || !period.allowAutomaticPosting ||

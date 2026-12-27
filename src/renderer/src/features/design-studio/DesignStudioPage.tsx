@@ -84,7 +84,7 @@ function EditorWorkspace({scope,locale}:{scope:StudioScope;locale:PrintLocale}){
      <div hidden={leftPanel!=='layers'}><StudioLayers t={t} layout={state.layout} selected={selected} disabled={busy} select={id=>{setSelected(id);if(id){setPanel('inspector');revealProperties()}}} change={change}/></div>
     </div>
    </aside>
-   <DesignerCanvas layout={state.layout} type={type} assets={displayAssets} disabled={busy} selected={selected} t={t} onSelect={id=>{setSelected(id);setPanel('inspector')}} onChange={change}/>
+   <DesignerCanvas logoDataUrl={state.catalog?.logoDataUrl} layout={state.layout} type={type} assets={displayAssets} disabled={busy} selected={selected} t={t} onSelect={id=>{setSelected(id);setPanel('inspector')}} onChange={change}/>
    <aside className="ds-sidebar ds-properties" hidden={!properties} aria-label={t.inspector}>
     <div className="ds-sidebar-header"><strong>{panel==='source'?t.real:t[panel]}</strong><button className="ds-btn ds-compact" type="button" title={t.hideProperties} aria-label={t.hideProperties} onClick={()=>setProperties(false)}><X size={16}/></button></div>
     <nav className="ds-tabs ds-tabs-four" aria-label={t.inspector}>{rightPanels.map(([v,Icon])=><button className={panel===v?'is-selected':''} type="button" key={v} onClick={()=>setPanel(v)} aria-pressed={panel===v}><Icon size={17}/><span>{v==='source'?t.real:t[v]}</span></button>)}</nav>

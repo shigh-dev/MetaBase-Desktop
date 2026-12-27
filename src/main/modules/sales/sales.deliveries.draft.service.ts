@@ -45,20 +45,19 @@ export const salesDeliveriesDraftService = {
     return db.$transaction(async (tx) => {
       await verifySalesScope(tx, actor, input.legalEntityId, input.branchId)
       const search = input.search.trim()
+      const eligibleLine:Prisma.SalesOrderLineWhereInput={status:'CONFIRMED',isStockItem:true,requiresDelivery:true,requiresLotTracking:false,
+        requiresSerialTracking:false,requiresExpiryCheck:false,deliveredQuantityScaled:0n,reservedQuantityScaled:0n,allocatedQuantityScaled:0n,
+        cancelledQuantityScaled:0n,confirmedQuantityScaled:{gt:0n},deliveryNoteLines:{none:{deliveryNote:{status:{not:'CANCELLED'}}}}}
       const where: Prisma.SalesOrderWhereInput = {
         tenantId: actor.tenantId, legalEntityId: input.legalEntityId, branchId: input.branchId,
-        status: 'CONFIRMED', confirmedAt: {not: null}, approvedAt: {not: null}, approvalReference: {not: null},
+        status: {in:['CONFIRMED','PARTIALLY_DELIVERED']}, confirmedAt: {not: null}, approvedAt: {not: null}, approvalReference: {not: null},
         requiresApproval: true, creditCheckPassed: true, fulfillmentPolicy: 'CHECK_ON_DELIVERY',
         allowBackorder: false, expectedLineCount: {gte: 1, lte: 100},
         fulfillmentWarehouse: {is: {status: 'ACTIVE', archivedAt: null, allowShipping: true, allowSalesFulfillment: true, isVirtualWarehouse: false,
           isQuarantineWarehouse: false, requireLocationTracking: false, requireBinTracking: false}},
         customer: {is: {status: 'ACTIVE', mergedIntoPartyId: null, roles: {some: {roleType: 'CUSTOMER', status: 'ACTIVE'}},
           ...(!sensitive ? {privacyLevel: 'TENANT', isSensitive: false} : {})}},
-        deliveryNotes: {none: {status: {not: 'CANCELLED'}}},
-        lines: {every: {status: 'CONFIRMED', isStockItem: true, requiresDelivery: true, requiresLotTracking: false,
-          requiresSerialTracking: false, requiresExpiryCheck: false, deliveredQuantityScaled: 0n,
-          reservedQuantityScaled: 0n, allocatedQuantityScaled: 0n, cancelledQuantityScaled: 0n,
-          confirmedQuantityScaled: {gt: 0n}}},
+        lines:{some:eligibleLine},
         ...(search ? {OR: [{orderCode: {contains: search}}, {customer: {is: {displayName: {contains: search}}}}]} : {})
       }
       const total = await tx.salesOrder.count({where})
@@ -66,17 +65,17 @@ export const salesDeliveriesDraftService = {
         skip: (input.page - 1) * input.pageSize, take: input.pageSize,
         select: {id: true, legalEntityId: true, branchId: true, orderCode: true, version: true, expectedLineCount: true,
           fulfillmentWarehouseId: true, fulfillmentWarehouse: {select: {name: true}}, customer: {select: {displayName: true}},
-          lines: {orderBy: {lineNumber: 'asc'}, take: 101, select: {id: true, productNameSnapshot: true,
+          lines: {where:eligibleLine,orderBy: {lineNumber: 'asc'}, take: 101, select: {id: true, productNameSnapshot: true,warehouseId:true,warehouse:{select:{name:true}},
             unitNameSnapshot: true, unitCodeSnapshot: true, confirmedQuantityScaled: true, quantityScale: true}}}})
       const result: SalesDeliverySourceResult = {page: input.page, pageSize: input.pageSize, total,
         totalPages: Math.ceil(total / input.pageSize), items: rows.map(row => {
-          if (!row.fulfillmentWarehouseId || !row.fulfillmentWarehouse || row.lines.length !== row.expectedLineCount)
+          if (!row.fulfillmentWarehouseId || !row.fulfillmentWarehouse || row.lines.length<1||row.lines.length>row.expectedLineCount)
             throw new RpcFault('CONFLICT')
           return {id: row.id, legalEntityId: row.legalEntityId, branchId: row.branchId, version: row.version,
             orderCode: row.orderCode, customerName: row.customer.displayName, warehouseId: row.fulfillmentWarehouseId,
             warehouseName: row.fulfillmentWarehouse.name, lines: row.lines.map(line => {
               if (line.confirmedQuantityScaled === null) throw new RpcFault('CONFLICT')
-              return {id: line.id, productName: line.productNameSnapshot, unitName: line.unitNameSnapshot ?? line.unitCodeSnapshot ?? '—',
+              return {id: line.id,warehouseId:line.warehouseId??row.fulfillmentWarehouseId!,warehouseName:line.warehouse?.name??row.fulfillmentWarehouse!.name, productName: line.productNameSnapshot, unitName: line.unitNameSnapshot ?? line.unitCodeSnapshot ?? '—',
                 quantityScaled: line.confirmedQuantityScaled.toString(), quantityScale: line.quantityScale}
             })}
         })}

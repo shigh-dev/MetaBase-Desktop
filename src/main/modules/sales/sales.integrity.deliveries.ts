@@ -17,14 +17,14 @@ export async function inspectSalesDeliveries(
   for (const note of notes) {
     if (note.salesOrderId !== order.id || note.customerPartyId !== order.customerPartyId ||
       note.tenantId !== actor.tenantId || note.legalEntityId !== order.legalEntityId ||
-      note.branchId !== order.branchId || note.warehouseId !== order.fulfillmentWarehouseId ||
+      note.branchId !== order.branchId ||
       note.expectedLineCount !== note.lines.length || note.lines.length === 0) {
       issues.push('DELIVERY_SOURCE_MISMATCH')
     }
     const keys = new Set<string>()
     for (const line of note.lines) {
       const original = line.salesOrderLineId ? sourceLines.get(line.salesOrderLineId) : null
-      if (!original || keys.has(line.lineKey) || line.salesOrderId !== order.id ||
+      if (!original || (original.warehouseId??order.fulfillmentWarehouseId)!==note.warehouseId || keys.has(line.lineKey) || line.salesOrderId !== order.id ||
         line.productId !== original.productId ||
         line.productVariantId !== original.productVariantId ||
         line.unitId !== original.unitId ||

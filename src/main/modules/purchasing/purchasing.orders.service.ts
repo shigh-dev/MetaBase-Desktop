@@ -98,7 +98,7 @@ export const purchaseOrdersService = {
       ...(!sensitiveRead ? { supplier: { is: {
         privacyLevel: 'TENANT' as const, isSensitive: false
       } } } : {})
-    }, include: { lines: true, supplier: { select: { displayName: true } }, receivingWarehouse: { select: { name: true } } } })
+    }, include: { lines: {include:{warehouse:{select:{name:true}}}}, supplier: { select: { displayName: true } }, receivingWarehouse: { select: { name: true } } } })
     if (!row) return null
     const codes = [...new Set(row.lines.map(line => line.currencyCode))]
     const currencies = codes.length ? await tx.currency.findMany({ where: { code: { in: codes } },
@@ -107,7 +107,9 @@ export const purchaseOrdersService = {
     for (const currency of currencies) {
       if (isPurchaseCurrency(currency.code) && Number.isInteger(currency.minorUnits) && currency.minorUnits >= 0 && currency.minorUnits <= 6) currencyMinorUnits[currency.code] = currency.minorUnits
     }
-    return { ...purchaseOrderRecord(row), supplierName: row.supplier.displayName,
+    const record=purchaseOrderRecord(row)
+    const names=new Map(row.lines.map(line=>[line.id,line.warehouse?.name??row.receivingWarehouse?.name??null]))
+    return { ...record, lines:record.lines.map(line=>({...line,warehouseName:names.get(line.id)??null})), supplierName: row.supplier.displayName,
       warehouseName: row.receivingWarehouse?.name ?? null, currencyMinorUnits,
       canConfirmLocal: manage && row.status === 'DRAFT' && !!row.receivingWarehouseId &&
         await canConfirmLocalOrder(tx, actor, row) }

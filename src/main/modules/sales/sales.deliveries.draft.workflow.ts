@@ -51,7 +51,7 @@ export async function createSalesDeliveryDraft(
   const changed = await tx.salesOrder.updateMany({ where: {
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: order.id, version: order.version,
-    status: 'CONFIRMED', deliveryNoteCount: order.deliveryNoteCount
+    status: order.status, deliveryNoteCount: order.deliveryNoteCount
   }, data: { deliveryNoteCount: { increment: 1 }, version: { increment: 1 },
     updatedById: actor.userId } })
   if (changed.count !== 1) throw new RpcFault('CONFLICT')

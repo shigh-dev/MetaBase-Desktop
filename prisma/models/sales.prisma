@@ -297,6 +297,8 @@ model SalesInvoiceLine {
   conversionNumerator BigInt @default(1)
   conversionDenominator BigInt @default(1)
 
+  priceListIdSnapshot String?
+  priceSelectionMode String?
   unitPriceScaled BigInt
   unitPriceScale Int @default(6)
 

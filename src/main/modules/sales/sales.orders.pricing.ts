@@ -1,9 +1,10 @@
 // src/main/modules/sales/sales.orders.pricing.ts
+import { calculateLineSubtotalMinor } from '../../platform/money/money'
+import { invoiceListQuote } from '../pricing/pricing.invoice-options'
 import { validPriceQuantity } from '../../../shared/contracts/price-selection'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { readSalesFx } from './sales.exchange-rate.service'
 import { RpcFault } from '../../platform/ipc/rpc-router'
-import { resolvePriceQuote } from '../pricing/pricing.resolver'
 import { isInventoryPositiveInt64, isSalesExactBaseQuantity,
   INVENTORY_INT64_MAX } from '../../../shared/contracts/sales/sales-validation'
 import type { SalesOrderLineDraft } from '../../../shared/contracts/sales/sales-orders'
@@ -51,7 +52,7 @@ export async function resolveSalesOrderLine(
     OR: [{ productVariantId: variant.id }, { productVariantId: null }]
   }, select: { productVariantId: true, quantityScale: true, isSalesUnit: true, isPurchaseUnit: true,
     quantityStepScaled: true, minimumSaleQuantityScaled: true, maximumSaleQuantityScaled: true,
-    minimumPurchaseQuantityScaled: true, maximumPurchaseQuantityScaled: true, allowFractionalQuantity: true }, take: 3 })
+    minimumPurchaseQuantityScaled: true, maximumPurchaseQuantityScaled: true, allowFractionalQuantity: true, priceOverrideAllowed:true }, take: 3 })
   if (!validPriceQuantity(units, variant.id, false, BigInt(input.orderedQuantityScaled), input.quantityScale,
     product.allowFractionalQuantity && unit.allowsFractionalQuantity)) throw new RpcFault('INVALID_REQUEST')
   if (unit.id === base.id) {
@@ -75,22 +76,29 @@ export async function resolveSalesOrderLine(
   }
   const baseQuantity = isSalesExactBaseQuantity(input)
   if (!baseQuantity) throw new RpcFault('INVALID_REQUEST')
-  if (!input.priceListId) throw new RpcFault('SALES_PRICE_REQUIRED')
+  if (!input.priceListId && !input.manualPrice) throw new RpcFault('SALES_PRICE_REQUIRED')
   await readSalesFx(tx,{tenantId:actor.tenantId,legalEntityId},input.currencyCode,at)
+  const manual=input.manualPrice
+  if(manual){
+    const applicable=units.filter(u=>u.productVariantId===variant.id)
+    const relevant=applicable.length?applicable:units.filter(u=>u.productVariantId===null)
+    if(relevant.length!==1||!relevant[0].priceOverrideAllowed)throw new RpcFault('ACCESS_DENIED')
+    const gross=calculateLineSubtotalMinor({unitPriceScaled:manual.unitPriceScaled,unitPriceScale:manual.unitPriceScale,
+      quantityScaled:input.orderedQuantityScaled,quantityScale:input.quantityScale,currencyMinorUnits:currency.minorUnits,roundingMode:'HALF_UP'})
+    if(gross<=0n||gross>INVENTORY_INT64_MAX)throw new RpcFault('INVALID_REQUEST')
+    return {input,productCode:product.code,productName:product.name,variantKey:variant.variantKey,variantName:variant.displayName??variant.name,
+      unitOwnerKey:unit.ownerKey,unitCode:unit.code,unitName:unit.name,orderedBaseQuantityScaled:BigInt(baseQuantity),
+      unitPriceScaled:BigInt(manual.unitPriceScaled),unitPriceScale:manual.unitPriceScale,grossAmountMinor:gross,priceListId:null,priceListItemId:null,
+      requiresLotTracking:product.trackLots,requiresSerialTracking:product.trackSerialNumbers,requiresExpiryCheck:product.requiresExpiryDate}
+  }
+  if(!input.priceListId)throw new RpcFault('SALES_PRICE_REQUIRED')
   const selected = await tx.priceList.findFirst({ where: {
     tenantId: actor.tenantId, id: input.priceListId, status: 'ACTIVE',
     type: { in: ['RETAIL','WHOLESALE'] }, archivedAt: null, currencyCode: input.currencyCode,
     OR: [{ legalEntityId }, { legalEntityId: null }]
   }, select: { id: true } })
   if (!selected) throw new RpcFault('SALES_PRICE_UNAVAILABLE')
-  const quote = await resolvePriceQuote(tx, actor.tenantId, {
-    productId: product.id, productVariantId: variant.id,
-    unitId: unit.id, unitOwnerKey: unit.ownerKey,
-    currencyCode: input.currencyCode,
-    quantityScaled: input.orderedQuantityScaled, quantityScale: input.quantityScale,
-    at: at.toISOString(), legalEntityId,
-    type: 'RETAIL', priceListId: input.priceListId
-  })
+  const quote = await invoiceListQuote(tx, actor.tenantId,legalEntityId,at,false,{...input,priceListId:input.priceListId})
   if (!quote) throw new RpcFault('SALES_PRICE_UNAVAILABLE')
   if (quote.taxIncluded) throw new RpcFault('SALES_TAX_UNSUPPORTED')
   if (quote.priceListId !== input.priceListId ||
@@ -129,7 +137,7 @@ export async function resolveSalesOrderLines(
       input.productId, input.productVariantId, input.unitId,
       input.currencyCode, input.orderedQuantityScaled, input.quantityScale,
       input.baseQuantityScale, input.conversionNumerator,
-      input.conversionDenominator, input.priceListId ?? null
+      input.conversionDenominator, input.priceListId ?? null, input.manualPrice?.unitPriceScaled ?? null, input.manualPrice?.unitPriceScale ?? null
     ])
     const previous = cache.get(key)
     if (previous) {

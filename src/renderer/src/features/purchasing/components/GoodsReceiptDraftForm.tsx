@@ -54,13 +54,18 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
   const [pending, setPending] = useState<CreateGoodsReceiptDraftRequest | null>(null)
   const busy = useRef(false)
   const mutation = usePurchasingMutation()
-  const eligible = useMemo(() => order.lines.flatMap(line => {
+  const allEligible = useMemo(() => order.lines.flatMap(line => {
     if (!/^\d+$/.test(line.orderedQuantityScaled) || !/^\d+$/.test(line.receivedQuantityScaled ?? '')) return []
     const remaining = BigInt(line.orderedQuantityScaled) - BigInt(line.receivedQuantityScaled!)
     return remaining > 0n ? [{ line, remaining }] : []
   }), [order.lines])
+  const warehouses=[...new Set(allEligible.flatMap(({line})=>{const id=line.warehouseId??order.receivingWarehouseId;return id?[id]:[]}))]
+  const [chosenWarehouse,setChosenWarehouse]=useState('')
+  const warehouseId=warehouses.includes(chosenWarehouse)?chosenWarehouse:warehouses[0]??''
+  // This form receives one warehouse group per document. Names are resolved from the scoped resource list.
+  const eligible=allEligible.filter(({line})=>(line.warehouseId??order.receivingWarehouseId)===warehouseId)
   const allowed = order.legalEntityId === scope.legalEntityId && order.branchId === scope.branchId &&
-    ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(order.status) && !!order.receivingWarehouseId
+    ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(order.status) && !!warehouseId
   const selected = eligible.filter(({ line }) => (amounts[line.id] ?? '').trim() !== '')
   const parsed = selected.map(({ line, remaining }) => {
     const value = parsePurchaseDecimal(amounts[line.id], line.quantityScale)
@@ -80,8 +85,8 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
     if (!canManage || !allowed || busy.current || mutation.saving) return
     let request = pending
     if (!request) {
-      if (!ready || (local && !confirmed) || !order.receivingWarehouseId) return
-      request = { ...scope, purchaseOrderId: order.id, warehouseId: order.receivingWarehouseId,
+      if (!ready || (local && !confirmed) || !warehouseId) return
+      request = { ...scope, purchaseOrderId: order.id, warehouseId,
         idempotencyKey, ...(local ? { confirmGoodAndPost: true as const } : {}),
         lines: parsed.map(({ line, value }) => ({ lineKey: lineKeys[line.id],
           purchaseOrderLineId: line.id, physicallyReceivedQuantityScaled: value!.scaled })) }
@@ -121,7 +126,7 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
   return <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault() }} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
     <header><h2 className="text-lg font-bold">{t('forms.createReceipt')}</h2>
       <p className="text-sm">{t('fields.purchaseOrder')}: <bdi>{order.orderCode}</bdi></p>
-      {order.warehouseName && <p className="text-sm">{order.warehouseName}</p>}
+      <label className="block text-sm">{lang==='fa'?'گدام مقصد':lang==='ps'?'د مقصد ګدام':'Receiving warehouse'}<select className={purchasingUiControl} value={warehouseId} disabled={!!pending||mutation.saving} onChange={e=>{setChosenWarehouse(e.target.value);setAmounts({});setConfirmed(false);setValidation(null)}}>{warehouses.map((id,index)=><option key={id} value={id}>{order.lines.find(line=>(line.warehouseId??order.receivingWarehouseId)===id)?.warehouseName??(id===order.receivingWarehouseId?order.warehouseName:null)??`${lang==='fa'?'گدام':lang==='ps'?'ګدام':'Warehouse'} ${index+1}`}</option>)}</select></label>
     </header>
     <fieldset disabled={!canManage || mutation.saving || !!pending} className="space-y-3">
       <div className="flex flex-wrap justify-between items-center gap-2">

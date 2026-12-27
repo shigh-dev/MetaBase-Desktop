@@ -25,13 +25,14 @@ export function inspectSalesInvoices(
       invoice.currencyTotalCount !== invoice.currencyTotals.length) {
       issues.push('INVOICE_SOURCE_MISMATCH')
     }
-    const noteLines = new Map((note?.lines ?? []).map((line) => [line.id, line]))
+    const noteLines = new Map(notes.flatMap(n=>n.lines.map(line=>[line.id,line] as const)))
     const money = new Map<string, {gross: bigint;discount: bigint;taxable: bigint;tax: bigint;total: bigint;count: number}>()
     for (const line of invoice.lines) {
       const deliveryLine = line.deliveryNoteLineId ? noteLines.get(line.deliveryNoteLineId) : null
       const orderLine = line.salesOrderLineId ? sourceMap.get(line.salesOrderLineId) : null
       if (!deliveryLine || !orderLine || line.salesOrderId !== order.id ||
-        line.deliveryNoteId !== note?.id ||
+        line.deliveryNoteId !== deliveryLine.deliveryNoteId || !noteMap.has(line.deliveryNoteId??'') ||
+        line.warehouseId!==deliveryLine.warehouseId || (orderLine.warehouseId??order.fulfillmentWarehouseId)!==deliveryLine.warehouseId ||
         deliveryLine.salesOrderLineId !== orderLine.id ||
         line.productId !== orderLine.productId || line.productVariantId !== orderLine.productVariantId ||
         line.unitId !== orderLine.unitId || line.currencyCode !== orderLine.currencyCode ||

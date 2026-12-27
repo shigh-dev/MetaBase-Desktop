@@ -50,6 +50,7 @@ const translations = {
     "no": "No"
   },
   "fields": {
+    "manualPrice": "Discount / custom price",
     "priceList": "Price list",
     "status": "Status",
     "orderCode": "Order code",

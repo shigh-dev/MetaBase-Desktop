@@ -14,15 +14,15 @@ function value(doc:PrintDocument,key:string):string{
  const [group,k]=key.split('.'),g=group==='party'?doc.party:group==='metadata'?doc.metadata:group==='summary'?doc.summary:undefined
  return g?.fields.find(f=>f.key===k)?.value??'['+key+']'
 }
-function image(assetId:string,assets:readonly StudioAssetView[],fit='contain'):ComponentDefinition{
- const a=assets.find(x=>x.id===assetId)
- return a&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(a.url)?{...inert,tagName:'img',attributes:{src:a.url,alt:''},style:{width:'100%',height:'100%','object-fit':fit}}:el('div',[text(assetId==='branding-logo'?'LOGO':'IMAGE')],{height:'100%',display:'grid','place-items':'center',border:'1px dashed #94a3b8',color:'#64748b'})
+function image(assetId:string,assets:readonly StudioAssetView[],fit='contain',logoDataUrl?:string):ComponentDefinition{
+ const url=assetId==='branding-logo'?logoDataUrl:assets.find(x=>x.id===assetId)?.url
+ return url&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(url)?{...inert,tagName:'img',attributes:{src:url,alt:''},style:{width:'100%',height:'100%','object-fit':fit}}:el('div',[text(assetId==='branding-logo'?'LOGO':'IMAGE')],{height:'100%',display:'grid','place-items':'center',border:'1px dashed #94a3b8',color:'#64748b'})
 }
 function body(n:StudioNode,doc:PrintDocument,assets:readonly StudioAssetView[]):ComponentDefinition[]{
  switch(n.type){
  case 'text':return [text(n.text)]
  case 'field':return [text((n.label?n.key.split('.').at(-1)+': ':'')+value(doc,n.key))]
- case 'image':return [image(n.assetId,assets,n.fit)]
+ case 'image':return [image(n.assetId,assets,n.fit,doc.branding.logoDataUrl)]
  case 'shape':return n.shape==='line'?[el('div',[],{width:'100%','border-top':'1px solid currentColor'})]:[]
  case 'code':return [el('div',[text(n.format==='qr'?'▦ QR':'▥ CODE128')],{height:'100%',display:'grid','place-items':'center','font-size':'10pt',border:'1px dashed currentColor'})]
  case 'group':{

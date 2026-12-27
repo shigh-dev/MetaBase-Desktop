@@ -6,8 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useWarehouseDetail } from '../../warehouses/hooks/useWarehouseResources'
 import type { WarehouseRecord } from '../../../../../shared/contracts/warehouses'
 import { warehousesApi, useWarehouses } from '../../warehouses/hooks/useWarehouseCore'
-import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
-import type { PresetUnitCode, PresetLanguage } from '../../../../../shared/contracts/product-presets'
+import type { CatalogUnit } from '../../../../../shared/contracts/catalog'
 import type { InventoryBranchScope } from '../../../../../shared/contracts/inventory-validation'
 import type { WarehouseListRequest } from '../../../../../shared/contracts/warehouses'
 import { isZeroProductOpeningQuantity } from '../../../../../shared/contracts/products'
@@ -21,7 +20,7 @@ interface Props {
   scope: InventoryBranchScope | null
   allowed: boolean
   disabled: boolean
-  unitCode: PresetUnitCode
+  unit: CatalogUnit | null
   unitCost: string
   costCurrencyCode: string
   currencyResource: ReturnType<typeof useOpeningCurrencies>
@@ -39,13 +38,11 @@ const fieldClass = 'min-h-10 w-full rounded-app-md border border-line bg-field p
 const buttonClass = 'inline-flex min-h-9 items-center gap-1 rounded-app-sm border border-line px-3 text-xs font-semibold text-content hover:bg-surface-hover disabled:opacity-50'
 const pageSize = 25
 
-export default function ProductStockFields({ identityKey, scope, allowed, disabled, unitCode, unitCost, costCurrencyCode, currencyResource, onUnitCost, onCostCurrency, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
-  const { t, i18n } = useTranslation('products')
-  const language: PresetLanguage = i18n.language.startsWith('en') ? 'en' : i18n.language.startsWith('ps') ? 'ps' : 'fa'
+export default function ProductStockFields({ identityKey, scope, allowed, disabled, unit, unitCost, costCurrencyCode, currencyResource, onUnitCost, onCostCurrency, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
+  const { t } = useTranslation('products')
   const [page, setPage] = useState(1)
-  const unit = findPresetUnit(unitCode)
   const zero = isZeroProductOpeningQuantity(quantity)
-  const valid = zero || (!!unit && parseOpeningQuantity(quantity, unit.fractional ? 6 : 0) !== null)
+  const valid = zero || (!!unit && parseOpeningQuantity(quantity, unit.quantityScale) !== null)
   const query: WarehouseListRequest | null = scope && allowed && !zero && valid ? { ...scope, page, pageSize, status: 'ACTIVE' } : null
   const warehouses = useWarehouses(identityKey, query)
   const eligibleWarehouse=(row:WarehouseRecord)=>row.tenantId===identityKey.split(':')[0]&&row.legalEntityId===scope?.legalEntityId&&row.branchId===scope?.branchId&&row.status === 'ACTIVE' && row.archivedAt===null&&row.allowReceiving && !row.isVirtualWarehouse && !row.isQuarantineWarehouse && !row.requireLocationTracking && !row.requireBinTracking
@@ -56,7 +53,7 @@ export default function ProductStockFields({ identityKey, scope, allowed, disabl
   const fx = makeOpeningFx(currencyResource.config, costCurrencyCode)
   const source = currencyResource.config?.currencies.find(c => c.code === costCurrencyCode)
   const minor = source ? parseOpeningUnitCost(unitCost, source.minorUnits) : null
-  const scale = unit?.fractional ? 6 : 0
+  const scale = unit?.quantityScale ?? 0
   const scaled = parseOpeningQuantity(quantity, scale)
   const cost = fx && minor !== null && scaled !== null ? calculateOpeningFx(BigInt(minor), BigInt(scaled), scale, fx) : null
   const invalidCost = minor === null || (fx !== null && scaled !== null && cost === null)
@@ -73,9 +70,9 @@ export default function ProductStockFields({ identityKey, scope, allowed, disabl
 
   return <section className="space-y-3 rounded-app-md border border-line bg-surface-secondary p-4" aria-label={t('opening.title')}>
     <header className="flex items-center gap-2"><Warehouse size={18} aria-hidden="true" className="text-content-secondary"/><h3 className="text-sm font-semibold text-content">{t('opening.title')}</h3></header>
-    <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.quantity')} {unit ? `(${unit.names[language]})` : ''}</span>
-      <input className={fieldClass} inputMode={unit?.fractional ? 'decimal' : 'numeric'} dir="ltr" maxLength={48} value={quantity} disabled={disabled || !allowed || !scope} aria-invalid={!valid} onChange={event => { onQuantity(event.target.value); setPage(1) }}/>
-      <span className="mt-1 block text-xs text-content-muted">{t(unit?.fractional ? 'opening.decimalHint' : 'opening.integerHint')}</span>
+    <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.quantity')} {unit ? `(${unit.name})` : ''}</span>
+      <input className={fieldClass} inputMode={unit?.allowsFractionalQuantity ? 'decimal' : 'numeric'} dir="ltr" maxLength={48} value={quantity} disabled={disabled || !allowed || !scope} aria-invalid={!valid} onChange={event => { onQuantity(event.target.value); setPage(1) }}/>
+      <span className="mt-1 block text-xs text-content-muted">{t(unit?.allowsFractionalQuantity ? 'opening.decimalHint' : 'opening.integerHint')}</span>
     </label>
     {(!scope || !allowed) && <p className="text-xs text-content-secondary">{t(!scope ? 'opening.branchRequired' : 'opening.permission')}</p>}
     {!valid && <p role="alert" className="text-xs text-danger">{t('opening.quantityInvalid')}</p>}

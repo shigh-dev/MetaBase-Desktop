@@ -169,14 +169,12 @@ export const salesReturnsService = {
         if (wanted.size !== input.lines.length) throw new RpcFault('INVALID_PAYLOAD')
         const sources = invoice.lines.filter(line => wanted.has(line.id))
         if (sources.length !== wanted.size) throw new RpcFault('INVALID_REQUEST')
-        const delivery = invoice.deliveryNoteId ? await tx.deliveryNote.findFirst({ where: {
-          tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
-          branchId: input.branchId, id: invoice.deliveryNoteId, status: 'POSTED'
-        }, include: { lines: true } }) : null
-        if (invoice.deliveryNoteId && (!delivery || !delivery.postedAt || !delivery.postedById)) {
+        const noteIds=[...new Set(sources.flatMap(line=>line.deliveryNoteId?[line.deliveryNoteId]:[]))]
+        const deliveries=await tx.deliveryNote.findMany({where:{tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,id:{in:noteIds},salesOrderId:invoice.salesOrderId,status:'POSTED'},include:{lines:true}})
+        if (deliveries.length!==noteIds.length||deliveries.some(note=>!note.postedAt||!note.postedById)) {
           throw new RpcFault('CONFLICT')
         }
-        const deliveryLines = new Map(delivery?.lines.map(line => [line.id, line]) ?? [])
+        const deliveryLines = new Map(deliveries.flatMap(note=>note.lines.map(line=>[line.id,line] as const)))
         type MovementEvidence = {
           id: string
           eventId: string
@@ -190,14 +188,14 @@ export const salesReturnsService = {
           JSON.stringify([type, documentId, lineKey])
         const movementSources = sources.map(source => {
           const noteLine = source.deliveryNoteLineId ? deliveryLines.get(source.deliveryNoteLineId) : undefined
-          if (!source.requiresStockMovement && (!noteLine || !delivery ||
+          if (!source.requiresStockMovement && (!noteLine || noteLine.deliveryNoteId!==source.deliveryNoteId || noteLine.warehouseId!==source.warehouseId ||
             noteLine.postedQuantityScaled !== source.invoicedQuantityScaled ||
             noteLine.postedBaseQuantityScaled !== source.invoicedBaseQuantityScaled ||
             !noteLine.sourceStockMovementId || !noteLine.sourceStockMovementEventId)) {
             throw new RpcFault('CONFLICT')
           }
           const sourceType = source.requiresStockMovement ? 'SALES_INVOICE' : 'DELIVERY_NOTE'
-          const sourceDocumentId = source.requiresStockMovement ? invoice.id : delivery?.id
+          const sourceDocumentId = source.requiresStockMovement ? invoice.id : noteLine?.deliveryNoteId
           const sourceLineKey = source.requiresStockMovement ? source.lineKey : noteLine?.lineKey
           if (!sourceDocumentId || !sourceLineKey) throw new RpcFault('CONFLICT')
           return { source, noteLine, sourceType, sourceDocumentId, sourceLineKey }

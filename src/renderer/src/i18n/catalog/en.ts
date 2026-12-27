@@ -1,6 +1,19 @@
 // src/renderer/src/i18n/catalog/en.ts
 
 const en = {
+  mc12Symbol: 'Symbol',
+  mc12Fraction: 'Fractional quantity',
+  mc12Scale: 'Decimal places',
+  mc12Cancel: 'Cancel',
+  mc12Save: 'Save',
+  mc12Hidden: 'Hidden',
+  mc12Show: 'Show',
+  mc12Hide: 'Hide',
+  mc12Edit: 'Edit',
+  mc12Delete: 'Delete',
+  mc12ConfirmDelete: 'Delete this unused unit?',
+  mc12Add: 'New unit',
+
   automaticCode: 'Automatic code',
   loadingCode: 'Loading next code...',
   automaticCodeHint:

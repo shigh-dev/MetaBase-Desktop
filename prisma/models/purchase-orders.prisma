@@ -199,6 +199,7 @@ model PurchaseOrderLine {
   tenantId String
   legalEntityId String
   branchId String
+  warehouseId String?
   purchaseOrderId String
 
   productId String
@@ -246,6 +247,9 @@ model PurchaseOrderLine {
   conversionNumerator BigInt @default(1)
   conversionDenominator BigInt @default(1)
 
+  priceListIdSnapshot String?
+  priceSelectionMode String?
+  priceListItemIdSnapshot String?
   unitPriceScaled BigInt
   unitPriceScale Int @default(6)
 
@@ -292,6 +296,7 @@ model PurchaseOrderLine {
 
   purchaseOrder PurchaseOrder @relation("PurchaseOrderLineOrder", fields: [tenantId, legalEntityId, branchId, purchaseOrderId], references: [tenantId, legalEntityId, branchId, id], onDelete: Restrict, onUpdate: Restrict)
 
+  warehouse Warehouse? @relation("MC12PurchaseOrderLineWarehouse", fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   product Product @relation("PurchaseOrderLineProduct", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   variant ProductVariant @relation("PurchaseOrderLineVariant", fields: [tenantId, productId, productVariantId], references: [tenantId, productId, id], onDelete: Restrict, onUpdate: Restrict)
   unit Unit @relation("PurchaseOrderLineUnit", fields: [unitOwnerKey, unitId], references: [ownerKey, id], onDelete: Restrict, onUpdate: Restrict)
@@ -308,6 +313,7 @@ model PurchaseOrderLine {
 
   @@index([tenantId, legalEntityId, branchId, purchaseOrderId, status])
   @@index([tenantId, productId, productVariantId])
+  @@index([warehouseId])
   @@index([tenantId, productId, status])
   @@index([tenantId, unitOwnerKey, unitId])
   @@index([tenantId, currencyCode, status])

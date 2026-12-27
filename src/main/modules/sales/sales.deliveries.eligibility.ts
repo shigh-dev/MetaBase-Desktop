@@ -28,10 +28,9 @@ export async function verifyDeliveryDraftSource(
     tenantId: actor.tenantId, legalEntityId: input.legalEntityId,
     branchId: input.branchId, id: input.orderId
   }, include: { lines: true } })
-  if (!order || (input.orderVersion !== undefined && order.version !== input.orderVersion) || order.status !== 'CONFIRMED' || !order.confirmedAt ||
+  if (!order || (input.orderVersion !== undefined && order.version !== input.orderVersion) || !['CONFIRMED','PARTIALLY_DELIVERED'].includes(order.status) || !order.confirmedAt ||
     !order.approvedAt || !order.approvalReference || !order.confirmedById ||
     !order.requiresApproval || !order.creditCheckPassed ||
-    order.fulfillmentWarehouseId !== input.warehouseId ||
     order.deliveryNoteCount < 0 || order.lines.length !== order.expectedLineCount ||
     order.fulfillmentPolicy !== 'CHECK_ON_DELIVERY') throw new RpcFault('CONFLICT')
   if (!order.taxSummarySnapshot || typeof order.taxSummarySnapshot !== 'object' ||
@@ -52,14 +51,14 @@ export async function verifyDeliveryDraftSource(
   if (!warehouse || warehouse.requireLocationTracking || warehouse.requireBinTracking) {
     throw new RpcFault('CONFLICT')
   }
-  if (!order.allowPartialDelivery && input.lines.length !== order.lines.length) {
+  if (!order.allowPartialDelivery && input.lines.length !== order.lines.filter(line=>(line.warehouseId??order.fulfillmentWarehouseId)===input.warehouseId).length) {
     throw new RpcFault('CONFLICT')
   }
   const sourceLines = new Map(order.lines.map((line) => [line.id, line]))
   const requested: SalesDeliveryDraftSourceLine[] = []
   for (const inputLine of input.lines) {
     const line = sourceLines.get(inputLine.salesOrderLineId)
-    if (!line || line.status !== 'CONFIRMED' || !line.isStockItem ||
+    if (!line || (line.warehouseId??order.fulfillmentWarehouseId)!==input.warehouseId || line.status !== 'CONFIRMED' || !line.isStockItem ||
       !line.requiresDelivery || line.requiresLotTracking ||
       line.requiresSerialTracking || line.requiresExpiryCheck ||
       line.preferredLotId || line.preferredSerialNumberId ||

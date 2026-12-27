@@ -8,11 +8,11 @@ import type {StudioAssetView} from '../design-studio.store'
 import {findNode,contentSize,constrainRect} from './design-commands'
 import {applyCanvasRect,pointerRect} from './design-adapter'
 import {clampZoom,fitZoom,type FitMode} from '../../printing/components/ViewportControls'
-export interface CanvasState {layout:StudioLayout;type:string;assets:readonly StudioAssetView[];disabled:boolean;selected:string|null}
+export interface CanvasState {logoDataUrl?:string;layout:StudioLayout;type:string;assets:readonly StudioAssetView[];disabled:boolean;selected:string|null}
 export function createGrapesEditor(container:HTMLElement,get:()=>CanvasState,onSelect:(id:string)=>void,onChange:(layout:StudioLayout)=>void,onReady:()=>void,onZoom:(scale:number)=>void){
  const editor:Editor=grapesjs.init({container,height:'100%',width:'100%',storageManager:false,undoManager:{trackSelection:false},panels:{defaults:[]},selectorManager:{componentFirst:true},blockManager:{blocks:[]},assetManager:{assets:[],upload:false,uploadFile:()=>undefined},parser:{optionsHtml:{allowScripts:false,allowUnsafeAttr:false,allowUnsafeAttrValue:false}},noticeOnUnload:false,canvas:{styles:[],scripts:[]}})
  let mode:FitMode='page',scale=.75,frameRequest=0,pointerBusy=false
- let disposed=false,loaded=false,cleanFrame:(()=>void)|undefined,last:{layout:StudioLayout;assets:readonly StudioAssetView[];type:string}|null=null
+ let disposed=false,loaded=false,cleanFrame:(()=>void)|undefined,last:{layout:StudioLayout;assets:readonly StudioAssetView[];type:string;logoDataUrl?:string}|null=null
  function applyZoom(){
   if(disposed||!loaded||pointerBusy)return
   const doc=editor.Canvas.getDocument(),paper=doc?.querySelector<HTMLElement>('[data-studio-page]')
@@ -28,8 +28,8 @@ export function createGrapesEditor(container:HTMLElement,get:()=>CanvasState,onS
  function setView(next:FitMode,value?:number){mode=next;if(next==='manual'&&value!==undefined)scale=clampZoom(value);applyZoom();scheduleZoom()}
  const observer=new ResizeObserver(scheduleZoom)
  observer.observe(container)
- function paint(){if(disposed||!loaded)return;const s=get();if(last?.layout===s.layout&&last.assets===s.assets&&last.type===s.type)return
-  last=s;editor.setComponents(canvasComponents(s.layout,sampleStudioDocument(s.type,s.layout.settings.locale),s.assets));editor.UndoManager.clear();select(s.selected);scheduleZoom()
+ function paint(){if(disposed||!loaded)return;const s=get();if(last?.layout===s.layout&&last.assets===s.assets&&last.type===s.type&&last.logoDataUrl===s.logoDataUrl)return
+  last=s;const sample=sampleStudioDocument(s.type,s.layout.settings.locale);const doc={...sample,branding:{...sample.branding,...(s.logoDataUrl?{logoDataUrl:s.logoDataUrl}:{})}};editor.setComponents(canvasComponents(s.layout,doc,s.assets));editor.UndoManager.clear();select(s.selected);scheduleZoom()
  }
  function bindFrame(){
   cleanFrame?.();const doc=editor.Canvas.getDocument();if(!doc)return

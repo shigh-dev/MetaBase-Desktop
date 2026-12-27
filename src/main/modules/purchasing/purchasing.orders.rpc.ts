@@ -11,7 +11,7 @@ import {
 } from '../../../shared/contracts/purchase-orders'
 import {
   isPurchaseResourceRequest,
-  isPurchaseUnitsRequest
+  isPurchaseUnitsRequest, isPurchaseLineQuoteRequest
 } from '../../../shared/contracts/purchase-order-options'
 import {
   PURCHASING_RPC_GATE_PERMISSION
@@ -24,6 +24,8 @@ import {
 } from './purchasing.orders.options'
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({method:PURCHASE_ORDER_METHODS.QUOTE,access:'session',policy:PURCHASING_RPC_GATE_PERMISSION,
+    validate:isPurchaseLineQuoteRequest,handle:(context,input)=>purchaseOrderOptionsService.quote(context,input)}),
   defineRpcOperation({
     method: PURCHASE_ORDER_METHODS.OPTIONS,
     access: 'session',

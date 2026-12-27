@@ -4,7 +4,7 @@ import { STUDIO_LIMITS,STUDIO_FONTS,STUDIO_PAPERS } from '../../../../shared/con
 import { STUDIO_CATALOG,STUDIO_FIELD_KEYS,studioSource,type StudioSourceDescriptor } from '../../../../shared/contracts/design-studio/design-catalog'
 import { isPrintSettings } from '../../../../shared/contracts/printing/printing-template'
 export type StudioMutationRequest=StudioRevisionRequest&{expectedVersion:number}
-export interface StudioCatalogResult {sources:readonly StudioSourceDescriptor[];fields:typeof STUDIO_FIELD_KEYS;fonts:typeof STUDIO_FONTS;papers:typeof STUDIO_PAPERS;limits:typeof STUDIO_LIMITS}
+export interface StudioCatalogResult {sources:readonly StudioSourceDescriptor[];fields:typeof STUDIO_FIELD_KEYS;fonts:typeof STUDIO_FONTS;papers:typeof STUDIO_PAPERS;limits:typeof STUDIO_LIMITS;logoDataUrl?:string}
 function invalid():never{throw new Error('INVALID_STUDIO_RESPONSE')}
 const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=1&&v<=1_000_000_000
 export function isStudioSummary(v:unknown):v is StudioTemplateSummary {
@@ -30,7 +30,9 @@ export const studioApi={
   if(!studioObject(r)||!Array.isArray(r.sources)||r.sources.length>STUDIO_CATALOG.length)invalid()
   const types=new Set<string>()
   for(const x of r.sources){if(!studioObject(x)||typeof x.type!=='string'||!studioSource(x.type)||types.has(x.type))invalid();types.add(x.type)}
-  return {sources:STUDIO_CATALOG.filter(x=>types.has(x.type)),fields:STUDIO_FIELD_KEYS,fonts:STUDIO_FONTS,papers:STUDIO_PAPERS,limits:STUDIO_LIMITS}
+  const logo=r.logoDataUrl
+  if(logo!==undefined&&(typeof logo!=='string'||logo.length>180000||!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)))invalid()
+  return {sources:STUDIO_CATALOG.filter(x=>types.has(x.type)),fields:STUDIO_FIELD_KEYS,fonts:STUDIO_FONTS,papers:STUDIO_PAPERS,limits:STUDIO_LIMITS,...(typeof logo==='string'?{logoDataUrl:logo}:{})}
  },
  async list(q:StudioListRequest):Promise<StudioTemplateSummary[]>{
   ensure(isStudioList(q));const r=await invoke(M.LIST,q)

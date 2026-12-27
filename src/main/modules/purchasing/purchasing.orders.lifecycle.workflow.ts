@@ -33,6 +33,7 @@ export async function transitionPurchaseOrder(
   await verifyPurchaseSupplier(tx, actor, order.supplierPartyId, canReadSensitive)
   await verifyPurchaseReceivingWarehouse(tx, actor, request.legalEntityId,
     request.branchId, order.receivingWarehouseId)
+  for(const id of new Set(order.lines.flatMap(line=>line.warehouseId?[line.warehouseId]:[])))await verifyPurchaseReceivingWarehouse(tx,actor,request.legalEntityId,request.branchId,id)
   const fingerprint = fingerprintPurchaseOrderLines(order.lines)
   if (order.lines.some(line => line.discountMinor !== 0n || line.taxMinor !== 0n || line.taxIncluded)) throw new RpcFault('CONFLICT')
   const now = new Date()
@@ -48,13 +49,15 @@ export async function transitionPurchaseOrder(
         conversionNumerator: line.conversionNumerator.toString(),
         conversionDenominator: line.conversionDenominator.toString(),
         unitPriceScaled: line.unitPriceScaled.toString(),
-        unitPriceScale: line.unitPriceScale
+        unitPriceScale: line.unitPriceScale,
+        ...(line.warehouseId?{warehouseId:line.warehouseId}:{}),
+        ...(line.priceSelectionMode==='LIST'?{priceSelectionMode:'LIST' as const,priceListId:line.priceListIdSnapshot}:line.priceSelectionMode==='MANUAL'?{priceSelectionMode:'MANUAL' as const}:{})
       }
     })
-    const resolved = await resolvePurchaseOrderLines(tx, actor, inputs, now)
+    const resolved = await resolvePurchaseOrderLines(tx, actor, inputs, now,order.legalEntityId)
     for (const [index, line] of order.lines.entries()) {
       const current = resolved[index]
-      if (current.baseQuantityScaled !== line.orderedBaseQuantityScaled ||
+      if ((current.priceListId??null)!==line.priceListIdSnapshot||(current.priceListItemId??null)!==line.priceListItemIdSnapshot||current.baseQuantityScaled !== line.orderedBaseQuantityScaled ||
         current.subtotalMinor !== line.subtotalMinor ||
         current.subtotalMinor !== line.lineTotalMinor ||
         current.requiresLotTracking !== line.requiresLotTracking ||

@@ -1,6 +1,19 @@
 // src/renderer/src/i18n/catalog/ps.ts
 
 const ps = {
+  mc12Symbol: 'نښه',
+  mc12Fraction: 'اعشاري مقدار',
+  mc12Scale: 'اعشاري شمېرې',
+  mc12Cancel: 'لغوه',
+  mc12Save: 'خوندي کول',
+  mc12Hidden: 'پټ',
+  mc12Show: 'ښودل',
+  mc12Hide: 'پټول',
+  mc12Edit: 'سمول',
+  mc12Delete: 'ړنګول',
+  mc12ConfirmDelete: 'بې تړاوه واحد ړنګ شي؟',
+  mc12Add: 'نوی واحد',
+
   automaticCode: 'اتومات کوډ',
   loadingCode: 'راتلونکی کوډ ترلاسه کېږي...',
   automaticCodeHint:

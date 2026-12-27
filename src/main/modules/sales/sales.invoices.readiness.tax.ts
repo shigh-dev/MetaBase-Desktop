@@ -26,7 +26,10 @@ export function verifySalesInvoiceDraftTax(invoice: Invoice): {
     (invoice.taxSummarySnapshot as Record<string, unknown>).sourceOrderId === invoice.salesOrderId &&
     (invoice.taxSummarySnapshot as Record<string, unknown>).sourceDeliveryId === invoice.deliveryNoteId &&
     (!approved || (invoice.taxSummarySnapshot as Record<string, unknown>).calculationMode === 'R08_NO_APPLICABLE_RULE')
-  if (!sourceTaxFinal) issues.push('SOURCE_TAX_NOT_FINAL')
+  const noteIds=new Set(invoice.lines.flatMap(line=>line.deliveryNoteId?[line.deliveryNoteId]:[]))
+  const snapshotIds=invoice.taxSummarySnapshot&&typeof invoice.taxSummarySnapshot==='object'&&!Array.isArray(invoice.taxSummarySnapshot)?invoice.taxSummarySnapshot.sourceDeliveryIds:undefined
+  const sourceSetMatches=noteIds.size<=1 ? snapshotIds===undefined : Array.isArray(snapshotIds)&&snapshotIds.length===noteIds.size&&new Set(snapshotIds).size===noteIds.size&&snapshotIds.every(id=>typeof id==='string'&&noteIds.has(id))
+  if (!sourceTaxFinal||!sourceSetMatches) issues.push('SOURCE_TAX_NOT_FINAL')
   const totals = new Map<string, { count: number; gross: bigint;
     discount: bigint; taxable: bigint; tax: bigint; total: bigint }>()
   let linesMatch = invoice.lines.length === invoice.expectedLineCount &&

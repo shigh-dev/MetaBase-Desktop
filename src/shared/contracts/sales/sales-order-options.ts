@@ -5,6 +5,7 @@ import { hasOnlyInventoryKeys, isInventoryRecord, isInventoryUuid, isInventoryTe
 import { isInventoryUnsignedInt64 } from '../inventory-validation'
 import { normalizeMoneyDigits } from '../money-input'
 import type { InventoryBranchScope, InventoryPagedResult } from '../inventory-validation'
+import { isInvoicePriceTarget, type InvoicePriceTarget } from '../invoice-line-selection'
 import { isSalesOrderLineDraft } from './sales-orders'
 import type { SalesOrderLineDraft } from './sales-orders'
 import type { SalesCurrency } from './sales-validation'
@@ -21,7 +22,7 @@ export interface SalesResourceRequest extends InventoryBranchScope {
   readonly selectedCode?: string
   readonly priceListId?: string
   readonly warehouseId?: string
-  readonly priceTarget?: { readonly productId: string; readonly productVariantId: string; readonly unitId: string }
+  readonly priceTarget?: InvoicePriceTarget
 }
 export interface SalesResourceOption extends InventoryBranchScope {
   readonly id: string
@@ -37,8 +38,8 @@ export type SalesResourceResult = InventoryPagedResult<SalesResourceOption>
 export interface SalesUnitsRequest extends InventoryBranchScope {
   readonly productId: string
   readonly productVariantId: string
-  readonly priceListId: string
-  readonly warehouseId: string
+  readonly priceListId?: string
+  readonly warehouseId?: string
 }
 export interface SalesUnitOption {
   readonly id: string
@@ -67,8 +68,10 @@ export function isSalesResourceRequest(value: unknown): value is SalesResourceRe
     (!Object.hasOwn(value, 'selectedCode') || (value.kind === 'CURRENCY' && !Object.hasOwn(value, 'selectedId'))) &&
     (!Object.hasOwn(value, 'selectedId') || value.kind !== 'CURRENCY') &&
     (!(Object.hasOwn(value, 'selectedId') || Object.hasOwn(value, 'selectedCode')) || (value.page === 1 && value.search === '')) &&
-    !Object.hasOwn(value, 'priceTarget') &&
-    (value.kind === 'PRODUCT' ? isInventoryUuid(value.priceListId) && isInventoryUuid(value.warehouseId) :
+    isInventoryOptional(value, 'priceTarget', isInvoicePriceTarget) &&
+    (!Object.hasOwn(value,'priceTarget') || ((value.kind==='PRICE_LIST' || value.kind==='WAREHOUSE') && isInvoicePriceTarget(value.priceTarget) && isInventoryUuid(value.priceTarget.productVariantId))) &&
+    (value.kind === 'PRODUCT' ? ((isInventoryUuid(value.priceListId) && isInventoryUuid(value.warehouseId)) ||
+      (!Object.hasOwn(value,'priceListId') && !Object.hasOwn(value,'warehouseId'))) :
       !Object.hasOwn(value,'priceListId') && !Object.hasOwn(value,'warehouseId')) &&
     isInventoryPage(value) && value.pageSize <= 25
 }
@@ -99,7 +102,7 @@ export function isSalesResourceResult(value: unknown, request: SalesResourceRequ
 }
 export function isSalesUnitsRequest(value: unknown): value is SalesUnitsRequest {
   return isInventoryRecord(value) && hasOnlyInventoryKeys(value, ['legalEntityId','branchId','productId','productVariantId','priceListId','warehouseId']) &&
-    isInventoryBranchScope(value) && isInventoryUuid(value.productId) && isInventoryUuid(value.productVariantId) && isInventoryUuid(value.priceListId) && isInventoryUuid(value.warehouseId)
+    isInventoryBranchScope(value) && isInventoryUuid(value.productId) && isInventoryUuid(value.productVariantId) && ((isInventoryUuid(value.priceListId) && isInventoryUuid(value.warehouseId)) || (!Object.hasOwn(value,'priceListId') && !Object.hasOwn(value,'warehouseId')))
 }
 export function isSalesUnitOption(value: unknown): value is SalesUnitOption {
   return isInventoryRecord(value) && isInventoryUuid(value.id) && isInventoryText(value.code,64,true) &&
@@ -148,8 +151,8 @@ export interface SalesLineQuoteResult extends InventoryBranchScope {
   readonly unitPriceScaled: string
   readonly unitPriceScale: number
   readonly grossAmountMinor: string
-  readonly priceListId: string
-  readonly priceListItemId: string
+  readonly priceListId: string | null
+  readonly priceListItemId: string | null
   readonly fxRateReference: string | null
 }
 export function isSalesLineQuoteRequest(value: unknown): value is SalesLineQuoteRequest {
@@ -164,11 +167,11 @@ export function isMatchingSalesLineQuote(value: unknown, request: SalesLineQuote
     typeof value.minorUnits !== 'number' || !Number.isInteger(value.minorUnits) || value.minorUnits < 0 || value.minorUnits > 6 ||
     !isInventoryPositiveInt64(value.unitPriceScaled) || !isInventoryScale(value.unitPriceScale) ||
     !isInventoryUnsignedInt64(value.grossAmountMinor) ||
-    !isInventoryUuid(value.priceListId) || !isInventoryUuid(value.priceListItemId) || !(value.fxRateReference===null||isInventoryUuid(value.fxRateReference)) ||
+    (request.line.manualPrice ? (value.priceListId!==null || value.priceListItemId!==null || value.unitPriceScaled!==request.line.manualPrice.unitPriceScaled || value.unitPriceScale!==request.line.manualPrice.unitPriceScale) : (!isInventoryUuid(value.priceListId) || !isInventoryUuid(value.priceListItemId))) || !(value.fxRateReference===null||isInventoryUuid(value.fxRateReference)) ||
     (request.line.priceListId != null && value.priceListId !== request.line.priceListId)) return false
   const a = value.line, b = request.line
   return a.lineKey === b.lineKey && a.productId === b.productId && a.productVariantId === b.productVariantId &&
     a.unitId === b.unitId && a.currencyCode === b.currencyCode && a.orderedQuantityScaled === b.orderedQuantityScaled &&
     a.quantityScale === b.quantityScale && a.baseQuantityScale === b.baseQuantityScale && a.conversionNumerator === b.conversionNumerator &&
-    a.conversionDenominator === b.conversionDenominator && (a.priceListId ?? null) === (b.priceListId ?? null)
+    a.conversionDenominator === b.conversionDenominator && (a.priceListId ?? null) === (b.priceListId ?? null) && a.warehouseId === b.warehouseId && a.manualPrice?.unitPriceScaled === b.manualPrice?.unitPriceScaled && a.manualPrice?.unitPriceScale === b.manualPrice?.unitPriceScale
 }

@@ -90,6 +90,7 @@ model Tenant {
   productBarcodes ProductBarcode[] @relation("ProductBarcodeTenant")
   productAttributes ProductAttribute[] @relation("ProductAttributeTenant")
   units Unit[] @relation("UnitTenant")
+  unitVisibility TenantUnitVisibility[]
   unitConversions UnitConversion[] @relation("UnitConversionTenant")
   priceLists PriceList[] @relation("PriceListTenant")
   branchPrices BranchPrice[] @relation("BranchPriceTenant")

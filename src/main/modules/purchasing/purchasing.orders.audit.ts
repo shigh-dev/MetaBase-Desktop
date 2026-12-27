@@ -44,6 +44,7 @@ export function fingerprintPurchaseOrderLines(lines: readonly {
   conversionNumerator: bigint; conversionDenominator: bigint;
   unitPriceScaled: bigint; unitPriceScale: number;
   subtotalMinor: bigint | null; lineTotalMinor: bigint | null
+  warehouseId?:string|null;priceSelectionMode?:string|null;priceListIdSnapshot?:string|null;priceListItemIdSnapshot?:string|null
 }[]): string {
   return digest([...lines].sort((a, b) => a.lineNumber - b.lineNumber).map((line) => ({
     lineKey: line.lineKey, lineNumber: line.lineNumber,
@@ -58,7 +59,8 @@ export function fingerprintPurchaseOrderLines(lines: readonly {
     unitPriceScaled: line.unitPriceScaled.toString(),
     unitPriceScale: line.unitPriceScale,
     subtotalMinor: line.subtotalMinor?.toString() ?? null,
-    lineTotalMinor: line.lineTotalMinor?.toString() ?? null
+    lineTotalMinor: line.lineTotalMinor?.toString() ?? null,
+    ...(line.warehouseId||line.priceSelectionMode?{warehouseId:line.warehouseId??null,priceSelectionMode:line.priceSelectionMode??null,priceListIdSnapshot:line.priceListIdSnapshot??null,priceListItemIdSnapshot:line.priceListItemIdSnapshot??null}:{})
   })))
 }
 

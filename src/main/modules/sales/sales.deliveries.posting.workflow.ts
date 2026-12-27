@@ -55,7 +55,6 @@ export async function postSalesDeliveryStock(
     order.fulfillmentPolicy !== 'CHECK_ON_DELIVERY' ||
     !order.creditCheckPassed || !order.confirmedAt ||
     !order.approvedAt || !order.approvalReference ||
-    order.fulfillmentWarehouseId !== note.warehouseId ||
     !order.taxSummarySnapshot || typeof order.taxSummarySnapshot !== 'object' ||
     Array.isArray(order.taxSummarySnapshot) ||
     (order.taxSummarySnapshot as Record<string, unknown>).finalTaxDetermined !== true ||
@@ -83,7 +82,7 @@ export async function postSalesDeliveryStock(
   const sorted = [...note.lines].sort((a, b) => a.lineNumber - b.lineNumber)
   for (const line of sorted) {
     const source = line.salesOrderLineId ? orderLines.get(line.salesOrderLineId) : null
-    if (!source || line.salesOrderId !== order.id ||
+    if (!source || (source.warehouseId??order.fulfillmentWarehouseId)!==note.warehouseId || line.salesOrderId !== order.id ||
       line.lineKey !== source.lineKey || sourceKeys.has(line.lineKey) ||
       line.productId !== source.productId ||
       line.productVariantId !== source.productVariantId ||

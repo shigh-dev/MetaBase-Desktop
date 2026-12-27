@@ -17,7 +17,7 @@ async function receiptOrderWhere(tx: Tx, actor: PurchasingActor, receipt: Receip
   await verifyPurchaseReceivingWarehouse(tx, actor, receipt.legalEntityId, receipt.branchId, receipt.warehouseId)
   return { tenantId: actor.tenantId, legalEntityId: receipt.legalEntityId,
     branchId: receipt.branchId, id: receipt.purchaseOrderId,
-    supplierPartyId: receipt.supplierPartyId, receivingWarehouseId: receipt.warehouseId }
+    supplierPartyId: receipt.supplierPartyId, OR:[{lines:{some:{warehouseId:receipt.warehouseId}}},{receivingWarehouseId:receipt.warehouseId,lines:{some:{warehouseId:null}}}] }
 }
 
 type ApprovalOrder = { id: string; legalEntityId: string; branchId: string; approvalReference: string | null;

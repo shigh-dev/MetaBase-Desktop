@@ -6,6 +6,7 @@ import {
   isInventoryUuid, isInventoryVersion, isSalesCurrency,
   isSalesDraftQuantity, isSalesExactBaseQuantity, isSalesOptionalNote
 } from './sales-validation'
+import { isInvoiceManualPrice, type InvoiceManualPrice } from '../invoice-line-selection'
 import type { SalesCurrency } from './sales-validation'
 import type { SalesDraftCurrencyTotal } from './sales-draft-totals'
 
@@ -38,6 +39,8 @@ export interface SalesOrderLineDraft {
   readonly conversionNumerator: string
   readonly conversionDenominator: string
   readonly priceListId?: string | null
+  readonly warehouseId?: string
+  readonly manualPrice?: InvoiceManualPrice
 }
 
 export interface SalesOrderDraftFields {
@@ -117,6 +120,9 @@ export interface SalesOrderLineRecord {
   readonly lineTotalMinor: string
   readonly priceListId: string | null
   readonly priceListName: string | null
+  readonly warehouseId?: string | null
+  readonly warehouseName?: string | null
+  readonly priceSelectionMode?: "LIST" | "MANUAL" | null
   readonly priceListItemIdSnapshot: string | null
   readonly version: number
 }
@@ -143,7 +149,7 @@ export interface SalesOrderListResult {
 const lineKeys = [
   'lineKey', 'productId', 'productVariantId', 'unitId', 'currencyCode',
   'orderedQuantityScaled', 'quantityScale', 'baseQuantityScale',
-  'conversionNumerator', 'conversionDenominator', 'priceListId'
+  'conversionNumerator', 'conversionDenominator', 'priceListId', 'warehouseId', 'manualPrice'
 ] as const
 
 const draftKeys = [
@@ -161,7 +167,10 @@ export function isSalesOrderLineDraft(value: unknown): value is SalesOrderLineDr
     !isInventoryScale(value.baseQuantityScale) ||
     !isSalesDraftQuantity(value.conversionNumerator) ||
     !isSalesDraftQuantity(value.conversionDenominator) ||
-    !isInventoryOptional(value, 'priceListId', (v) => v === null || isInventoryUuid(v))) {
+    !isInventoryOptional(value, 'priceListId', (v) => v === null || isInventoryUuid(v)) ||
+    !isInventoryOptional(value, 'warehouseId', isInventoryUuid) ||
+    !isInventoryOptional(value, 'manualPrice', isInvoiceManualPrice) ||
+    (Object.hasOwn(value,'manualPrice') && value.priceListId != null)) {
     return false
   }
   return isSalesExactBaseQuantity({

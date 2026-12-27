@@ -1,199 +1,35 @@
-// src/renderer/src/features/catalog/components/UnitManager.tsx
-
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Ruler } from 'lucide-react'
+import { Eye, EyeOff, Pencil, Plus, Trash2, Ruler, RotateCcw } from 'lucide-react'
+import { CATALOG_METHODS, type CatalogUnit, type CatalogUnitListRequest, type CatalogUnitValues } from '../../../../../shared/contracts/catalog'
+import { catalogApi, useCatalogList, useCatalogMutation } from '../hooks/useCatalog'
+import CatalogTable, { type CatalogTableColumn } from './CatalogTable'
+import UnitForm from './UnitForm'
 
-import { PRESET_UNITS, PRESET_UNIT_GROUPS } from '../../../../../shared/contracts/product-presets'
-import type { PresetLanguage, PresetUnit } from '../../../../../shared/contracts/product-presets'
-
-import CatalogTable from './CatalogTable'
-import { UnitName, UnitCode } from './UnitPresentation'
-import type { CatalogTableColumn } from './CatalogTable'
-
-interface UnitManagerProps {
-  identityKey: string
-  pageSize: number
-  canManage: boolean
-}
-
-const systems = ['METRIC', 'IMPERIAL', 'CUSTOM'] as const
-
-const fieldClass =
-  'min-h-10 w-full rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
-
-const labelClass =
-  'mb-2 block text-xs font-semibold text-content-secondary'
-
-function normalizeSearch(value: string): string {
-  return value.normalize('NFKC').trim().toLocaleLowerCase('en-US')
-}
-
-export default function UnitManager({ pageSize }: UnitManagerProps): React.JSX.Element {
-  const { t, i18n } = useTranslation('catalog')
-  const language: PresetLanguage = i18n.language.startsWith('en')
-    ? 'en'
-    : i18n.language.startsWith('ps')
-      ? 'ps'
-      : 'fa'
-
-  const [search, setSearch] = useState('')
-  const [dimension, setDimension] = useState('')
-  const [system, setSystem] = useState('')
-  const [page, setPage] = useState(1)
-
-  const normalizedSearch = normalizeSearch(search)
-  const filtered = PRESET_UNITS.filter((unit) => (
-    (!dimension || unit.dimension === dimension) &&
-    (!system || unit.system === system) &&
-    (!normalizedSearch || [
-      unit.code,
-      unit.symbol,
-      unit.names.fa,
-      unit.names.ps,
-      unit.names.en
-    ].some((value) => normalizeSearch(value).includes(normalizedSearch)))
-  ))
-  const limit = Number.isSafeInteger(pageSize) && pageSize > 0 ? pageSize : 25
-  const currentPage = Math.min(Math.max(1, page), Math.max(1, Math.ceil(filtered.length / limit)))
-  const items = filtered.slice((currentPage - 1) * limit, currentPage * limit)
-
-  const resetFilters = (): void => {
-    setSearch('')
-    setDimension('')
-    setSystem('')
-    setPage(1)
-  }
-
-  const columns: CatalogTableColumn<PresetUnit>[] = [
-    {
-      key: 'name',
-      title: t('name'),
-      render: (unit) => <UnitName name={unit.names[language]} symbol={unit.symbol}/>
-    },
-    {
-      key: 'code',
-      title: t('code'),
-      render: (unit) => <UnitCode code={unit.code}/>
-    },
-    {
-      key: 'dimension',
-      title: t('dimension'),
-      render: (unit) => t(unit.dimension.toLowerCase())
-    },
-    {
-      key: 'system',
-      title: t('unitSystem'),
-      render: (unit) => t(unit.system.toLowerCase())
-    },
-    {
-      key: 'status',
-      title: t('status'),
-      render: () => (
-        <div className="space-y-1">
-          <p className="text-xs">{t('active')}</p>
-          <p className="text-[11px] text-content-muted">{t('readOnly')}</p>
-        </div>
-      )
-    }
-  ]
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold">
-            <Ruler size={21} aria-hidden="true" />
-            {t('units')}
-          </h2>
-          <p className="mt-2 text-xs leading-6 text-content-secondary">
-            {t('unitsDescription')}
-          </p>
-        </div>
-      </div>
-
-      <p className="text-xs leading-6 text-content-secondary">
-        {t('globalUnitInfo')}
-      </p>
-
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-44 flex-1">
-          <span className={labelClass}>{t('search')}</span>
-          <input
-            type="search"
-            value={search}
-            maxLength={100}
-            placeholder={t('searchPlaceholder')}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setPage(1)
-            }}
-            className={fieldClass}
-          />
-        </label>
-
-        <label className="min-w-36">
-          <span className={labelClass}>{t('dimension')}</span>
-          <select
-            value={dimension}
-            onChange={(event) => {
-              setDimension(event.target.value)
-              setPage(1)
-            }}
-            className={fieldClass}
-          >
-            <option value="">{t('allDimensions')}</option>
-            {PRESET_UNIT_GROUPS.map((group) => (
-              <option key={group} value={group}>{t(group.toLowerCase())}</option>
-            ))}
-          </select>
-        </label>
-
-        <label className="min-w-36">
-          <span className={labelClass}>{t('unitSystem')}</span>
-          <select
-            value={system}
-            onChange={(event) => {
-              setSystem(event.target.value)
-              setPage(1)
-            }}
-            className={fieldClass}
-          >
-            <option value="">{t('allSystems')}</option>
-            {systems.map((value) => (
-              <option key={value} value={value}>{t(value.toLowerCase())}</option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          type="button"
-          onClick={resetFilters}
-          disabled={!search && !dimension && !system}
-          className="min-h-10 rounded-app-md border border-line px-4 text-sm font-medium hover:bg-surface-secondary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-brand"
-        >
-          {t('clearUnitFilters')}
-        </button>
-      </div>
-
-      <p className="text-xs leading-6 text-content-secondary">
-        {t('productUnitInfo')}
-      </p>
-
-      <CatalogTable
-        title={t('units')}
-        items={items}
-        columns={columns}
-        getRowId={(unit) => unit.code}
-        loading={false}
-        error={null}
-        page={currentPage}
-        pageSize={limit}
-        total={filtered.length}
-        onPageChange={setPage}
-        onRetry={resetFilters}
-        emptyDescription={t('standardUnitsEmptyDescription')}
-      />
-    </div>
-  )
+interface UnitManagerProps { identityKey:string; pageSize:number; canManage:boolean }
+const button='inline-flex items-center justify-center rounded-app-md border border-line p-2 hover:bg-surface-hover disabled:opacity-50'
+export default function UnitManager({identityKey,pageSize,canManage}:UnitManagerProps):React.JSX.Element {
+ const {t}=useTranslation('catalog')
+ const list=useCatalogList<CatalogUnit,CatalogUnitListRequest>(CATALOG_METHODS.UNITS_LIST,{page:1,pageSize,status:'ALL',includeHidden:true},identityKey)
+ const mutation=useCatalogMutation(list.refresh)
+ const [editing,setEditing]=useState<CatalogUnit|null|undefined>(undefined)
+ async function save(values:CatalogUnitValues){await mutation.execute(()=>editing?catalogApi.units.update({...values,id:editing.id,version:editing.version}):catalogApi.units.create(values));setEditing(undefined)}
+ const run=(operation:()=>Promise<unknown>)=>{void mutation.execute(operation).catch(()=>{})}
+ const columns:CatalogTableColumn<CatalogUnit>[]=[
+ {key:'name',title:t('name'),render:u=><span>{u.name}{u.symbol&&<span className="ms-2 text-xs text-content-muted">{u.symbol}</span>}</span>},
+ {key:'code',title:t('code'),render:u=><span dir="ltr">{u.code}</span>},
+ {key:'dimension',title:t('dimension'),render:u=>t(u.dimension.toLowerCase())},
+ {key:'status',title:t('status'),render:u=>u.hidden?t('mc12Hidden'):t(u.status.toLowerCase())},
+ ...(canManage?[{key:'actions',title:'',render:(u:CatalogUnit)=><div className="flex items-center gap-1">
+ {u.isReadOnly?(u.tenantId===null&&u.isSystemProtected&&u.isStandard?<button className={button} type="button" disabled={mutation.saving} aria-label={t(u.hidden?'mc12Show':'mc12Hide')} title={t(u.hidden?'mc12Show':'mc12Hide')} onClick={()=>run(()=>catalogApi.units.visibility({id:u.id,hidden:!u.hidden,version:u.visibilityVersion??0}))}>{u.hidden?<Eye size={16}/>:<EyeOff size={16}/>}</button>:null):<>
+ {u.status==='ACTIVE'&&<button className={button} type="button" disabled={mutation.saving} aria-label={t('mc12Edit')} title={t('mc12Edit')} onClick={()=>{mutation.clearError();setEditing(u)}}><Pencil size={16}/></button>}
+ {u.status!=='ACTIVE'&&<button className={button} type="button" disabled={mutation.saving} title={t('mc12Show')} aria-label={t('mc12Show')} onClick={()=>run(()=>catalogApi.units.changeStatus({id:u.id,version:u.version,status:'ACTIVE'}))}><RotateCcw size={16}/></button>}
+ <button className={button} type="button" disabled={mutation.saving} title={t('mc12Delete')} aria-label={t('mc12Delete')} onClick={()=>{if(window.confirm(t('mc12ConfirmDelete')))run(()=>catalogApi.units.delete({id:u.id,version:u.version,confirm:true}))}}><Trash2 size={16}/></button></>}
+ </div>}]:[])]
+ return <section className="space-y-3"><header className="flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 text-lg font-bold"><Ruler size={20}/>{t('units')}</h2>{canManage&&<button type="button" className={button} disabled={mutation.saving} onClick={()=>{mutation.clearError();setEditing(null)}}><Plus size={18}/>{t('mc12Add')}</button>}</header>
+ <input className="min-h-10 w-full rounded-app-md border border-line bg-field px-3 text-sm" type="search" placeholder={t('searchPlaceholder')} value={list.query.search??''} onChange={e=>list.setQuery(q=>({...q,page:1,search:e.target.value}))}/>
+ {editing!==undefined&&canManage&&<UnitForm key={editing?.id??'new'} unit={editing} saving={mutation.saving} onSave={save} onCancel={()=>setEditing(undefined)}/>}
+ {mutation.error&&<p role="alert" className="text-sm text-danger">{t(mutation.error)}</p>}
+ <CatalogTable title={t('units')} items={list.items} columns={columns} getRowId={u=>u.id} loading={list.loading} error={list.error} page={list.query.page} pageSize={list.query.pageSize} total={list.total} onPageChange={page=>list.setQuery(q=>({...q,page}))} onRetry={list.refresh} emptyDescription={t('standardUnitsEmptyDescription')}/>
+ </section>
 }

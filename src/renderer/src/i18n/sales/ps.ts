@@ -50,6 +50,7 @@ const translations = {
     "no": "نه"
   },
   "fields": {
+    "manualPrice": "تخفیف / ځانګړې بیه",
     "priceList": "د بیې لېست",
     "status": "حالت",
     "orderCode": "د امر کوډ",

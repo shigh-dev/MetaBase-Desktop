@@ -1,4 +1,5 @@
 // src/main/modules/purchasing/purchasing.direct.service.ts
+import { invoiceWarehouseGroups } from '../inventory/inventory.invoice-warehouses'
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -45,6 +46,8 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
   const warehouseId = q.receivingWarehouseId
   if (!warehouseId) throw new RpcFault('INVALID_PAYLOAD')
   const ids = keys(q.idempotencyKey)
+  const groups=invoiceWarehouseGroups(q.lines,warehouseId)
+  const receiptKey=(id:string)=>id===warehouseId?ids.receipt:"direct-receipt:"+createHash("sha256").update(JSON.stringify([ids.receipt,id])).digest("hex")
   const draft: CreatePurchaseOrderRequest = { ...q, idempotencyKey: ids.order, allowPartialDelivery: false }
   const signature = input.payment ? 'direct-paid-v1:' + createHash('sha256').update(JSON.stringify([
     requestSignature(draft), input.payment.mode, input.payment.amountMinor, input.discountBasisPoints ?? 0
@@ -68,14 +71,20 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
       order.supplierPartyId !== q.supplierPartyId || order.receivingWarehouseId !== warehouseId ||
       order.status !== 'RECEIVED' || order.expectedLineCount !== q.lines.length ||
       receipt.status !== 'POSTED' || receipt.purchaseOrderId !== order.id || receipt.supplierPartyId !== q.supplierPartyId ||
-      receipt.warehouseId !== warehouseId || receipt.postedById !== actor.userId || receipt.postedLineCount !== q.lines.length ||
+      receipt.warehouseId !== warehouseId || receipt.postedById !== actor.userId || receipt.postedLineCount !== groups.get(warehouseId)!.length ||
       invoice.status !== 'POSTED' || invoice.sourceEventId !== receipt.id || invoice.purchaseOrderId !== order.id ||
       invoice.supplierPartyId !== q.supplierPartyId || invoice.postedById !== actor.userId ||
       invoice.expectedLineCount !== q.lines.length) throw new RpcFault('CONFLICT')
+    const receipts:{id:string;code:string;warehouseId:string}[]=[]
+    for(const [id,group] of groups){
+      const current=await tx.goodsReceipt.findFirst({where:{...where,idempotencyKey:receiptKey(id),purchaseOrderId:order.id,warehouseId:id,status:'POSTED',postedById:actor.userId},select:{id:true,receiptCode:true,postedLineCount:true}})
+      if(!current||current.postedLineCount!==group.length)throw new RpcFault('CONFLICT')
+      receipts.push({id:current.id,code:current.receiptCode,warehouseId:id})
+    }
     const expectedInvoiceRequest = { ...scope, goodsReceiptId: receipt.id, idempotencyKey: ids.invoice,
       description: q.description ?? null, ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}), ...(input.labor ? { labor: input.labor } : {}) }
-    const expectedSignature = createHash('sha256').update(JSON.stringify(expectedInvoiceRequest), 'utf8').digest('hex')
-    if (invoice.sourceKey !== expectedSignature || invoice.lines.some(line => line.taxMinor !== 0n)) throw new RpcFault('CONFLICT')
+    const expectedSignature = createHash('sha256').update(JSON.stringify(receipts.length>1?{...expectedInvoiceRequest,receiptIds:receipts.map(row=>row.id)}:expectedInvoiceRequest), 'utf8').digest('hex')
+    if (invoice.sourceKey !== expectedSignature || new Set(invoice.lines.map(line=>line.goodsReceiptId)).size!==receipts.length || invoice.lines.some(line => line.taxMinor !== 0n || !receipts.some(receipt=>receipt.id===line.goodsReceiptId&&receipt.warehouseId===line.warehouseId))) throw new RpcFault('CONFLICT')
     const { report, journalCode } = await inspectPurchaseInvoiceIntegrityEvidence(tx, actor, invoice)
     if (!report.valid || !report.payablesPosted) throw new RpcFault('CONFLICT')
     const totals = invoiceCurrencyTotals(invoice.currencyTotalsSnapshot)
@@ -93,7 +102,7 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
       initialPayment = { paymentId: p.id, paymentCode: p.paymentCode, journalCode: p.journalEntries[0].entryCode, amountMinor: p.amountMinor.toString() }
     }
     const value: DirectPurchaseResult = { ...scope, supplierPartyId: q.supplierPartyId, warehouseId,
-      orderId: order.id, orderCode: order.orderCode, receiptId: receipt.id, receiptCode: receipt.receiptCode,
+      orderId: order.id, orderCode: order.orderCode, receiptId: receipt.id, receiptCode: receipt.receiptCode,...(receipts.length>1?{receipts}:{}),
       invoiceId: invoice.id, invoiceCode: invoice.invoiceCode, journalCode,
       currencyCode: totals[0].currencyCode, totalMinor: totals[0].totalMinor, status: 'POSTED', ...(initialPayment ? { initialPayment } : {}) }
     if (!isMatchingDirectPurchase(value, input)) throw new RpcFault('CONFLICT')
@@ -115,20 +124,24 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
   if (!settings || settings.functionalCurrencyCode !== q.lines[0].currencyCode || !warehouse)
     throw new RpcFault('INVALID_REQUEST')
   if (!payable) throw new RpcFault('SETUP_REQUIRED')
+  for(const id of groups.keys())if(!await tx.warehouse.findFirst({where:{...where,id,status:'ACTIVE',archivedAt:null,allowReceiving:true,allowPurchaseReceiving:true,isVirtualWarehouse:false,isQuarantineWarehouse:false,requireLocationTracking:false,requireBinTracking:false},select:{id:true}}))throw new RpcFault('INVALID_REQUEST')
   const order = await createDraftOrder(tx, actor, draft, sensitive, signature)
   const approved = await transitionPurchaseOrder(tx, actor, { ...scope, orderId: order.id,
     version: order.version, action: 'CONFIRM_LOCAL' }, sensitive)
   if (approved.status !== 'APPROVED' || approved.id !== order.id || approved.supplierPartyId !== q.supplierPartyId ||
     approved.receivingWarehouseId !== warehouseId || approved.lines.length !== q.lines.length) throw new RpcFault('CONFLICT')
-  const receipt = await createGoodsReceiptDraft(tx, actor, { ...scope, purchaseOrderId: order.id,
-    warehouseId, idempotencyKey: ids.receipt, confirmGoodAndPost: true,
-    lines: approved.lines.map(line => ({ lineKey: line.lineKey, purchaseOrderLineId: line.id,
-      physicallyReceivedQuantityScaled: line.orderedQuantityScaled })) }, sensitive)
-  if (receipt.status !== 'POSTED' || receipt.purchaseOrderId !== order.id || receipt.warehouseId !== warehouseId ||
-    receipt.expectedLineCount !== q.lines.length) throw new RpcFault('CONFLICT')
+  const receipts:{id:string;code:string;warehouseId:string}[]=[]
+  for(const [id,group] of groups){
+    const lineKeys=new Set(group.map(line=>line.lineKey))
+    const receipt=await createGoodsReceiptDraft(tx,actor,{...scope,purchaseOrderId:order.id,warehouseId:id,idempotencyKey:receiptKey(id),confirmGoodAndPost:true,
+      lines:approved.lines.filter(line=>lineKeys.has(line.lineKey)).map(line=>({lineKey:line.lineKey,purchaseOrderLineId:line.id,physicallyReceivedQuantityScaled:line.orderedQuantityScaled}))},sensitive)
+    if(receipt.status!=='POSTED'||receipt.purchaseOrderId!==order.id||receipt.warehouseId!==id||receipt.expectedLineCount!==group.length)throw new RpcFault('CONFLICT')
+    receipts.push({id:receipt.id,code:receipt.receiptCode,warehouseId:id})
+  }
+  const receipt=receipts[0]
   const invoice = await createPurchaseInvoiceFromPostedReceipt(tx, actor, { ...scope,
     goodsReceiptId: receipt.id, idempotencyKey: ids.invoice, description: q.description ?? null,
-    ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}), ...(input.labor ? { labor: input.labor } : {}) }, sensitive)
+    ...(input.discountBasisPoints ? { discountBasisPoints: input.discountBasisPoints } : {}), ...(input.labor ? { labor: input.labor } : {}) }, sensitive,receipts.slice(1).map(row=>row.id))
   if (invoice.lines.some(line => line.taxMinor !== '0')) throw new RpcFault('INVALID_REQUEST')
   const confirmed = await confirmLocalPurchaseInvoice(tx, actor, { ...scope, invoiceId: invoice.id,
     version: invoice.version, confirmed: true }, sensitive)
@@ -159,7 +172,7 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
       journalCode: payment.journalCode, amountMinor: payment.amountMinor }
   }
   const value: DirectPurchaseResult = { ...scope, supplierPartyId: q.supplierPartyId, warehouseId,
-    orderId: order.id, orderCode: order.orderCode, receiptId: receipt.id, receiptCode: receipt.receiptCode,
+    orderId: order.id, orderCode: order.orderCode, receiptId: receipt.id, receiptCode: receipt.code,...(receipts.length>1?{receipts}:{}),
     invoiceId: posted.id, invoiceCode: posted.invoiceCode, journalCode: posted.journalCode,
     currencyCode: posted.currencyTotals[0].currencyCode, totalMinor: posted.currencyTotals[0].totalMinor,
     status: 'POSTED', ...(initialPayment ? { initialPayment } : {}) }

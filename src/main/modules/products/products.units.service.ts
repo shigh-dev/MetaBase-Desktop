@@ -1,3 +1,4 @@
+import { requireSelectableUnit } from "../catalog/catalog.unit-visibility"
 // src/main/modules/products/products.units.service.ts
 
 import { Prisma } from '../../../../generated/prisma/client'
@@ -441,6 +442,7 @@ export class ProductsUnitsService {
 
     try {
       const id = await db.$transaction(async (tx) => {
+        if (!await requireSelectableUnit(tx, actor.tenantId, request.unitId)) productError("PRODUCT_UNIT_INVALID")
         await ensureProductAndUnit(
           tx,
           actor.tenantId,

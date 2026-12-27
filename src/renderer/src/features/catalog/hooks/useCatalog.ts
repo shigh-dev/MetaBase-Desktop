@@ -88,6 +88,8 @@ export const catalogApi = {
   },
 
   units: {
+    visibility(request: import('../../../../../shared/contracts/catalog').CatalogUnitVisibilityRequest): Promise<CatalogUnit> { return invoke(CATALOG_METHODS.UNITS_VISIBILITY,request) },
+    delete(request: import('../../../../../shared/contracts/catalog').CatalogUnitDeleteRequest): Promise<{id:string;deleted:true;version:number}> { return invoke(CATALOG_METHODS.UNITS_DELETE,request) },
     list(request: CatalogUnitListRequest): Promise<CatalogListResult<CatalogUnit>> {
       return invoke(CATALOG_METHODS.UNITS_LIST, request)
     },

@@ -10,8 +10,8 @@ export const SALES_DIRECT_METHODS = { EXECUTE: 'sales.direct.execute' } as const
 export type DirectSaleMode = 'CREDIT' | 'PARTIAL' | 'FULL'
 export interface DirectSaleExpectedLine {
   readonly lineKey: string
-  readonly priceListId: string
-  readonly priceListItemId: string
+  readonly priceListId: string | null
+  readonly priceListItemId: string | null
   readonly fxRateReference?: string | null
   readonly unitPriceScaled: string
   readonly unitPriceScale: number
@@ -35,6 +35,7 @@ export interface DirectSaleResult {
   readonly orderCode: string
   readonly deliveryId: string
   readonly deliveryCode: string
+  readonly deliveries?: readonly {id:string;code:string;warehouseId:string}[]
   readonly invoiceId: string
   readonly invoiceCode: string
   readonly journalCode: string
@@ -58,7 +59,7 @@ export function isDirectSaleRequest(v: unknown): v is DirectSaleRequest {
       !v.expectedLines.every(isDirectSaleExpectedLine)) return false
     const quotes = new Map(v.expectedLines.map(line => [line.lineKey, line]))
     if (quotes.size !== v.order.lines.length ||
-      !v.order.lines.every(line => !!line.priceListId && quotes.get(line.lineKey)?.priceListId === line.priceListId) ||
+      !v.order.lines.every(line => {const quote=quotes.get(line.lineKey);return !!quote&&(line.manualPrice ? quote.priceListId===null&&quote.priceListItemId===null&&quote.unitPriceScaled===line.manualPrice.unitPriceScaled&&quote.unitPriceScale===line.manualPrice.unitPriceScale : !!line.priceListId&&quote.priceListId===line.priceListId&&quote.priceListItemId!==null)}) ||
       (v.expectedLines.reduce((sum, line) => sum + BigInt(line.grossAmountMinor), 0n) + laborAmount(v.labor, v.currencyCode)).toString() !== v.expectedTotalMinor) return false
   }
   const total=BigInt(v.expectedTotalMinor), received=BigInt(v.receivedMinor)
@@ -67,15 +68,16 @@ export function isDirectSaleRequest(v: unknown): v is DirectSaleRequest {
 function isDirectSaleExpectedLine(value: unknown): value is DirectSaleExpectedLine {
   return isInventoryRecord(value) &&
     hasExactInventoryKeys(value, ['lineKey','priceListId','priceListItemId','unitPriceScaled','unitPriceScale','grossAmountMinor',...(Object.hasOwn(value,'fxRateReference')?['fxRateReference']:[])]) &&
-    isInventoryEventKey(value.lineKey) && isInventoryUuid(value.priceListId) && isInventoryUuid(value.priceListItemId) && (!Object.hasOwn(value,'fxRateReference')||value.fxRateReference===null||isInventoryUuid(value.fxRateReference)) &&
+    isInventoryEventKey(value.lineKey) && ((value.priceListId===null&&value.priceListItemId===null)||(isInventoryUuid(value.priceListId)&&isInventoryUuid(value.priceListItemId))) && (!Object.hasOwn(value,'fxRateReference')||value.fxRateReference===null||isInventoryUuid(value.fxRateReference)) &&
     isInventoryPositiveInt64(value.unitPriceScaled) && isInventoryScale(value.unitPriceScale) &&
     isInventoryUnsignedInt64(value.grossAmountMinor)
 }
 export function isMatchingDirectSaleResult(v:unknown,q:DirectSaleRequest):v is DirectSaleResult {
-  if (!isInventoryRecord(v) || !hasExactInventoryKeys(v,['legalEntityId','branchId','orderId','orderCode','deliveryId','deliveryCode','invoiceId','invoiceCode','journalCode','receiptCode','receiptJournalCode','currencyCode','totalMinor','receivedMinor','outstandingMinor','idempotencyKey']) ||
+  if (!isInventoryRecord(v) || !hasExactInventoryKeys(v,['legalEntityId','branchId','orderId','orderCode','deliveryId','deliveryCode','invoiceId','invoiceCode','journalCode','receiptCode','receiptJournalCode','currencyCode','totalMinor','receivedMinor','outstandingMinor','idempotencyKey',...(Object.hasOwn(v,'deliveries')?['deliveries']:[])]) ||
     v.legalEntityId!==q.order.legalEntityId || v.branchId!==q.order.branchId || v.idempotencyKey!==q.order.idempotencyKey ||
     !isInventoryUuid(v.orderId)||!isInventoryUuid(v.deliveryId)||!isInventoryUuid(v.invoiceId)||v.currencyCode!==q.currencyCode||v.totalMinor!==q.expectedTotalMinor||v.receivedMinor!==q.receivedMinor||
     v.outstandingMinor!==(BigInt(q.expectedTotalMinor)-BigInt(q.receivedMinor)).toString()) return false
+  if(v.deliveries!==undefined&&(!Array.isArray(v.deliveries)||!v.deliveries.length||!v.deliveries.every(d=>isInventoryRecord(d)&&isInventoryUuid(d.id)&&isInventoryUuid(d.warehouseId)&&typeof d.code==='string'&&/^DN-\d{6,12}$/.test(d.code))||!v.deliveries.some(d=>d.id===v.deliveryId&&d.code===v.deliveryCode)))return false
   const code=(x:unknown,p:string)=>typeof x==='string'&&new RegExp('^'+p+'-\\d{6,12}$').test(x)
   return code(v.orderCode,'SO')&&code(v.deliveryCode,'DN')&&code(v.invoiceCode,'SI')&&code(v.journalCode,'SIJ')&&
     (q.mode==='CREDIT'?v.receiptCode===null&&v.receiptJournalCode===null:code(v.receiptCode,'SR')&&code(v.receiptJournalCode,'SRJ'))

@@ -50,7 +50,7 @@ export async function resolvePostedInvoiceSource(
   }, include: { lines: true } })
   if (!order || !['DELIVERED', 'PARTIALLY_DELIVERED', 'PARTIALLY_INVOICED'].includes(order.status) ||
     order.fulfillmentPolicy !== 'CHECK_ON_DELIVERY' ||
-    order.fulfillmentWarehouseId !== note.warehouseId || order.isTaxIncluded ||
+    order.isTaxIncluded ||
     !order.confirmedAt || !order.approvedAt || !order.approvalReference ||
     order.creditCheckPassed !== true || !order.requiresCreditCheck ||
     !order.taxSummarySnapshot || Array.isArray(order.taxSummarySnapshot) ||
@@ -67,7 +67,7 @@ export async function resolvePostedInvoiceSource(
   const lines: DerivedInvoiceLine[] = []
   for (const line of [...note.lines].sort((a, b) => a.lineNumber - b.lineNumber)) {
     const source = line.salesOrderLineId ? sourceLines.get(line.salesOrderLineId) : null
-    if (!source || line.salesOrderId !== order.id ||
+    if (!source || (source.warehouseId??order.fulfillmentWarehouseId)!==note.warehouseId || line.salesOrderId !== order.id ||
       line.warehouseId !== note.warehouseId || seen.has(line.lineKey) ||
       line.sourceStockMovementId === null ||
       line.sourceStockMovementEventId === null || !line.postedAt ||

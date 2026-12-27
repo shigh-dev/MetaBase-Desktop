@@ -37,19 +37,19 @@ export default function PurchaseOrderDetailPanel({ scope, record, loading, error
       <p>{t('fields.orderCode')}: <strong>{record.orderCode}</strong></p>
       <p>{t('fields.status')}: {t(`orderStatuses.${record.status}`)}</p>
       <p>{text.supplier}: {record.supplierName ?? '—'}</p>
-      <p>{text.warehouse}: {record.warehouseName ?? '—'}</p>
+      <p>{text.warehouse}: {[...new Set(record.lines.map(line=>line.warehouseName??record.warehouseName).filter(Boolean))].join(' · ')||'—'}</p>
       <p>{text.date}: {date(record.orderDate)}</p>
       <p>{t('fields.description')}: {record.description ?? '—'}</p>
       <p>{t('fields.allowPartialDelivery')}: {t(record.allowPartialDelivery ? 'messages.yes' : 'messages.no')}</p>
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-start text-[13px]">
       <thead><tr><th className="font-semibold text-xs p-2 text-start">{t('fields.product')}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.quantity')}</th>
-        <th className="font-semibold text-xs p-2 text-start">{text.unit}</th><th className="font-semibold text-xs p-2 text-start">{text.received}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.unitPrice')}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.currencyCode')}</th>
+        <th className="font-semibold text-xs p-2 text-start">{text.warehouse}</th><th className="font-semibold text-xs p-2 text-start">{text.unit}</th><th className="font-semibold text-xs p-2 text-start">{text.received}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.unitPrice')}</th><th className="font-semibold text-xs p-2 text-start">{t('fields.currencyCode')}</th>
         <th className="font-semibold text-xs p-2 text-start">{text.total}</th></tr></thead>
       <tbody>{record.lines.map((line) => <tr key={line.id} className="border-t border-line">
         <td className="p-2">{line.productNameSnapshot}{line.variantNameSnapshot && <span> · {line.variantNameSnapshot}</span>}<p className="text-xs text-content-secondary"><bdi>{line.productCodeSnapshot}</bdi></p></td>
         <td className="p-2" dir="ltr">{formatPurchaseScaled(line.orderedQuantityScaled, line.quantityScale)}</td>
-        <td className="p-2">{findPresetUnit(line.unitCodeSnapshot)?.names[lang] ?? line.unitNameSnapshot ?? '—'}</td>
+        <td className="p-2">{line.warehouseName??record.warehouseName??'—'}</td><td className="p-2">{findPresetUnit(line.unitCodeSnapshot)?.names[lang] ?? line.unitNameSnapshot ?? '—'}</td>
         <td className="p-2" dir="ltr">{formatPurchaseScaled(line.receivedQuantityScaled, line.quantityScale)}</td>
         <td className="p-2" dir="ltr">{formatPurchaseScaled(line.unitPriceScaled, line.unitPriceScale)}</td>
         <td className="p-2">{line.currencyCode}</td>

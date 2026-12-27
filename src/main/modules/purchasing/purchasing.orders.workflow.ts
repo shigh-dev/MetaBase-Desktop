@@ -34,7 +34,7 @@ export function requestSignature(request: CreatePurchaseOrderRequest): string {
 
 async function resolvedLines(
   tx: Tx, actor: PurchasingActor,
-  lines: CreatePurchaseOrderRequest['lines'], at: Date
+  lines: CreatePurchaseOrderRequest['lines'], at: Date, legalEntityId:string
 ): Promise<readonly ResolvedPurchaseOrderLine[]> {
   const provisioned = new Map<string, string>()
   const prepared: CreatePurchaseOrderRequest['lines'][number][] = []
@@ -50,7 +50,7 @@ async function resolvedLines(
     }
     prepared.push({ ...line, productVariantId: variantId })
   }
-  return resolvePurchaseOrderLines(tx, actor, prepared, at)
+  return resolvePurchaseOrderLines(tx, actor, prepared, at,legalEntityId)
 }
 
 async function writePurchaseOrderLines(
@@ -78,6 +78,8 @@ async function writePurchaseOrderLines(
       conversionNumerator: BigInt(v.conversionNumerator),
       conversionDenominator: BigInt(v.conversionDenominator),
       unitPriceScaled: BigInt(v.unitPriceScaled), unitPriceScale: v.unitPriceScale,
+      warehouseId:v.warehouseId??null,priceSelectionMode:v.priceSelectionMode??null,
+      priceListItemIdSnapshot:line.priceListItemId??null,priceListIdSnapshot:line.priceListId??null,
       discountMinor: 0n, taxMinor: 0n,
       subtotalMinor: line.subtotalMinor, lineTotalMinor: line.subtotalMinor,
       taxIncluded: false, requiresLotTracking: line.requiresLotTracking,
@@ -141,8 +143,18 @@ export async function createDraftOrder(
   const warehouseId = input.receivingWarehouseId ?? null
   await verifyPurchaseReceivingWarehouse(tx, actor, input.legalEntityId,
     input.branchId, warehouseId)
+  for(const id of new Set(input.lines.flatMap(line=>line.warehouseId?[line.warehouseId]:[])))await verifyPurchaseReceivingWarehouse(tx,actor,input.legalEntityId,input.branchId,id)
+  for(const line of input.lines){
+    if(!line.warehouseId)continue
+    const stock={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,productId:line.productId,unitId:line.unitId,
+      ...(line.productVariantId?{productVariantId:line.productVariantId}:{}),status:'CURRENT' as const}
+    const where={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,status:'ACTIVE' as const,archivedAt:null,
+      allowReceiving:true,allowPurchaseReceiving:true,isVirtualWarehouse:false,stockBalances:{some:stock}}
+    if(await tx.warehouse.count({where})&&!await tx.warehouse.findFirst({where:{...where,id:line.warehouseId},select:{id:true}}))throw new RpcFault('INVALID_REQUEST')
+  }
+  if(input.lines.some(line=>line.warehouseId)&&(!warehouseId||!input.lines.some(line=>(line.warehouseId??warehouseId)===warehouseId)))throw new RpcFault('INVALID_REQUEST')
   const now = new Date()
-  const resolved = await resolvedLines(tx, actor, input.lines, now)
+  const resolved = await resolvedLines(tx, actor, input.lines, now,input.legalEntityId)
   const totals = calculateDraftPurchaseTotals(resolved)
   const expectedDeliveryAt = input.expectedDeliveryAt
     ? new Date(input.expectedDeliveryAt) : null
@@ -210,7 +222,17 @@ export async function replaceDraftOrder(
   const warehouseId = input.receivingWarehouseId ?? null
   await verifyPurchaseReceivingWarehouse(tx, actor, input.legalEntityId,
     input.branchId, warehouseId)
-  const resolved = await resolvedLines(tx, actor, input.lines, new Date())
+  for(const id of new Set(input.lines.flatMap(line=>line.warehouseId?[line.warehouseId]:[])))await verifyPurchaseReceivingWarehouse(tx,actor,input.legalEntityId,input.branchId,id)
+  for(const line of input.lines){
+    if(!line.warehouseId)continue
+    const stock={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,productId:line.productId,unitId:line.unitId,
+      ...(line.productVariantId?{productVariantId:line.productVariantId}:{}),status:'CURRENT' as const}
+    const where={tenantId:actor.tenantId,legalEntityId:input.legalEntityId,branchId:input.branchId,status:'ACTIVE' as const,archivedAt:null,
+      allowReceiving:true,allowPurchaseReceiving:true,isVirtualWarehouse:false,stockBalances:{some:stock}}
+    if(await tx.warehouse.count({where})&&!await tx.warehouse.findFirst({where:{...where,id:line.warehouseId},select:{id:true}}))throw new RpcFault('INVALID_REQUEST')
+  }
+  if(input.lines.some(line=>line.warehouseId)&&(!warehouseId||!input.lines.some(line=>(line.warehouseId??warehouseId)===warehouseId)))throw new RpcFault('INVALID_REQUEST')
+  const resolved = await resolvedLines(tx, actor, input.lines, new Date(),input.legalEntityId)
   const totals = calculateDraftPurchaseTotals(resolved)
   const expectedDeliveryAt = input.expectedDeliveryAt
     ? new Date(input.expectedDeliveryAt) : null

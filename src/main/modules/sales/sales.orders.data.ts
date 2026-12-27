@@ -45,7 +45,7 @@ export async function readOrderPriceLists(tx: Prisma.TransactionClient, order: O
   const lists = new Map<string, { id: string; name: string }>()
   for (const line of order.lines) {
     const item = line.priceListItemIdSnapshot ? byId.get(line.priceListItemIdSnapshot) : undefined
-    if (item && item.productId === line.productId &&
+    if (item && (!line.priceListIdSnapshot || item.priceListId===line.priceListIdSnapshot) && item.productId === line.productId &&
       (item.productVariantId === null || item.productVariantId === line.productVariantId) &&
       item.unitId === line.unitId && item.unitOwnerKey === line.unitOwnerKey && item.currencyCode === line.currencyCode &&
       (item.priceList.legalEntityId === null || item.priceList.legalEntityId === order.legalEntityId)) {
@@ -72,7 +72,9 @@ function lineRecord(row: LineRow, priceLists: OrderPriceLists): SalesOrderLineRe
     unitPriceScaled: row.unitPriceScaled.toString(), unitPriceScale: row.unitPriceScale,
     grossAmountMinor: row.grossAmountMinor.toString(),
     lineTotalMinor: row.lineTotalMinor.toString(),
-    priceListId: priceLists.get(row.id)?.id ?? null,
+    priceListId: row.priceListIdSnapshot ?? priceLists.get(row.id)?.id ?? null,
+    warehouseId: row.warehouseId,
+    priceSelectionMode: row.priceSelectionMode === 'LIST' || row.priceSelectionMode === 'MANUAL' ? row.priceSelectionMode : null,
     priceListName: priceLists.get(row.id)?.name ?? null,
     priceListItemIdSnapshot: row.priceListItemIdSnapshot,
     version: row.version
