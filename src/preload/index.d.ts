@@ -3,6 +3,7 @@
 import type {
   BootstrapStatus
 } from '../shared/contracts/bootstrap'
+import type { StudioBinaryRequest } from '../shared/contracts/design-studio/design-studio'
 import type { BusinessEventsAPI } from '../shared/contracts/business-events/business-events'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -18,6 +19,7 @@ export interface MetaBaseAPI {
   businessEvents: BusinessEventsAPI
 
   printing: { read: (artifactId: string) => Promise<Uint8Array> }
+  designStudio: { read: (request:StudioBinaryRequest) => Promise<Uint8Array> }
   rpc: {
     invoke: <T = unknown>(
       method: string,

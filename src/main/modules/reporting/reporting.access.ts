@@ -34,7 +34,7 @@ const definitions = [
 export const REPORTING_PERMISSION_DEFINITIONS = Object.values(REPORTING_PERMISSIONS)
   .flatMap((code, i) => code === REPORTING_PERMISSIONS.POS_VIEW ? [] : [{
     code, module: 'reporting' as const,
-    resource: definitions[i][0], action: definitions[i][1], riskLevel: definitions[i][2],
+    resource: definitions[i]![0], action: definitions[i]![1], riskLevel: definitions[i]![2],
     allowedScope: 'BRANCH' as const, canUseOffline: false
   }])
 
@@ -57,3 +57,13 @@ export async function authorizeReportingSource(
   }
   return actor
 }
+
+/** Separate offline-capable read grants. Existing reporting permissions and online RPC gate are unchanged. */
+export const REPORTING_PRINT_PERMISSIONS={
+  SALES:'reporting.sales.print',PURCHASES:'reporting.purchases.print',INVENTORY:'reporting.inventory.print',
+  PAYMENTS:'reporting.payments.print',ACCOUNTING:'reporting.accounting.print',INTEGRITY:'reporting.integrity.print'
+} as const
+export type ReportingPrintKind=keyof typeof REPORTING_PRINT_PERMISSIONS
+export const REPORTING_PRINT_DEFINITIONS=Object.entries(REPORTING_PRINT_PERMISSIONS).map(([resource,code])=>({
+  code,module:'reporting',resource:resource.toLowerCase(),action:'print',riskLevel:'HIGH' as const,allowedScope:'BRANCH' as const,canUseOffline:true
+}))

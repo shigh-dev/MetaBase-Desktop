@@ -11,7 +11,9 @@ export function validatePrintDocument(doc: PrintDocument): void {
   let units=0,rows=0,cells=0
   const text=(v:unknown,limit=4000)=>{ if(typeof v!=='string'||v.length>limit) throw new Error('INVALID_PRINT_TEXT'); units+=v.length; if(units>PRINT_LAYOUT_LIMITS.textUnits) throw new Error('PRINT_DOCUMENT_TOO_LARGE') }
   const list=(v:readonly string[]|undefined,max:number,limit=4000)=>{if(v===undefined)return; if(!Array.isArray(v)||v.length>max)throw new Error('INVALID_PRINT_LIST');for(const x of v)text(x,limit)}
-  const fields=(v:readonly PrintField[],max:number)=>{if(!Array.isArray(v)||v.length>max)throw new Error('INVALID_PRINT_FIELDS');for(const f of v){text(f.label,180);text(f.value);if(f.direction!==undefined&&!['auto','ltr','rtl'].includes(f.direction))throw new Error('INVALID_PRINT_DIRECTION')}}
+  const key=(x:unknown)=>{if(x!==undefined&&(typeof x!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(x)))throw new Error('INVALID_PRINT_KEY')}
+  const uniqueKeys=(items:readonly {key?:string}[])=>{const seen=new Set<string>();for(const x of items){key(x.key);if(x.key!==undefined){if(seen.has(x.key))throw new Error('DUPLICATE_PRINT_KEY');seen.add(x.key)}}}
+  const fields=(v:readonly PrintField[],max:number)=>{if(!Array.isArray(v)||v.length>max)throw new Error('INVALID_PRINT_FIELDS');uniqueKeys(v);for(const f of v){text(f.label,180);text(f.value);if(f.direction!==undefined&&!['auto','ltr','rtl'].includes(f.direction))throw new Error('INVALID_PRINT_DIRECTION')}}
   const group=(g:PrintFieldGroup|undefined)=>{if(g){text(g.title,180);fields(g.fields,20)}}
   text(doc.title,240);text(doc.branding.name,240);list(doc.branding.lines,10,500)
   const logo=doc.branding.logoDataUrl
@@ -19,10 +21,12 @@ export function validatePrintDocument(doc: PrintDocument): void {
   group(doc.party);group(doc.metadata);group(doc.summary);if(doc.subtitle!==undefined)text(doc.subtitle,1000)
   list(doc.notes,30);list(doc.signatures,4,150);list(doc.footer,15,1000)
   if(!Array.isArray(doc.tables)||doc.tables.length>PRINT_LAYOUT_LIMITS.tables)throw new Error('INVALID_PRINT_TABLES')
+  uniqueKeys(doc.tables)
   for(const t of doc.tables){
     text(t.title,200);text(t.emptyText,200)
     if(!Array.isArray(t.columns)||t.columns.length<1||t.columns.length>20||!Array.isArray(t.rows))throw new Error('INVALID_PRINT_COLUMNS')
-    for(const c of t.columns){text(c.title,160);if(!Number.isFinite(c.weight)||c.weight<1||c.weight>1000||c.align!==undefined&&!['start','center','end'].includes(c.align)||c.direction!==undefined&&!['auto','ltr','rtl'].includes(c.direction))throw new Error('INVALID_PRINT_COLUMN')}
+    uniqueKeys(t.columns)
+    for(const c of t.columns){text(c.title,160);if(!Number.isFinite(c.weight)||c.weight<.1||c.weight>1000||c.align!==undefined&&!['start','center','end'].includes(c.align)||c.direction!==undefined&&!['auto','ltr','rtl'].includes(c.direction))throw new Error('INVALID_PRINT_COLUMN')}
     rows+=t.rows.length;cells+=t.rows.length*t.columns.length
     if(rows>PRINT_LAYOUT_LIMITS.rows||cells>PRINT_LAYOUT_LIMITS.cells)throw new Error('PRINT_DOCUMENT_TOO_LARGE')
     for(const row of t.rows){if(!Array.isArray(row)||row.length!==t.columns.length)throw new Error('INVALID_PRINT_ROW');for(const cell of row)text(cell)}

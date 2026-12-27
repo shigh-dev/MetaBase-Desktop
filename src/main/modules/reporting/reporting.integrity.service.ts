@@ -1,4 +1,5 @@
 // src\main\modules\reporting\reporting.integrity.service.ts
+import { authorizePrintReport } from './reporting.print-access'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
@@ -14,11 +15,12 @@ import { requireReportingActiveScope } from './reporting.scope'
 import { verifyReportingIntegrityCounts } from './reporting.integrity.logic'
 
 export const reportingIntegrityService = {
-  async summary(context: RpcContext, input: ReportingIntegrityRequest): Promise<ReportingIntegritySummary> {
+  async summary(context: RpcContext, input: ReportingIntegrityRequest, mode: 'online'|'print' = 'online'): Promise<ReportingIntegritySummary> {
     if (!isReportingIntegrityRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
-    const actor = await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.INTEGRITY_VIEW, {
+    const actor = mode==='print'?await authorizePrintReport(context,input,'INTEGRITY'):await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.INTEGRITY_VIEW, {
       scope: 'BRANCH', legalEntityId: input.legalEntityId, branchId: input.branchId
     })
+    if(mode==='online'){
     await authorizeReportingSource(context, input, 'SALES')
     await authorizeReportingSource(context, input, 'PURCHASES')
     await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.PAYMENTS_VIEW, {
@@ -31,6 +33,7 @@ export const reportingIntegrityService = {
       input.legalEntityId, input.branchId)
     await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.JOURNALS_VIEW, input.legalEntityId)
     await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.INTEGRITY_VIEW, input.legalEntityId)
+    }
     const db = await connectDatabase()
     return db.$transaction(async tx => {
       await requireReportingActiveScope(tx, actor, input)

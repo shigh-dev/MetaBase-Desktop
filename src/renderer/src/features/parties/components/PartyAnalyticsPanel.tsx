@@ -1,5 +1,6 @@
+import { analyticsPrintSource,openPrintPreview } from '../../printing/printing.store'
 import { useState } from 'react'
-import { BarChart3,RefreshCw } from 'lucide-react'
+import { BarChart3,Printer,RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import type { DashboardPeriodSelection } from '../../../../../shared/contracts/dashboard/dashboard'
@@ -27,7 +28,7 @@ export default function PartyAnalyticsPanel({partyId,identityKey,scope,branchNam
   const changePeriod=(v:DashboardPeriodSelection)=>{setPeriod(v);setPage(1)}
   const custom={kind:'CUSTOM' as const,...draft}
   return <section className="min-w-0 space-y-4">
-    <header className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="flex items-center gap-2 text-base font-semibold"><BarChart3 size={19} className="text-brand"/>{text('partyAnalytics')}</h3><p className="mt-1 text-xs text-content-secondary">{branchName}</p></div><Link to={'/payments?partyId='+encodeURIComponent(partyId)} className={analyticsButton}>{text('statement')}</Link></header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="flex items-center gap-2 text-base font-semibold"><BarChart3 size={19} className="text-brand"/>{text('partyAnalytics')}</h3><p className="mt-1 text-xs text-content-secondary">{branchName}</p></div><div className="flex flex-wrap gap-2"><button type="button" className={analyticsButton} disabled={!data||read.loading||!!read.error} onClick={()=>{if(data)openPrintPreview(analyticsPrintSource('parties.analytics',query,data.period),{locale:language,direction:language==='en'?'ltr':'rtl',orientation:'landscape'})}}><Printer size={16}/>{language==='en'?'Print page':language==='ps'?'دا مخ چاپ':'چاپ این صفحه'}</button><Link to={'/payments?partyId='+encodeURIComponent(partyId)} className={analyticsButton}>{text('statement')}</Link></div></header>
     <div className="flex flex-wrap items-center gap-2">
       {(['TODAY','THIS_WEEK','THIS_MONTH','THIS_YEAR'] as const).map(value=><button key={value} type="button" aria-pressed={period.kind===value} className={analyticsButton+(period.kind===value?' bg-brand-soft! text-brand border-brand!':'')} onClick={()=>changePeriod({kind:value})}>{text(value)}</button>)}
       <form className="flex flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();if(isDashboardPeriodSelection(custom))changePeriod(custom)}}>

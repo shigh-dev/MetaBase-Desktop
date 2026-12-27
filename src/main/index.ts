@@ -47,6 +47,8 @@ import { registerThemeHandlers } from './theme'
 import { registerLanguageHandlers } from './language'
 
 import { registerPrintingTransport, clearPrintArtifacts } from './modules/printing/printing.transport'
+import { registerDesignStudioTransport, clearStudioStorage } from './modules/design-studio/design-studio.transport'
+import { AUTH_METHODS } from '../shared/contracts/auth'
 
 import icon from '../../resources/icon.png?asset'
 
@@ -58,6 +60,12 @@ if (!hasInstanceLock) app.exit(0)
 let primaryWindow: BrowserWindow | null = null
 let databaseDisconnecting = false
 let databaseDisconnected = false
+const sessionBySender = new Map<number,string>()
+function clearDocumentState(senderId?:number):void {
+  clearPrintArtifacts(senderId)
+  clearStudioStorage(senderId)
+  if(senderId===undefined)sessionBySender.clear();else sessionBySender.delete(senderId)
+}
 
 function createAuthorizers(): RpcAuthorizers {
   const discovered = import.meta.glob<RpcAuthorizers>(
@@ -129,7 +137,16 @@ function createAuthorizers(): RpcAuthorizers {
 
   return {
     verifySetup,
-    verifySession
+    verifySession: verifySession ? async (event,method,policy) => {
+      const principal=await verifySession!(event,method,policy)
+      const senderId=event.sender.id
+      if(!principal){clearDocumentState(senderId);return null}
+      const previous=sessionBySender.get(senderId)
+      if(previous!==undefined&&previous!==principal.sessionId)clearDocumentState(senderId)
+      if(method===AUTH_METHODS.LOGOUT||method===AUTH_METHODS.LOCK)clearDocumentState(senderId)
+      else sessionBySender.set(senderId,principal.sessionId)
+      return principal
+    } : undefined
   }
 }
 
@@ -169,7 +186,8 @@ function createWindow(): BrowserWindow {
   mainWindow.once('closed', () => { if (primaryWindow === mainWindow) primaryWindow = null })
   registerTrustedIpcWindow(mainWindow)
   const senderId = mainWindow.webContents.id
-  mainWindow.webContents.once('destroyed', () => clearPrintArtifacts(senderId))
+  mainWindow.webContents.once('destroyed', () => clearDocumentState(senderId))
+  mainWindow.webContents.on('render-process-gone', () => clearDocumentState(senderId))
 
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow.isDestroyed()) {
@@ -218,7 +236,8 @@ function registerApplicationServices(): void {
   registerBootstrapIpcHandlers()
   registerApplicationModules()
   registerPrintingTransport()
-  onRecoveryPending(() => { void connectRuntime.stop().catch(() => console.warn('[MetaBase] Connect stop failed')) })
+  registerDesignStudioTransport()
+  onRecoveryPending(() => { clearDocumentState(); void connectRuntime.stop().catch(() => console.warn('[MetaBase] Connect stop failed')) })
 
   ipcMain.on('ping', (event, ...args: unknown[]) => {
     assertTrustedIpcSender(event)
@@ -246,7 +265,7 @@ app.on('before-quit', (event) => {
 
   beginQuit()
   databaseDisconnecting = true
-  clearPrintArtifacts()
+  clearDocumentState()
 
   void connectRuntime.stop()
     .catch(() => console.warn('[MetaBase] Connect stop failed'))

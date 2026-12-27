@@ -1,9 +1,9 @@
 /** Trusted, server-side document snapshot. Never accept this shape from a renderer RPC. */
-export interface PrintField { readonly label: string; readonly value: string; readonly direction?: 'auto' | 'ltr' | 'rtl' }
+export interface PrintField { readonly key?: string; readonly label: string; readonly value: string; readonly direction?: 'auto' | 'ltr' | 'rtl' }
 export interface PrintBranding { readonly name: string; readonly lines: readonly string[]; readonly logoDataUrl?: string }
 export interface PrintFieldGroup { readonly title: string; readonly fields: readonly PrintField[] }
-export interface PrintColumn { readonly title: string; readonly weight: number; readonly align?: 'start' | 'center' | 'end'; readonly direction?: 'auto' | 'ltr' | 'rtl' }
-export interface PrintTable { readonly title: string; readonly columns: readonly PrintColumn[]; readonly rows: readonly (readonly string[])[]; readonly emptyText: string; readonly subtotal?: readonly PrintField[] }
+export interface PrintColumn { readonly key?: string; readonly title: string; readonly weight: number; readonly align?: 'start' | 'center' | 'end'; readonly direction?: 'auto' | 'ltr' | 'rtl' }
+export interface PrintTable { readonly key?: string; readonly title: string; readonly columns: readonly PrintColumn[]; readonly rows: readonly (readonly string[])[]; readonly emptyText: string; readonly subtotal?: readonly PrintField[] }
 export interface PrintDocument {
   readonly title: string
   readonly branding: PrintBranding

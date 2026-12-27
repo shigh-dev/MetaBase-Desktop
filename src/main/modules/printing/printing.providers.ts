@@ -12,7 +12,7 @@ export interface PrintProvider {
 }
 const discovered=import.meta.glob<PrintProvider>('../*/*.print-provider.ts',{eager:true,import:'default'})
 let registry:ReadonlyMap<string,PrintProvider>|undefined
-export function getPrintProvider(type:string):PrintProvider {
+function providerRegistry():ReadonlyMap<string,PrintProvider> {
   if(!registry){
     const entries=new Map<string,PrintProvider>()
     for(const p of [priceSheetPrintProvider,debtReceiptPrintProvider,...Object.values(discovered)]){
@@ -21,7 +21,11 @@ export function getPrintProvider(type:string):PrintProvider {
     }
     registry=entries
   }
-  const provider=registry.get(type)
+  return registry
+}
+export function listPrintProviders():readonly string[]{return [...providerRegistry().keys()].sort()}
+export function getPrintProvider(type:string):PrintProvider {
+  const provider=providerRegistry().get(type)
   if(!provider)throw new RpcFault('INVALID_REQUEST')
   return provider
 }

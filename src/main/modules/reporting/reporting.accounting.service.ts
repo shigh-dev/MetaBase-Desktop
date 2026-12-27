@@ -1,4 +1,5 @@
 // src/main/modules/reporting/reporting.accounting.service.ts
+import { authorizePrintReport } from './reporting.print-access'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
@@ -14,13 +15,15 @@ import { requireReportingActiveScope } from './reporting.scope'
 
 /** Read-only operational journal counts; never certifies or changes posted ledger amounts. */
 export const reportingAccountingService = {
-  async summary(context: RpcContext, input: ReportingAccountingRequest): Promise<ReportingAccountingSummary> {
+  async summary(context: RpcContext, input: ReportingAccountingRequest, mode: 'online'|'print' = 'online'): Promise<ReportingAccountingSummary> {
     if (!isReportingAccountingRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
-    const actor = await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.ACCOUNTING_VIEW, {
+    const actor = mode==='print'?await authorizePrintReport(context,input,'ACCOUNTING'):await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.ACCOUNTING_VIEW, {
       scope: 'BRANCH', legalEntityId: input.legalEntityId, branchId: input.branchId
     })
+    if(mode==='online'){
     await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.JOURNALS_VIEW, input.legalEntityId)
     await authorizeAccounting(context, ACCOUNTING_PERMISSIONS.INTEGRITY_VIEW, input.legalEntityId)
+    }
     const db = await connectDatabase()
     return db.$transaction(async tx => {
       await requireReportingActiveScope(tx, actor, input)

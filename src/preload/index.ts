@@ -1,6 +1,7 @@
 // src/preload/index.ts
 
 import { contextBridge, ipcRenderer } from 'electron'
+import { STUDIO_BINARY_CHANNEL,isStudioBinary,type StudioBinaryRequest } from '../shared/contracts/design-studio/design-studio'
 import { PRINTING_BINARY_CHANNEL, isPrintArtifactRequest } from '../shared/contracts/printing/printing'
 import type { IpcRendererEvent } from 'electron'
 import { BUSINESS_EVENT_CHANNEL, isBusinessInvalidation } from '../shared/contracts/business-events/business-events'
@@ -30,6 +31,7 @@ interface ThemeState {
 interface MetaBaseAPI {
   businessEvents: BusinessEventsAPI
   printing: { read: (artifactId: string) => Promise<Uint8Array> }
+  designStudio: { read: (request:StudioBinaryRequest) => Promise<Uint8Array> }
   rpc: {
     invoke: <T = unknown>(
       method: string,
@@ -354,6 +356,14 @@ const api: MetaBaseAPI = {
     if (!isPrintArtifactRequest(request)) throw new Error('INVALID_PRINT_ARTIFACT')
     const value: unknown = await ipcRenderer.invoke(PRINTING_BINARY_CHANNEL, request)
     if (!(value instanceof Uint8Array) || value.byteLength < 5 || value.byteLength > 24*1024*1024) throw new Error('INVALID_PRINT_TRANSFER')
+    return value
+  } },
+  designStudio: { read: async (request) => {
+    if(!isStudioBinary(request))throw new Error('INVALID_STUDIO_TRANSFER')
+    const value:unknown=await ipcRenderer.invoke(STUDIO_BINARY_CHANNEL,request)
+    const max=request.kind==='pdf'?24*1024*1024:620_000
+    if(!(value instanceof Uint8Array)||value.byteLength<1||value.byteLength>max)throw new Error('INVALID_STUDIO_TRANSFER')
+    if(request.kind==='pdf'&&(value.byteLength<5||String.fromCharCode(...value.subarray(0,5))!=='%PDF-'))throw new Error('INVALID_STUDIO_PDF')
     return value
   } },
   rpc: {

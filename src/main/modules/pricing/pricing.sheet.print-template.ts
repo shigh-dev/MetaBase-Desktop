@@ -30,9 +30,10 @@ export function priceSheetDocument(snapshot: PriceSheetPrintSnapshot, locale: Pr
   let date=snapshot.asOf
   try{date=new Intl.DateTimeFormat(locale==='fa'?'fa-AF':locale==='ps'?'ps-AF':'en-GB',{dateStyle:'medium',timeStyle:'medium',timeZone:snapshot.timeZone}).format(new Date(date))}catch{/* keep ISO date */}
   const weights=[4,10,21,12,10,9,11,15,15]
+  const keys=['number','code','product','category','model','unit','stock','sale-price','purchase-price']
   return {title:text.title,branding:{name:snapshot.businessName,lines:[snapshot.branchName]},
-    metadata:{title:text.date,fields:[{label:text.date,value:date},{label:text.branch,value:snapshot.branchName}]},
-    party:{title:text.saleList,fields:[{label:text.saleList,value:snapshot.saleList.name},...(snapshot.purchaseList?[{label:text.purchaseList,value:snapshot.purchaseList.name}]:[])]},
-    tables:[{title:text.title,emptyText:'—',columns:text.columns.slice(0,purchase?9:8).map((title,i)=>({title,weight:weights[i]??10,align:i===0?'center' as const:i>=6?'end' as const:'start' as const})),rows:snapshot.items.map((r,i)=>[String(i+1),r.code,r.name,r.category??'—',r.model??'—',r.stockUnit??'—',r.stock.state==='CURRENT'?formatSheetAmount(r.stock.amount,r.stock.scale):text.stock[r.stock.state],price(r.sale,currency),...(purchase?[price(r.purchase,snapshot.purchaseList!.currencyCode)]:[])])}],
-    summary:{title:text.total,fields:[{label:text.total,value:String(snapshot.items.length)}]},footer:[text.hint]}
+    metadata:{title:text.date,fields:[{key:"date",label:text.date,value:date},{key:"branch",label:text.branch,value:snapshot.branchName}]},
+    party:{title:text.saleList,fields:[{key:"sale-list",label:text.saleList,value:snapshot.saleList.name},...(snapshot.purchaseList?[{key:"purchase-list",label:text.purchaseList,value:snapshot.purchaseList.name}]:[])]},
+    tables:[{key:"items",title:text.title,emptyText:'—',columns:text.columns.slice(0,purchase?9:8).map((title,i)=>({key:keys[i]!,title,weight:weights[i]??10,align:i===0?'center' as const:i>=6?'end' as const:'start' as const})),rows:snapshot.items.map((r,i)=>[String(i+1),r.code,r.name,r.category??'—',r.model??'—',r.stockUnit??'—',r.stock.state==='CURRENT'?formatSheetAmount(r.stock.amount,r.stock.scale):text.stock[r.stock.state],price(r.sale,currency),...(purchase?[price(r.purchase,snapshot.purchaseList!.currencyCode)]:[])])}],
+    summary:{title:text.total,fields:[{key:"count",label:text.total,value:String(snapshot.items.length)}]},footer:[text.hint]}
 }

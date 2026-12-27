@@ -1,10 +1,12 @@
 import { BrowserWindow, session } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { RpcFault } from '../../platform/ipc/rpc-router'
-import type { PrintSettings } from '../../../shared/contracts/printing/printing-template'
+import { isPrintSettings, type PrintSettings } from '../../../shared/contracts/printing/printing-template'
+import { PRINT_LAYOUT_LIMITS } from "./printing.layout"
 export const MAX_PDF_BYTES=24*1024*1024
 let active=false
 export async function generatePrintPdf(html:string,settings:PrintSettings):Promise<Buffer>{
+  if(!isPrintSettings(settings)||Buffer.byteLength(html,'utf8')>PRINT_LAYOUT_LIMITS.htmlBytes)throw new RpcFault('INVALID_PAYLOAD')
   if(active)throw new RpcFault('BUSY')
   active=true
   let win:BrowserWindow|undefined
@@ -14,8 +16,8 @@ export async function generatePrintPdf(html:string,settings:PrintSettings):Promi
   try{
     ses=session.fromPartition('metabase-print-render')
     ses.setPermissionRequestHandler((_w,_p,cb)=>cb(false));ses.setPermissionCheckHandler(()=>false)
-    ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','file:///*']},(_details,cb)=>cb({cancel:true}))
-    win=new BrowserWindow({show:false,skipTaskbar:true,webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,javascript:false,webSecurity:true,devTools:false,plugins:false}})
+    ses.webRequest.onBeforeRequest((details,cb)=>cb({cancel:!details.url.startsWith('metabase-print://document/')&&!details.url.startsWith('data:')}))
+    win=new BrowserWindow({show:false,skipTaskbar:true,webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,javascript:false,webSecurity:true,allowRunningInsecureContent:false,devTools:false,plugins:false}})
     const w=win
     w.webContents.setWindowOpenHandler(()=>({action:'deny'}));w.webContents.on('will-navigate',e=>e.preventDefault());w.webContents.on('will-redirect',e=>e.preventDefault())
     const isolatedSession=ses

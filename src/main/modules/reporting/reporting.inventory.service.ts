@@ -1,4 +1,5 @@
 // src\main\modules\reporting\reporting.inventory.service.ts
+import { authorizePrintReport } from './reporting.print-access'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
@@ -12,15 +13,17 @@ import { requireReportingActiveScope } from './reporting.scope'
 import { reportingWarnings } from './reporting.evidence'
 
 export const reportingInventoryService = {
-  async summary(context: RpcContext, input: ReportingInventoryRequest): Promise<ReportingInventorySummary> {
+  async summary(context: RpcContext, input: ReportingInventoryRequest, mode: 'online'|'print' = 'online'): Promise<ReportingInventorySummary> {
     if (!isReportingInventoryRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
-    const actor = await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.INVENTORY_VIEW, {
+    const actor = mode==='print'?await authorizePrintReport(context,input,'INVENTORY'):await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.INVENTORY_VIEW, {
       scope: 'BRANCH', legalEntityId: input.legalEntityId, branchId: input.branchId
     })
+    if(mode==='online'){
     await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.MOVEMENTS_VIEW,
       input.legalEntityId, input.branchId)
     await authorizeInventoryOperation(context, INVENTORY_PERMISSIONS.BALANCES_VIEW,
       input.legalEntityId, input.branchId)
+    }
     const db = await connectDatabase()
     return db.$transaction(async (tx) => {
       await requireReportingActiveScope(tx, actor, input)

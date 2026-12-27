@@ -1,6 +1,7 @@
+import { analyticsPrintSource,openPrintPreview } from '../../../printing/printing.store'
 import { useEffect,useRef,useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight,ChevronLeft,ChevronRight,RefreshCw,Search,X } from 'lucide-react'
+import { ArrowRight,ChevronLeft,ChevronRight,Printer,RefreshCw,Search,X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { DashboardContextRequest } from '../../../../../../shared/contracts/dashboard/dashboard'
 import type { InvoiceAnalyticsKind,InvoiceAnalyticsResult } from '../../../../../../shared/contracts/invoice-analytics'
@@ -62,7 +63,7 @@ export default function DashboardLaborInvoicesDialog({request,identity,language,
   const result=useDashboardLabor({...request,kind,search,page,pageSize:10},identity)
   useEffect(()=>{const dialog=ref.current;dialog?.showModal();return()=>dialog?.close()},[])
   return <dialog ref={ref} onCancel={e=>{e.preventDefault();onClose()}} className="m-auto w-[min(96vw,1400px)] max-h-[90vh] rounded-app-md border border-line bg-surface p-4 text-content shadow-xl backdrop:bg-black/40" dir={language==='en'?'ltr':'rtl'}>
-    <header className="mb-4 flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{text('laborInvoices')}</h2><button type="button" className={analyticsButton} onClick={onClose} aria-label={text('close')}><X size={18}/></button></header>
+    <header className="mb-4 flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{text('laborInvoices')}</h2><div className="flex flex-wrap gap-2"><button type="button" className={analyticsButton} disabled={!result.data||result.loading||!!result.error} onClick={()=>{if(result.data)openPrintPreview(analyticsPrintSource('dashboard.labor',{...request,kind,search,page,pageSize:10},result.data.period),{locale:language,direction:language==='en'?'ltr':'rtl',orientation:'landscape'})}}><Printer size={16}/>{language==='en'?'Print page':language==='ps'?'دا مخ چاپ':'چاپ این صفحه'}</button><button type="button" className={analyticsButton} onClick={onClose} aria-label={text('close')}><X size={18}/></button></div></header>
     <div className="space-y-4">
       <AnalyticsSearch kind={kind} search={search} text={text} setKind={v=>{setKind(v);setPage(1)}} setSearch={v=>{setSearch(v);setPage(1)}}/>
       {result.loading&&<p role="status" className="py-6 text-sm">{text('loading')}</p>}

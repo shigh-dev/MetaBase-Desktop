@@ -1,6 +1,7 @@
 // src/renderer/src/features/purchasing/components/PurchaseInvoiceDetailPanel.tsx
 import { useRef, useState } from 'react'
-import { ClipboardCheck, RefreshCw, X } from 'lucide-react'
+import { ClipboardCheck, Printer, RefreshCw, X } from 'lucide-react'
+import { openPrintPreview } from '../../printing/printing.store'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_INVOICE_METHODS, isConfirmLocalPurchaseInvoiceRequest, isPostPurchaseInvoiceRequest } from '../../../../../shared/contracts/purchase-invoices'
 import type { PurchaseInvoiceIdRequest, PurchaseInvoiceRecord, PurchaseInvoicePostingBlocker } from '../../../../../shared/contracts/purchase-invoices'
@@ -105,7 +106,7 @@ export default function PurchaseInvoiceDetailPanel({ identityKey, scope, invoice
   const key = record ? `${identityKey}:${scope.legalEntityId}:${scope.branchId}:${record.id}:${record.version}` : null
   return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.invoiceDetails')}>
     <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{t('sections.invoiceDetails')}</h2>
-      <div className="flex gap-2"><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading || mutation.saving || childBusy} onClick={() => { setReport(null); setConfirmedKey(null); refresh() }}>
+      <div className="flex flex-wrap gap-2">{record?.status==='POSTED'&&record.journalCode&&<button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading||!!error||mutation.saving||childBusy} onClick={()=>openPrintPreview({documentType:'purchasing.invoice',legalEntityId:scope.legalEntityId,branchId:scope.branchId,documentId:record.id},{locale:lang,direction:lang==='en'?'ltr':'rtl'})}><Printer size={16} aria-hidden className="inline me-2"/>{lang==='en'?'Print invoice':lang==='ps'?'بل چاپ':'چاپ فاکتور'}</button>}<button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading || mutation.saving || childBusy} onClick={() => { setReport(null); setConfirmedKey(null); refresh() }}>
         <RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button><button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving || childBusy} onClick={onClose}><X size={16} aria-hidden className="inline me-2"/>{t('actions.close')}</button></div></header>
     <PurchasingWorkflowFeedback loading={loading} error={error}/>
     {!loading && !error && !record && <p>{t('messages.notFound')}</p>}

@@ -33,3 +33,20 @@ export function isPrintSettings(value: unknown): value is PrintSettings {
     (v.orientation === 'portrait' || (v.orientation === 'landscape' && v.paper !== '80mm' && v.paper !== '58mm')) &&
     typeof v.monochrome === 'boolean' && typeof v.pageNumbers === 'boolean'
 }
+
+/** An immutable published template revision. The reserved built-in ID cannot refer to a DB row. */
+export interface PrintTemplateChoice { readonly id: string; readonly revision: number }
+export interface PrintTemplateSnapshot extends PrintTemplateChoice {
+  readonly key: string
+  readonly contentHash?: string
+  readonly name: string
+}
+export const BUILTIN_PRINT_SNAPSHOT: PrintTemplateSnapshot = Object.freeze({
+  id: PROFESSIONAL_REPORT_V1.id, revision: PROFESSIONAL_REPORT_V1.revision,
+  key: PROFESSIONAL_REPORT_V1.id, name: 'MetaBase'
+})
+export function isPrintTemplateChoice(v:unknown):v is PrintTemplateChoice {
+  if(!v||typeof v!=='object'||Array.isArray(v))return false
+  const p=v as Record<string,unknown>
+  return Object.keys(p).length===2&&typeof p.id==='string'&&(p.id==='professional-report'?p.revision===1:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.id))&&typeof p.revision==='number'&&Number.isSafeInteger(p.revision)&&p.revision>=1&&p.revision<=1_000_000_000
+}

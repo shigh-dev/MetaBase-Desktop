@@ -1,4 +1,5 @@
 // src\main\modules\reporting\reporting.sales.service.ts
+import { authorizePrintReport } from './reporting.print-access'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
@@ -10,9 +11,9 @@ import { requireReportingActiveScope } from './reporting.scope'
 import { reportingWarnings } from './reporting.evidence'
 
 export const reportingSalesService = {
-  async summary(ctx: RpcContext, input: ReportingSalesRequest): Promise<ReportingSalesSummary> {
+  async summary(ctx: RpcContext, input: ReportingSalesRequest, mode: 'online'|'print' = 'online'): Promise<ReportingSalesSummary> {
     if (!isReportingSalesRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
-    const actor = await authorizeReportingSource(ctx, input, 'SALES')
+    const actor = mode==='print'?await authorizePrintReport(ctx,input,'SALES'):await authorizeReportingSource(ctx, input, 'SALES')
     const db = await connectDatabase()
     return db.$transaction(async tx => {
       await requireReportingActiveScope(tx, actor, input)

@@ -1,4 +1,5 @@
 // src\main\modules\reporting\reporting.payments.service.ts
+import { authorizePrintReport } from './reporting.print-access'
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
 import { authorizeFeatureOperation } from '../../platform/authorization/feature.authorization'
@@ -15,15 +16,17 @@ import { authorizePartyOpening } from '../accounting/accounting.party-opening.se
 import { reportingWarnings } from './reporting.evidence'
 
 export const reportingPaymentsService = {
-  async summary(context: RpcContext, input: ReportingPaymentsRequest): Promise<ReportingPaymentsSummary> {
+  async summary(context: RpcContext, input: ReportingPaymentsRequest, mode: 'online'|'print' = 'online'): Promise<ReportingPaymentsSummary> {
     if (!isReportingPaymentsRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
-    const actor = await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.PAYMENTS_VIEW, {
+    const actor = mode==='print'?await authorizePrintReport(context,input,'PAYMENTS'):await authorizeFeatureOperation(context, REPORTING_PERMISSIONS.PAYMENTS_VIEW, {
       scope: 'BRANCH', legalEntityId: input.legalEntityId, branchId: input.branchId
     })
+    if(mode==='online'){
     await authorizePayment(context, PAYMENTS_PERMISSIONS.RECONCILIATION_VIEW,
       input.legalEntityId, input.branchId)
     await authorizePayment(context, PAYMENTS_PERMISSIONS.CASH_VIEW,
       input.legalEntityId, input.branchId)
+    }
     let partyAllowed=false
     try {
       const a=await authorizePartyOpening(context,input,false)

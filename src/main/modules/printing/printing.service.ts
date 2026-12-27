@@ -7,6 +7,7 @@ import type { PrintPreviewRequest, PrintSubmitRequest } from '../../../shared/co
 import { printingActor } from './printing.security'
 import { getPrintProvider } from './printing.providers'
 import { resolvePrintBranding } from './printing.branding.service'
+import { resolvePrintingTemplate } from './printing.templates'
 import { renderPrintDocument } from './printing.renderer'
 import { generatePrintPdf } from './printing.pdf.service'
 import { storePrintArtifact, accessPrintArtifact, releasePrintArtifact } from './printing.artifacts.service'
@@ -22,10 +23,11 @@ export const printingService={
       const provider=getPrintProvider(input.source.documentType)
       const doc=await provider.load(ctx,input.source,input.settings)
       const brand=await resolvePrintBranding(ctx,input.source)
-      const html=renderPrintDocument({...doc,branding:brand},input.settings)
-      const pdf=await generatePrintPdf(html,input.settings)
+      const resolved=await resolvePrintingTemplate(ctx,input.source,input.settings,input.template)
+      const html=renderPrintDocument({...doc,branding:brand},resolved.settings,undefined,resolved.project??undefined)
+      const pdf=await generatePrintPdf(html,resolved.settings)
       await provider.authorize(ctx,input.source)
-      return storePrintArtifact(ctx,input.source,input.settings,doc.title,pdf)
+      return storePrintArtifact(ctx,input.source,resolved.settings,doc.title,pdf,resolved.snapshot,resolved.allowExport,resolved.allowReprint)
     }finally{active.delete(ctx.senderId)}
   },
   release:releasePrintArtifact,
@@ -36,6 +38,7 @@ export const printingService={
     let temporary:string|undefined,jobId:string|undefined
     try{
       const a=await accessPrintArtifact(ctx,id)
+      if(!a.allowExport)throw new RpcFault('ACCESS_DENIED')
       const result=await dialog.showSaveDialog(printParent(ctx),{defaultPath:'MetaBase.pdf',filters:[{name:'PDF',extensions:['pdf']}]})
       if(result.canceled||!result.filePath)return {status:'CANCELLED'}
       if(!/\.pdf$/i.test(result.filePath))throw new RpcFault('INVALID_REQUEST')

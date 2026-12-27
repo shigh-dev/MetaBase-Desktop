@@ -1,5 +1,6 @@
+import { analyticsPrintSource,openPrintPreview } from '../../../printing/printing.store'
 import { useState } from 'react'
-import { ArrowDownLeft,ArrowUpRight,ChevronRight,HandCoins,RefreshCw } from 'lucide-react'
+import { ArrowDownLeft,ArrowUpRight,ChevronRight,HandCoins,Printer,RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { DashboardContextRequest,DashboardCurrencyAmount } from '../../../../../../shared/contracts/dashboard/dashboard'
 import type { DashboardLanguage } from '../lib/dashboard-formatters'
@@ -24,7 +25,7 @@ export default function DashboardLaborPanel({request,identity,language,enabled}:
   }
   return <section className="mb-panel rounded-app-md border border-line min-w-0 p-3 space-y-3" aria-label={text('labor')}>
     <header className="flex items-center justify-between gap-2"><div className="flex gap-2 items-center"><div className="size-9 grid place-items-center rounded-app-md bg-brand-soft text-brand"><HandCoins size={19}/></div><div><h2 className="font-semibold">{text('labor')}</h2><p className="text-xs text-content-secondary">{text('scope')}{data?` · ${formatDashboardCount(data.branchCount,language)}`:''}</p></div></div>
-      <button type="button" className={analyticsButton} disabled={!data} onClick={()=>setOpen(true)}>{text('laborInvoices')}<ChevronRight size={15} className="rtl:rotate-180"/></button>
+      <div className="flex flex-wrap justify-end gap-2"><button type="button" className={analyticsButton} disabled={!data||read.loading||!!read.error} onClick={()=>{if(data)openPrintPreview(analyticsPrintSource('dashboard.labor',{...request,kind:'ALL',page:1,pageSize:20,search:''},data.period),{locale:language,direction:language==='en'?'ltr':'rtl',orientation:'landscape'})}}><Printer size={16}/>{language==='en'?'Print report':language==='ps'?'راپور چاپ':'چاپ گزارش'}</button><button type="button" className={analyticsButton} disabled={!data} onClick={()=>setOpen(true)}>{text('laborInvoices')}<ChevronRight size={15} className="rtl:rotate-180"/></button></div>
     </header>
     {read.loading&&<p role="status" className="text-sm text-content-secondary">{text('loading')}</p>}
     {read.error&&<p role="alert" className="text-sm flex gap-2 items-center">{text('error')}<button type="button" className={analyticsButton} onClick={read.refresh}><RefreshCw size={15}/>{text('retry')}</button></p>}
