@@ -30,12 +30,26 @@ export const MAX_OPENING_PRODUCTS = 20
 
 const scopeKeys = ['legalEntityId', 'branchId', 'warehouseId'] as const
 
-export interface InventoryOpeningRequest extends InventoryWarehouseScope {
+/** New clients send only quantity. Explicit valuations are retained for older callers. */
+export type OpeningCostInput =
+  | { readonly referencePrice: true; readonly unitCostMinor?: never; readonly costCurrencyCode?: never; readonly fx?: never }
+  | { readonly referencePrice?: never; readonly unitCostMinor: string; readonly costCurrencyCode: string; readonly fx?: OpeningFx }
+
+export function openingCostInputKeys(value: Record<string, unknown>): string[] {
+  return value.referencePrice === true ? ['referencePrice'] :
+    ['unitCostMinor', 'costCurrencyCode', ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]
+}
+
+export function isOpeningCostInput(value: Record<string, unknown>): boolean {
+  return value.referencePrice === true ?
+    !['unitCostMinor','costCurrencyCode','fx'].some(key=>Object.hasOwn(value,key)) :
+    !Object.hasOwn(value,'referencePrice') && isOpeningCost(value.unitCostMinor,value.costCurrencyCode) &&
+      (!Object.hasOwn(value,'fx') || isOpeningFx(value.fx))
+}
+
+export type InventoryOpeningRequest = InventoryWarehouseScope & OpeningCostInput & {
   readonly type: 'OPENING'
   readonly productId: string
-  readonly unitCostMinor: string
-  readonly costCurrencyCode: string
-  readonly fx?: OpeningFx
   readonly quantity: string
   readonly description: string | null
   readonly ownerConfirmed?: true
@@ -65,13 +79,10 @@ export interface InventoryOpeningOption extends InventoryWarehouseScope {
 
 export type InventoryOpeningOptionsResult = InventoryPagedResult<InventoryOpeningOption>
 
-export interface InventoryOpeningBatchLine {
+export type InventoryOpeningBatchLine = OpeningCostInput & {
   readonly productId: string
   readonly unitId: string
   readonly quantityScale: number
-  readonly unitCostMinor: string
-  readonly costCurrencyCode: string
-  readonly fx?: OpeningFx
   readonly quantity: string
 }
 
@@ -148,18 +159,17 @@ function validDescription(value: unknown): boolean {
 export function isInventoryOpeningRequest(value: unknown): value is InventoryOpeningRequest {
   if (!isInventoryRecord(value)) return false
 
-  const keys = [...scopeKeys, 'type', 'productId', 'quantity', 'unitCostMinor', 'costCurrencyCode', 'description']
+  const keys = [...scopeKeys, 'type', 'productId', 'quantity', 'description', ...openingCostInputKeys(value)]
 
   const explicit = Object.hasOwn(value, 'ownerConfirmed')
 
   return (
-    hasExactInventoryKeys(value, [...keys, ...(explicit ? ['ownerConfirmed'] : []), ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]) &&
-    (!Object.hasOwn(value, 'fx') || isOpeningFx(value.fx)) &&
+    hasExactInventoryKeys(value, [...keys, ...(explicit ? ['ownerConfirmed'] : [])]) &&
+    isOpeningCostInput(value) &&
     (!explicit || value.ownerConfirmed === true) &&
     isInventoryWarehouseScope(value) &&
     value.type === 'OPENING' &&
     isInventoryUuid(value.productId) &&
-    isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
     typeof value.quantity === 'string' &&
     openingQuantityText(value.quantity) !== null &&
     validDescription(value.description)
@@ -221,12 +231,11 @@ export function isOpeningCostSuggestion(value: unknown): value is OpeningCostSug
 function isBatchLine(value: unknown): value is InventoryOpeningBatchLine {
   return (
     isInventoryRecord(value) &&
-    hasExactInventoryKeys(value, ['productId', 'unitId', 'quantityScale', 'quantity', 'unitCostMinor', 'costCurrencyCode', ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]) &&
-    (!Object.hasOwn(value, 'fx') || isOpeningFx(value.fx)) &&
+    hasExactInventoryKeys(value, ['productId', 'unitId', 'quantityScale', 'quantity', ...openingCostInputKeys(value)]) &&
+    isOpeningCostInput(value) &&
     isInventoryUuid(value.productId) &&
     isInventoryUuid(value.unitId) &&
     isInventoryScale(value.quantityScale) &&
-    isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
     typeof value.quantity === 'string' &&
     parseOpeningQuantity(value.quantity, value.quantityScale) !== null
   )

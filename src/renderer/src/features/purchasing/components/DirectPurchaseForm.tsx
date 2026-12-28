@@ -1,6 +1,6 @@
 // src/renderer/src/features/purchasing/components/DirectPurchaseForm.tsx
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, ChevronLeft, ShoppingCart, Wallet } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, PackagePlus, ShoppingCart, Wallet } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_DIRECT_METHOD, MAX_DIRECT_PURCHASE_LINES, isDirectPurchaseRequest,
@@ -12,26 +12,30 @@ import { purchasingUiButton, purchasingUiControl, purchasingUiCard, usePurchasin
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import PurchaseResourcePicker, { usePurchaseResources } from './PurchaseResourcePicker'
 import { parseLaborMinor, MAX_INVOICE_MINOR } from '../../../../../shared/contracts/invoice-labor'
-import { exactPurchaseSubtotalMinor } from '../../../../../shared/contracts/purchasing-validation'
+import { exactPurchaseSubtotalMinor, isPurchaseCurrency } from '../../../../../shared/contracts/purchasing-validation'
 import { formatPurchaseScaled } from '../hooks/usePurchasingResources'
 import PurchaseOrderLineEditor, { newPurchaseOrderLine } from './PurchaseOrderLineEditor'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
+import ProductForm from '../../products/components/ProductForm'
+import { ensureProductsTranslations } from '../../products/routes'
+
+ensureProductsTranslations()
 
 const labels = {
   fa: { title: 'خرید مستقیم', supplier: 'فروشنده', warehouse: 'گدام مقصد', notes: 'توضیحات (اختیاری)',
-    hint: 'خرید به ارز پایه؛ حسابداری و حساب پرداختنی فروشنده باید آماده باشند. اگر آماده نیستند، اولین خرید را از مسیر سفارش، دریافت و آماده‌سازی فاکتور انجام دهید.',
+    hint: 'خرید به یک ارز فعال؛ حسابداری و حساب پرداختنی فروشنده باید آماده باشند. اگر آماده نیستند، اولین خرید را از مسیر سفارش، دریافت و آماده‌سازی فاکتور انجام دهید.',
     confirm: 'تمام اجناس سالم دریافت شده‌اند و مقدار و قیمت را برای ثبت نهایی خرید تأیید می‌کنم.',
     save: 'ثبت نهایی خرید', retry: 'تلاش مجدد همان خرید', close: 'بستن و بررسی اسناد',
     invalid: 'فروشنده، گدام و اقلام معتبر به یک ارز انتخاب کنید. هر جنس و واحد فقط یک بار و حداکثر ۲۰ قلم.',
     failed: 'ثبت تأیید نشد. حسابداری، مجوزها و اقلام را بررسی کنید. برای جلوگیری از ثبت دوباره، ابتدا همان درخواست را تکرار کنید یا اسناد را بررسی کنید.' },
   ps: { title: 'مستقیم پېرود', supplier: 'پلورونکی', warehouse: 'د مقصد ګدام', notes: 'توضیحات (اختیاري)',
-    hint: 'په بنسټیزو اسعارو پېرود؛ حسابداري او د پلورونکي د ورکړې حساب باید چمتو وي. که چمتو نه وي، لومړی پېرود د امر، ترلاسه کولو او د بیل چمتو کولو له لارې وکړئ.',
+    hint: 'په یوه فعال اسعارو پېرود؛ حسابداري او د پلورونکي د ورکړې حساب باید چمتو وي. که چمتو نه وي، لومړی پېرود د امر، ترلاسه کولو او د بیل چمتو کولو له لارې وکړئ.',
     confirm: 'ټول روغ توکي ترلاسه شوي او د وروستي ثبت لپاره مقدار او بیه تاییدوم.',
     save: 'د پېرود وروستی ثبت', retry: 'هماغه پېرود بیا هڅه کول', close: 'تړل او اسناد کتل',
     invalid: 'پلورونکی، ګدام او په یوه اسعارو معتبر توکي وټاکئ. هر جنس او واحد یو ځل، تر ۲۰ قلمونو.',
     failed: 'ثبت تایید نه شو. حسابداري، اجازې او توکي وګورئ. د دوه ځلي ثبت د مخنیوي لپاره هماغه غوښتنه بیا وازمویئ یا اسناد وګورئ.' },
   en: { title: 'Direct purchase', supplier: 'Supplier', warehouse: 'Receiving warehouse', notes: 'Description (optional)',
-    hint: 'Purchase in base currency; accounting and the supplier payable account must be ready. If not ready, use the order, receipt and invoice setup workflow for the first purchase.',
+    hint: 'Purchase in one enabled currency; accounting and the supplier payable account must be ready. If not ready, use the order, receipt and invoice setup workflow for the first purchase.',
     confirm: 'All goods have been received in good condition. I confirm quantities and prices for final posting.',
     save: 'Post purchase', retry: 'Retry same purchase', close: 'Close and review documents',
     invalid: 'Select a supplier, warehouse and valid lines in one currency. Each product and unit once; maximum 20 lines.',
@@ -40,8 +44,9 @@ const labels = {
 
 interface Props { readonly identityKey: string; readonly scope: PurchasingBranchScope;
   readonly initialProduct?: {readonly id:string; readonly code:string; readonly name:string};
+  readonly canCreateProduct?: boolean; readonly canPriceProduct?: boolean;
   readonly onSaved: (result: DirectPurchaseResult) => void; readonly onCancel: () => void }
-export default function DirectPurchaseForm({ identityKey, scope, initialProduct, onSaved, onCancel }: Props): React.JSX.Element {
+export default function DirectPurchaseForm({ identityKey, scope, initialProduct, canCreateProduct = false, canPriceProduct = false, onSaved, onCancel }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation('purchasing')
   const text = labels[i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa']
   const [supplier, setSupplier] = useState('')
@@ -62,9 +67,16 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
   const [paymentMode, setPaymentMode] = useState<'CREDIT' | 'PARTIAL' | 'FULL'>('CREDIT')
   const [paymentAmount, setPaymentAmount] = useState('')
   
-  const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', baseOnly: true })
-  const currency = !currencies.loading && !currencies.error ? currencies.items[0] : undefined
   const [lines, setLines] = useState<readonly PurchaseOrderLineDraft[]>(() => [newPurchaseOrderLine()])
+  const [createProduct, setCreateProduct] = useState(false)
+  const createDialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { if (createProduct && createDialog.current && !createDialog.current.open) createDialog.current.showModal() }, [createProduct])
+  const selectedCode = lines[0]?.currencyCode
+  const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '',
+    ...(isPurchaseCurrency(selectedCode) ? { selectedCode } : { baseOnly: true }) })
+  const currency = !currencies.loading && !currencies.error ? currencies.items.find(row => !selectedCode || row.code === selectedCode) : undefined
+  const newProductLabel = i18n.language.startsWith('ps') ? 'نوی محصول' : i18n.language.startsWith('en') ? 'New product' : 'محصول جدید'
+  useEffect(() => { setPaymentAmount(''); setLaborInput('') }, [selectedCode])
   const warehouse=lines[0]?.warehouseId??''
   const initialOptions = usePurchaseResources(identityKey, initialProduct ? {...scope,kind:'PRODUCT',page:1,pageSize:25,search:initialProduct.code} : null)
   useEffect(()=>{
@@ -123,7 +135,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     } catch { if (mounted.current) setFailed(true) }
     finally { busy.current = false }
   }
-  return <form onSubmit={e => void save(e)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
+  return <><form onSubmit={e => void save(e)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
     <h2 className="flex items-center gap-2 text-lg font-bold"><ShoppingCart size={21} aria-hidden="true"/>{text.title}{initialProduct ? ` · ${initialProduct.name}`:''}</h2>
     {initialProduct&&<p className="text-xs text-content-secondary"><bdi>{initialProduct.code}</bdi> · {replenishmentText}</p>}
     {initialProduct&&initialOptions.error&&<p role="alert" className="text-xs text-danger">{t(initialOptions.error)} · <bdi>{initialProduct.code}</bdi></p>}
@@ -134,8 +146,13 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
         <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="SUPPLIER" label={text.supplier}
           value={supplier} disabled={locked} onSelect={row => { setSupplier(row?.id ?? ''); changed() }}/>
       </div>
+      {canCreateProduct && !initialProduct && <div className="flex justify-end">
+        <button type="button" className={`${purchasingUiButton} inline-flex items-center gap-2`} disabled={locked || !supplier || (lines.length >= MAX_DIRECT_PURCHASE_LINES && !lines.some(line => !line.productId))} onClick={() => setCreateProduct(true)}>
+          <PackagePlus size={17} aria-hidden="true"/>{newProductLabel}
+        </button>
+      </div>}
       <PurchaseOrderLineEditor identityKey={identityKey} scope={scope} lines={lines} disabled={locked||!supplier}
-        maxLines={initialProduct ? 1 : MAX_DIRECT_PURCHASE_LINES} baseCurrencyOnly onChange={value => { setLines(value); changed() }}/>
+        maxLines={initialProduct ? 1 : MAX_DIRECT_PURCHASE_LINES} singleCurrency onChange={value => { setLines(value); changed() }}/>
       <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{discountLabel}<input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={12}
         value={discount} aria-invalid={basisPoints === null} onChange={e => { setDiscount(e.target.value); changed() }}/></label>
       <label className="block text-sm">{paymentText.mode}
@@ -175,4 +192,19 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
         <CheckCircle2 size={17} aria-hidden="true"/>{attempt ? text.retry : text.save}</button>
     </div>
   </form>
+    {createProduct && canCreateProduct && <dialog ref={createDialog} className="m-auto max-h-[90vh] w-[92vw] max-w-3xl overflow-y-auto rounded-app-lg bg-surface text-content shadow-xl backdrop:bg-black/50" aria-label={newProductLabel} onCancel={event => event.preventDefault()}>
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-app-lg bg-surface shadow-xl">
+        <ProductForm identityKey={identityKey} canManage={canCreateProduct} canPrice={canPriceProduct} openingScope={scope} hideOpeningStock
+          onCancel={() => setCreateProduct(false)}
+          onSaved={product => {
+            setLines(current => {
+              const available = current.findIndex(row => !row.productId)
+              if (available >= 0) return current.map((row, index) => index === available ? { ...newPurchaseOrderLine(), lineKey: row.lineKey, productId: product.id, currencyCode: row.currencyCode } : row)
+              return current.length < MAX_DIRECT_PURCHASE_LINES ? [...current, { ...newPurchaseOrderLine(), productId: product.id, currencyCode: current[0]?.currencyCode ?? '' }] : current
+            })
+            changed(); setCreateProduct(false)
+          }}/>
+      </div>
+    </dialog>}
+  </>
 }

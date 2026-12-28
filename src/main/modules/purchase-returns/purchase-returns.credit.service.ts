@@ -1,3 +1,4 @@
+import { ledgerSupportsCurrency,purchaseFxFields,PURCHASE_CARRY_SOURCE } from '../purchasing/purchasing.exchange-rate.service'
 // src/main/modules/purchase-returns/purchase-returns.credit.service.ts
 import { Prisma } from '../../../../generated/prisma/client'
 import { connectDatabase } from '../../database/client'
@@ -34,15 +35,15 @@ async function plan(tx:Tx,actor:PurchaseReturnActor,document:ReturnDocument,orig
   if(!entries||document.returnDate>now)return null
   const [settings,currency,periods,accounts,payable]=await Promise.all([
     tx.legalEntitySettings.findFirst({where:scope,select:{functionalCurrencyCode:true}}),
-    tx.currency.findFirst({where:{code:original.baseCurrencyCode,status:'ACTIVE'},select:{minorUnits:true}}),
+    tx.currency.findFirst({where:{code:entries[0].currencyCode,status:'ACTIVE'},select:{minorUnits:true}}),
     tx.accountingPeriod.findMany({where:{...scope,status:'OPEN',startsAt:{lte:now},endsAt:{gt:now}},take:2}),
     tx.ledgerAccount.findMany({where:{...scope,id:{in:entries.map(e=>e.ledgerAccountId)}},take:4}),
-    tx.partyAccount.findFirst({where:{...scope,id:entries[0].partyAccountId??'',partyId:document.supplierPartyId,ledgerAccountId:entries[0].ledgerAccountId,currencyCode:original.baseCurrencyCode,accountType:'PAYABLE',status:'ACTIVE',archivedAt:null,suspendedAt:null,closedAt:null,requireCreditApproval:false}})
+    tx.partyAccount.findFirst({where:{...scope,id:entries[0].partyAccountId??'',partyId:document.supplierPartyId,ledgerAccountId:entries[0].ledgerAccountId,currencyCode:entries[0].currencyCode,accountType:'PAYABLE',status:'ACTIVE',archivedAt:null,suspendedAt:null,closedAt:null,requireCreditApproval:false}})
   ])
   const period=periods[0]
   if(settings?.functionalCurrencyCode!==original.baseCurrencyCode||!currency||currency.minorUnits<0||currency.minorUnits>6||!payable||periods.length!==1||!period||period.type!=='REGULAR'||!period.allowAutomaticPosting||period.baseCurrencyCode!==original.baseCurrencyCode||!period.openedAt||!period.openedById||period.openedAt>now||period.postedEntryCount<0n||period.expectedEntryCount<period.postedEntryCount||period.expectedEntryCount>=MAX_ACCOUNTING_MINOR||
     !await tx.fiscalYear.findFirst({where:{...scope,id:period.fiscalYearId,status:'OPEN',startsAt:{lte:period.startsAt},endsAt:{gte:period.endsAt}},select:{id:true}}))return null
-  if(accounts.length!==entries.length||entries.some(e=>{const a=accounts.find(x=>x.id===e.ledgerAccountId);return !a||a.status!=='ACTIVE'||!!a.archivedAt||!a.isPostable||!a.allowAutomaticPosting||a.isCashAccount||a.isBankAccount||a.requiresBankReconciliation||a.currencyPolicy==='MULTI_CURRENCY'||(a.currencyPolicy==='SPECIFIC_CURRENCY'&&a.currencyCode!==original.baseCurrencyCode)||
+  if(accounts.length!==entries.length||entries.some(e=>{const a=accounts.find(x=>x.id===e.ledgerAccountId);return !a||a.status!=='ACTIVE'||!!a.archivedAt||!a.isPostable||!a.allowAutomaticPosting||a.isCashAccount||a.isBankAccount||a.requiresBankReconciliation||!ledgerSupportsCurrency(a,e.currencyCode,original.baseCurrencyCode)||
     (e.key==='PAYABLE'?(a.type!=='LIABILITY'||a.normalBalance!=='CREDIT'||a.isTaxAccount):(a.type!=='ASSET'||a.normalBalance!=='DEBIT'||a.requiresPartyAccount||a.isTaxAccount!==(e.key==='RECOVERABLE_TAX')))}))return null
   const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
   const balance=(await readPartyFinancialAccounts(tx,{...scope,branchId:document.branchId},[document.supplierPartyId])).get(document.supplierPartyId)?.find(a=>a.id===payable.id)
@@ -85,16 +86,20 @@ async function inspect(tx:Tx,actor:PurchaseReturnActor,q:PurchaseReturnCreditRea
       if(movementIds.length!==document.lines.length||await tx.journalEntry.findFirst({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,OR:[{stockMovementId:{in:movementIds.map(m=>m.id)}},{sourceType:'STOCK_MOVEMENT',sourceDocumentId:{in:movementIds.map(m=>m.id)}}]},select:{id:true}}))blockers.push('EXISTING_CREDIT_INVALID')
       else {
         const previous=await tx.purchaseReturn.findMany({where:{...scope,originalPurchaseInvoiceId:document.originalPurchaseInvoiceId,id:{not:document.id},status:'POSTED'},include:{lines:{take:101}},take:101})
-        let priorAmount=0n,priorValid=previous.length<=100
+        let priorAmount=0n,priorBase=0n,priorValid=previous.length<=100
+        const originalPayable=original.lines.find(l=>l.lineKey==='PAYABLE')
         for(const row of previous){
           if(!priorValid)break
           const credit=await findReturnCreditJournals(tx,row)
           if(credit.length===0)continue
           if(credit.length!==1||!await verifyReturnCreditSource(tx,row)||!await verifyReturnCreditJournal(tx,row,original,credit[0])){priorValid=false;break}
-          priorAmount+=credit[0].baseDebitMinor
-          if(priorAmount>original.baseDebitMinor){priorValid=false;break}
+          const payable=credit[0].lines.find(l=>l.lineKey==='PAYABLE')
+          if(!payable||!originalPayable){priorValid=false;break}
+          priorAmount+=payable.debitMinor
+          priorBase+=payable.baseDebitMinor
+          if(priorAmount>originalPayable.creditMinor||priorBase>original.baseDebitMinor){priorValid=false;break}
         }
-        if(!priorValid||totals.length!==1||priorAmount+BigInt(totals[0].totalMinor)>original.baseDebitMinor)blockers.push('EXISTING_CREDIT_INVALID')
+        if(!priorValid||!originalPayable||totals.length!==1||priorAmount+BigInt(totals[0].totalMinor)>originalPayable.creditMinor||priorBase+(returnCreditEntries(document,original)?.[0].baseDebit??original.baseDebitMinor)>original.baseDebitMinor)blockers.push('EXISTING_CREDIT_INVALID')
         else {prepared=await plan(tx,actor,document,original,new Date());if(!prepared)blockers.push('ACCOUNTING_NOT_READY')}
       }
     }
@@ -115,11 +120,11 @@ export async function postReturnCreditInTransaction(tx:Tx,actor:PurchaseReturnAc
   const rows=await tx.$queryRaw<{maximum:string}[]>(Prisma.sql`SELECT CAST(COALESCE(MAX(CAST(substr(entryCode,5) AS INTEGER)),0) AS TEXT) AS maximum FROM JournalEntry WHERE tenantId=${p.scope.tenantId} AND legalEntityId=${p.scope.legalEntityId} AND entryCode GLOB 'PRJ-*' AND length(substr(entryCode,5)) BETWEEN 1 AND 12 AND substr(entryCode,5) NOT GLOB '*[^0-9]*'`)
   const max=rows[0]?.maximum
   if(typeof max!=='string'||!/^\d{1,12}$/.test(max)||BigInt(max)>=999999999999n)return fail()
-  const entryCode=`PRJ-${(BigInt(max)+1n).toString().padStart(6,'0')}`, amount=p.entries[0].debit, branch={...p.scope,branchId:document.branchId}
+  const entryCode=`PRJ-${(BigInt(max)+1n).toString().padStart(6,'0')}`, amount=p.entries[0].baseDebit, branch={...p.scope,branchId:document.branchId}
   const fields={createdById:actor.userId,updatedById:actor.userId,originDeviceId:actor.deviceId}
   const journal=await tx.journalEntry.create({data:{...branch,...fields,accountingPeriodId:p.period.id,baseCurrencyCode:original.baseCurrencyCode,entryCode,type:'AUTOMATIC',status:'POSTED',sourceType:'PURCHASE_RETURN',purchaseReturnId:document.id,sourceDocumentId:document.id,sourceDocumentNumber:document.returnCode,sourceAggregateVersion:document.version,description:document.returnCode,accountingDate:now,documentDate:document.returnDate,effectiveAt:now,baseDebitMinor:amount,baseCreditMinor:amount,lineCount:p.entries.length,postedLineCount:p.entries.length,
     sourceCurrencyTotalsSnapshot:purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot).map(t=>({...t})),isSystemGenerated:true,requiresApproval:true,calculationHash:q.fingerprint,idempotencyKey:`purchase-return-credit:${document.id}`,approvedAt:now,approvedById:actor.userId,approvalReference:`${document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')?'LOCAL_OWNER_RETURN_CREDIT':'ONLINE_RETURN_CREDIT'}:${q.fingerprint}`,postedAt:now,postedById:actor.userId}})
-  const inserted=await tx.journalLine.createMany({data:p.entries.map((e,i)=>{const a=p.accounts.find(x=>x.id===e.ledgerAccountId);if(!a)return fail();return {...p.scope,journalEntryId:journal.id,ledgerAccountId:a.id,partyAccountId:e.partyAccountId,currencyCode:original.baseCurrencyCode,lineKey:e.key,lineNumber:i+1,source:'SYSTEM' as const,debitMinor:e.debit,creditMinor:e.credit,baseDebitMinor:e.debit,baseCreditMinor:e.credit,accountCodeSnapshot:a.code,accountNameSnapshot:a.name,accountTypeSnapshot:a.type,normalBalanceSnapshot:a.normalBalance,partyAccountCodeSnapshot:e.partyAccountId?p.payable.accountCode:null,sourceDocumentType:'PURCHASE_RETURN',sourceDocumentId:document.id,isSystemGenerated:true,createdById:actor.userId,originDeviceId:actor.deviceId}})})
+  const inserted=await tx.journalLine.createMany({data:p.entries.map((e,i)=>{const a=p.accounts.find(x=>x.id===e.ledgerAccountId);if(!a)return fail();return {...p.scope,journalEntryId:journal.id,ledgerAccountId:a.id,partyAccountId:e.partyAccountId,currencyCode:e.currencyCode,...(e.fx?purchaseFxFields(e.fx,PURCHASE_CARRY_SOURCE):{}),lineKey:e.key,lineNumber:i+1,source:'SYSTEM' as const,debitMinor:e.debit,creditMinor:e.credit,baseDebitMinor:e.baseDebit,baseCreditMinor:e.baseCredit,accountCodeSnapshot:a.code,accountNameSnapshot:a.name,accountTypeSnapshot:a.type,normalBalanceSnapshot:a.normalBalance,partyAccountCodeSnapshot:e.partyAccountId?p.payable.accountCode:null,sourceDocumentType:'PURCHASE_RETURN',sourceDocumentId:document.id,isSystemGenerated:true,createdById:actor.userId,originDeviceId:actor.deviceId}})})
   if(inserted.count!==p.entries.length)return fail()
   for(const a of p.accounts){if((await tx.ledgerAccount.updateMany({where:{...p.scope,id:a.id,version:a.version,status:'ACTIVE',allowAutomaticPosting:true},data:{lastPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()}
   if((await tx.accountingPeriod.updateMany({where:{...p.scope,id:p.period.id,version:p.period.version,status:'OPEN',allowAutomaticPosting:true},data:{expectedEntryCount:{increment:1n},postedEntryCount:{increment:1n},lastJournalEntryId:journal.id,lastJournalPostedAt:now,updatedById:actor.userId,version:{increment:1}}})).count!==1)return fail()

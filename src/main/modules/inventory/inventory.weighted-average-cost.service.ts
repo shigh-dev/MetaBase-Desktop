@@ -8,7 +8,8 @@ import { RpcFault } from '../../platform/ipc/rpc-router'
 import { balanceIdentityWhere, rescaleStockQuantity, assertInventoryInt64 } from './inventory.balances.projection'
 import { deriveStockBalanceKey } from '../../../shared/contracts/stock-balances'
 import type { StockMovementDraft } from '../../../shared/contracts/stock-movements'
-import { inspectPurchaseInvoiceIntegrity } from '../purchasing/purchasing.invoices.integrity'
+import { journalPurchaseFx, purchaseLineBaseCost } from '../purchasing/purchasing.exchange-rate.service'
+import { inspectPurchaseInvoiceIntegrity, findVerifiedPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
 import type { SalesActor } from '../sales/sales.permission-definitions'
 
 import { allocateWeightedAverageIssueCost } from './inventory.adjustment.valuation'
@@ -189,6 +190,7 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       const reversal = reversalByOpening.get(movement.id)
       const position = {
         quantityBefore: rescaleStockQuantity(quantity, scale, movement.quantityScale),
+        valueBefore: value,
         subsequent: movement !== movements[0]
       }
       if ((!reversal && pendingReversals.size > 0) ||
@@ -223,7 +225,7 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
         lineKey: movement.sourceLineKey, warehouseId: draft.warehouseId }, select: { id: true }, take: 2 })
       if (receipts.length !== 1) throw new RpcFault('CONFLICT')
       const invoices = await tx.purchaseInvoice.findMany({ where: { ...scope, status: 'POSTED', source: 'GOODS_RECEIPT',
-        sourceEventId: movement.goodsReceiptId }, include: { lines: true }, take: 2 })
+        OR: [{ sourceEventId: movement.goodsReceiptId }, { lines: { some: { goodsReceiptId: movement.goodsReceiptId } } }] }, include: { lines: true }, take: 2 })
       if (invoices.length !== 1) throw new RpcFault('CONFLICT')
       const invoice = invoices[0]
       const integrity = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
@@ -231,13 +233,17 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       if (!integrity.valid || !integrity.payablesPosted || !invoice.postedAt || invoice.postedAt.getTime() > effectiveTime ||
         lines.length !== 1) throw new RpcFault('CONFLICT')
       const line = lines[0]
-      if (line.currencyCode !== currency || line.unitId !== movement.unitId || line.productId !== movement.productId ||
+      if (line.unitId !== movement.unitId || line.productId !== movement.productId ||
         line.productVariantId !== movement.productVariantId || line.invoicedQuantityScaled !== movement.quantityDeltaScaled ||
         line.quantityScale !== movement.quantityScale || line.taxMinor < 0n ||
         line.lineTotalMinor < line.taxMinor || line.grossAmountMinor < 0n || line.discountMinor < 0n ||
         line.discountMinor > line.grossAmountMinor || line.taxableAmountMinor !== line.lineTotalMinor - line.taxMinor) throw new RpcFault('CONFLICT')
       latestInvoiceTime = Math.max(latestInvoiceTime, invoice.postedAt.getTime())
-      const cost = line.lineTotalMinor - line.taxMinor
+      const journal = await findVerifiedPurchaseInvoiceJournal(tx, actor, invoice)
+      const payable = journal?.lines.find(l=>l.lineKey==='PAYABLE')
+      const fx = journal && payable ? journalPurchaseFx(payable,journal.baseCurrencyCode) : null
+      if(!fx||!payable||fx.baseCurrencyCode!==currency||payable.currencyCode!==line.currencyCode)throw new RpcFault('CONFLICT')
+      const cost = purchaseLineBaseCost(invoice.lines,line.id,fx)
       if (movement.totalCostMinor !== null && (movement.totalCostMinor !== cost || movement.costCurrencyCode !== currency ||
         movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE')) throw new RpcFault('CONFLICT')
       value = assertInventoryInt64(value + cost)

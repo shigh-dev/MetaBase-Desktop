@@ -1,3 +1,5 @@
+import { journalPurchaseFx,splitPurchaseBase,purchaseFxProof,samePurchaseFx,purchaseLineBaseCost,PURCHASE_CARRY_SOURCE } from '../purchasing/purchasing.exchange-rate.service'
+import type { PurchaseFx } from '../purchasing/purchasing.exchange-rate.service'
 // src/main/modules/purchase-returns/purchase-returns.credit.ledger.ts
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { PurchaseCurrency } from '../../../shared/contracts/purchasing-validation'
@@ -50,21 +52,30 @@ export interface CreditEntry {
   readonly partyAccountId: string | null
   readonly debit: bigint
   readonly credit: bigint
+  readonly baseDebit: bigint
+  readonly baseCredit: bigint
+  readonly currencyCode:string
+  readonly fx: PurchaseFx|null
 }
 export function returnCreditEntries(document: ReturnDocument, original: CreditJournal): readonly CreditEntry[] | null {
   const totals = purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot)
   const total = totals[0]
-  if (totals.length !== 1 || !total || total.currencyCode !== original.baseCurrencyCode ||
+  if (totals.length !== 1 || !total ||
     original.purchaseInvoiceId !== document.originalPurchaseInvoiceId || original.status !== 'POSTED' || original.reversedAt || !original.postingHash) return null
   const amount = BigInt(total.totalMinor), tax = BigInt(total.taxMinor), net = amount - tax
   const inventory = original.lines.find(l => l.lineNumber === 1), payable = original.lines.find(l => l.lineNumber === 2), taxLine = original.lines.find(l => l.lineNumber === 3)
-  if (!inventory || !payable?.partyAccountId || amount <= 0n || amount > MAX_ACCOUNTING_MINOR || net <= 0n || tax < 0n ||
-    amount > payable.creditMinor || net > inventory.debitMinor || (tax > 0n && (!taxLine || tax > taxLine.debitMinor))) return null
+  const fx=payable?journalPurchaseFx(payable,original.baseCurrencyCode):null
+  if(!fx||!inventory||!payable?.partyAccountId||total.currencyCode!==payable.currencyCode||
+    amount<=0n||amount>MAX_ACCOUNTING_MINOR||net<=0n||tax<0n||amount>payable.creditMinor)return null
+  let base:ReturnType<typeof splitPurchaseBase>
+  try{base=splitPurchaseBase(net,tax,0n,fx)}catch{return null}
+  if(base.inventory>inventory.baseDebitMinor||base.total>payable.baseCreditMinor||
+    (tax>0n&&(!taxLine||base.tax>taxLine.baseDebitMinor)))return null
   const entries: CreditEntry[] = [
-    { key:'PAYABLE', ledgerAccountId:payable.ledgerAccountId, partyAccountId:payable.partyAccountId, debit:amount, credit:0n },
-    { key:'INVENTORY', ledgerAccountId:inventory.ledgerAccountId, partyAccountId:null, debit:0n, credit:net }
+    { key:'PAYABLE', ledgerAccountId:payable.ledgerAccountId, partyAccountId:payable.partyAccountId, debit:amount, credit:0n,baseDebit:base.total,baseCredit:0n,currencyCode:total.currencyCode,fx },
+    { key:'INVENTORY', ledgerAccountId:inventory.ledgerAccountId, partyAccountId:null, debit:0n, credit:base.inventory,baseDebit:0n,baseCredit:base.inventory,currencyCode:original.baseCurrencyCode,fx:null }
   ]
-  if (tax > 0n && taxLine) entries.push({ key:'RECOVERABLE_TAX', ledgerAccountId:taxLine.ledgerAccountId, partyAccountId:null, debit:0n, credit:tax })
+  if (tax > 0n && taxLine) entries.push({ key:'RECOVERABLE_TAX', ledgerAccountId:taxLine.ledgerAccountId, partyAccountId:null, debit:0n, credit:base.tax,baseDebit:0n,baseCredit:base.tax,currencyCode:original.baseCurrencyCode,fx:null })
   return new Set(entries.map(e=>e.ledgerAccountId)).size === entries.length ? entries : null
 }
 
@@ -107,7 +118,7 @@ export function returnCreditJournalHash(document:ReturnDocument,original:CreditJ
   return creditHash(['purchase-return-credit-v1',document.id,document.version,fingerprintPurchaseReturnApproval(document),original.id,original.postingHash,
     j.id,j.tenantId,j.legalEntityId,j.branchId,j.entryCode,j.accountingPeriodId,j.baseCurrencyCode,j.sourceDocumentId,j.sourceAggregateVersion,j.calculationHash,
     j.approvalReference,j.approvedById,j.approvedAt?.toISOString(),j.postedById,j.postedAt?.toISOString(),j.accountingDate.toISOString(),j.documentDate?.toISOString(),j.baseDebitMinor.toString(),j.baseCreditMinor.toString(),
-    [...j.lines].sort((a,b)=>a.lineNumber-b.lineNumber).map(l=>[l.id,l.lineNumber,l.lineKey,l.ledgerAccountId,l.partyAccountId,l.currencyCode,l.source,l.sourceDocumentType,l.sourceDocumentId,l.accountCodeSnapshot,l.accountTypeSnapshot,l.normalBalanceSnapshot,l.debitMinor.toString(),l.creditMinor.toString(),l.baseDebitMinor.toString(),l.baseCreditMinor.toString()])])
+    [...j.lines].sort((a,b)=>a.lineNumber-b.lineNumber).map(l=>[l.id,l.lineNumber,l.lineKey,l.ledgerAccountId,l.partyAccountId,l.currencyCode,l.source,l.sourceDocumentType,l.sourceDocumentId,l.accountCodeSnapshot,l.accountTypeSnapshot,l.normalBalanceSnapshot,l.debitMinor.toString(),l.creditMinor.toString(),l.baseDebitMinor.toString(),l.baseCreditMinor.toString(),...(l.currencyCode!==j.baseCurrencyCode?purchaseFxProof(l):[])])])
 }
 
 export async function verifyReturnCreditJournal(tx:Prisma.TransactionClient,document:ReturnDocument,original:CreditJournal,j:CreditJournal):Promise<boolean> {
@@ -117,9 +128,9 @@ export async function verifyReturnCreditJournal(tx:Prisma.TransactionClient,docu
   if (j.tenantId!==scope.tenantId || j.legalEntityId!==scope.legalEntityId || j.branchId!==scope.branchId || j.status!=='POSTED' || j.type!=='AUTOMATIC' || j.sourceType!=='PURCHASE_RETURN' ||
     j.purchaseReturnId!==document.id || j.purchaseInvoiceId!==null || j.sourceDocumentId!==document.id || j.sourceDocumentNumber!==document.returnCode || j.sourceAggregateVersion!==document.version || j.postingPurpose!=='PRIMARY' || j.postingRevision!==1 ||
     j.reversedAt || j.reversedById || j.reversesJournalEntryId || j.cancelledAt || j.version!==1 || !j.isSystemGenerated || !j.requiresApproval || !j.approvedAt || !j.postedAt || j.postedById!==j.approvedById || !j.postedById ||
-    j.approvedAt.getTime()!==j.postedAt.getTime() || j.accountingDate.getTime()!==j.postedAt.getTime() || j.documentDate?.getTime()!==document.returnDate.getTime() || j.baseCurrencyCode!==original.baseCurrencyCode || j.baseDebitMinor!==entries[0].debit || j.baseCreditMinor!==entries[0].debit || j.lineCount!==entries.length || j.postedLineCount!==entries.length || j.lines.length!==entries.length ||
+    j.approvedAt.getTime()!==j.postedAt.getTime() || j.accountingDate.getTime()!==j.postedAt.getTime() || j.documentDate?.getTime()!==document.returnDate.getTime() || j.baseCurrencyCode!==original.baseCurrencyCode || j.baseDebitMinor!==entries[0].baseDebit || j.baseCreditMinor!==entries[0].baseDebit || j.lineCount!==entries.length || j.postedLineCount!==entries.length || j.lines.length!==entries.length ||
     !j.calculationHash || !/^[a-f0-9]{64}$/.test(j.calculationHash) || j.approvalReference!==`${document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')?'LOCAL_OWNER_RETURN_CREDIT':'ONLINE_RETURN_CREDIT'}:${j.calculationHash}`||(!document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')&&j.postedById!==document.postedById) || j.idempotencyKey!==`purchase-return-credit:${document.id}` || !/^PRJ-\d{6,12}$/.test(j.entryCode)) return false
-  if (!entries.every((e,i)=>{const l=j.lines.find(x=>x.lineNumber===i+1);return !!l && l.lineKey===e.key && l.ledgerAccountId===e.ledgerAccountId && l.partyAccountId===e.partyAccountId && l.currencyCode===j.baseCurrencyCode && l.source==='SYSTEM' && l.sourceDocumentType==='PURCHASE_RETURN' && l.sourceDocumentId===document.id && l.debitMinor===e.debit && l.creditMinor===e.credit && l.baseDebitMinor===e.debit && l.baseCreditMinor===e.credit && l.fxRateNumerator===null && l.fxRateDenominator===null})) return false
+  if (!entries.every((e,i)=>{const l=j.lines.find(x=>x.lineNumber===i+1);return !!l && l.lineKey===e.key && l.ledgerAccountId===e.ledgerAccountId && l.partyAccountId===e.partyAccountId && l.currencyCode===e.currencyCode && l.source==='SYSTEM' && l.sourceDocumentType==='PURCHASE_RETURN' && l.sourceDocumentId===document.id && l.debitMinor===e.debit && l.creditMinor===e.credit && l.baseDebitMinor===e.baseDebit && l.baseCreditMinor===e.baseCredit && (()=>{const actual=journalPurchaseFx(l,j.baseCurrencyCode);return !!actual&&(e.fx?samePurchaseFx(actual,e.fx)&&(actual.reference===null||l.fxRateSource===PURCHASE_CARRY_SOURCE):actual.reference===null)})()})) return false
   if (j.postingHash!==returnCreditJournalHash(document,original,j)) return false
   const afterHash=creditHash({lineFingerprint:j.postingHash,status:'POSTED',version:1})
   const events=await tx.auditEvent.findMany({where:{...scope,resourceType:'JOURNAL_ENTRY',resourceId:j.id,actionCode:'PURCHASE_RETURN_CREDIT_POST',resourceVersionAfter:1,outcome:'SUCCESS',isFinancialEvent:true,actorUserId:j.postedById,afterStateHash:afterHash},select:{eventHash:true,chainKey:true,chainSequence:true,previousEventHash:true},take:2})
@@ -155,7 +166,7 @@ export async function readVerifiedPurchaseReturnValue(
     include: { lines: { take: 101 } } })
   if (!document || !await verifyReturnCreditSource(tx, document)) throw new RpcFault('CONFLICT')
   const line = document.lines.find(row => row.lineKey === movement.sourceLineKey)
-  if (!line || line.currencyCode !== currency || line.taxMinor < 0n || line.lineTotalMinor <= line.taxMinor ||
+  if (!line || line.taxMinor < 0n || line.lineTotalMinor <= line.taxMinor ||
     line.warehouseId !== movement.warehouseId || line.productId !== movement.productId ||
     line.productVariantId !== movement.productVariantId || line.unitId !== movement.unitId ||
     line.returnedQuantityScaled !== -movement.quantityDeltaScaled || line.quantityScale !== movement.quantityScale ||
@@ -168,8 +179,11 @@ export async function readVerifiedPurchaseReturnValue(
   if (!original || journals.length !== 1 || !journals[0].postedAt ||
     !await verifyReturnCreditJournal(tx, document, original, journals[0]) ||
     journals[0].baseCurrencyCode !== currency) throw new RpcFault('CONFLICT')
-  const cost = line.lineTotalMinor - line.taxMinor
-  const inventoryTotal = document.lines.reduce((acc, row) => acc + row.lineTotalMinor - row.taxMinor, 0n)
+  const payable=original.lines.find(l=>l.lineKey==='PAYABLE')
+  const fx=payable?journalPurchaseFx(payable,currency):null
+  if(!fx||payable?.currencyCode!==line.currencyCode)throw new RpcFault('CONFLICT')
+  const cost=purchaseLineBaseCost(document.lines,line.id,fx)
+  const inventoryTotal=splitPurchaseBase(document.lines.reduce((acc,row)=>acc+row.lineTotalMinor-row.taxMinor,0n),0n,0n,fx).inventory
   const credit = journals[0].lines.find(row => row.lineKey === 'INVENTORY')
   if (!credit || credit.creditMinor !== inventoryTotal) throw new RpcFault('CONFLICT')
   return { cost, recognizedAt: journals[0].postedAt }

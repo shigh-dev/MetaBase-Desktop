@@ -1,3 +1,4 @@
+import { ledgerSupportsCurrency } from './purchasing.exchange-rate.service'
 // src/main/modules/purchasing/purchasing.settlement.setup.ts
 import { createHash } from 'node:crypto'
 import { Prisma } from '../../../../generated/prisma/client'
@@ -8,7 +9,7 @@ import type { RpcContext } from '../../platform/ipc/rpc-router'
 import { authorizeAccounting, ACCOUNTING_PERMISSIONS } from '../accounting/accounting.access'
 import { authorizePaymentMethodManage } from '../payments/payments.access'
 import { appendPaymentAudit } from '../payments/payments.audit'
-import { authorize, requireScope, loadInvoice, configuration } from './purchasing.settlement.service'
+import { authorize, requireScope, loadInvoice, configuration, canExtendPurchaseCash } from './purchasing.settlement.service'
 import { audit } from './purchasing.invoices.accounting-setup'
 import { mapPurchaseInvoiceFailure } from './purchasing.invoices.service'
 import type { PurchasingActor } from './purchasing.permission-definitions'
@@ -23,13 +24,13 @@ const methodName = 'Purchase cash payment'
 const fail = (): never => { throw new RpcFault('CONFLICT') }
 const hash = (v: readonly unknown[]): string => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 
-function validLedger(a: LedgerAccount, currency: string): boolean {
+function validLedger(a: LedgerAccount, currency: string,base:string): boolean {
   return a.status === 'ACTIVE' && a.archivedAt === null && a.isPostable && a.allowAutomaticPosting &&
     !a.isBankAccount && !a.isTaxAccount && !a.requiresBankReconciliation &&
-    (a.currencyPolicy === 'BASE_ONLY' || (a.currencyPolicy === 'SPECIFIC_CURRENCY' && a.currencyCode === currency))
+    (ledgerSupportsCurrency(a,currency,base)||canExtendPurchaseCash(a))
 }
-function validCash(a: LedgerAccount, currency: string): boolean {
-  return validLedger(a,currency) && a.type === 'ASSET' && a.normalBalance === 'DEBIT' && a.isCashAccount && !a.requiresPartyAccount
+function validCash(a: LedgerAccount, currency: string,base:string): boolean {
+  return validLedger(a,currency,base) && a.type === 'ASSET' && a.normalBalance === 'DEBIT' && a.isCashAccount && !a.requiresPartyAccount
 }
 function validMethod(m: PaymentMethod): boolean {
   return m.status === 'ACTIVE' && m.archivedAt === null && m.type === 'CASH' && m.allowDisbursements &&
@@ -42,7 +43,7 @@ export async function prepareSettlement(tx: Tx, actor: PurchasingActor, q: Purch
   await requireScope(tx,actor,q)
   const s = await loadInvoice(tx,actor,q)
   if (s.outstanding <= 0n) return fail()
-  const { scope, branch, currencyCode, account } = s
+  const { scope, branch, currencyCode,baseCurrencyCode, account } = s
   const current = await configuration(tx,s,now,false)
   const actions: PurchaseSettlementSetupAction[] = []
   const ids = { legalEntityId: q.legalEntityId, branchId: q.branchId, invoiceId: q.invoiceId }
@@ -60,10 +61,10 @@ export async function prepareSettlement(tx: Tx, actor: PurchasingActor, q: Purch
     tx.paymentMethod.findMany({ where:{ tenantId:scope.tenantId, OR:[{type:'CASH',allowDisbursements:true},{code:methodCode}], archivedAt:null },take:2 }),
     tx.ledgerAccount.findFirst({ where:{ ...scope,id:account.ledgerAccountId ?? '' } })
   ])
-  if (existingRules || cashRows.length > 1 || (methods.length > 1&&!methods.some(m=>m.code==='PTY-CASH')) || !debit || !validLedger(debit,currencyCode) ||
+  if (existingRules || cashRows.length > 1 || (methods.length > 1&&!methods.some(m=>m.code==='PTY-CASH')) || !debit || !validLedger(debit,currencyCode,baseCurrencyCode) ||
     debit.type !== 'LIABILITY' || debit.normalBalance !== 'CREDIT' || debit.isCashAccount || !debit.requiresPartyAccount) return fail()
   const cash = cashRows[0], method = methods.find(m=>m.code==='PTY-CASH')??methods[0]
-  if ((cash && (!validCash(cash,currencyCode) || cash.id === debit.id)) || (method && !validMethod(method))) return fail()
+  if ((cash && (!validCash(cash,currencyCode,baseCurrencyCode) || cash.id === debit.id)) || (method && !validMethod(method))) return fail()
   if (!cash) {
     if (await tx.ledgerAccount.count({ where:{ ...scope,code:cashCode } })) return fail()
     actions.push('CREATE_CASH_ACCOUNT')
@@ -91,7 +92,7 @@ export async function prepareSettlement(tx: Tx, actor: PurchasingActor, q: Purch
   let cashId = cash?.id
   if (!cash) {
     const row = await tx.ledgerAccount.create({data:{...scope,...fields,code:cashCode,name:cashName,normalizedName:cashName.toLowerCase(),
-      type:'ASSET',normalBalance:'DEBIT',currencyPolicy:'BASE_ONLY',status:'ACTIVE',activatedAt:now,isPostable:true,
+      type:'ASSET',normalBalance:'DEBIT',currencyPolicy:'MULTI_CURRENCY',status:'ACTIVE',activatedAt:now,isPostable:true,
       allowManualPosting:false,allowAutomaticPosting:true,requiresPartyAccount:false,allowNegativeBalance:false,isCashAccount:true,sourceKey:'METABASE:PURCHASE_PAYMENT_SETUP_V1'}})
     cashId = row.id
     await audit(tx,actor,q.legalEntityId,'LEDGER_ACCOUNT',row.id,null,{code:row.code,status:row.status,isCashAccount:true,allowAutomaticPosting:true,allowNegativeBalance:false},null,row.version)

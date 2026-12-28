@@ -32,6 +32,7 @@ export interface PurchaseOrderLineEditorProps {
   readonly disabled: boolean
   readonly maxLines?: number
   readonly baseCurrencyOnly?: boolean
+  readonly singleCurrency?: boolean
   readonly onChange: (lines: readonly PurchaseOrderLineDraft[]) => void
 }
 
@@ -76,7 +77,7 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
   const { t, i18n } = useTranslation('purchasing')
   const lang = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
   const text = labels[lang]
-  const [quantity, setQuantity] = useState(line.productId ? decimal(line.orderedQuantityScaled, line.quantityScale) : '1')
+  const [quantity, setQuantity] = useState(line.orderedQuantityScaled ? decimal(line.orderedQuantityScaled, line.quantityScale) : '1')
   const [price, setPrice] = useState(decimal(line.unitPriceScaled, line.unitPriceScale))
   const [quoteError,setQuoteError]=useState<string|null>(null)
   const [quoteRevision,setQuoteRevision]=useState(0)
@@ -199,10 +200,10 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
           onChange={e => { if(line.priceSelectionMode==='LIST')return; setPrice(e.target.value); const parsed = parsePurchaseDecimal(e.target.value);
             onChange({ ...line, unitPriceScaled: parsed?.scaled ?? '', unitPriceScale: parsed?.scale ?? 0 }) }}/>
       </label>
-      {baseCurrencyOnly ? <div className="text-sm">{text.currency} *
-        <div className={`${purchasingUiControl} rounded-app-md!`}>{baseMatch ? <bdi>{baseMatch.code}</bdi> : '—'}</div>
+      {baseCurrencyOnly || line.priceSelectionMode !== 'MANUAL' ? <div className="text-sm">{text.currency} *
+        <div className={`${purchasingUiControl} rounded-app-md!`}>{line.currencyCode ? <bdi>{line.currencyCode}</bdi> : '—'}</div>
       </div> : <PurchaseResourcePicker identityKey={identityKey} scope={scope} kind="CURRENCY"
-        label={text.currency} value={line.currencyCode} disabled={disabled||line.priceSelectionMode==='LIST'} onSelect={row => {
+        label={text.currency} value={line.currencyCode} disabled={disabled||line.priceSelectionMode!=='MANUAL'} onSelect={row => {
           if (!row || !isPurchaseCurrency(row.code) || row.code === line.currencyCode) return
           setPrice('')
           onChange({ ...line, currencyCode: row.code, priceListId:null,priceSelectionMode:'MANUAL',unitPriceScaled: '', unitPriceScale: 0 })
@@ -223,13 +224,13 @@ function Line({ identityKey, scope, line, index, baseCurrency, baseCurrencyOnly,
   </fieldset>
 }
 
-export default function PurchaseOrderLineEditor({ identityKey, scope, lines, disabled, maxLines = 100, baseCurrencyOnly = false, onChange }: PurchaseOrderLineEditorProps) {
+export default function PurchaseOrderLineEditor({ identityKey, scope, lines, disabled, maxLines = 100, baseCurrencyOnly = false, singleCurrency = false, onChange }: PurchaseOrderLineEditorProps) {
   const { t, i18n } = useTranslation('purchasing')
   const language = i18n.language.startsWith('ps') ? 'ps' : i18n.language.startsWith('en') ? 'en' : 'fa'
   const currencyHint = {
-    fa: 'حداکثر دو ارز در سفارش؛ ثبت مالی فعلاً فقط برای فاکتور تک‌ارزی به ارز پایه ممکن است.',
-    ps: 'په امر کې تر دوو اسعارو؛ مالي ثبت اوس یوازې په بنسټیزو اسعارو د یوه اسعارو بیل لپاره ممکن دی.',
-    en: 'At most two currencies per order. Financial posting currently requires a single-currency invoice in the base currency.'
+    fa: 'حداکثر دو ارز در سفارش؛ ثبت مالی برای فاکتور تک‌ارزی ممکن است.',
+    ps: 'په امر کې تر دوو اسعارو؛ مالي ثبت د یوه اسعارو بیل لپاره ممکن دی.',
+    en: 'At most two currencies per order. Financial posting requires a single-currency invoice.'
   }[language]
   const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '', baseOnly: true })
   const baseCurrency = !currencies.loading && !currencies.error ? currencies.items[0] : undefined
@@ -243,15 +244,17 @@ export default function PurchaseOrderLineEditor({ identityKey, scope, lines, dis
     if (disabled || !baseCurrency || !isPurchaseCurrency(baseCurrency.code)) return
     const current = latest.current
     if (!current.some(row => row.currencyCode === '')) return
-    update(current.map(row => row.currencyCode === '' ? { ...row, currencyCode: baseCurrency.code } : row))
-  }, [baseCurrency, disabled, lines])
+    const defaultCode = singleCurrency ? current.find(row => isPurchaseCurrency(row.currencyCode))?.currencyCode ?? baseCurrency.code : baseCurrency.code
+    update(current.map(row => row.currencyCode === '' ? { ...row, currencyCode: defaultCode } : row))
+  }, [baseCurrency, disabled, lines, singleCurrency])
   return <section className="space-y-3" aria-label={t('sections.orderLines')}>
     <div className="flex items-center justify-between gap-3">
       <h3 className="font-semibold">{t('sections.orderLines')}</h3>
       <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled || lines.length >= maxLines}
         onClick={() => { if (latest.current.length < maxLines) update([...latest.current, newPurchaseOrderLine()]) }}><span className="inline-flex items-center gap-2"><Plus size={16} aria-hidden="true"/>{t('actions.addLine')}</span></button>
     </div>
-    {!baseCurrencyOnly && <p className="text-xs text-content-secondary">{currencyHint}</p>}
+    {singleCurrency && new Set(lines.filter(row => row.productId && row.priceSelectionMode && row.currencyCode).map(row => row.currencyCode)).size > 1 && <p role="alert" className="text-xs text-danger">{language === 'fa' ? 'تمام اقلام فاکتور باید به یک ارز باشند.' : language === 'ps' ? 'د بیل ټول توکي باید په یوه اسعارو وي.' : 'All invoice lines must use the same currency.'}</p>}
+    {!baseCurrencyOnly && !singleCurrency && <p className="text-xs text-content-secondary">{currencyHint}</p>}
     {baseCurrencyOnly && !currencies.loading && !currencies.error && !baseCurrency &&
       <p role="alert" className="text-sm text-danger">{t('messages.noRecords')}</p>}
     {currencies.loading && <p role="status" className="text-xs">{t('messages.loading')}</p>}

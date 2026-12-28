@@ -1,5 +1,6 @@
 // src/main/modules/inventory/inventory.opening.valuation.ts
 import { calculateOpeningFx, isOpeningFx, isOpeningScale, type OpeningFx } from '../../../shared/contracts/inventory-opening-fx'
+import type { ReferencePriceEvidence } from './inventory.opening.reference-cost'
 import { isInventoryUuid } from '../../../shared/contracts/inventory-validation'
 import { requireCurrentOpeningRate } from '../pricing/pricing.exchange-rate.service'
 import { createHash } from 'node:crypto'
@@ -56,7 +57,100 @@ export function openingValue(unitCostMinor: bigint, quantity: bigint, scale: num
   return total
 }
 
+type ReferenceSnapshot = { version: 'PURCHASE_REFERENCE_V1'; fx: OpeningFx; price: ReferencePriceEvidence }
+type HistorySnapshot = { version: 'STOCK_HISTORY_V1'; fx: OpeningFx; quantityBefore: string; valueBefore: string; quantityScale: number }
+type AutomaticSnapshot = ReferenceSnapshot | HistorySnapshot
+function snapshotPositiveInt(value: unknown): value is string {
+  return typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= max
+}
+function referenceSnapshot(snapshot: string): AutomaticSnapshot | null {
+  let raw: unknown
+  try { raw = JSON.parse(snapshot) } catch { return fail('OPENING_SOURCE_INVALID') }
+  if (isOpeningFx(raw)) return null
+  if (!raw || typeof raw !== 'object' || !('version' in raw) || !('fx' in raw) || !isOpeningFx(raw.fx))
+    return fail('OPENING_SOURCE_INVALID')
+  if (raw.version === 'STOCK_HISTORY_V1') {
+    if (!('quantityBefore' in raw) || !snapshotPositiveInt(raw.quantityBefore) ||
+        !('valueBefore' in raw) || !snapshotPositiveInt(raw.valueBefore) ||
+        !('quantityScale' in raw) || !isOpeningScale(raw.quantityScale) ||
+        raw.fx.rate !== '1' || raw.fx.sourceScale !== raw.fx.baseScale)
+      return fail('OPENING_SOURCE_INVALID')
+    return { version: raw.version, fx: raw.fx, quantityBefore: raw.quantityBefore, valueBefore: raw.valueBefore, quantityScale: raw.quantityScale }
+  }
+  if (raw.version !== 'PURCHASE_REFERENCE_V1' || !('price' in raw) || !raw.price || typeof raw.price !== 'object')
+    return fail('OPENING_SOURCE_INVALID')
+  const p = raw.price
+  if (!('priceListId' in p) || !isInventoryUuid(p.priceListId) || !('priceListItemId' in p) || !isInventoryUuid(p.priceListItemId) ||
+      !('unitPriceScaled' in p) || typeof p.unitPriceScaled !== 'string' || !/^[1-9][0-9]{0,18}$/.test(p.unitPriceScaled) ||
+      BigInt(p.unitPriceScaled) > max || !('unitPriceScale' in p) || !isOpeningScale(p.unitPriceScale))
+    return fail('OPENING_SOURCE_INVALID')
+  return { version: 'PURCHASE_REFERENCE_V1', fx: raw.fx, price: { priceListId: p.priceListId,
+    priceListItemId: p.priceListItemId, unitPriceScaled: p.unitPriceScaled, unitPriceScale: p.unitPriceScale } }
+}
+export function isReferenceOpeningSnapshot(snapshot: string | null): boolean {
+  return snapshot !== null && referenceSnapshot(snapshot) !== null
+}
+
+function referenceMovementCost(evidence: ReferenceSnapshot, code: string, quantity: bigint, scale: number) {
+  const {fx,price} = evidence
+  if (code === fx.baseCurrencyCode && (fx.rate !== '1' || fx.sourceScale !== fx.baseScale))
+    return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
+  const unit = BigInt(price.unitPriceScaled)
+  const divisor = 10n ** BigInt(price.unitPriceScale)
+  const storedMinor = (unit * 10n ** BigInt(fx.sourceScale) + divisor / 2n) / divisor
+  if (storedMinor <= 0n || storedMinor > max) return fail('OPENING_COST_INVALID')
+  const calculated = calculateOpeningFx(unit, quantity, scale, { ...fx, sourceScale: price.unitPriceScale })
+  if (!calculated) return fail('OPENING_COST_INVALID')
+  return { unitCostMinor: storedMinor, movement: { unitCostScaled: calculated.unit, unitCostScale: fx.baseScale,
+    totalCostMinor: calculated.total, costCurrencyCode: fx.baseCurrencyCode, valuationMethodSnapshot: 'WEIGHTED_AVERAGE' as const } }
+}
+// Preserve the exact historical ratio. Rounding per unit before multiplying
+// would introduce a different value for larger adjustments.
+function historyMovementCost(evidence: HistorySnapshot, code: string, quantity: bigint, scale: number) {
+  const { fx } = evidence
+  if (code !== fx.baseCurrencyCode || fx.rate !== '1' || fx.sourceScale !== fx.baseScale ||
+      scale !== evidence.quantityScale || quantity <= 0n || quantity > max) return fail('OPENING_COST_INVALID')
+  const before = BigInt(evidence.quantityBefore), value = BigInt(evidence.valueBefore)
+  if (before <= 0n || before > max || value <= 0n || value > max) return fail('OPENING_COST_INVALID')
+  const round = (n: bigint) => (n + before / 2n) / before
+  const unit = round(value * 10n ** BigInt(scale))
+  const total = round(value * quantity)
+  if (unit <= 0n || unit > max || total <= 0n || total > max) return fail('OPENING_COST_INVALID')
+  return { unitCostMinor: unit, movement: { unitCostScaled: unit, unitCostScale: fx.baseScale, totalCostMinor: total,
+    costCurrencyCode: code, valuationMethodSnapshot: 'WEIGHTED_AVERAGE' as const } }
+}
+
+export async function historyOpeningCost(tx: Tx, scope: Scope, currencyCode: string, quantityBefore: bigint,
+  valueBefore: bigint, quantity: bigint, scale: number) {
+  if (quantityBefore <= 0n || quantityBefore > max || valueBefore <= 0n || valueBefore > max || !isOpeningScale(scale))
+    return fail('OPENING_COST_INVALID')
+  const [settings, currency] = await Promise.all([
+    tx.legalEntitySettings.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId } }),
+    tx.currency.findFirst({ where: { code: currencyCode, status: 'ACTIVE' }, select: { minorUnits: true } })
+  ])
+  if (!settings || settings.functionalCurrencyCode !== currencyCode || settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' ||
+      settings.moneyRoundingMode !== 'HALF_UP' || !currency || !isOpeningScale(currency.minorUnits))
+    return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
+  const evidence: HistorySnapshot = { version: 'STOCK_HISTORY_V1', fx: { baseCurrencyCode: currencyCode,
+    sourceScale: currency.minorUnits, baseScale: currency.minorUnits, rate: '1' },
+    quantityBefore: quantityBefore.toString(), valueBefore: valueBefore.toString(), quantityScale: scale }
+  return { ...historyMovementCost(evidence, currencyCode, quantity, scale), snapshot: JSON.stringify(evidence) }
+}
+
+export async function referenceOpeningCost(tx: Tx, scope: Scope, currencyCode: string, fx: OpeningFx,
+  price: ReferencePriceEvidence, quantity: bigint, scale: number) {
+  const evidence: ReferenceSnapshot = { version: 'PURCHASE_REFERENCE_V1', fx, price }
+  const result = referenceMovementCost(evidence, currencyCode, quantity, scale)
+  // Existing opening validation also checks accounting settings and the current approved rate.
+  const settings = await tx.legalEntitySettings.findFirst({ where: { tenantId: scope.tenantId, legalEntityId: scope.legalEntityId } })
+  if (!settings || settings.functionalCurrencyCode !== fx.baseCurrencyCode || settings.inventoryValuationMethod !== 'WEIGHTED_AVERAGE' ||
+      settings.moneyRoundingMode !== 'HALF_UP') return fail('OPENING_CURRENCY_OR_VALUATION_INVALID')
+  await requireCurrentOpeningRate(tx, scope, currencyCode, fx.baseCurrencyCode, fx.rate)
+  return { ...result, snapshot: JSON.stringify(evidence) }
+}
 export function decodeOpeningFx(snapshot: string): OpeningFx {
+  const reference = referenceSnapshot(snapshot)
+  if (reference) return reference.fx
   let value: unknown
   try { value = JSON.parse(snapshot) } catch { return fail('OPENING_SOURCE_INVALID') }
   if (!isOpeningFx(value)) return fail('OPENING_SOURCE_INVALID')
@@ -97,6 +191,12 @@ export async function openingCost(tx: Tx, scope: Scope, unitCostMinor: bigint, c
 export function storedOpeningMovementCost(line: { openingUnitCostMinor: bigint | null; openingCostCurrencyCode: string | null; openingFxSnapshot: string | null },
   quantity: bigint, scale: number) {
   if (line.openingUnitCostMinor === null || !line.openingCostCurrencyCode) return fail('OPENING_SOURCE_INVALID')
+  const reference = line.openingFxSnapshot === null ? null : referenceSnapshot(line.openingFxSnapshot)
+  if (reference) {
+    const result = reference.version === 'STOCK_HISTORY_V1' ? historyMovementCost(reference, line.openingCostCurrencyCode, quantity, scale) : referenceMovementCost(reference, line.openingCostCurrencyCode, quantity, scale)
+    if (result.unitCostMinor !== line.openingUnitCostMinor) return fail('OPENING_SOURCE_INVALID')
+    return result.movement
+  }
   const fx = line.openingFxSnapshot === null
     ? { baseCurrencyCode: line.openingCostCurrencyCode, sourceScale: 2, baseScale: 2, rate: '1' }
     : decodeOpeningFx(line.openingFxSnapshot)
@@ -177,7 +277,7 @@ async function prepareAccounts(tx: Tx, actor: AuthorizedInventoryActor, scope: S
   return { period, inventory: accounts[0], equity: accounts[2] }
 }
 
-type OpeningPosition = { quantityBefore: bigint; subsequent: boolean }
+type OpeningPosition = { quantityBefore: bigint; valueBefore?: bigint; subsequent: boolean }
 
 function isOwnerBatch(key: string | null, movement: StockMovement) {
   if (!key || movement.sourceType !== 'OPENING') return false
@@ -207,6 +307,8 @@ export async function postOpeningJournal(tx: Tx, actor: AuthorizedInventoryActor
   const { period, inventory, equity } = await prepareAccounts(tx, actor, scope, currency, now, setup)
   const line = await tx.stockCountLine.findFirst({ where: { ...scope, stockCountId: count.id, lineKey: movement.sourceLineKey } })
   if (!line) return fail('OPENING_SOURCE_INVALID')
+  const automatic = line.openingFxSnapshot === null ? null : referenceSnapshot(line.openingFxSnapshot)
+  if (automatic?.version === 'STOCK_HISTORY_V1' && BigInt(automatic.quantityBefore) !== line.expectedQuantityScaled) return fail('OPENING_SOURCE_INVALID')
   const expected = storedOpeningMovementCost(line, movement.quantityDeltaScaled, movement.quantityScale)
   if (expected.totalCostMinor !== amount || expected.unitCostScaled !== movement.unitCostScaled ||
     expected.unitCostScale !== movement.unitCostScale || expected.costCurrencyCode !== currency) return fail('OPENING_SOURCE_INVALID')
@@ -270,6 +372,9 @@ export async function verifyOpeningMovementCost(tx: Tx, movement: StockMovement,
     line.quantityScale !== movement.quantityScale || line.baseQuantityScale !== movement.baseQuantityScale ||
     line.openingUnitCostMinor === null || line.openingCostCurrencyCode === null)
     return fail('OPENING_SOURCE_INVALID')
+  const automatic = line.openingFxSnapshot === null ? null : referenceSnapshot(line.openingFxSnapshot)
+  if (automatic?.version === 'STOCK_HISTORY_V1' && (BigInt(automatic.quantityBefore) !== before ||
+    (position?.valueBefore !== undefined && BigInt(automatic.valueBefore) !== position.valueBefore))) return fail('OPENING_SOURCE_INVALID')
   const expected = storedOpeningMovementCost(line, movement.quantityDeltaScaled, movement.quantityScale)
   if (expected.costCurrencyCode !== currency || expected.unitCostScale !== movement.unitCostScale ||
     expected.unitCostScaled !== movement.unitCostScaled || expected.totalCostMinor !== amount) return fail('OPENING_VALUATION_REQUIRED')

@@ -14,14 +14,12 @@ import type { PresetLanguage } from '../../../../../shared/contracts/product-pre
 import { productsApi, useProductMutation, productErrorKey } from '../hooks/useProducts'
 import { productUnitLabel } from '../product-presentation'
 import ProductCategoryPicker from './ProductCategoryPicker'
-import { useOpeningCurrencies } from '../../inventory/components/OpeningCostCurrencyField'
-import { makeOpeningFx, calculateOpeningFx } from '../../../../../shared/contracts/inventory-opening-fx'
 import ProductStockFields from './ProductStockFields'
 import ProductPriceFields, { emptyPriceDraft, initialPriceFromDraft, type PriceDraft } from './ProductPriceFields'
 import { createCenterProduct } from '../hooks/useProductCenter'
 import { isProductCenterCreateRequest, type ProductCenterCreateRequest } from '../../../../../shared/contracts/product-center'
 import type { InventoryBranchScope } from '../../../../../shared/contracts/inventory-validation'
-import { parseOpeningQuantity, parseOpeningUnitCost } from '../../../../../shared/contracts/inventory-opening'
+import { parseOpeningQuantity } from '../../../../../shared/contracts/inventory-opening'
 
 export interface ProductFormProps {
   product?: ProductRecord | null
@@ -30,6 +28,7 @@ export interface ProductFormProps {
   openingScope?: InventoryBranchScope | null
   canOpenStock?: boolean
   canPrice?: boolean
+  hideOpeningStock?: boolean
   initialWarehouseId?:string
   onSaved: (product: ProductRecord, opening?: ProductOpeningStockResult | null) => void
   onCancel: () => void
@@ -38,7 +37,7 @@ export interface ProductFormProps {
 const fieldClass = 'min-h-10 w-full rounded-app-md border border-line bg-field px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 const labelClass = 'mb-2 block text-xs font-semibold text-content-secondary'
 
-export default function ProductForm({ product = null, identityKey, canManage, openingScope = null, canOpenStock = false, canPrice = false, initialWarehouseId='', onSaved, onCancel }: ProductFormProps): React.JSX.Element {
+export default function ProductForm({ product = null, identityKey, canManage, openingScope = null, canOpenStock = false, canPrice = false, initialWarehouseId='', hideOpeningStock = false, onSaved, onCancel }: ProductFormProps): React.JSX.Element {
   const { t, i18n } = useTranslation('products')
   const language: PresetLanguage = i18n.language.startsWith('en') ? 'en' : i18n.language.startsWith('ps') ? 'ps' : 'fa'
   const mutation = useProductMutation()
@@ -64,11 +63,6 @@ export default function ProductForm({ product = null, identityKey, canManage, op
   const [baseVersion, setBaseVersion] = useState(product?.version ?? null)
   const [dirty, setDirty] = useState(false)
   const [quantity, setQuantity] = useState('0')
-  const [unitCost, setUnitCost] = useState('')
-  const [costCurrencyCode, setCostCurrencyCode] = useState('')
-  const currencyResource = useOpeningCurrencies(identityKey, openingScope, !product && canOpenStock && !isZeroProductOpeningQuantity(quantity))
-  const selectedCurrency = costCurrencyCode || currencyResource.config?.baseCurrencyCode || ''
-  const openingFx = makeOpeningFx(currencyResource.config, selectedCurrency)
   const [warehouseId, setWarehouseId] = useState(initialWarehouseId)
   const [openingConfirmed, setOpeningConfirmed] = useState(false)
   const readOnly = !canManage || product?.isSystemProtected === true || product?.status === 'ARCHIVED'
@@ -123,11 +117,9 @@ export default function ProductForm({ product = null, identityKey, canManage, op
           if (parseOpeningQuantity(quantity, scale) === null) { fail('opening.quantityInvalid'); return }
           if (!openingScope || !canOpenStock) { fail('opening.permission'); return }
           if (!warehouseId) { fail('opening.warehouseRequired'); return }
-          if (!openingFx) { fail('opening.currencyInvalid'); return }
-          const unitCostMinor = parseOpeningUnitCost(unitCost, openingFx.sourceScale)
-          if (unitCostMinor === null || !calculateOpeningFx(BigInt(unitCostMinor), BigInt(parseOpeningQuantity(quantity, scale)!), scale, openingFx)) { fail('opening.costInvalid'); return }
+          if (!canPrice || !initialPriceFromDraft(purchase)) { fail('center.invalidPrice'); return }
           if (!openingConfirmed) { fail('opening.confirmRequired'); return }
-          openingStock = { ...openingScope, warehouseId, quantity: quantity.trim(), unitCostMinor, costCurrencyCode: selectedCurrency, fx: openingFx, confirmed: true }
+          openingStock = { ...openingScope, warehouseId, quantity: quantity.trim(), referencePrice: true, confirmed: true }
           if (!isProductOpeningStockRequest(openingStock, selectedUnit.quantityScale)) { fail('opening.quantityInvalid'); return }
         }
         const request = { ...values, baseUnitId: selectedUnit.id, defaultLocale: language === 'en' ? 'en-US' as const : language === 'ps' ? 'ps-AF' as const : 'fa-AF' as const, ...(openingStock ? { openingStock } : {}) }
@@ -159,7 +151,6 @@ export default function ProductForm({ product = null, identityKey, canManage, op
       const key = productErrorKey(error)
       if (key === 'opening.currencyInvalid') {
         setOpeningConfirmed(false)
-        currencyResource.retry()
       }
       fail(key)
     }
@@ -184,11 +175,9 @@ export default function ProductForm({ product = null, identityKey, canManage, op
         <label><span className={labelClass}>{t('fields.modelName')} <span className="font-normal">({t('simpleForm.optional')})</span></span><input maxLength={160} value={model} placeholder={t('simpleForm.modelExample')} onChange={event => { setModel(event.target.value); changed() }} className={fieldClass}/></label>
       </div>
       {!product && <label className="block"><span className={labelClass}>{t('center.minimum')} ({t('simpleForm.optional')})</span><input className={fieldClass} value={minimum} inputMode="decimal" maxLength={48} onChange={event=>{setMinimum(event.target.value);changed()}}/></label>}
-      {!product && canPrice && openingScope && <ProductPriceFields identity={identityKey} entityId={openingScope.legalEntityId} sale={sale} purchase={purchase} onSale={draft=>{setSale(draft);changed()}} onPurchase={draft=>{setPurchase(draft);changed()}} disabled={readOnly||mutation.saving}/>}
-      {!product && <ProductStockFields identityKey={identityKey} scope={openingScope} allowed={canOpenStock} disabled={readOnly || mutation.saving}
-        unit={selectedUnit} unitCost={unitCost} costCurrencyCode={selectedCurrency} currencyResource={currencyResource}
-        onUnitCost={value => { setUnitCost(value); setOpeningConfirmed(false); changed() }}
-        onCostCurrency={value => { setCostCurrencyCode(value); setOpeningConfirmed(false); changed() }} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
+      {!product && canPrice && openingScope && <ProductPriceFields identity={identityKey} entityId={openingScope.legalEntityId} sale={sale} purchase={purchase} onSale={draft=>{setSale(draft);changed()}} onPurchase={draft=>{setPurchase(draft);setOpeningConfirmed(false);changed()}} disabled={readOnly||mutation.saving}/>}
+      {!product && !hideOpeningStock && <ProductStockFields identityKey={identityKey} scope={openingScope} allowed={canOpenStock} disabled={readOnly || mutation.saving}
+        unit={selectedUnit} hasReferencePrice={canPrice && !!initialPriceFromDraft(purchase)} quantity={quantity} warehouseId={warehouseId} confirmed={openingConfirmed}
         onQuantity={value => { setQuantity(value); setOpeningConfirmed(false); changed() }}
         onWarehouse={value => { setWarehouseId(value); setOpeningConfirmed(false); changed() }}
         onConfirmed={value => { setOpeningConfirmed(value); changed() }}/>}

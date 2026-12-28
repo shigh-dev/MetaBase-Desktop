@@ -99,7 +99,7 @@ export async function audit(tx: Tx, actor: PurchasingActor, legalEntityId: strin
 function validSetupAccount(account: LedgerAccount, tax: boolean): boolean {
   return account.sourceKey === setupKey && account.status === 'ACTIVE' && account.archivedAt === null &&
     account.isPostable && account.allowAutomaticPosting && !account.allowManualPosting &&
-    account.currencyPolicy === 'BASE_ONLY' && account.currencyCode === null && !account.isCashAccount &&
+    (account.currencyPolicy === 'BASE_ONLY' || account.code===payableCode&&account.currencyPolicy==='MULTI_CURRENCY') && account.currencyCode === null && !account.isCashAccount &&
     !account.isBankAccount && account.isTaxAccount === tax && !account.requiresBankReconciliation &&
     (!tax || (account.type === 'ASSET' && account.normalBalance === 'DEBIT' && !account.requiresPartyAccount))
 }
@@ -125,6 +125,21 @@ function validSetupRule(rule: PostingRule, version: 1 | 2, line: number, ledgerA
     rule.matchingConditions === null && rule.calculationSettings === null && rule.accountResolutionSettings === null
 }
 
+/** Only the local owner can extend the existing system-created payable ledger to foreign currency.
+ * Existing journal lines and balances are never modified. */
+export async function enablePurchasePayableCurrency(tx:Tx,actor:PurchasingActor,legalEntityId:string,ledgerId:string,now:Date):Promise<void> {
+  const scope={tenantId:actor.tenantId,legalEntityId}
+  const account=await tx.ledgerAccount.findFirst({where:{...scope,id:ledgerId}})
+  if(!account||!validSetupAccount(account,false)||account.code!==payableCode||account.type!=='LIABILITY'||
+    account.normalBalance!=='CREDIT'||!account.requiresPartyAccount||account.isSystemProtected) return conflict()
+  if(account.currencyPolicy==='MULTI_CURRENCY')return
+  await assertSoleOwner(tx,actor,now)
+  const changed=await tx.ledgerAccount.updateMany({where:{...scope,id:account.id,version:account.version,currencyPolicy:'BASE_ONLY'},data:{
+    currencyPolicy:'MULTI_CURRENCY',updatedById:actor.userId,version:{increment:1}}})
+  if(changed.count!==1)return conflict()
+  await audit(tx,actor,legalEntityId,'LEDGER_ACCOUNT',account.id,{currencyPolicy:'BASE_ONLY'},{currencyPolicy:'MULTI_CURRENCY'},account.version,account.version+1)
+}
+
 export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, input: PurchaseAccountingSetupRequest, sensitive: boolean, now: Date): Promise<PurchaseAccountingSetupResult> {
   await verifyPurchaseOrderScope(tx, actor, input.legalEntityId, input.branchId)
   await requireAccountingDevice(tx, actor, input.legalEntityId, input.branchId)
@@ -138,9 +153,10 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
   await verifyPurchaseSupplier(tx, actor, receipt.supplierPartyId, sensitive)
   const settings = await tx.legalEntitySettings.findFirst({ where: scope })
   if (!settings || !isPurchaseCurrency(settings.functionalCurrencyCode) ||
-    receipt.lines.some(l => l.currencyCode !== settings.functionalCurrencyCode)) return conflict()
-  const currencyCode = settings.functionalCurrencyCode
-  if (!await tx.currency.findFirst({ where: { code: currencyCode, status: 'ACTIVE', minorUnits: { gte: 0, lte: 6 } }, select: { id: true } })) return conflict()
+    receipt.lines.some(l => l.currencyCode !== receipt.lines[0].currencyCode)) return conflict()
+  const baseCurrencyCode = settings.functionalCurrencyCode
+  const currencyCode = receipt.lines[0].currencyCode
+  if (await tx.currency.count({ where: { code: {in:[currencyCode,baseCurrencyCode]}, status: 'ACTIVE', minorUnits: { gte: 0, lte: 6 } } }) !== new Set([currencyCode,baseCurrencyCode]).size) return conflict()
   const actions: PurchaseAccountingSetupAction[] = []
   const years = await tx.fiscalYear.findMany({ where: { ...scope, startsAt: { lte: now }, endsAt: { gt: now } }, take: 2 })
   if (years.length > 1) return conflict()
@@ -168,7 +184,7 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
   if (periods.length > 1) return conflict()
   const period = periods[0]
   if (period) {
-    if (!fiscal || period.fiscalYearId !== fiscal.id || period.type !== 'REGULAR' || period.baseCurrencyCode !== currencyCode ||
+    if (!fiscal || period.fiscalYearId !== fiscal.id || period.type !== 'REGULAR' || period.baseCurrencyCode !== baseCurrencyCode ||
       period.startsAt < startsAt || period.endsAt > endsAt || !['PLANNED','OPEN'].includes(period.status) || period.closedAt || period.lockedAt || period.softClosedAt) return conflict()
     if (period.status !== 'OPEN' || !period.allowAutomaticPosting) {
       if (period.isSystemProtected || period.expectedEntryCount !== 0n || period.postedEntryCount !== 0n || period.lastJournalEntryId ||
@@ -232,7 +248,7 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
     }
   }
   const fingerprint = hash([scope, actor.userId, actor.deviceId, input.branchId, receipt.id, receipt.version, receipt.supplierPartyId,
-    settings.id, currencyCode, fiscalCode, startsAt, endsAt, zone, fiscal ?? null, period ?? null, accounts, rules, payable ?? null, enableTax, actions])
+    settings.id, baseCurrencyCode,currencyCode, fiscalCode, startsAt, endsAt, zone, fiscal ?? null, period ?? null, accounts, rules, payable ?? null, enableTax, actions])
   const result = { legalEntityId: input.legalEntityId, branchId: input.branchId, goodsReceiptId: input.goodsReceiptId,
     fingerprint, actions, recoverableTaxEnabled: existingTax || enableTax, currencyCode, startsAt: (period?.startsAt ?? startsAt).toISOString(), endsAt: (period?.endsAt ?? endsAt).toISOString(), timeZone: zone, applied: input.action === 'APPLY' }
   if (input.action === 'PREVIEW') return result
@@ -254,10 +270,10 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
   if (!fiscalId) return conflict()
   if (!period) {
     const periodCode = `${fiscalCode}-01`
-    const row = await tx.accountingPeriod.create({ data: { ...scope, ...actorFields, fiscalYearId: fiscalId, baseCurrencyCode: currencyCode,
+    const row = await tx.accountingPeriod.create({ data: { ...scope, ...actorFields, fiscalYearId: fiscalId, baseCurrencyCode,
       periodCode, name: periodCode, periodNumber: 1, type: 'REGULAR', status: 'OPEN', startsAt, endsAt,
       allowManualPosting: false, allowAutomaticPosting: true, allowBackdatedPosting: false, openedAt: now, openedById: actor.userId }, select: { id: true } })
-    await log('ACCOUNTING_PERIOD', row.id, null, { status: 'OPEN', allowAutomaticPosting: true, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), currencyCode }, null)
+    await log('ACCOUNTING_PERIOD', row.id, null, { status: 'OPEN', allowAutomaticPosting: true, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), currencyCode:baseCurrencyCode }, null)
   } else if (actions.includes('ENABLE_PERIOD')) {
     const changed = await tx.accountingPeriod.updateMany({ where: { ...scope, id: period.id, version: period.version, status: period.status },
       data: { status: 'OPEN', allowAutomaticPosting: true, ...(period.status === 'PLANNED' ? { openedAt: now, openedById: actor.userId } : {}), updatedById: actor.userId, version: { increment: 1 } } })
@@ -269,13 +285,14 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
     for (const side of ['DEBIT','CREDIT'] as const) {
       const isDebit = side === 'DEBIT', code = isDebit ? inventoryCode : payableCode, name = isDebit ? 'Inventory assets' : 'Trade payables'
       const row = await tx.ledgerAccount.create({ data: { ...scope, ...actorFields, code, name, normalizedName: name.toLowerCase(),
-        type: isDebit ? 'ASSET' : 'LIABILITY', normalBalance: side, currencyPolicy: 'BASE_ONLY', status: 'ACTIVE', activatedAt: now,
+        type: isDebit ? 'ASSET' : 'LIABILITY', normalBalance: side, currencyPolicy: isDebit?'BASE_ONLY':'MULTI_CURRENCY', status: 'ACTIVE', activatedAt: now,
         isPostable: true, allowManualPosting: false, allowAutomaticPosting: true, requiresPartyAccount: !isDebit, sourceKey: setupKey }, select: { id: true } })
       if (isDebit) debitId = row.id; else creditId = row.id
       await log('LEDGER_ACCOUNT', row.id, null, { code, status: 'ACTIVE', normalBalance: side, allowAutomaticPosting: true, requiresPartyAccount: !isDebit }, null)
     }
   }
   if (!debitId || !creditId) return conflict()
+  if(currencyCode!==baseCurrencyCode&&credit?.currencyPolicy==='BASE_ONLY')await enablePurchasePayableCurrency(tx,actor,scope.legalEntityId,creditId,now)
   let taxId = taxAccount?.id
   if (actions.includes('CREATE_TAX_ACCOUNT')) {
     const name = 'Recoverable purchase tax'

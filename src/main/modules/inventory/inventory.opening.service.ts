@@ -1,8 +1,9 @@
 import { valueAvailableIssue } from './inventory.adjustment.valuation'
 import { appendStockLedgerMovement } from './inventory.stock-ledger.service'
 // src/main/modules/inventory/inventory.opening.service.ts
+import { findReferenceOpeningPrice } from './inventory.opening.reference-cost'
 import { OperationFault } from '../../platform/ipc/operation-fault'
-import { authorizeOpeningAccounting, decodeOpeningFx, nextOpeningTime, openingCost, postOpeningJournal, postOwnerReductionJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
+import { authorizeOpeningAccounting, decodeOpeningFx, isReferenceOpeningSnapshot, referenceOpeningCost, historyOpeningCost, nextOpeningTime, openingCost, postOpeningJournal, postOwnerReductionJournal, verifyOpeningMovementCost } from './inventory.opening.valuation'
 import { inspectOpeningPurge, purgeVerifiedOpening } from './inventory.opening.reversal.service'
 import { isStockResetRequest, type StockResetRequest, isStockReductionRequest, type StockReductionRequest } from '../../../shared/contracts/inventory-opening'
 import { createHash } from 'node:crypto'
@@ -469,10 +470,12 @@ async function createOpening(
       (expected &&
         (lines[0].unitId !== expected.unitId ||
           lines[0].quantityScale !== expected.quantityScale)) ||
-      lines[0].openingUnitCostMinor !== BigInt(input.unitCostMinor) ||
-      lines[0].openingCostCurrencyCode !== input.costCurrencyCode ||
-      (lines[0].openingFxSnapshot === null ? input.fx !== undefined : !input.fx ||
-        Object.entries(decodeOpeningFx(lines[0].openingFxSnapshot)).some(([key, value]) => input.fx?.[key as keyof OpeningFx] !== value)) ||
+      (input.referencePrice === true ? !isReferenceOpeningSnapshot(lines[0].openingFxSnapshot) :
+        isReferenceOpeningSnapshot(lines[0].openingFxSnapshot) ||
+        lines[0].openingUnitCostMinor !== BigInt(input.unitCostMinor) ||
+        lines[0].openingCostCurrencyCode !== input.costCurrencyCode ||
+        (lines[0].openingFxSnapshot === null ? input.fx !== undefined : !input.fx ||
+          Object.entries(decodeOpeningFx(lines[0].openingFxSnapshot)).some(([key, value]) => input.fx?.[key as keyof OpeningFx] !== value))) ||
       lines[0].countedQuantityScaled === null ||
       lines[0].varianceQuantityScaled === null ||
       parseOpeningQuantity(input.quantity, lines[0].quantityScale) !==
@@ -549,19 +552,29 @@ async function createOpening(
     invalid()
 
   const amount = BigInt(scaled)
-  // A manual receipt is an additive owner contribution. Keep the prior quantity
-  // on the count line and value only the delta at this operation's rate.
-  const cost = await openingCost(tx, scope, BigInt(input.unitCostMinor), input.costCurrencyCode,
-    amount, dimension.quantityScale, input.fx, 'current')
-  let before = 0n
-  let lastPostedAt = -1
-  if (hasStockHistory) {
-    const stock = await readVerifiedWeightedAverageStock(tx, actor, {
-      ...dimension, conversionNumerator: '1', conversionDenominator: '1', effectiveAt: new Date().toISOString()
-    })
-    if (stock.currencyCode !== cost.movement.costCurrencyCode || stock.movementCount >= 100000) conflict()
-    lastPostedAt = stock.lastMovementPostedAt.getTime()
-    before = rescaleStockQuantity(stock.quantityScaled, stock.quantityScale, dimension.quantityScale)
+  // Verify the existing stock first, once, before any new valuation is chosen.
+  // The fallback carries its exact existing value per unit, not a selling price.
+  const stock = hasStockHistory ? await readVerifiedWeightedAverageStock(tx, actor, {
+    ...dimension, conversionNumerator: '1', conversionDenominator: '1', effectiveAt: new Date().toISOString()
+  }) : null
+  const before = stock ? rescaleStockQuantity(stock.quantityScaled, stock.quantityScale, dimension.quantityScale) : 0n
+  const lastPostedAt = stock?.lastMovementPostedAt.getTime() ?? -1
+  if (stock && stock.movementCount >= 100000) conflict()
+
+  const canCarryHistory = stock !== null && before > 0n && stock.valueMinor > 0n
+  const reference = input.referencePrice === true
+    ? await findReferenceOpeningPrice(tx, scope, { productId: dimension.productId, productVariantId: dimension.productVariantId,
+        unitId: dimension.unitId }, amount, dimension.quantityScale, canCarryHistory) : null
+  const history = input.referencePrice === true && reference === null && canCarryHistory ? stock : null
+  const cost = reference ? await referenceOpeningCost(tx, scope, reference.currencyCode, reference.fx, reference.price, amount, dimension.quantityScale)
+    : history ? await historyOpeningCost(tx, scope, history.currencyCode, before, history.valueMinor, amount, dimension.quantityScale)
+    : input.referencePrice !== true ? { ...await openingCost(tx, scope, BigInt(input.unitCostMinor), input.costCurrencyCode,
+        amount, dimension.quantityScale, input.fx, 'current'), unitCostMinor: BigInt(input.unitCostMinor) }
+    : (() => { throw new OperationFault('PRODUCT_OPENING_COST_INVALID', 'OPENING_NO_VERIFIED_COST_BASIS') })()
+  const costCurrencyCode = reference?.currencyCode ?? (history ? history.currencyCode : input.costCurrencyCode)
+  if (!costCurrencyCode) conflict()
+  if (stock) {
+    if (stock.currencyCode !== cost.movement.costCurrencyCode) conflict()
     assertInventoryInt64(stock.valueMinor + cost.movement.totalCostMinor)
   }
   const after = assertInventoryInt64(before + amount)
@@ -618,8 +631,8 @@ async function createOpening(
       countedBaseQuantityScaled: after,
       varianceQuantityScaled: amount,
       varianceBaseQuantityScaled: amount,
-      openingUnitCostMinor: BigInt(input.unitCostMinor),
-      openingCostCurrencyCode: input.costCurrencyCode,
+      openingUnitCostMinor: cost.unitCostMinor,
+      openingCostCurrencyCode: costCurrencyCode,
       openingFxSnapshot: cost.snapshot,
       countAttemptNumber: 1,
       isUnexpectedItem: !hasStockHistory,
@@ -911,9 +924,9 @@ export async function prepareProductOpening(
       productId,
       type: 'OPENING',
       quantity: input.quantity,
-      unitCostMinor: input.unitCostMinor,
-      costCurrencyCode: input.costCurrencyCode,
-      ...(input.fx ? { fx: input.fx } : {}),
+      ...(input.referencePrice === true ? { referencePrice: true as const } : {
+        unitCostMinor: input.unitCostMinor, costCurrencyCode: input.costCurrencyCode, ...(input.fx ? { fx: input.fx } : {})
+      }),
       description: null,
       ...(direct ? { ownerConfirmed: true as const } : {})
     }
@@ -1161,9 +1174,9 @@ export const inventoryOpeningService = {
                 type: 'OPENING',
                 productId: row.productId,
                 quantity: row.quantity,
-                unitCostMinor: row.unitCostMinor,
-                costCurrencyCode: row.costCurrencyCode,
-                ...(row.fx ? { fx: row.fx } : {}),
+                ...(row.referencePrice === true ? { referencePrice: true as const } : {
+                  unitCostMinor: row.unitCostMinor, costCurrencyCode: row.costCurrencyCode, ...(row.fx ? { fx: row.fx } : {})
+                }),
                 description: input.description,
                 ...(direct ? { ownerConfirmed: true as const } : {})
               },

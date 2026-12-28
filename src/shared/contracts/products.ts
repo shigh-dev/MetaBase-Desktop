@@ -1,9 +1,8 @@
 // src/shared/contracts/products.ts
 
-import { isOpeningFx, type OpeningFx } from './inventory-opening-fx'
 import { findPresetUnit } from './product-presets'
 import type { PresetUnitCode } from './product-presets'
-import { parseOpeningQuantity, isOpeningCost } from './inventory-opening'
+import { parseOpeningQuantity, isOpeningCostInput, openingCostInputKeys, type OpeningCostInput } from './inventory-opening'
 import { isInventoryWarehouseScope, isInventoryUuid } from './inventory-validation'
 import type { InventoryWarehouseScope } from './inventory-validation'
 import { normalizeMoneyDigits } from './money-input'
@@ -145,11 +144,8 @@ export interface CreateProductRequest extends ProductBasicValues {
   openingStock?: ProductOpeningStockRequest
 }
 
-export interface ProductOpeningStockRequest extends InventoryWarehouseScope {
+export type ProductOpeningStockRequest = InventoryWarehouseScope & OpeningCostInput & {
   quantity: string
-  unitCostMinor: string
-  costCurrencyCode: string
-  fx?: OpeningFx
   confirmed: true
 }
 
@@ -170,9 +166,9 @@ export function isProductOpeningStockRequest(value: unknown, unitCode: PresetUni
   const preset = typeof unitCode === "number" ? undefined : findPresetUnit(unitCode)
   const scale = typeof unitCode === "number" ? unitCode : preset ? (preset.fractional ? 6 : 0) : -1
   return Number.isInteger(scale) && scale >= 0 && scale <= 6 && isProductObject(value) &&
-    hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'unitCostMinor', 'costCurrencyCode', 'confirmed', ...(Object.hasOwn(value, 'fx') ? ['fx'] : [])]) &&
-    (!Object.hasOwn(value, 'fx') || isOpeningFx(value.fx)) &&
-    isInventoryWarehouseScope(value) && value.confirmed === true && isOpeningCost(value.unitCostMinor, value.costCurrencyCode) &&
+    hasProductKeys(value, ['legalEntityId', 'branchId', 'warehouseId', 'quantity', 'confirmed', ...openingCostInputKeys(value)]) &&
+    isOpeningCostInput(value) &&
+    isInventoryWarehouseScope(value) && value.confirmed === true &&
     typeof value.quantity === 'string' && parseOpeningQuantity(value.quantity, scale) !== null
 }
 

@@ -10,9 +10,7 @@ import type { CatalogUnit } from '../../../../../shared/contracts/catalog'
 import type { InventoryBranchScope } from '../../../../../shared/contracts/inventory-validation'
 import type { WarehouseListRequest } from '../../../../../shared/contracts/warehouses'
 import { isZeroProductOpeningQuantity } from '../../../../../shared/contracts/products'
-import { parseOpeningQuantity, parseOpeningUnitCost } from '../../../../../shared/contracts/inventory-opening'
-import OpeningCostCurrencyField, { type useOpeningCurrencies } from '../../inventory/components/OpeningCostCurrencyField'
-import { makeOpeningFx, calculateOpeningFx, formatOpeningMinor } from '../../../../../shared/contracts/inventory-opening-fx'
+import { parseOpeningQuantity } from '../../../../../shared/contracts/inventory-opening'
 import { productErrorKey } from '../hooks/useProducts'
 
 interface Props {
@@ -21,11 +19,7 @@ interface Props {
   allowed: boolean
   disabled: boolean
   unit: CatalogUnit | null
-  unitCost: string
-  costCurrencyCode: string
-  currencyResource: ReturnType<typeof useOpeningCurrencies>
-  onUnitCost: (value: string) => void
-  onCostCurrency: (value: string) => void
+  hasReferencePrice: boolean
   quantity: string
   warehouseId: string
   confirmed: boolean
@@ -38,8 +32,9 @@ const fieldClass = 'min-h-10 w-full rounded-app-md border border-line bg-field p
 const buttonClass = 'inline-flex min-h-9 items-center gap-1 rounded-app-sm border border-line px-3 text-xs font-semibold text-content hover:bg-surface-hover disabled:opacity-50'
 const pageSize = 25
 
-export default function ProductStockFields({ identityKey, scope, allowed, disabled, unit, unitCost, costCurrencyCode, currencyResource, onUnitCost, onCostCurrency, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
-  const { t } = useTranslation('products')
+export default function ProductStockFields({ identityKey, scope, allowed, disabled, unit, hasReferencePrice, quantity, warehouseId, confirmed, onQuantity, onWarehouse, onConfirmed }: Props): React.JSX.Element {
+  const { t, i18n } = useTranslation('products')
+  const referenceHint = i18n.language.startsWith('ps') ? 'لومړی د پېرلو مرجع بیه وټاکئ.' : i18n.language.startsWith('en') ? 'Set a purchase reference price above.' : 'ابتدا قیمت مرجع خرید را در بخش قیمت‌گذاری ثبت کنید.'
   const [page, setPage] = useState(1)
   const zero = isZeroProductOpeningQuantity(quantity)
   const valid = zero || (!!unit && parseOpeningQuantity(quantity, unit.quantityScale) !== null)
@@ -50,14 +45,7 @@ export default function ProductStockFields({ identityKey, scope, allowed, disabl
   const eligible = warehouses.items.filter(eligibleWarehouse)
   if(linked.record&&eligibleWarehouse(linked.record)&&!eligible.some(row=>row.id===linked.record?.id)&&!linked.error&&!linked.loading)eligible.push(linked.record)
   const selected = eligible.some(row => row.id === warehouseId)
-  const fx = makeOpeningFx(currencyResource.config, costCurrencyCode)
-  const source = currencyResource.config?.currencies.find(c => c.code === costCurrencyCode)
-  const minor = source ? parseOpeningUnitCost(unitCost, source.minorUnits) : null
-  const scale = unit?.quantityScale ?? 0
-  const scaled = parseOpeningQuantity(quantity, scale)
-  const cost = fx && minor !== null && scaled !== null ? calculateOpeningFx(BigInt(minor), BigInt(scaled), scale, fx) : null
-  const invalidCost = minor === null || (fx !== null && scaled !== null && cost === null)
-  const ready = !!query && !warehouses.loading && !warehouses.error && selected && cost !== null
+  const ready = !!query && !warehouses.loading && !warehouses.error && selected && hasReferencePrice
 
   useEffect(() => {
     if (confirmed && !ready) onConfirmed(false)
@@ -77,15 +65,7 @@ export default function ProductStockFields({ identityKey, scope, allowed, disabl
     {(!scope || !allowed) && <p className="text-xs text-content-secondary">{t(!scope ? 'opening.branchRequired' : 'opening.permission')}</p>}
     {!valid && <p role="alert" className="text-xs text-danger">{t('opening.quantityInvalid')}</p>}
     {query && <>
-      <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.unitCost')} *</span>
-        <input className={fieldClass} inputMode="decimal" dir="ltr" maxLength={48} value={unitCost} disabled={disabled}
-          aria-invalid={invalidCost} onChange={event => onUnitCost(event.target.value)} />
-        {unitCost && invalidCost && <span role="alert" className="mt-1 block text-xs text-danger">{t('opening.costInvalid')}</span>}
-      </label>
-      <div className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.costCurrency')} *</span>
-        <OpeningCostCurrencyField resource={currencyResource} code={costCurrencyCode} disabled={disabled}
-          onChange={onCostCurrency} equivalent={cost && fx ? formatOpeningMinor(cost.total, fx.baseScale) : null}/>
-      </div>
+      {!hasReferencePrice && <p role="alert" className="text-xs text-danger">{referenceHint}</p>}
       <label className="block"><span className="mb-2 block text-xs font-semibold text-content-secondary">{t('opening.warehouse')} *</span>
         <select className={fieldClass} value={selected ? warehouseId : ''} disabled={disabled || warehouses.loading || !!warehouses.error} onChange={event => onWarehouse(event.target.value)}>
           <option value="">{t('opening.selectWarehouse')}</option>

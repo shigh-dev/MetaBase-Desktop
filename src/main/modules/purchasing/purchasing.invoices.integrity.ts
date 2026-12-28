@@ -1,3 +1,4 @@
+import { journalPurchaseFx, splitPurchaseBase, purchaseFxProof, PURCHASE_FX_SOURCE } from './purchasing.exchange-rate.service'
 // src/main/modules/purchasing/purchasing.invoices.integrity.ts
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
@@ -370,7 +371,7 @@ export function purchaseInvoiceJournalHash(invoice: Invoice, journal: InvoiceJou
       line.baseDebitMinor.toString(), line.baseCreditMinor.toString(), line.accountCodeSnapshot,
       line.accountTypeSnapshot, line.normalBalanceSnapshot, line.partyAccountCodeSnapshot,
       line.sourceDocumentType, line.sourceDocumentId, line.postingRuleId,
-      line.postingRuleSetKey, line.postingRuleVersion
+      line.postingRuleSetKey, line.postingRuleVersion, ...(line.currencyCode!==journal.baseCurrencyCode?purchaseFxProof(line):[])
     ])
   ])).digest('hex')
 }
@@ -395,35 +396,42 @@ export async function findVerifiedPurchaseInvoiceJournal(tx: Tx, actor: Purchasi
     j.approvalReference !== invoice.approvalReference || !j.isSystemGenerated ||
     j.postedAt?.getTime() !== invoice.postedAt.getTime() || j.postedById !== invoice.postedById ||
     j.accountingDate.getTime() !== invoice.accountingDate.getTime() ||
-    j.baseCurrencyCode !== totals[0].currencyCode || j.baseDebitMinor !== BigInt(totals[0].totalMinor) ||
+    j.baseDebitMinor <= 0n ||
     j.baseCreditMinor !== j.baseDebitMinor || j.lineCount !== lineCount || j.postedLineCount !== lineCount || j.lines.length !== lineCount ||
     j.reversedAt || j.reversedById || !j.postingRuleSetKey || !j.postingRuleVersion ||
-    j.lines.some(line => line.currencyCode !== j.baseCurrencyCode || line.source !== 'POSTING_RULE' ||
-      line.fxRateNumerator !== null || line.fxRateDenominator !== null ||
-      line.debitMinor !== line.baseDebitMinor || line.creditMinor !== line.baseCreditMinor ||
+    j.lines.some(line => line.source !== 'POSTING_RULE' ||
       line.sourceDocumentId !== invoice.id || line.sourceDocumentType !== 'PURCHASE_INVOICE' ||
       !line.postingRuleId || line.postingRuleSetKey !== j.postingRuleSetKey || line.postingRuleVersion !== j.postingRuleVersion)) return null
   const debit = j.lines.find(line => line.lineNumber === 1)
   const credit = j.lines.find(line => line.lineNumber === 2)
+  const fx=credit?journalPurchaseFx(credit,j.baseCurrencyCode):null
+  if(!credit||!fx||credit.currencyCode!==totals[0].currencyCode||
+    (fx.reference!==null&&credit.fxRateSource!==PURCHASE_FX_SOURCE)||
+    (fx.effectiveAt&&fx.effectiveAt>j.accountingDate))return null
+  let base:ReturnType<typeof splitPurchaseBase>
+  const nominal=BigInt(totals[0].totalMinor)
+  try {base=splitPurchaseBase(nominal-tax-labor,tax,labor,fx)}catch{return null}
+  if(j.baseDebitMinor!==base.total||j.lines.some(l=>l.id!==credit.id&&
+    (l.currencyCode!==j.baseCurrencyCode||!journalPurchaseFx(l,j.baseCurrencyCode)||l.debitMinor!==l.baseDebitMinor||l.creditMinor!==l.baseCreditMinor)))return null
   if (!debit || !credit || debit.ledgerAccountId === credit.ledgerAccountId || debit.partyAccountId !== null ||
-    !credit.partyAccountId || debit.debitMinor !== j.baseDebitMinor - tax - labor || debit.creditMinor !== 0n ||
-    credit.debitMinor !== 0n || credit.creditMinor !== j.baseCreditMinor ||
+    !credit.partyAccountId || debit.lineKey!=='INVENTORY'||credit.lineKey!=='PAYABLE'||debit.debitMinor !== base.inventory || debit.creditMinor !== 0n ||
+    credit.debitMinor !== 0n || credit.creditMinor !== nominal||credit.baseDebitMinor!==0n||credit.baseCreditMinor!==base.total ||
     debit.accountTypeSnapshot !== 'ASSET' || debit.normalBalanceSnapshot !== 'DEBIT' ||
     credit.accountTypeSnapshot !== 'LIABILITY' || credit.normalBalanceSnapshot !== 'CREDIT') return null
   if (tax > 0n) {
     const taxLine = j.lines.find(line => line.lineNumber === 3)
     if (!taxLine || taxLine.lineKey !== 'RECOVERABLE_TAX' || taxLine.partyAccountId !== null ||
       taxLine.ledgerAccountId === debit.ledgerAccountId || taxLine.ledgerAccountId === credit.ledgerAccountId ||
-      taxLine.debitMinor !== tax || taxLine.creditMinor !== 0n || taxLine.accountTypeSnapshot !== 'ASSET' ||
+      taxLine.debitMinor !== base.tax || taxLine.creditMinor !== 0n || taxLine.accountTypeSnapshot !== 'ASSET' ||
       taxLine.normalBalanceSnapshot !== 'DEBIT') return null
   }
   if (labor > 0n) {
     const feeLine = j.lines.find(line => line.lineNumber === lineCount)
-    if (!feeLine || feeLine.lineKey !== 'LABOR_EXPENSE' || feeLine.partyAccountId !== null || feeLine.debitMinor !== labor || feeLine.creditMinor !== 0n || feeLine.accountTypeSnapshot !== 'EXPENSE' || feeLine.normalBalanceSnapshot !== 'DEBIT' || j.lines.some(line => line.id !== feeLine.id && line.ledgerAccountId === feeLine.ledgerAccountId)) return null
+    if (!feeLine || feeLine.lineKey !== 'LABOR_EXPENSE' || feeLine.partyAccountId !== null || feeLine.debitMinor !== base.labor || feeLine.creditMinor !== 0n || feeLine.accountTypeSnapshot !== 'EXPENSE' || feeLine.normalBalanceSnapshot !== 'DEBIT' || j.lines.some(line => line.id !== feeLine.id && line.ledgerAccountId === feeLine.ledgerAccountId)) return null
   }
   const payable = await tx.partyAccount.findFirst({ where: { tenantId: actor.tenantId,
     legalEntityId: invoice.legalEntityId, id: credit.partyAccountId, partyId: invoice.supplierPartyId,
-    accountType: 'PAYABLE', currencyCode: j.baseCurrencyCode }, select: { id: true } })
+    accountType: 'PAYABLE', currencyCode: totals[0].currencyCode }, select: { id: true } })
   const digest = purchaseInvoiceJournalHash(invoice, j)
   if (!payable || j.postingHash !== digest || j.calculationHash !== purchaseInvoiceFingerprint(invoice)) return null
   const expected = [

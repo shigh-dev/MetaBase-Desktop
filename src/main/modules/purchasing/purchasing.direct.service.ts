@@ -15,6 +15,8 @@ import { createDraftOrder, requestSignature } from './purchasing.orders.workflow
 import { transitionPurchaseOrder } from './purchasing.orders.lifecycle.workflow'
 import { createGoodsReceiptDraft } from './purchasing.receipts.workflow'
 import { createPurchaseInvoiceFromPostedReceipt, confirmLocalPurchaseInvoice } from './purchasing.invoices.workflow'
+import { enablePurchasePayableCurrency } from './purchasing.invoices.accounting-setup'
+import { readPurchaseFx, ledgerSupportsCurrency } from './purchasing.exchange-rate.service'
 import { postPurchaseInvoice } from './purchasing.invoices.posting'
 import { inspectPurchaseInvoiceIntegrityEvidence } from './purchasing.invoices.integrity'
 import { invoiceCurrencyTotals } from './purchasing.invoices.data'
@@ -38,7 +40,7 @@ function keys(token: string) {
 }
 
 export async function executeDirectPurchaseTransaction(tx: Tx, actor: PurchasingActor,
-  input: DirectPurchaseRequest, sensitive: boolean): Promise<DirectPurchaseResult> {
+  input: DirectPurchaseRequest, sensitive: boolean, allowForeignLedgerSetup=false): Promise<DirectPurchaseResult> {
   if (!isDirectPurchaseRequest(input)) throw new RpcFault('INVALID_PAYLOAD')
   const q = input.order
   const scope = { legalEntityId: q.legalEntityId, branchId: q.branchId }
@@ -116,14 +118,23 @@ export async function executeDirectPurchaseTransaction(tx: Tx, actor: Purchasing
       select: { functionalCurrencyCode: true } }),
     tx.partyAccount.findFirst({ where: { tenantId: actor.tenantId, legalEntityId: scope.legalEntityId,
       partyId: q.supplierPartyId, currencyCode: q.lines[0].currencyCode, accountType: 'PAYABLE',
-      status: 'ACTIVE', ledgerAccountId: { not: null } }, select: { id: true } }),
+      status: 'ACTIVE', ledgerAccountId: { not: null } }, select: { id: true,ledgerAccountId:true } }),
     tx.warehouse.findFirst({ where: { ...where, id: warehouseId, status: 'ACTIVE', archivedAt: null,
       allowReceiving: true, allowPurchaseReceiving: true, isVirtualWarehouse: false, isQuarantineWarehouse: false,
       requireLocationTracking: false, requireBinTracking: false }, select: { id: true } })
   ])
-  if (!settings || settings.functionalCurrencyCode !== q.lines[0].currencyCode || !warehouse)
+  if (!settings || !warehouse)
     throw new RpcFault('INVALID_REQUEST')
-  if (!payable) throw new RpcFault('SETUP_REQUIRED')
+  if (!payable?.ledgerAccountId) throw new RpcFault('SETUP_REQUIRED')
+  if(settings.functionalCurrencyCode!==q.lines[0].currencyCode){
+    await readPurchaseFx(tx,where,q.lines[0].currencyCode,new Date())
+    const ledger=await tx.ledgerAccount.findFirst({where:{tenantId:actor.tenantId,legalEntityId:q.legalEntityId,id:payable.ledgerAccountId}})
+    if(!ledger)throw new RpcFault('SETUP_REQUIRED')
+    if(!ledgerSupportsCurrency(ledger,q.lines[0].currencyCode,settings.functionalCurrencyCode)){
+      if(!allowForeignLedgerSetup)throw new RpcFault('SETUP_REQUIRED')
+      await enablePurchasePayableCurrency(tx,actor,q.legalEntityId,payable.ledgerAccountId,new Date())
+    }
+  }
   for(const id of groups.keys())if(!await tx.warehouse.findFirst({where:{...where,id,status:'ACTIVE',archivedAt:null,allowReceiving:true,allowPurchaseReceiving:true,isVirtualWarehouse:false,isQuarantineWarehouse:false,requireLocationTracking:false,requireBinTracking:false},select:{id:true}}))throw new RpcFault('INVALID_REQUEST')
   const order = await createDraftOrder(tx, actor, draft, sensitive, signature)
   const approved = await transitionPurchaseOrder(tx, actor, { ...scope, orderId: order.id,
@@ -199,8 +210,15 @@ export async function executeDirectPurchase(context: RpcContext, input: DirectPu
     throw new RpcFault('ACCESS_DENIED')
   const sensitive = await mayViewSensitiveInvoiceSupplier(context)
   const db = await connectDatabase()
+  const settings=await db.legalEntitySettings.findFirst({where:{tenantId:actor.tenantId,legalEntityId},select:{functionalCurrencyCode:true}})
+  let allowForeignLedgerSetup=false
+  if(settings&&settings.functionalCurrencyCode!==input.order.lines[0].currencyCode){
+    const permission=await authorizeAccounting(context,ACCOUNTING_PERMISSIONS.ACCOUNTS_MANAGE,legalEntityId)
+    if(!sameActor(actor,permission))throw new RpcFault('ACCESS_DENIED')
+    allowForeignLedgerSetup=true
+  }
   try {
-    return await db.$transaction(tx => executeDirectPurchaseTransaction(tx, actor, input, sensitive),
+    return await db.$transaction(tx => executeDirectPurchaseTransaction(tx, actor, input, sensitive,allowForeignLedgerSetup),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 45000 })
   } catch (error: unknown) { return mapPurchaseInvoiceFailure(error) }
 }

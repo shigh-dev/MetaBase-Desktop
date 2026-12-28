@@ -33,7 +33,9 @@ export async function createCenterProductInTransaction(
       status: 'ACTIVE', archivedAt: null, legalEntity: { status: 'ACTIVE', archivedAt: null } }, select: { id: true } })
     if (!branch) throw new RpcFault('ACCESS_DENIED')
   }
-  const product = await createProductInTransaction(tx, actor, request.product, opening, request.requestId, request.minimum)
+  const referenceOpening = request.product.openingStock?.referencePrice === true
+  if (referenceOpening && !request.purchase) productError('PRODUCT_OPENING_COST_INVALID')
+  const product = await createProductInTransaction(tx, actor, request.product, referenceOpening ? null : opening, request.requestId, request.minimum)
   let sale: ProductCenterCreateResult['sale'] = null, purchase: ProductCenterCreateResult['purchase'] = null
   const additionalSales: InitialPrice[] = request.additionalSales ? [...request.additionalSales] : []
   const extraResults: NonNullable<ProductCenterCreateResult['additionalSales']>[number][] = []
@@ -56,7 +58,14 @@ export async function createCenterProductInTransaction(
     }
   }
   if (extraResults.length !== additionalSales.length) throw new RpcFault('CONFLICT')
-  return { product, sale, purchase, ...(request.additionalSales ? { additionalSales: extraResults } : {}) }
+  let result = product
+  if (referenceOpening && opening) {
+    const openingStock = await opening(tx, product.id)
+    const record = await tx.product.findFirst({ where: { id: product.id, tenantId: actor.tenantId }, include: productInclude })
+    if (!record) productError('PRODUCT_NOT_FOUND')
+    result = { ...toProductRecord(record), openingStock }
+  }
+  return { product: result, sale, purchase, ...(request.additionalSales ? { additionalSales: extraResults } : {}) }
 }
 
 export async function createCenterProduct(context: RpcContext, request: ProductCenterCreateRequest): Promise<ProductCenterCreateResult> {

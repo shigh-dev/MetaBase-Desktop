@@ -130,6 +130,8 @@ function PurchasingBranchWorkspace({ identityKey, navigationIdentityKey, context
   const scope = { legalEntityId: branch.legalEntityId, branchId: branch.id }
   return <div className="space-y-3"><Suspense fallback={<p role="status" className="py-6 text-center text-sm text-content-secondary">{t('messages.loading')}</p>}>
     {direct && directAllowed ? <DirectPurchaseForm identityKey={identityKey} scope={scope}
+      canCreateProduct={context.permissions.some(p => p.code === 'catalog.products.manage' && p.scope === 'TENANT')}
+      canPriceProduct={['pricing.view', 'pricing.items.manage'].every(code => context.permissions.some(p => p.code === code && (p.scope === 'TENANT' || p.scope === 'LEGAL_ENTITY' && p.legalEntityId === branch.legalEntityId)))}
       onCancel={() => { setDirect(false); setCurrentTab('orders') }}
       onSaved={result => { setDirect(false); setDirectNotice(result.invoiceCode); setInitialInvoiceId(result.invoiceId); setCurrentTab('invoices', result.invoiceId) }}/>
       : <>

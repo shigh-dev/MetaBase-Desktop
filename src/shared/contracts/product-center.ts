@@ -84,7 +84,7 @@ export function isProductCenterCreateRequest(value: unknown): value is ProductCe
   if (entries.length && !value.scope) return false
   if (new Set(entries.map(entry => entry.priceListId.toLowerCase())).size !== entries.length) return false
   const opening = value.product.openingStock
-  return !opening || (value.scope !== null && opening.legalEntityId === value.scope.legalEntityId && opening.branchId === value.scope.branchId)
+  return !opening || ((opening.referencePrice !== true || value.purchase !== null) && value.scope !== null && opening.legalEntityId === value.scope.legalEntityId && opening.branchId === value.scope.branchId)
 }
 export interface ProductCenterMinimumRequest { readonly productId: string; readonly version: number; readonly minimum: string | null }
 export function isProductCenterMinimumRequest(value: unknown): value is ProductCenterMinimumRequest {
