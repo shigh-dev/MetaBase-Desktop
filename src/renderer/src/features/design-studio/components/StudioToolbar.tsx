@@ -1,9 +1,9 @@
-import {Save,FilePlus,Eye,Undo2,Redo2,Upload,Download,Printer,Maximize2,Minimize2,PanelLeft,PanelRight} from 'lucide-react'
+import {Save,FilePlus,Eye,Undo2,Redo2,Upload,Download,Printer,Maximize2,Minimize2,PanelLeft,PanelRight,Copy,LayoutGrid,Magnet,Ruler} from 'lucide-react'
 import {Link} from 'react-router'
 import type {StudioEditorState} from '../design-studio.store'
 import type {StudioText} from '../../../i18n/design-studio/en'
 interface Props{
- state:StudioEditorState;t:StudioText;create:()=>void;save:()=>void;preview:()=>void;undo:()=>void;redo:()=>void;canUndo:boolean;canRedo:boolean;importTemplate:()=>void;exportTemplate:()=>void;setName:(n:string)=>void
+ state:StudioEditorState;t:StudioText;create:()=>void;save:()=>void;saveAs:()=>void;grid:boolean;snap:boolean;rulers:boolean;toggleGrid:()=>void;toggleSnap:()=>void;toggleRulers:()=>void;preview:()=>void;undo:()=>void;redo:()=>void;canUndo:boolean;canRedo:boolean;importTemplate:()=>void;exportTemplate:()=>void;setName:(n:string)=>void
  fullscreen:boolean;toggleFullscreen:()=>void;tools:boolean;properties:boolean;toggleTools:()=>void;toggleProperties:()=>void
 }
 export default function StudioToolbar(p:Props){
@@ -21,6 +21,7 @@ export default function StudioToolbar(p:Props){
    <div className="ds-actions" role="group" aria-label={t.fileActions}>
     <button className="ds-btn" type="button" disabled={disabled} onClick={p.create}><FilePlus size={17}/><span>{t.new}</span></button>
     <button className="ds-btn ds-primary" type="button" disabled={disabled||archived||!state.name.trim()} onClick={p.save}><Save size={17}/><span>{t.save}</span></button>
+    <button className="ds-btn" type="button" disabled={disabled} onClick={p.saveAs} title={t.saveAs+' (Ctrl+Shift+S)'}><Copy size={16}/><span>{t.saveAs}</span></button>
     <button className="ds-btn" type="button" disabled={disabled} onClick={p.preview}><Eye size={17}/><span>{t.preview}</span></button>
     <span className="ds-toolbar-divider"/>
     <button className="ds-btn ds-compact" type="button" disabled={disabled||!p.canUndo} onClick={p.undo} aria-label={t.undo} title={t.undo}><Undo2 size={17}/></button>
@@ -30,6 +31,9 @@ export default function StudioToolbar(p:Props){
     <button className="ds-btn ds-compact" type="button" disabled={disabled||!state.current||state.dirty} onClick={p.exportTemplate} aria-label={t.export} title={t.export}><Download size={17}/></button>
    </div>
    <div className="ds-actions" role="group" aria-label={t.view}>
+    <button className="ds-btn ds-compact" type="button" onClick={p.toggleGrid} aria-pressed={p.grid} title={t.grid} aria-label={t.grid}><LayoutGrid size={17}/></button>
+    <button className="ds-btn ds-compact" type="button" onClick={p.toggleSnap} aria-pressed={p.snap} title={t.snap} aria-label={t.snap}><Magnet size={17}/></button>
+    <button className="ds-btn ds-compact" type="button" onClick={p.toggleRulers} aria-pressed={p.rulers} title={t.rulers} aria-label={t.rulers}><Ruler size={17}/></button>
     <button className="ds-btn ds-compact" type="button" onClick={p.toggleTools} aria-pressed={p.tools} aria-label={p.tools?t.hideTools:t.showTools} title={p.tools?t.hideTools:t.showTools}><PanelLeft size={18}/></button>
     <button className="ds-btn ds-compact" type="button" onClick={p.toggleProperties} aria-pressed={p.properties} aria-label={p.properties?t.hideProperties:t.showProperties} title={p.properties?t.hideProperties:t.showProperties}><PanelRight size={18}/></button>
    </div>

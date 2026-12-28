@@ -1,23 +1,28 @@
-import { DEFAULT_PRINT_SETTINGS, type PrintLocale, type PrintPaper, type PrintSettings } from '../printing/printing-template'
+import { PROFESSIONAL_REPORT_V1, DEFAULT_PRINT_SETTINGS, type PrintLocale, type PrintPaper, type PrintSettings } from '../printing/printing-template'
 import type { PrintDocument } from '../printing/printing-document'
-import { DEFAULT_STUDIO_STYLE as S, studioPageSize, type StudioCanvasNode, type StudioLayout, type StudioSection, type StudioNode, type StudioStyle } from './design-document'
+import { DEFAULT_STUDIO_STYLE as S, studioPageSize, type StudioLayout, type StudioSection, type StudioNode, type StudioStyle } from './design-document'
 import { studioSource } from './design-catalog'
 export function defaultStudioLayout(locale:PrintLocale='fa',paper:PrintPaper='A4'):StudioLayout {
   const settings:PrintSettings={...DEFAULT_PRINT_SETTINGS,locale,direction:locale==='en'?'ltr':'rtl',paper}
-  const margin=paper==='58mm'||paper==='80mm'?4:10
-  const width=studioPageSize(settings).width-margin*2
+  const margin=paper==='58mm'||paper==='80mm'?4:PROFESSIONAL_REPORT_V1.marginMm
+  const narrow=studioPageSize(settings).width<=80
   const style=(p:Partial<StudioStyle>={}):StudioStyle=>({...S,...p})
-  const header:StudioCanvasNode[]=[
-    {id:'logo',type:'image',assetId:'branding-logo',fit:'contain',rect:{x:0,y:0,width:18,height:18},rotation:0,locked:false,style:style({padding:0})},
-    {id:'company',type:'field',key:'branding.name',label:false,rect:{x:20,y:0,width:width-20,height:8},rotation:0,locked:false,style:style({size:12,bold:true,color:'#243B53'})},
-    {id:'title',type:'field',key:'document.title',label:false,rect:{x:20,y:9,width:width-20,height:12},rotation:0,locked:false,style:style({size:13,bold:true,color:'#243B53'})}
-  ]
-  const group=(id:string,g:'party'|'metadata'|'summary'|'branding'|'notes'|'signatures'|'footer'):StudioSection=>({id:'section-'+id,kind:'flow',gap:2,node:{id,type:'group',group:g,style:style()}})
-  const table:StudioNode={id:'all-tables',type:'table',target:'all',columns:[],repeatHeader:true,stripes:true,headerColor:'#243B53',headerTextColor:'#FFFFFF',style:style({size:9,border:.18})}
-  return {version:1,settings,margins:{top:margin,right:margin,bottom:margin,left:margin},sections:[{id:'header',kind:'canvas',height:22,nodes:header},group('brand','branding'),group('party','party'),group('meta','metadata'),{id:'table-section',kind:'flow',gap:3,node:table},group('sum','summary'),group('notes','notes'),group('sign','signatures'),group('foot','footer')],watermark:null}
+  const group=(id:string,g:'header'|'summary'|'notes'|'signatures'|'footer',p:Partial<StudioStyle>={},gap=2):StudioSection=>({id:'section-'+id,kind:'flow',gap,node:{id,type:'group',group:g,style:style(p)}})
+  const title=(id:string,key:string,p:Partial<StudioStyle>,gap:number):StudioSection=>({id:'section-'+id,kind:'flow',gap,node:{id,type:'field',key,label:false,style:style(p)}})
+  const table:StudioNode={id:'all-tables',type:'table',target:'all',columns:[],repeatHeader:true,stripes:true,headerColor:'#E8EDF2',headerTextColor:'#243B53',style:style({size:narrow?8:9,border:.18,padding:1.3})}
+  return {version:1,settings,margins:{top:margin,right:margin,bottom:margin,left:margin},sections:[
+    group('header','header',{padding:0,color:PROFESSIONAL_REPORT_V1.accent},0),
+    title('title','document.title',{size:19,bold:true,color:PROFESSIONAL_REPORT_V1.accent,align:'center',padding:0,lineHeight:1.3},5),
+    title('subtitle','document.subtitle',{size:10,color:'#475569',align:'center',padding:0},1),
+    {id:'table-section',kind:'flow',gap:4,node:table},
+    group('sum','summary',{size:9,background:'#E8EDF2',widthPercent:narrow?100:55,placement:'end'},4),
+    group('notes','notes',{color:'#475569',padding:0},3),
+    group('sign','signatures',{size:9,padding:0},PROFESSIONAL_REPORT_V1.footerGapMm),
+    group('foot','footer',{size:9,color:'#475569',padding:0},2)
+  ],watermark:null}
 }
 /** Fictional data for editing only; never used for a real print source. */
 export function sampleStudioDocument(type:string,locale:PrintLocale):PrintDocument {
   const desc=studioSource(type),t=locale==='en'?['Sample company','Sample customer','Document','Date','Item','Qty','Unit price','Total','Sample item','Notes','Sample data only','Signature','Currency','Labor fee']:locale==='ps'?['بېلګه شرکت','بېلګه پېرودونکی','سند','نېټه','توکی','شمېر','بیه','ټول','بېلګه توکی','یادښت','یوازې بېلګه','لاسلیک','اسعار','مزدوري']:['شرکت نمونه','مشتری نمونه','سند','تاریخ','جنس','تعداد','قیمت واحد','مجموع','جنس نمونه','یادداشت','فقط اطلاعات نمونه','امضا','ارز','مزدوری']
-  return {title:desc?.label[locale]??t[2]!,branding:{name:t[0]!,lines:[]},party:{title:t[1]!,fields:[{key:'name',label:t[1]!,value:t[1]!}]},metadata:{title:t[2]!,fields:[{key:'number',label:t[2]!,value:'SAMPLE-001'},{key:'date',label:t[3]!,value:'2026-01-01',direction:'ltr'}]},tables:[{key:'items',title:t[4]!,columns:[{key:'product',title:t[4]!,weight:4},{key:'quantity',title:t[5]!,weight:1},{key:'price',title:t[6]!,weight:2},{key:'total',title:t[7]!,weight:2}],rows:[[t[8]!,'2','100 AFN','200 AFN'],[t[8]!,'1','50 AFN','50 AFN']],emptyText:'—'},{key:'totals',title:t[7]!,columns:[{key:'currency',title:t[12]!,weight:1},{key:'labor',title:t[13]!,weight:2},{key:'total',title:t[7]!,weight:2}],rows:[['AFN','20','270']],emptyText:'—'}],notes:[t[10]!],signatures:[t[11]!],footer:[t[10]!]}
+  return {title:desc?.label[locale]??t[2]!,branding:{name:t[0]!,lines:['0700000000','example@metabase.local']},party:{title:t[1]!,fields:[{key:'name',label:t[1]!,value:t[1]!}]},metadata:{title:t[2]!,fields:[{key:'number',label:t[2]!,value:'SAMPLE-001'},{key:'date',label:t[3]!,value:'2026-01-01',direction:'ltr'}]},tables:[{key:'items',title:t[4]!,columns:[{key:'product',title:t[4]!,weight:4},{key:'quantity',title:t[5]!,weight:1},{key:'price',title:t[6]!,weight:2},{key:'total',title:t[7]!,weight:2}],rows:[[t[8]!,'2','100 AFN','200 AFN'],[t[8]!,'1','50 AFN','50 AFN']],emptyText:'—'},{key:'totals',title:t[7]!,columns:[{key:'currency',title:t[12]!,weight:1},{key:'labor',title:t[13]!,weight:2},{key:'total',title:t[7]!,weight:2}],rows:[['AFN','20','270']],emptyText:'—'}],summary:{title:t[7]!,fields:[{key:'total',label:t[7]!,value:'270 AFN',direction:'ltr'}]},notes:[t[10]!],signatures:[t[11]!],footer:[t[10]!]}
 }

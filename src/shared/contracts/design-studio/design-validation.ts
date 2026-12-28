@@ -12,10 +12,18 @@ const one = (v:unknown,values:readonly unknown[]) => values.includes(v)
 const str = (v:unknown,max:number=L.text):v is string => typeof v==='string' && v.length<=max && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(v)
 const color = (v:unknown,transparent=false) => typeof v==='string' && (/^#[a-fA-F0-9]{6}$/.test(v)||(transparent&&v==='transparent'))
 export const studioBytes = (v:unknown):number => {try{return new TextEncoder().encode(JSON.stringify(v)).byteLength}catch{return Number.POSITIVE_INFINITY}}
-const groups = ['party','metadata','summary','branding','notes','signatures','footer'] as const
+const groups = ['header','party','metadata','summary','branding','notes','signatures','footer'] as const
 export function isStudioStyle(v:unknown):v is StudioStyle {
-  return studioExact(v,['font','size','bold','italic','color','background','align','borderColor','border','radius','padding','opacity']) &&
-    one(v.font,STUDIO_FONTS)&&num(v.size,6,72)&&typeof v.bold==='boolean'&&typeof v.italic==='boolean'&&color(v.color)&&color(v.background,true)&&one(v.align,['start','center','end'])&&color(v.borderColor)&&num(v.border,0,3)&&num(v.radius,0,15)&&num(v.padding,0,8)&&num(v.opacity,0,100)
+  const required=['font','size','bold','italic','color','background','align','borderColor','border','radius','padding','opacity']
+  const other=['underline','lineHeight','letterSpacing','verticalAlign','borderStyle','widthPercent','placement','flipX','flipY']
+  return studioObject(v)&&required.every(k=>Object.hasOwn(v,k))&&Object.keys(v).every(k=>required.includes(k)||other.includes(k))&&
+    one(v.font,STUDIO_FONTS)&&num(v.size,6,72)&&typeof v.bold==='boolean'&&typeof v.italic==='boolean'&&color(v.color)&&color(v.background,true)&&one(v.align,['start','center','end'])&&color(v.borderColor)&&num(v.border,0,3)&&num(v.radius,0,15)&&num(v.padding,0,8)&&num(v.opacity,0,100)&&
+    (v.underline===undefined||typeof v.underline==='boolean')&&
+    (v.lineHeight===undefined||num(v.lineHeight,.8,3))&&(v.letterSpacing===undefined||num(v.letterSpacing,-1,5))&&
+    (v.verticalAlign===undefined||one(v.verticalAlign,['top','middle','bottom']))&&
+    (v.borderStyle===undefined||one(v.borderStyle,['solid','dashed','dotted','double']))&&
+    (v.widthPercent===undefined||num(v.widthPercent,10,100))&&(v.placement===undefined||one(v.placement,['start','center','end']))&&
+    (v.flipX===undefined||typeof v.flipX==='boolean')&&(v.flipY===undefined||typeof v.flipY==='boolean')
 }
 function validNode(v:unknown,canvas:boolean):v is StudioNode {
   if(!studioObject(v)||!studioId(v.id)||!isStudioStyle(v.style))return false
