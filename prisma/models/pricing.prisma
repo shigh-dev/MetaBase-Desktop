@@ -101,6 +101,7 @@ model PriceList {
   description String?
 
   type PriceListType @default(RETAIL)
+  customTypeName String?
   status PriceListStatus @default(DRAFT)
 
   customerGroupKey String?

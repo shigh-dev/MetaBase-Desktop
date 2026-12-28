@@ -1,6 +1,6 @@
 // src/renderer/src/features/pricing/components/PriceListTable.tsx
 
-import { ChevronLeft, ChevronRight, Eye, Pencil, RefreshCw, Tags } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, Pencil, RefreshCw, Tags, Trash2 } from 'lucide-react'
 
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +22,7 @@ export interface PriceListTableProps {
   readonly canManage: boolean
   readonly onPageChange: (page: number) => void
   readonly onRefresh: () => void
+  readonly onDelete: (item: PriceListRecord) => void
   readonly onEdit: (item: PriceListRecord) => void
   readonly onChangeStatus: (item: PriceListRecord, status: PriceListStatus) => void
 }
@@ -85,6 +86,7 @@ export default function PriceListTable({
   onPageChange,
   onRefresh,
   onEdit,
+  onDelete,
   onChangeStatus
 }: PriceListTableProps): React.JSX.Element {
   const { t, i18n } = useTranslation('pricing')
@@ -241,7 +243,7 @@ export default function PriceListTable({
                   </td>
 
                   <td className="whitespace-nowrap px-3 py-2 text-xs text-content">
-                    {t(`types.${row.type}`)}
+                    {row.customTypeName || t(`types.${row.type}`)}
                   </td>
 
                   <td className="px-3 py-2">
@@ -299,6 +301,14 @@ export default function PriceListTable({
                         </button>
                       )}
 
+                      {canManage && !row.isSystemProtected && (
+                        <button type="button" disabled={blocked} onClick={() => onDelete(row)}
+                          aria-label={`${t('actions.deleteList')}: ${row.name}`}
+                          title={t('actions.deleteList')}
+                          className={`${iconButton} text-danger hover:text-danger`}>
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      )}
                       {transitions.length > 0 && (
                         <select
                           value=""

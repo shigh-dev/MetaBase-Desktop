@@ -11,6 +11,7 @@ const en = {
     details: 'Price list details'
   },
   actions: {
+    deleteList: "Delete permanently",
     create: 'Create',
     newList: 'New price list',
     addItem: 'Add product price',
@@ -113,6 +114,8 @@ const en = {
     actions: 'Actions'
   },
   messages: {
+    listDeleted: "Price list deleted.",
+    deleteListConfirm: "Permanently delete “{{name}}” and its {{count}} price records, their history and linked branch prices? This cannot be undone. Products, stock, posted invoices and accounting balances will not be deleted.",
     created: 'The record was created successfully.',
     saved: 'Changes saved successfully.',
     statusChanged: 'Status updated successfully.',
@@ -142,6 +145,13 @@ const en = {
     busy: "The system is busy. Try again.",
   },
   listEditor: {
+    customType: "Custom type / create type",
+    customTypeName: "Custom type name",
+    customTypePlaceholder: "Enter a new name or choose an existing one",
+    customTypesUnavailable: "Saved types could not be loaded. You can still enter a name.",
+    currencyResetHint: "Changing currency clears {{count}} price records and dependent pricing history.",
+    currencyResetConfirm: "Change the currency of “{{name}}” and permanently clear its {{count}} price records, pricing history and linked branch prices? Posted invoices and balances remain unchanged.",
+    typeChangeConfirm: "This changes whether the list is used for purchasing or sales. Existing prices keep their amounts. Continue?",
     company: "Company",
     allCompanies: "All companies",
     automatic: "Assigned on save",
@@ -150,7 +160,7 @@ const en = {
     descriptionPlaceholder: "Price list description...",
     missingSettings: "Currency settings are not available yet.",
     defaultHelp: "Use this list as the default for the selected company, currency and price type.",
-    identityHelp: "The existing code, company, type and currency are fixed in the standard editor.",
+    identityHelp: "The code and company remain fixed; currency and type can be edited.",
     changeStatus: "Change status",
   },
   itemEditor: {

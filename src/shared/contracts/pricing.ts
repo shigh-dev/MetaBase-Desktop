@@ -22,6 +22,8 @@ export const PRICING_METHODS = {
   LISTS_CREATE: 'pricing.lists.create',
   LISTS_UPDATE: 'pricing.lists.update',
   LISTS_STATUS: 'pricing.lists.status',
+  LISTS_DELETE: 'pricing.lists.delete',
+  LISTS_CUSTOM_TYPES: 'pricing.lists.custom-types',
   ITEMS_LIST: 'pricing.items.list',
   ITEMS_CREATE: 'pricing.items.create',
   ITEMS_UPDATE: 'pricing.items.update',
@@ -148,6 +150,7 @@ export interface PriceListValues {
   readonly legalEntityId: string | null
   readonly currencyCode: string
   readonly type: PriceListType
+  readonly customTypeName?: string | null
   readonly customerGroupKey: string | null
   readonly contractReference: string | null
   readonly isDefault: boolean
@@ -189,6 +192,40 @@ export interface CreatePriceListRequest extends PriceListValues {}
 export interface UpdatePriceListRequest extends PriceListValues {
   readonly priceListId: string
   readonly version: number
+  /** Present only after explicit confirmation of clearing old-currency prices. */
+  readonly resetCurrencyItemCount?: number
+}
+export interface DeletePriceListRequest extends PriceListIdRequest {
+  readonly version: number
+  readonly itemCount: number
+  readonly confirmed: true
+}
+export interface DeletePriceListResult {
+  readonly priceListId: string
+  readonly tenantId: string
+  readonly deleted: true
+  readonly deletedItemCount: number
+}
+export function isDeletePriceListRequest(value: unknown): value is DeletePriceListRequest {
+  return isMoneyRecord(value) && Object.keys(value).length === 4 &&
+    id(value.priceListId) && int(value.version, 1, 2_147_483_647) &&
+    int(value.itemCount, 0, Number.MAX_SAFE_INTEGER) && value.confirmed === true
+}
+export function isDeletePriceListResult(value: unknown): value is DeletePriceListResult {
+  return isMoneyRecord(value) && id(value.priceListId) && id(value.tenantId) &&
+    value.deleted === true && int(value.deletedItemCount, 0, Number.MAX_SAFE_INTEGER)
+}
+export function isCustomPriceListTypesRequest(value: unknown): value is Record<string, never> {
+  return isMoneyRecord(value) && Object.keys(value).length === 0
+}
+export function normalizeCustomPriceListType(value: string): string {
+  return value.normalize('NFKC').trim().replace(/ +/g, ' ')
+}
+export function isCustomPriceListType(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 80 &&
+    !/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value) &&
+    normalizeCustomPriceListType(value).length > 0 &&
+    normalizeCustomPriceListType(value).length <= 80
 }
 export interface ChangePriceListStatusRequest {
   readonly priceListId: string
@@ -354,6 +391,8 @@ function priceListValues(value: unknown): value is PriceListValues {
   if (!isMoneyRecord(value)) return false
   if (
     !oneOf(value.type, PRICE_LIST_TYPES) ||
+    (value.customTypeName !== undefined && value.customTypeName !== null &&
+      (value.type !== 'OTHER' || !isCustomPriceListType(value.customTypeName))) ||
     !nonEmpty(value.code, 40) || !CODE.test(value.code) ||
     !nonEmpty(value.name, 160) ||
     !nullableText(value.description, 4000) ||
@@ -438,7 +477,8 @@ export function isCreatePriceListRequest(value: unknown):
 export function isUpdatePriceListRequest(value: unknown):
   value is UpdatePriceListRequest {
   return priceListValues(value) && isMoneyRecord(value) &&
-    id(value.priceListId) && int(value.version, 1, 2_147_483_647)
+    id(value.priceListId) && int(value.version, 1, 2_147_483_647) &&
+    (value.resetCurrencyItemCount === undefined || int(value.resetCurrencyItemCount, 0, Number.MAX_SAFE_INTEGER))
 }
 export function isChangePriceListStatusRequest(value: unknown):
   value is ChangePriceListStatusRequest {

@@ -505,7 +505,7 @@ function ItemsContent({
                 {priceList.currencyCode}
               </bdi>
 
-              <span>{t(`types.${priceList.type}`)}</span>
+              <span>{priceList.customTypeName || t(`types.${priceList.type}`)}</span>
 
               <span
                 className={`rounded-full px-2.5 py-1 font-medium ${

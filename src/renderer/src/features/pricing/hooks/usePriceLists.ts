@@ -12,6 +12,8 @@ import {
 
 import type {
   ChangePriceListStatusRequest,
+  DeletePriceListRequest,
+  DeletePriceListResult,
   CreatePriceListRequest,
   PriceListIdRequest,
   PriceListListRequest,
@@ -20,6 +22,7 @@ import type {
   UpdatePriceListRequest
 } from '../../../../../shared/contracts/pricing'
 
+import { isDeletePriceListResult, isCustomPriceListType } from '../../../../../shared/contracts/pricing'
 import { REGISTER_PRICE_LIST } from '../../../../../shared/contracts/price-list-registration'
 
 import type { RegisterPriceListRequest } from '../../../../../shared/contracts/price-list-registration'
@@ -86,6 +89,21 @@ export const priceListsApi = {
     return window.api.rpc.invoke<PriceListRecord>(PRICING_METHODS.LISTS_UPDATE, request)
   },
 
+  async customTypes(): Promise<string[]> {
+    const result = await window.api.rpc.invoke<unknown>(PRICING_METHODS.LISTS_CUSTOM_TYPES, {})
+    if (!Array.isArray(result) || result.length > 200 || !result.every(isCustomPriceListType)) {
+      throw new Error('INVALID_REQUEST')
+    }
+    return result
+  },
+  async delete(request: DeletePriceListRequest, tenantId: string): Promise<DeletePriceListResult> {
+    const result = await window.api.rpc.invoke<unknown>(PRICING_METHODS.LISTS_DELETE, request)
+    if (!isDeletePriceListResult(result) || result.tenantId !== tenantId ||
+        result.priceListId !== request.priceListId || result.deletedItemCount !== request.itemCount) {
+      throw new Error('INVALID_REQUEST')
+    }
+    return result
+  },
   changeStatus(request: ChangePriceListStatusRequest): Promise<PriceListRecord> {
     return window.api.rpc.invoke<PriceListRecord>(PRICING_METHODS.LISTS_STATUS, request)
   }
@@ -95,7 +113,7 @@ export const DEFAULT_PRICE_LIST_QUERY: PriceListListRequest = {
   page: 1,
   pageSize: 25,
   search: '',
-  status: 'ALL',
+  status: 'ACTIVE',
   type: 'ALL'
 }
 
@@ -132,6 +150,8 @@ export function isExpectedPriceList(value: unknown, tenantId: string): value is 
     typeof row.currencyCode === 'string' &&
     /^[A-Z]{3}$/.test(row.currencyCode) &&
     PRICE_LIST_TYPES.some((type) => type === row.type) &&
+    (row.customTypeName === null || row.customTypeName === undefined ||
+      (row.type === 'OTHER' && isCustomPriceListType(row.customTypeName))) &&
     PRICE_LIST_STATUSES.some((status) => status === row.status) &&
     typeof row.version === 'number' &&
     Number.isSafeInteger(row.version) &&

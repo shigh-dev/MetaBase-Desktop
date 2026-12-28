@@ -9,6 +9,8 @@ import type { RpcContext } from '../../platform/ipc/rpc-router'
 import {
   isChangePriceListStatusRequest,
   isCreatePriceListRequest,
+  isDeletePriceListRequest,
+  normalizeCustomPriceListType,
   isPriceListIdRequest,
   isPriceListListRequest,
   isUpdatePriceListRequest
@@ -17,6 +19,8 @@ import {
 import type {
   ChangePriceListStatusRequest,
   CreatePriceListRequest,
+  DeletePriceListRequest,
+  DeletePriceListResult,
   PriceListIdRequest,
   PriceListListRequest,
   PriceListListResult,
@@ -82,6 +86,7 @@ function toRecord(row: ListRow): PriceListRecord {
     name: row.name,
     description: row.description,
     type: row.type,
+    customTypeName: row.customTypeName,
     status: row.status,
     customerGroupKey: row.customerGroupKey,
     contractReference: row.contractReference,
@@ -109,6 +114,8 @@ function normalized(values: PriceListValues): PriceListValues {
     ...values,
     code: values.code.trim(),
     name: values.name.trim(),
+    customTypeName: values.type === 'OTHER' && values.customTypeName
+      ? normalizeCustomPriceListType(values.customTypeName) : null,
     description: textOrNull(values.description),
     customerGroupKey: textOrNull(values.customerGroupKey),
     contractReference: textOrNull(values.contractReference)
@@ -123,6 +130,7 @@ function writeValues(values: PriceListValues) {
     legalEntityId: values.legalEntityId,
     currencyCode: values.currencyCode,
     type: values.type,
+    customTypeName: values.customTypeName ?? null,
     customerGroupKey: values.customerGroupKey,
     contractReference: values.contractReference,
     isDefault: values.isDefault,
@@ -225,8 +233,6 @@ function identityChanged(current: ListRow, next: PriceListValues): boolean {
   return (
     current.code !== next.code ||
     current.legalEntityId !== next.legalEntityId ||
-    current.currencyCode !== next.currencyCode ||
-    current.type !== next.type ||
     current.customerGroupKey !== next.customerGroupKey ||
     current.contractReference !== next.contractReference ||
     current.taxIncluded !== next.taxIncluded ||
@@ -264,7 +270,70 @@ function mapWriteFailure(error: unknown): never {
   throw error
 }
 
+async function clearListPrices(tx: Tx, row: ListRow): Promise<number> {
+  const tenantId = row.tenantId
+  const itemWhere = { tenantId, priceListId: row.id }
+  const branchWhere: Prisma.BranchPriceWhereInput = {
+    tenantId, sourcePriceListItem: { is: itemWhere }
+  }
+  await tx.priceChange.deleteMany({
+    where: { tenantId, OR: [
+      { priceListItem: { is: itemWhere } },
+      { branchPrice: { is: branchWhere } }
+    ] }
+  })
+  await tx.branchPrice.deleteMany({ where: branchWhere })
+  const deleted = await tx.priceListItem.deleteMany({ where: itemWhere })
+  if (deleted.count !== row._count.items) conflict()
+  return deleted.count
+}
+
 export class PricingListsService {
+  async customTypes(context: RpcContext): Promise<string[]> {
+    const actor = await authorizePricingOperation(context, PRICING_PERMISSIONS.VIEW)
+    const db = await connectDatabase()
+    const rows = await db.priceList.groupBy({
+      by: ['customTypeName'],
+      where: { tenantId: actor.tenantId, type: 'OTHER', customTypeName: { not: null } },
+      orderBy: { customTypeName: 'asc' },
+      take: 200
+    })
+    return rows.flatMap(row => row.customTypeName ? [row.customTypeName] : [])
+  }
+
+  async delete(context: RpcContext, request: DeletePriceListRequest): Promise<DeletePriceListResult> {
+    if (!isDeletePriceListRequest(request)) invalid()
+    const principal = context.principal
+    if (principal.kind !== 'session') throw new RpcFault('ACCESS_DENIED')
+    const db = await connectDatabase()
+    const existing = await db.priceList.findFirst({
+      where: { id: request.priceListId, tenantId: principal.tenantId },
+      select: { legalEntityId: true }
+    })
+    if (!existing) notFound()
+    const actor = await authorizePricingOperation(context, PRICING_PERMISSIONS.LISTS_MANAGE, null)
+    try {
+      return await db.$transaction(async (tx: Tx) => {
+        const row = await tx.priceList.findFirst({
+          where: { tenantId: actor.tenantId, id: request.priceListId },
+          include: detailInclude
+        })
+        if (!row) notFound()
+        if (row.isSystemProtected) invalid()
+        if (row.version !== request.version || row.legalEntityId !== existing.legalEntityId ||
+            row._count.items !== request.itemCount) conflict()
+        const deletedItemCount = await clearListPrices(tx, row)
+        const removed = await tx.priceList.deleteMany({
+          where: { tenantId: actor.tenantId, id: row.id, version: row.version, isSystemProtected: false }
+        })
+        if (removed.count !== 1) conflict()
+        return { priceListId: row.id, tenantId: actor.tenantId, deleted: true as const, deletedItemCount }
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    } catch (error: unknown) {
+      return mapWriteFailure(error)
+    }
+  }
+
   async list(context: RpcContext, request: PriceListListRequest): Promise<PriceListListResult> {
     if (!isPriceListListRequest(request)) invalid()
 
@@ -288,6 +357,7 @@ export class PricingListsService {
             OR: [
               { code: { contains: search } },
               { name: { contains: search } },
+              { customTypeName: { contains: search } },
               { description: { contains: search } },
               { customerGroupKey: { contains: search } },
               { contractReference: { contains: search } }
@@ -457,6 +527,7 @@ export class PricingListsService {
       },
       select: {
         legalEntityId: true,
+        currencyCode: true,
         version: true
       }
     })
@@ -469,6 +540,9 @@ export class PricingListsService {
       existing.legalEntityId
     )
 
+    if (existing.currencyCode !== request.currencyCode) {
+      await authorizePricingOperation(context, PRICING_PERMISSIONS.LISTS_MANAGE, null)
+    }
     if (existing.legalEntityId !== request.legalEntityId) {
       await authorizePricingOperation(
         context,
@@ -492,7 +566,8 @@ export class PricingListsService {
 
           if (!current) notFound()
 
-          if (current.version !== request.version) {
+          if (current.version !== request.version || current.version !== existing.version ||
+              current.legalEntityId !== existing.legalEntityId || current.currencyCode !== existing.currencyCode) {
             conflict()
           }
 
@@ -515,6 +590,12 @@ export class PricingListsService {
 
           if (current.status === 'ACTIVE') {
             await ensureAvailableDefault(tx, actor.tenantId, values, current.id)
+          }
+
+          if (current.currencyCode !== values.currencyCode) {
+            if (current._count.items > 0 && request.resetCurrencyItemCount !== current._count.items) conflict()
+            if (request.resetCurrencyItemCount !== undefined && request.resetCurrencyItemCount !== current._count.items) conflict()
+            if (current._count.items > 0) await clearListPrices(tx, current)
           }
 
           const result = await tx.priceList.updateMany({

@@ -162,7 +162,7 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
       page: 1,
       pageSize,
       search: '',
-      status: 'ALL',
+      status: 'ACTIVE',
       type: 'ALL'
     },
     workspace.tenant.id
@@ -248,7 +248,7 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
 
   const filtered =
     Boolean(search.trim()) ||
-    (list.query.status !== undefined && list.query.status !== 'ALL') ||
+    (list.query.status !== undefined && list.query.status !== 'ACTIVE') ||
     (list.query.type !== undefined && list.query.type !== 'ALL') ||
     list.query.currencyCode !== undefined
 
@@ -345,6 +345,24 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
     }
   }
 
+  async function deleteList(row: PriceListRecord): Promise<void> {
+    if (!canManage || blocked || statusLock.current || row.isSystemProtected ||
+        row.tenantId !== workspace.tenant.id) return
+    if (!window.confirm(t('messages.deleteListConfirm', { name: row.name, count: row.itemCount }))) return
+    statusLock.current = true
+    setNotice(null)
+    try {
+      await mutation.execute(() => priceListsApi.delete({
+        priceListId: row.id, version: row.version, itemCount: row.itemCount, confirmed: true
+      }, workspace.tenant.id))
+      if (mounted.current) setNotice('messages.listDeleted')
+    } catch {
+      if (mounted.current) list.refresh()
+    } finally {
+      statusLock.current = false
+    }
+  }
+
   function clearFilters(): void {
     if (busy) return
 
@@ -354,7 +372,7 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
       page: 1,
       pageSize: list.query.pageSize,
       search: '',
-      status: 'ALL',
+      status: 'ACTIVE',
       type: 'ALL'
     })
 
@@ -480,19 +498,17 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
               </span>
 
               <select
-                value={list.query.status ?? 'ALL'}
+                value={list.query.status ?? 'ACTIVE'}
                 className={inputClass}
                 onChange={(event) =>
                   list.setQuery((current) => ({
                     ...current,
                     page: 1,
 
-                    status: event.target.value as PriceListStatus | 'ALL'
+                    status: event.target.value as PriceListStatus
                   }))
                 }
               >
-                <option value="ALL">{t('statuses.ALL')}</option>
-
                 {PRICE_LIST_STATUSES.map((status) => (
                   <option key={status} value={status}>
                     {t(`statuses.${status}`)}
@@ -538,6 +554,7 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
         }}
 
         onEdit={openEdit}
+        onDelete={(row) => void deleteList(row)}
         onChangeStatus={(row, status) => void changeStatus(row, status)}
       />
 

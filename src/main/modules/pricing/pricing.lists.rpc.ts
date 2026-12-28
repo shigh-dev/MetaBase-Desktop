@@ -7,6 +7,8 @@ import {
   PRICING_METHODS,
   isChangePriceListStatusRequest,
   isCreatePriceListRequest,
+  isDeletePriceListRequest,
+  isCustomPriceListTypesRequest,
   isPriceListIdRequest,
   isPriceListListRequest,
   isUpdatePriceListRequest
@@ -21,6 +23,20 @@ import { PRICING_PERMISSIONS } from './pricing.permissions'
 import { pricingListsService } from './pricing.lists.service'
 
 const operations: readonly RpcOperation[] = [
+  defineRpcOperation({
+    method: PRICING_METHODS.LISTS_DELETE,
+    access: 'session',
+    policy: PRICING_PERMISSIONS.LISTS_MANAGE,
+    validate: isDeletePriceListRequest,
+    handle: (context, payload) => pricingListsService.delete(context, payload)
+  }),
+  defineRpcOperation({
+    method: PRICING_METHODS.LISTS_CUSTOM_TYPES,
+    access: 'session',
+    policy: PRICING_PERMISSIONS.VIEW,
+    validate: isCustomPriceListTypesRequest,
+    handle: (context) => pricingListsService.customTypes(context)
+  }),
   defineRpcOperation({
     method: REGISTER_PRICE_LIST,
     access: 'session',

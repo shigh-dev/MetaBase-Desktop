@@ -173,9 +173,11 @@ const BASELINE: Readonly<Record<string,readonly [BackupPolicyMode,string]>> = Ob
   Warehouse: ['INCLUDE_CANDIDATE', '5377c4a7a1be5a59654d100a7ec58633d15a9cd29db99cefd6eed96ace3bf0ce'],
   _prisma_migrations: ['MIGRATION_METADATA', '6e3d68b57424c3b1d74ed1c7e1046dc0563cb57f17586d8c75dbb8e995965103'],
 })
-// Only the exact new, non-hidden invoice fields are approved as an additive extension.
-function isReviewedLaborExtension(table: BackupTable, baselineHash: string): boolean {
-  const expected = table.name === 'PurchaseInvoice'
+// Only the exact reviewed, non-hidden fields are approved as additive extensions.
+function isReviewedSchemaExtension(table: BackupTable, baselineHash: string): boolean {
+  const expected = table.name === 'PriceList'
+    ? [{ name: 'customTypeName', type: 'TEXT', notNull: false }]
+    : table.name === 'PurchaseInvoice'
     ? [{ name: 'laborFeeMinor', type: 'BIGINT', notNull: true }, { name: 'laborFeeCurrencyCode', type: 'TEXT', notNull: false }]
     : table.name === 'SalesInvoiceCurrencyTotal' ? [{ name: 'laborFeeMinor', type: 'BIGINT', notNull: true }] : []
   if (!expected.length || !expected.every(field => {
@@ -190,7 +192,7 @@ export function classifyTable(table: BackupTable): BackupPolicyMode {
   const [mode,hash] = BASELINE[table.name]
   const actualHash = tableSchemaHash(table)
 
-  if (actualHash !== hash && !isReviewedLaborExtension(table, hash)) {
+  if (actualHash !== hash && !isReviewedSchemaExtension(table, hash)) {
     console.error('[Backup] Schema mismatch:', {
       table: table.name,
       expectedHash: hash,

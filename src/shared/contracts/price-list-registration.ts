@@ -8,7 +8,7 @@ export const REGISTER_PRICE_LIST = 'pricing.lists.register'
 export const SIMPLE_PRICE_LIST_TYPES = [
   'RETAIL',
   'WHOLESALE',
-  'PURCHASE_REFERENCE'
+  'PURCHASE_REFERENCE', 'OTHER'
 ] as const
 
 export type SimplePriceListType =
@@ -20,6 +20,7 @@ export interface RegisterPriceListRequest {
   readonly legalEntityId: string | null
   readonly currencyCode: string
   readonly type: SimplePriceListType
+  readonly customTypeName?: string | null
   readonly isDefault: boolean
 }
 
@@ -62,7 +63,7 @@ export function isRegisterPriceListRequest(
   const row = value as Record<string, unknown>
 
   if (
-    Object.keys(row).length !== keys.length ||
+    Object.keys(row).length !== keys.length + (Object.hasOwn(row, 'customTypeName') ? 1 : 0) ||
     !keys.every((key) => Object.hasOwn(row, key))
   ) return false
 
@@ -71,6 +72,8 @@ export function isRegisterPriceListRequest(
       (type) => type === row.type
     )
   ) return false
+
+  if (row.type === 'OTHER' && (typeof row.customTypeName !== 'string' || !row.customTypeName.trim())) return false
 
   if (
     typeof row.name !== 'string' ||

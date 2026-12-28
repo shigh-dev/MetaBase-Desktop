@@ -7,10 +7,11 @@ import { RefreshCw, Save, X } from 'lucide-react'
 
 import { useTranslation } from 'react-i18next'
 
-import { isUpdatePriceListRequest } from '../../../../../shared/contracts/pricing'
+import { isUpdatePriceListRequest, isCustomPriceListType, normalizeCustomPriceListType } from '../../../../../shared/contracts/pricing'
 
 import type {
   PriceListRecord,
+  PriceListType,
   UpdatePriceListRequest
 } from '../../../../../shared/contracts/pricing'
 
@@ -19,7 +20,6 @@ import {
   isRegisterPriceListRequest
 } from '../../../../../shared/contracts/price-list-registration'
 
-import type { SimplePriceListType } from '../../../../../shared/contracts/price-list-registration'
 
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
 
@@ -84,11 +84,14 @@ export default function PriceListForm({
 
   const [description, setDescription] = useState(priceList?.description ?? '')
 
-  const [type, setType] = useState<SimplePriceListType>('RETAIL')
+  const [type, setType] = useState<PriceListType>(priceList?.type ?? 'RETAIL')
+  const [customTypeName, setCustomTypeName] = useState(priceList?.customTypeName ?? '')
+  const [customTypes, setCustomTypes] = useState<string[]>([])
+  const [customTypesFailed, setCustomTypesFailed] = useState(false)
 
   const [entity, setEntity] = useState(() => defaultEntity(workspace))
 
-  const [currencySelection, setCurrencySelection] = useState<string | null>(null)
+  const [currencySelection, setCurrencySelection] = useState<string | null>(priceList?.currencyCode ?? null)
 
   const [isDefault, setIsDefault] = useState(priceList?.isDefault ?? false)
 
@@ -112,6 +115,16 @@ export default function PriceListForm({
       unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    if (type !== 'OTHER') return
+    let active = true
+    setCustomTypesFailed(false)
+    void priceListsApi.customTypes().then(rows => {
+      if (active) setCustomTypes(rows)
+    }).catch(() => { if (active) setCustomTypesFailed(true) })
+    return () => { active = false }
+  }, [type])
 
   const language = i18n.language.startsWith('en')
     ? 'en'
@@ -140,10 +153,20 @@ export default function PriceListForm({
 
   const disabled = locked || mutation.saving
 
+  const currencyChanged = priceList !== null && currencyCode !== priceList.currencyCode
+  const customName = type === 'OTHER' && customTypeName.trim()
+    ? normalizeCustomPriceListType(customTypeName) : null
+  const customValid = type !== 'OTHER' ||
+  (priceList?.type === 'OTHER' &&
+    !priceList.customTypeName &&
+    !customTypeName.trim()) ||
+  isCustomPriceListType(customTypeName)
   const canSubmit =
     !disabled &&
     Boolean(name.trim()) &&
-    (priceList !== null || (entityValid && snapshot !== null && currencies.includes(currencyCode)))
+    customValid &&
+    (priceList !== null || entityValid) &&
+    ((priceList !== null && !currencyChanged) || (snapshot !== null && currencies.includes(currencyCode)))
 
   function clearFeedback(): void {
     setLocalError(null)
@@ -205,6 +228,7 @@ export default function PriceListForm({
 
         currencyCode,
         type,
+        customTypeName: customName,
         isDefault
       }
 
@@ -221,7 +245,7 @@ export default function PriceListForm({
           result.status !== 'ACTIVE' ||
           result.legalEntityId !== request.legalEntityId ||
           result.currencyCode !== request.currencyCode ||
-          result.type !== request.type ||
+          result.type !== request.type || (result.customTypeName ?? null) !== customName ||
           !/^PL-[0-9]{6,37}$/.test(result.code)
         ) {
           throw new Error('INVALID_REQUEST')
@@ -238,8 +262,10 @@ export default function PriceListForm({
         name: normalizedName,
         description: normalizedDescription,
         legalEntityId: priceList.legalEntityId,
-        currencyCode: priceList.currencyCode,
-        type: priceList.type,
+        currencyCode,
+        type,
+        customTypeName: customName,
+        ...(currencyChanged ? { resetCurrencyItemCount: priceList.itemCount } : {}),
         customerGroupKey: priceList.customerGroupKey,
         contractReference: priceList.contractReference,
         isDefault,
@@ -259,11 +285,18 @@ export default function PriceListForm({
       if (
         normalizedName === priceList.name &&
         normalizedDescription === priceList.description &&
-        isDefault === priceList.isDefault
+        isDefault === priceList.isDefault && type === priceList.type &&
+        customName === (priceList.customTypeName ?? null) && !currencyChanged
       ) {
         onCancel()
         return
       }
+
+      if (currencyChanged && priceList.itemCount > 0 &&
+          !window.confirm(t('listEditor.currencyResetConfirm', { name: priceList.name, count: priceList.itemCount }))) return
+      if (type !== priceList.type &&
+          (type === 'PURCHASE_REFERENCE') !== (priceList.type === 'PURCHASE_REFERENCE') &&
+          !window.confirm(t('listEditor.typeChangeConfirm'))) return
 
       operation = async () => {
         const result = await priceListsApi.update(request)
@@ -271,7 +304,9 @@ export default function PriceListForm({
         if (
           !isExpectedPriceList(result, workspace.tenant.id) ||
           result.id !== priceList.id ||
-          result.code !== priceList.code ||
+          result.code !== priceList.code || result.currencyCode !== currencyCode ||
+          result.type !== type || (result.customTypeName ?? null) !== customName ||
+          (currencyChanged && result.itemCount !== 0) ||
           result.version !== priceList.version + 1
         ) {
           throw new Error('INVALID_REQUEST')
@@ -312,36 +347,26 @@ export default function PriceListForm({
               <span className="ms-1 text-danger">*</span>
             </span>
 
-            {priceList ? (
-              <input
-                readOnly
-                value={currencyLabel(priceList.currencyCode)}
-                className={inputClass}
-              />
-            ) : (
-              <select
-                required
-                value={currencyCode}
-                disabled={!snapshot}
-                onChange={(event) => {
-                  setCurrencySelection(event.target.value)
-                  clearFeedback()
-                }}
-                className={inputClass}
-              >
-                <option value="">{t('actions.select')}</option>
-
-                {currencies.map((code) => (
-                  <option key={code} value={code}>
-                    {currencyLabel(code)}
-                  </option>
-                ))}
-              </select>
+            <select
+              required
+              value={currencyCode}
+              disabled={!snapshot}
+              onChange={(event) => { setCurrencySelection(event.target.value); clearFeedback() }}
+              className={inputClass}
+            >
+              <option value="">{t('actions.select')}</option>
+              {priceList && !currencies.includes(priceList.currencyCode) && (
+                <option value={priceList.currencyCode}>{currencyLabel(priceList.currencyCode)}</option>
+              )}
+              {currencies.map(code => <option key={code} value={code}>{currencyLabel(code)}</option>)}
+            </select>
+            {currencyChanged && priceList && priceList.itemCount > 0 && (
+              <p role="alert" className="mt-2 text-xs text-danger">{t('listEditor.currencyResetHint', { count: priceList.itemCount })}</p>
             )}
           </label>
         </div>
 
-        {!priceList && !snapshot && (
+        {!snapshot && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-2 rounded-app-sm border border-line px-3 py-2 text-xs text-content-secondary"
@@ -392,22 +417,38 @@ export default function PriceListForm({
             <span className="ms-1 text-danger">*</span>
           </span>
 
-          {priceList ? (
-            <div className="flex min-h-10 items-center rounded-app-sm border border-line bg-surface-secondary px-3 text-sm font-medium text-content">
-              {t(`types.${priceList.type}`)}
-            </div>
-          ) : (
-            <select
-              value={type}
-              aria-label={t('fields.type')}
-              onChange={(event) => {
-                const next = SIMPLE_PRICE_LIST_TYPES.find((item) => item === event.target.value)
-                if (next) { setType(next); clearFeedback() }
-              }}
-              className={inputClass}
-            >
-              {SIMPLE_PRICE_LIST_TYPES.map((item) => <option key={item} value={item}>{t(`types.${item}`)}</option>)}
-            </select>
+          <select
+            value={type}
+            aria-label={t('fields.type')}
+            onChange={(event) => {
+              const next = SIMPLE_PRICE_LIST_TYPES.find(item => item === event.target.value)
+              if (next) { setType(next); clearFeedback() }
+              else if (priceList?.type === 'CONTRACT' && event.target.value === 'CONTRACT') {
+                setType('CONTRACT'); clearFeedback()
+              }
+            }}
+            className={inputClass}
+          >
+            {priceList?.type === 'CONTRACT' && <option value="CONTRACT">{t('types.CONTRACT')}</option>}
+            {SIMPLE_PRICE_LIST_TYPES.map(item => <option key={item} value={item}>{t(item === 'OTHER' ? 'listEditor.customType' : `types.${item}`)}</option>)}
+          </select>
+          {type === 'OTHER' && (
+            <label className="mt-3 block">
+              <span className={labelClass}>{t('listEditor.customTypeName')}</span>
+              <input
+                type="text"
+                list="price-list-custom-types"
+                value={customTypeName}
+                maxLength={80}
+                placeholder={t('listEditor.customTypePlaceholder')}
+                onChange={event => { setCustomTypeName(event.target.value); clearFeedback() }}
+                className={inputClass}
+              />
+              <datalist id="price-list-custom-types">
+                {Array.from(new Set(customTypes)).map(label => <option key={label} value={label} />)}
+              </datalist>
+              {customTypesFailed && <p className="mt-1 text-xs text-content-secondary">{t('listEditor.customTypesUnavailable')}</p>}
+            </label>
           )}
         </div>
 

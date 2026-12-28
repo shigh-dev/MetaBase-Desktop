@@ -1,7 +1,7 @@
 // src/main/modules/pricing/pricing.events.ts
 
 import type { BusinessEventManifest } from '../../platform/events/business-event-registry'
-import { PRICING_METHODS, isSetCurrencyRateRequest, isCreateCurrencyRequest } from '../../../shared/contracts/pricing'
+import { PRICING_METHODS, isSetCurrencyRateRequest, isCreateCurrencyRequest, isDeletePriceListRequest, isDeletePriceListResult } from '../../../shared/contracts/pricing'
 import { isCurrencyReference } from '../../../shared/contracts/currency-reference'
 import { REGISTER_PRICE_LIST } from '../../../shared/contracts/price-list-registration'
 import { REGISTER_PRICE_ITEM, isRegisterPriceItemRequest } from '../../../shared/contracts/price-item-entry'
@@ -36,9 +36,16 @@ const manifest: BusinessEventManifest = {
       (result as Record<string, unknown>).priceListId === payload.priceListId &&
       (result as Record<string, unknown>).productId === payload.productId &&
       (result as Record<string, unknown>).status === 'ACTIVE'
-  }, ...[
-    REGISTER_PRICE_LIST, PRICING_METHODS.LISTS_CREATE, PRICING_METHODS.LISTS_UPDATE,
-    PRICING_METHODS.LISTS_STATUS, PRICING_METHODS.ITEMS_CREATE,
+  }, {
+    method: PRICING_METHODS.LISTS_DELETE,
+    topics: ['pricing', 'products'],
+    didCommit: (result, payload) => isDeletePriceListRequest(payload) &&
+      isDeletePriceListResult(result) && result.priceListId === payload.priceListId &&
+      result.deletedItemCount === payload.itemCount
+  }, ...[PRICING_METHODS.LISTS_UPDATE, PRICING_METHODS.LISTS_STATUS].map(method => ({
+    method, topics: ['pricing', 'products'], didCommit: committed
+  })), ...[
+    REGISTER_PRICE_LIST, PRICING_METHODS.LISTS_CREATE, PRICING_METHODS.ITEMS_CREATE,
     PRICING_METHODS.ITEMS_UPDATE, PRICING_METHODS.ITEMS_STATUS
   ].map(method => ({ method, topics: ['pricing'], didCommit: committed }))]
 }
