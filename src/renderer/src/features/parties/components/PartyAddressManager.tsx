@@ -481,9 +481,9 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
           .join(' · ')
 
         return (
-          <article key={row.id} className={partyRowClass}>
+          <article key={row.id} className={partyRowClass + " !gap-2 !p-2 items-center"}>
             <div className="flex min-w-0 flex-1 items-start gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
                 <MapPin size={19} aria-hidden="true" />
               </div>
 
@@ -541,7 +541,7 @@ export default function PartyAddressManager(props: PartySectionProps): React.JSX
 
                 {transitions[row.status].length > 0 && (
                   <details className="rounded-app-sm border border-line">
-                    <summary className="flex min-h-10 cursor-pointer items-center gap-2 px-3 text-xs font-medium text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">{t('actions.changeStatus')}</summary>
+                    <summary className="flex min-h-8 cursor-pointer items-center gap-2 px-2 text-xs font-medium text-content-secondary hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">{t('actions.changeStatus')}</summary>
                     <div className="flex flex-wrap gap-1.5 border-t border-line p-2">
                       {transitions[row.status].map((next) => (
                   <button

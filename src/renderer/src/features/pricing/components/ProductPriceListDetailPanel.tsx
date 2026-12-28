@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/pricing/components/ProductPriceListDetailPanel.tsx
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -46,7 +47,7 @@ import {
 import {
   isExpectedPriceItem,
   priceItemsApi,
-  scaledToDecimal,
+  
   usePriceItems
 } from '../hooks/usePriceItems'
 
@@ -643,8 +644,8 @@ function ItemsContent({
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="text-start w-full min-w-[680px] border-collapse text-[13px]">
+        <div className="mb-pro-table-scroll ">
+          <table className="mb-pro-table text-start w-full min-w-[680px]" data-density="compact">
             <caption className="sr-only">{t('sections.items')}</caption>
 
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
@@ -679,10 +680,10 @@ function ItemsContent({
 
                 return (
                   <tr key={row.id} className="hover:bg-surface-secondary/50">
-                    <td className="min-w-48 px-3 py-2 align-top">
+                    <td className="min-w-48 px-3 py-1.5 align-middle">
                       <div className="flex items-start gap-3">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
-                          <Package size={19} aria-hidden="true" />
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-app-md bg-brand-soft text-brand">
+                          <Package size={16} aria-hidden="true" />
                         </div>
 
                         <div className="min-w-0 space-y-1">
@@ -715,7 +716,7 @@ function ItemsContent({
                             <p className="text-xs text-content-secondary">
                               {labels.tier}:{' '}
                               <bdi>
-                                {scaledToDecimal(row.minimumQuantityScaled, row.quantityScale)}
+                                {formatDisplayScaled(row.minimumQuantityScaled, row.quantityScale)}
                               </bdi>
                             </p>
                           )}
@@ -723,13 +724,13 @@ function ItemsContent({
                       </div>
                     </td>
 
-                    <td className="px-3 py-2 align-top text-sm text-content-secondary">
+                    <td className="px-3 py-1.5 align-middle text-sm text-content-secondary">
                       {row.unitName}
                     </td>
 
-                    <td className="px-3 py-2 align-top">
-                      <bdi className="whitespace-nowrap text-base font-bold tabular-nums text-content">
-                        {scaledToDecimal(row.unitPriceScaled, row.unitPriceScale)}{' '}
+                    <td data-numeric="true" className="mb-pro-number px-3 py-1.5 align-middle">
+                      <bdi className="whitespace-nowrap text-sm font-semibold mb-pro-number text-content">
+                        {formatDisplayScaled(row.unitPriceScaled, row.unitPriceScale)}{' '}
                         <span className="text-xs font-medium text-content-secondary">
                           {row.currencyCode}
                         </span>
@@ -740,7 +741,7 @@ function ItemsContent({
                       )}
                     </td>
 
-                    <td className="px-3 py-2 align-top">
+                    <td className="px-3 py-1.5 align-middle">
                       <span
                         className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${statusColors[row.status]}`}
                       >
@@ -762,7 +763,7 @@ function ItemsContent({
                       )}
                     </td>
 
-                    <td className="px-3 py-2 align-top">
+                    <td className="px-3 py-1.5 align-middle">
                       <div className="flex flex-wrap items-center gap-2">
                         {editable(row) && (
                           <button
@@ -1058,7 +1059,7 @@ function PriceListDetailContent({
 
   if (!current.list) {
     return (
-      <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-4">
+      <section className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-4">
         <p role="alert" className="text-sm text-danger">
           {t(current.error ?? 'errors.notFound')}
         </p>

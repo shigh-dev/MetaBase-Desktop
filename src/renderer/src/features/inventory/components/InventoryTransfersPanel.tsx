@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/inventory/components/InventoryTransfersPanel.tsx
 import {
   ChevronLeft,
@@ -18,7 +19,6 @@ import type {
 } from '../../../../../shared/contracts/inventory-transfers'
 import {
   inventoryApi,
-  inventoryFormatScaled,
   inventoryUiButton,
   inventoryUiControl,
   useInventoryPage
@@ -137,7 +137,7 @@ export default function InventoryTransfersPanel({
   }, [lineQuery, lines.total, lines.loading, lines.error, linePage])
   return (
     <section
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
       aria-busy={transfers.loading}
       aria-label={t('sections.transfers')}
     >
@@ -218,8 +218,8 @@ export default function InventoryTransfersPanel({
               </select>
             </label>
           </div>
-          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
-            <table className="text-[13px] text-start w-full min-w-[700px]">
+          <div className="mb-pro-table-scroll rounded-app-md border border-line">
+            <table className="mb-pro-table text-start w-full min-w-[700px]" data-density="compact">
               <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">
@@ -346,8 +346,8 @@ export default function InventoryTransfersPanel({
                 {t('sections.transferLines')}:{' '}
                 <span dir="ltr">{selected.transferCode}</span>
               </h3>
-              <div className="overflow-x-auto">
-                <table className="text-[13px] text-start w-full min-w-[700px]">
+              <div className="mb-pro-table-scroll ">
+                <table className="mb-pro-table text-start w-full min-w-[700px]" data-density="compact">
                   <thead>
                     <tr>
                       <th className="whitespace-nowrap font-semibold text-xs p-2 text-start">{t('fields.product')}</th>
@@ -366,19 +366,19 @@ export default function InventoryTransfersPanel({
                           {row.productName ?? text.unknown} {row.unitCode ?? ''}
                         </td>
                         <td className="p-2" dir="ltr">
-                          {inventoryFormatScaled(
+                          {formatDisplayScaled(
                             row.requestedQuantityScaled,
                             row.quantityScale
                           )}
                         </td>
                         <td className="p-2" dir="ltr">
-                          {inventoryFormatScaled(
+                          {formatDisplayScaled(
                             row.shippedQuantityScaled,
                             row.quantityScale
                           )}
                         </td>
                         <td className="p-2" dir="ltr">
-                          {inventoryFormatScaled(
+                          {formatDisplayScaled(
                             row.receivedQuantityScaled,
                             row.quantityScale
                           )}

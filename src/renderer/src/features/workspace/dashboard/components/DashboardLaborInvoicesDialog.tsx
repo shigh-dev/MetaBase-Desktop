@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../../lib/number-format'
 import { analyticsPrintSource,openPrintPreview } from '../../../printing/printing.store'
 import { useEffect,useRef,useState } from 'react'
 import { Link } from 'react-router'
@@ -15,24 +16,20 @@ export type AnalyticsText=(key:string)=>string
 interface TableProps {
   data:InvoiceAnalyticsResult; language:DashboardLanguage; text:AnalyticsText; onPage:(page:number)=>void
 }
-function formatQuantity(scaled:string,scale:number):string {
-  const digits=scaled.padStart(scale+1,'0')
-  return scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits
-}
 export function AnalyticsInvoicesTable({data,language,text,onPage}:TableProps):React.JSX.Element{
   const columns=['invoice','date','branch','party','items','goods','labor','total','settled','returned','refunded','outstanding','credit']
   const pages=Math.max(1,Math.ceil(data.total/data.pageSize))
   return <div className="space-y-3 min-w-0">
-    <div className="overflow-x-auto rounded-app-md border border-line">
-      <table className="w-full min-w-[1240px] text-sm">
-        <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>{columns.map(col=><th key={col} scope="col" className="px-3 py-3 text-start font-medium whitespace-nowrap">{text(col)}</th>)}</tr></thead>
+    <div className="mb-pro-table-scroll" role="region" aria-label={text('laborInvoices')} tabIndex={0}>
+      <table className="mb-pro-table w-full min-w-[1080px]" data-density="compact">
+        <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>{columns.map(col=><th key={col} scope="col" data-align={columns.indexOf(col)>=4?'end':undefined} className="font-medium whitespace-nowrap">{text(col)}</th>)}</tr></thead>
         <tbody className="divide-y divide-line">{data.rows.map(row=>{
-          const money=(amount:string|null)=>amount===null?<span title={text('unverified')}>—</span>:<bdi className="whitespace-nowrap">{formatDashboardAmount({currencyCode:row.currencyCode,minorUnits:row.minorUnits,amountMinor:amount},language)}</bdi>
+          const money=(amount:string|null)=>amount===null?<span title={text('unverified')}>—</span>:<bdi className="mb-pro-number">{formatDashboardAmount({currencyCode:row.currencyCode,minorUnits:row.minorUnits,amountMinor:amount},language)}</bdi>
           const target=`/${row.kind==='SALE'?'sales':'purchasing'}/invoices?branch=${encodeURIComponent(row.branchId)}&invoice=${encodeURIComponent(row.id)}`
           return <tr key={row.kind+row.id} className="hover:bg-surface-hover">
-            <td className="p-3"><Link className="inline-flex items-center gap-1 font-semibold text-brand hover:underline" to={target}><bdi>{row.invoiceCode}</bdi><ArrowRight size={13} className="rtl:rotate-180" aria-hidden/></Link><div className="text-xs text-content-secondary">{text(row.kind==='SALE'?'sale':'purchase')}</div></td>
-            <td className="p-3 whitespace-nowrap">{formatDashboardDate(row.date,language,data.period.timeZone)}</td><td className="p-3">{row.branchName}</td><td className="p-3 max-w-52 break-words">{row.partyName}</td><td className="p-3 tabular-nums">{formatDashboardCount(row.itemCount,language)}{row.quantities.map((item,i)=><div key={i} className="text-xs text-content-secondary whitespace-nowrap"><bdi>{formatQuantity(item.scaled,item.scale)}</bdi> {item.unit}</div>)}</td>
-            <td className="p-3">{money(row.goodsMinor)}</td><td className="p-3 font-semibold">{money(row.laborMinor)}</td><td className="p-3 font-semibold">{money(row.totalMinor)}</td><td className="p-3">{money(row.paidMinor)}</td><td className="p-3">{money(row.returnedMinor)}</td><td className="p-3">{money(row.refundedMinor)}</td><td className="p-3">{money(row.outstandingMinor)}</td><td className="p-3">{money(row.creditMinor)}</td>
+            <td className="px-2 py-1.5"><Link className="inline-flex items-center gap-1 font-semibold text-brand hover:underline" to={target}><bdi>{row.invoiceCode}</bdi><ArrowRight size={13} className="rtl:rotate-180" aria-hidden/></Link><div className="text-xs text-content-secondary">{text(row.kind==='SALE'?'sale':'purchase')}</div></td>
+            <td className="px-2 py-1.5 whitespace-nowrap">{formatDashboardDate(row.date,language,data.period.timeZone)}</td><td className="px-2 py-1.5">{row.branchName}</td><td className="max-w-52"><span className="mb-pro-text" title={row.partyName} tabIndex={row.partyName.length>24?0:undefined}>{row.partyName}</span></td><td data-numeric="true" className="mb-pro-number">{formatDashboardCount(row.itemCount,language)}{row.quantities.map((item,i)=><div key={i} className="text-xs text-content-secondary whitespace-nowrap"><bdi>{formatDisplayScaled(item.scaled,item.scale)}</bdi> {item.unit}</div>)}</td>
+            <td data-numeric="true">{money(row.goodsMinor)}</td><td data-numeric="true" className="font-semibold">{money(row.laborMinor)}</td><td data-numeric="true" className="font-semibold">{money(row.totalMinor)}</td><td data-numeric="true">{money(row.paidMinor)}</td><td data-numeric="true">{money(row.returnedMinor)}</td><td data-numeric="true">{money(row.refundedMinor)}</td><td data-numeric="true">{money(row.outstandingMinor)}</td><td data-numeric="true">{money(row.creditMinor)}</td>
           </tr>
         })}{!data.rows.length&&<tr><td colSpan={columns.length} className="py-10 text-center text-content-secondary">{text('empty')}</td></tr>}</tbody>
       </table>

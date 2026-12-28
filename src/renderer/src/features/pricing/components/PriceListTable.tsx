@@ -165,8 +165,8 @@ export default function PriceListTable({
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="text-start w-full min-w-[760px] border-collapse text-[13px]">
+      <div className="mb-pro-table-scroll ">
+        <table className="mb-pro-table text-start w-full min-w-[760px]" data-density="compact">
           <caption className="sr-only">{t('sections.priceLists')}</caption>
 
           <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">

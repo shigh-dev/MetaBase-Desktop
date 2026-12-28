@@ -1,3 +1,4 @@
+import { UiTable, UiTableHead, UiTh, UiTd } from '../../../components/ui/UiTable'
 // src/renderer/src/features/warehouses/components/WarehouseListPanel.tsx
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Pencil, Plus, RefreshCw, Search, Trash2, Warehouse, X } from 'lucide-react'
@@ -107,14 +108,10 @@ function Content({
               title={t('actions.refresh')} aria-label={t('actions.refresh')} onClick={data.refresh}><RefreshCw size={17} aria-hidden="true" /></button>
           </div>
         ) : (
-          <ul className="divide-y divide-line border-t border-line">
-            {data.items.map(row => (
-              <li key={row.id} className={`flex min-w-0 items-center gap-1 px-2 py-1.5 ${selectedId === row.id ? 'bg-brand-soft/60' : 'hover:bg-surface-secondary/60'}`}>
-                <button type="button" disabled={blocked} aria-pressed={selectedId === row.id} onClick={() => onSelect(row)}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-app-sm px-2 py-2 text-start focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-default">
+          <UiTable density="compact" label={t('fields.name')}><UiTableHead><tr><UiTh>{t('fields.name')}</UiTh><UiTh>{t('fields.status')}</UiTh><UiTh align="center">{t('table.actions')}</UiTh></tr></UiTableHead><tbody>{data.items.map(row=><tr key={row.id} data-selected={selectedId===row.id}><UiTd><button type="button" disabled={blocked} aria-pressed={selectedId === row.id} onClick={() => onSelect(row)}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-app-sm px-1 py-1 text-start focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-default">
                   <WarehouseListIdentity row={row}/>
-                </button>
-                <div className="flex shrink-0 items-center gap-0.5">
+                </button></UiTd><UiTd>{t(`statuses.${row.status}`)}</UiTd><UiTd align="center"><div className="flex shrink-0 items-center gap-0.5">
                   {canManage && !row.isSystemProtected && ['DRAFT', 'ACTIVE', 'PAUSED'].includes(row.status) && (
                     <button type="button" className={iconButton} disabled={blocked}
                       aria-label={t('ui.editWarehouse', { name: row.name })} title={t('actions.edit')} onClick={() => onEdit(row)}>
@@ -127,10 +124,7 @@ function Content({
                       <Trash2 size={16} aria-hidden="true" />
                     </button>
                   )}
-                </div>
-              </li>
-            ))}
-          </ul>
+                </div></UiTd></tr>)}</tbody></UiTable>
         )}
         {!pending && !data.error && data.items.length === 0 && (
           <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-content-secondary">

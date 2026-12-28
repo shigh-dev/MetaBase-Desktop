@@ -1,3 +1,4 @@
+import { formatDisplayScaled, formatDocumentMoney } from '../../../lib/number-format'
 // src/renderer/src/features/inventory/components/InventoryCountWorkflowForm.tsx
 import {
   Check,
@@ -272,7 +273,7 @@ function CountContent({
   }
 
   function amount(value: string | null, row: CountDisplayLine): string {
-    return inventoryFormatScaled(value, row.quantityScale)
+    return formatDisplayScaled(value, row.quantityScale)
   }
 
   function varianceText(value: string | null, row: CountDisplayLine): string {
@@ -284,7 +285,7 @@ function CountContent({
 
     return `${
       number < 0n ? labels.shortage : labels.surplus
-    } · ${inventoryFormatScaled(
+    } · ${formatDisplayScaled(
       (number < 0n ? -number : number).toString(),
       row.quantityScale
     )}`
@@ -297,7 +298,7 @@ function CountContent({
     setQuantity(
       row.countedQuantityScaled === null
         ? ''
-        : amount(row.countedQuantityScaled, row)
+        : inventoryFormatScaled(row.countedQuantityScaled, row.quantityScale)
     )
 
     setReason('COUNT_VARIANCE')
@@ -477,7 +478,7 @@ function CountContent({
   }
 
   return (
-    <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4">
+    <section className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
@@ -556,8 +557,8 @@ function CountContent({
             </p>
           )}
 
-          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
-            <table className="text-[13px] text-start w-full min-w-[600px]">
+          <div className="mb-pro-table-scroll rounded-app-md border border-line">
+            <table className="mb-pro-table text-start w-full min-w-[600px]" data-density="compact">
               <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   {[
@@ -572,6 +573,7 @@ function CountContent({
                     <th
                       key={i}
                       scope="col"
+                      data-align={[t('fields.expected'),t('fields.counted'),t('fields.variance')].includes(v)?'end':undefined}
                       className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                     >
                       {v}
@@ -584,7 +586,7 @@ function CountContent({
                 {lines.items.map((row) => (
                   <tr
                     key={row.id}
-                    className={lineId === row.id ? 'bg-surface-secondary' : ''}
+                    data-selected={lineId===row.id} className={lineId === row.id ? 'bg-surface-secondary' : ''}
                   >
                     <td className="px-3 py-2">
                       <p className="font-medium">{row.productName}</p>
@@ -607,21 +609,21 @@ function CountContent({
                     <td className="px-3 py-2">{unitName(row)}</td>
 
                     {!blind && (
-                      <td className="px-3 py-2">
+                      <td className="mb-pro-number px-3 py-2" data-numeric="true">
                         <bdi>{amount(row.expectedQuantityScaled, row)}</bdi>
                       </td>
                     )}
 
-                    <td className="px-3 py-2">
+                    <td className="mb-pro-number px-3 py-2" data-numeric="true">
                       <bdi>{amount(row.countedQuantityScaled, row)}</bdi>
                       {row.openingUnitCostMinor !== null && <p className="text-xs text-content-secondary">
-                        {t('openingUnitCost')} <bdi>{amount(row.openingUnitCostMinor, { ...row, quantityScale: row.openingCostScale ?? 2 })} {row.openingCostCurrencyCode}</bdi>
+                        {t('openingUnitCost')} <bdi>{row.openingCostCurrencyCode ? formatDocumentMoney(row.openingUnitCostMinor,row.openingCostCurrencyCode,{[row.openingCostCurrencyCode]:row.openingCostScale??undefined},language==='en'?'minor units':language==='ps'?'فرعي واحدونه':'واحد فرعی ارز') : '—'}</bdi>
                         {row.openingFx && row.openingFx.baseCurrencyCode !== row.openingCostCurrencyCode && <span className="block">{t('openingExchangeRate')} <bdi>1 {row.openingCostCurrencyCode} = {row.openingFx.rate} {row.openingFx.baseCurrencyCode}</bdi></span>}
                       </p>}
                     </td>
 
                     {!blind && (
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 mb-pro-number" data-align="end">
                         {varianceText(row.varianceQuantityScaled, row)}
                       </td>
                     )}

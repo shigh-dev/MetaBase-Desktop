@@ -1,6 +1,7 @@
+import { UiPagination } from '../../../components/ui/UiPagination'
 // src/renderer/src/features/purchasing/components/PurchaseOrderListPanel.tsx
 import { useEffect, useState } from 'react'
-import { ChevronLeft, Plus, RefreshCw, Search } from 'lucide-react'
+import { Plus, RefreshCw, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PURCHASE_ORDER_STATUSES } from '../../../../../shared/contracts/purchase-orders'
 import type { PurchaseOrderListRequest, PurchaseOrderStatus, PurchaseOrderSummary } from '../../../../../shared/contracts/purchase-orders'
@@ -34,12 +35,12 @@ export default function PurchaseOrderListPanel({ identityKey, scope, canView, ca
     revision)
   const blocked = loading || !!error || term !== search.trim()
   useEffect(() => { if (request && !loading && !error && page > Math.max(1, Math.ceil(total / 20))) setPage(Math.max(1, Math.ceil(total / 20))) }, [page, total, loading, error])
-  return <section className={`${purchasingUiCard} mb-panel p-3! space-y-3`} aria-label={t('sections.orders')}>
+  return <section className={`${purchasingUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`} aria-label={t('sections.orders')}>
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
       <h2 className="text-lg font-bold">{t('sections.orders')}</h2>
-      <div className="flex gap-2"><button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={!canView || loading}
+      <div className="flex gap-2"><button className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} type="button" disabled={!canView || loading}
         onClick={refresh} aria-label={t('actions.refresh')} title={t('actions.refresh')}><RefreshCw size={16} aria-hidden="true"/></button>
-      {canManage && onCreate && <button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! bg-brand! text-on-brand! hover:bg-brand-hover!`} type="button" onClick={onCreate}>
+      {canManage && onCreate && <button className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1! bg-brand! text-on-brand! hover:bg-brand-hover!`} type="button" onClick={onCreate}>
         <span className="inline-flex items-center gap-2"><Plus size={16} aria-hidden="true"/>{t('actions.createOrder')}</span></button>}</div>
     </div>
     <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)]">
@@ -55,12 +56,10 @@ export default function PurchaseOrderListPanel({ identityKey, scope, canView, ca
       <><PurchasingWorkflowFeedback loading={loading} error={error}/>
       {!loading && !error && items.length === 0 && <p>{t('messages.noRecords')}</p>}
       <PurchaseOrderTable items={items} blocked={blocked} onSelect={onSelect}/>
-      <nav className="rounded-app-lg border border-line bg-surface p-1.5 flex items-center justify-between gap-3" aria-label={t('pagination.label')}>
-        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked || page <= 1}
-          onClick={() => setPage((n) => n - 1)}><span className="inline-flex items-center gap-2"><ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true"/>{t('pagination.previous')}</span></button>
-        <span className="text-sm">{page}/{Math.max(1,Math.ceil(total/20))} · {total}</span>
-        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked || page * 20 >= total}
-          onClick={() => setPage((n) => n + 1)}>{t('pagination.next')}</button>
-      </nav></>}
+      <UiPagination label={t('pagination.label')} previous={t('pagination.previous')} next={t('pagination.next')}
+        busy={blocked} canPrevious={page>1} canNext={page*20<total}
+        onPrevious={()=>setPage(n=>Math.max(1,n-1))} onNext={()=>setPage(n=>n+1)}>
+        <bdi>{page}/{Math.max(1,Math.ceil(total/20))} · {total}</bdi>
+      </UiPagination></>}
   </section>
 }

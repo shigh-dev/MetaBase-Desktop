@@ -1,8 +1,10 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/sales/components/SalesOrderDetailPanel.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SalesOrderSummary } from '../../../../../shared/contracts/sales/sales-orders'
-import { formatSalesScaled, useSalesOrderRecord, salesUiButton, salesUiCard } from '../hooks/useSalesOrderResources'
+import { useSalesOrderRecord, salesUiButton, salesUiCard } from '../hooks/useSalesOrderResources'
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import SalesOrderWorkflowFeedback from './SalesOrderWorkflowFeedback'
 import SalesOrderTotalsPanel from './SalesOrderTotalsPanel'
@@ -33,10 +35,10 @@ export default function SalesOrderDetailPanel({identityKey, scope, summary,
     draft ? {...scope, orderId: summary.id} : null, revision)
   const record = result.record && result.record.version === summary.version ? result.record : null
   return <div className="space-y-3">
-    <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+    <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold"><bdi>{summary.orderCode}</bdi></h2>
-        {canManage && draft && record && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
+        {canManage && draft && record && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`}
           onClick={() => onEdit(record.id)}>{t('actions.edit', {defaultValue: 'Edit draft'})}</button>}
       </div>
       <p className="text-sm">{t('fields.status', {defaultValue: 'Status'})}: {t(`statuses.${summary.status}`, {defaultValue: summary.status})}</p>
@@ -46,26 +48,36 @@ export default function SalesOrderDetailPanel({identityKey, scope, summary,
       {!draft && <p className="text-sm text-content-secondary">{t('messages.nonDraftDetails', {
         defaultValue: 'Only draft order details are available through the current backend contract.'})}</p>}
       <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={lifecycleOpen}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} aria-expanded={lifecycleOpen}
           onClick={() => setLifecycleOpen(value => !value)}>
           {tr('بررسی و تأیید سفارش', 'د فرمایش کتنه او تایید', 'Review order workflow')}</button>
-        {canInspectStock && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} aria-expanded={stockOpen}
+        {canInspectStock && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} aria-expanded={stockOpen}
           onClick={() => setStockOpen(value => !value)}>
           {tr('بررسی موجودی', 'د موجودۍ کتنه', 'Inspect stock')}</button>}
       </div>
     </section>
     {record && <>
-      <SalesOrderTotalsPanel record={record}/>
-      <section className={`${salesUiCard} mb-panel p-3! space-y-2`}>
+      <SalesOrderTotalsPanel record={record} identityKey={identityKey}/>
+      <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2`}>
         <h3 className="font-semibold">{t('fields.lines', {defaultValue: 'Order lines'})}</h3>
-        <div className="max-h-96 space-y-2 overflow-y-auto">{record.lines.map(line => <div key={line.id}
-          className="rounded-app-sm border border-line p-3 text-sm">
-          <p className="font-medium">{line.productNameSnapshot}</p>
-          <p>{t('fields.priceList')}: {line.priceSelectionMode==='MANUAL'?t('fields.manualPrice',{defaultValue:'Discount / custom price'}):line.priceListName ?? t('messages.priceListUnavailable')}</p>
-          <p>{t('fields.unitPrice', {defaultValue: 'Unit price'})}: <bdi>{formatSalesScaled(line.unitPriceScaled, line.unitPriceScale)} {line.currencyCode}</bdi></p>
-          <p>{t('fields.quantityScaled', {defaultValue: 'Quantity'})}: <bdi>{formatSalesScaled(line.orderedQuantityScaled, line.quantityScale)}</bdi></p>
-          {line.warehouseName&&<p className="text-content-secondary">{line.warehouseName}</p>}
-        </div>)}</div>
+        <UiTable density="compact" bounded label={t('fields.lines')}>
+          <UiTableHead>
+          <tr>
+          <UiTh>{tr('جنس','توکی','Product')}</UiTh>
+          <UiTh>{t('fields.priceList')}</UiTh>
+          <UiTh>{tr('گدام','ګدام','Warehouse')}</UiTh>
+          <UiTh align="end">{tr('تعداد','مقدار','Quantity')}</UiTh>
+          <UiTh align="end">{tr('قیمت واحد','د واحد بیه','Unit price')}</UiTh>
+          </tr>
+          </UiTableHead>
+          <tbody>{record.lines.map(line=><tr key={line.id}>
+          <UiTd><UiCellText value={line.productNameSnapshot}/></UiTd>
+          <UiTd><UiCellText value={line.priceSelectionMode==='MANUAL'?t('fields.manualPrice',{defaultValue:'Discount / custom price'}):line.priceListName ?? t('messages.priceListUnavailable')}/></UiTd>
+          <UiTd><UiCellText value={line.warehouseName}/></UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.orderedQuantityScaled,line.quantityScale)}</bdi></UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.unitPriceScaled,line.unitPriceScale)+" "+line.currencyCode}</bdi></UiTd>
+          </tr>)}</tbody>
+          </UiTable>
       </section>
     </>}
     {lifecycleOpen && <SalesOrderLifecyclePanel

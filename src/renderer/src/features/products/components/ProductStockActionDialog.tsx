@@ -24,7 +24,7 @@ ensureInventoryTranslations()
 ensureWarehouseTranslations()
 
 type Action='add'|'reduce'|'reset'|'count'|'transfer'|'history'
-const btn='inline-flex min-h-10 items-center gap-2 rounded-app-sm border border-line px-3 py-2 text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+const btn='inline-flex min-h-9 items-center gap-2 rounded-app-sm border border-line px-3 py-2 text-sm hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 export default function ProductStockActionDialog({identity,workspace,branch,product,initialWarehouseId,onClose,onChanged}:{
  identity:string;workspace:WorkspaceContextResult;branch:WorkspaceBranch;product:ProductRecord;initialWarehouseId:string;onClose:()=>void;onChanged:()=>void
 }) {
@@ -92,9 +92,9 @@ export default function ProductStockActionDialog({identity,workspace,branch,prod
  }
  const choice=actions.find(x=>x.key===action)
  const canContinue=action==='add'?add:action==='count'?count:action==='transfer'?canLocal:action==='reduce'||action==='reset'?manage&&plain:choice?.allowed
- return <section className="mb-panel space-y-3 p-4" aria-label={t('center.stockActions')}>
-  <div className="flex justify-between items-center"><h2 className="font-semibold">{product.name} · {t('center.stock')}</h2><button type="button" className={btn} disabled={pending||action==='add'||action==='count'||action==='transfer'} onClick={onClose} aria-label={t('actions.cancel')}><X size={16}/></button></div>
-  <label className="block text-xs text-content-secondary">{t('center.warehouse')}<select className="min-h-10 w-full rounded-app-sm border border-line bg-field px-3 text-sm" value={warehouseId} disabled={action!==null||whs.list.loading||pending} onChange={e=>setWarehouseId(e.target.value)}>
+ return <section className="mb-panel mb-pro-surface min-w-0 space-y-2.5 p-3" aria-label={t('center.stockActions')}>
+  <div className="flex flex-wrap justify-between items-center gap-2"><h2 className="font-semibold">{product.name} · {t('center.stock')}</h2><button type="button" className={btn} disabled={pending||action==='add'||action==='count'||action==='transfer'} onClick={onClose} aria-label={t('actions.cancel')}><X size={16}/></button></div>
+  <label className="block text-xs text-content-secondary">{t('center.warehouse')}<select className="min-h-9 w-full rounded-app-sm border border-line bg-field px-3 text-sm" value={warehouseId} disabled={action!==null||whs.list.loading||pending} onChange={e=>setWarehouseId(e.target.value)}>
     <option value="">{t('center.selectWarehouse')}</option>{warehouseId&&!whs.list.items.some(w=>w.id===warehouseId)&&<option value={warehouseId}>{warehouse?.name??warehouseId}</option>}{whs.list.items.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
   </select></label>
   {whs.list.total>50&&<div className="flex justify-between text-xs"><button type="button" disabled={!!action||whs.page===1||whs.list.loading} onClick={()=>whs.setPage(p=>p-1)}>{t('opening.previous')}</button><button type="button" disabled={!!action||whs.page*50>=whs.list.total||whs.list.loading} onClick={()=>whs.setPage(p=>p+1)}>{t('opening.next')}</button></div>}
@@ -107,7 +107,7 @@ export default function ProductStockActionDialog({identity,workspace,branch,prod
       {action==='add'&&<InventoryOpeningForm identityKey={identity} scope={scope} canManage={!!add} initialProductId={product.id} initialSearch={product.code} onSaved={finished} onCancel={closeAction}/>}
       {action==='count'&&<InventoryCountCreateForm identityKey={identity} scope={scope} canManage={!!count} initialType="CYCLE" initialProductId={product.id} initialSearch={product.code} initialSelectionMode onSaved={()=>{onChanged();navigate(`/products/stock?branchId=${scope.branchId}&warehouseId=${scope.warehouseId}&tab=countsAndAdjustments`)}} onCancel={closeAction}/>}
       {action==='transfer'&&warehouse&&<InventoryTransferCreateForm identityKey={identity} source={scope} sourceName={warehouse.name} productTarget={{id:product.id,code:product.code}} canManage={false} canLocal={!!canLocal} localBranches={localBranches} legacyBranches={[]} onSaved={finished} onCancel={closeAction}/>}
-      {action==='reduce'&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();void reduce()}}><label className="block text-sm">{t('center.quantity')}<input className="min-h-10 w-full rounded-app-sm border border-line bg-field px-3" value={quantity} maxLength={48} inputMode="decimal" disabled={pending||!!attempt} onChange={e=>setQuantity(e.target.value)}/></label><button type="submit" className={btn} disabled={pending||(!attempt&&!reductionValid)}>{t(attempt?'actions.retry':'actions.save')}</button></form>}
+      {action==='reduce'&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();void reduce()}}><label className="block text-sm">{t('center.quantity')}<input className="min-h-9 w-full rounded-app-sm border border-line bg-field px-3" value={quantity} maxLength={48} inputMode="decimal" disabled={pending||!!attempt} onChange={e=>setQuantity(e.target.value)}/></label><button type="submit" className={btn} disabled={pending||(!attempt&&!reductionValid)}>{t(attempt?'actions.retry':'actions.save')}</button></form>}
       {action==='reset'&&<><p className="text-sm text-danger">{t('center.resetConfirm')}</p><button className={btn+' text-danger'} type="button" disabled={pending} onClick={()=>void reset()}>{t('center.reset')}</button></>}
       {['history','reduce','reset'].includes(action)&&<button type="button" className={btn} disabled={pending} onClick={closeAction}>{t('actions.cancel')}</button>}
     </div>}

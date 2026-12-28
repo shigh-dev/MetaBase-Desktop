@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/parties/components/PartyAccountManager.tsx
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -12,8 +13,7 @@ import {
   PARTY_ACCOUNT_TYPES,
   PARTY_ACCOUNT_STATUSES,
   isCreatePartyAccountRequest,
-  isUpdatePartyAccountRequest,
-  partyMinorToDecimal
+  isUpdatePartyAccountRequest
 } from '../../../../../shared/contracts/party-accounts'
 
 import type {
@@ -652,10 +652,7 @@ function AccountsContent(props: Props): React.JSX.Element {
         throw new Error('UNKNOWN_SCALE')
       }
 
-      return `${partyMinorToDecimal(
-        row.openingBalanceMinor,
-        row.currencyMinorUnits
-      )} ${row.currencyCode}`
+      return `${formatDisplayScaled(row.openingBalanceMinor,row.currencyMinorUnits)} ${row.currencyCode}`
     } catch {
       return '—'
     }
@@ -960,9 +957,9 @@ function AccountsContent(props: Props): React.JSX.Element {
           </p>
         ) : (
           rows.map((row) => (
-            <article key={row.id} className={partyRowClass}>
+            <article key={row.id} className={partyRowClass + " !gap-2 !p-2 items-center"}>
               <div className="flex min-w-0 flex-1 gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-app-sm bg-surface-secondary text-content-secondary">
                   <Landmark size={19} aria-hidden="true" />
                 </div>
 

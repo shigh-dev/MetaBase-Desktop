@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/tax/components/TaxCalculationPreview.tsx
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -409,9 +410,9 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
   }
 
   function money(value: string, row: TaxCalculateResult): string {
-    const formatted = formatExactMoney(value, row.currencyMinorUnits, row.currencyMinorUnits)
+    const formatted = formatDisplayScaled(value, row.currencyMinorUnits, row.currencyMinorUnits)
 
-    return `${formatted ?? '—'} ${row.currencyCode}`
+    return `${formatted} ${row.currencyCode}`
   }
 
   const unitName =
@@ -433,7 +434,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
 
       <form
         onSubmit={(event) => void submit(event)}
-        className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4"
+        className="mb-panel mb-pro-surface space-y-2.5 rounded-app-lg border border-line bg-surface p-4"
       >
         <fieldset disabled={busy} className="space-y-3">
           <TaxReferencePicker
@@ -694,7 +695,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
             <>
               <h3 className="font-semibold">{t('h.previewResult')}</h3>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 xl:grid-cols-5">
                 {(
                   [
                     ['h.inputAmount', result.inputAmountMinor],
@@ -704,18 +705,18 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                     ['h.payableAmount', result.payableAmountMinor]
                   ] as const
                 ).map(([label, value]) => (
-                  <div key={label} className="rounded-app-md border border-line p-3">
+                  <div key={label} className="min-w-0 rounded-app-md border border-line p-2">
                     <p className="text-xs text-content-secondary">{t(label)}</p>
 
-                    <bdi className="mt-2 block text-lg font-bold tabular-nums">
+                    <bdi className="mt-1 block text-sm font-semibold mb-pro-number">
                       {money(value, result)}
                     </bdi>
                   </div>
                 ))}
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="text-start w-full min-w-[700px] text-[13px]">
+              <div className="mb-pro-table-scroll ">
+                <table className="mb-pro-table text-start w-full min-w-[700px]" data-density="compact">
                   <thead className="text-content-secondary border-b border-line bg-surface-secondary">
                     <tr>
                       {[
@@ -725,7 +726,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                         labels.relief,
                         labels.after
                       ].map((text, i) => (
-                        <th key={i} scope="col" className="font-semibold px-3 py-2 text-start text-xs">
+                        <th key={i} scope="col" data-align={i>=2?'end':undefined} className="font-semibold px-3 py-2 text-start text-xs">
                           {text}
                         </th>
                       ))}
@@ -753,7 +754,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                           })}
                         </td>
 
-                        <td className="px-3 py-2">
+                        <td className="mb-pro-number px-3 py-2" data-numeric="true">
                           <bdi>{money(line.taxBeforeExemptionMinor, result)}</bdi>
                         </td>
 
@@ -765,7 +766,7 @@ function CalculatorContent({ identityKey }: { identityKey: string }): React.JSX.
                           </bdi>
                         </td>
 
-                        <td className="px-3 py-2 font-semibold">
+                        <td className="mb-pro-number px-3 py-2 font-semibold" data-numeric="true">
                           <bdi>{money(line.taxMinor, result)}</bdi>
                         </td>
                       </tr>

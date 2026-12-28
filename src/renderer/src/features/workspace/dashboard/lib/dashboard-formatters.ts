@@ -8,21 +8,39 @@ export function dashboardLocale(language: DashboardLanguage): string {
   return language === 'fa' ? 'fa-AF' : language === 'ps' ? 'ps-AF' : 'en-US'
 }
 
+const integerFormats = new Map<string,Intl.NumberFormat>()
+function integerFormat(language:DashboardLanguage, minimumIntegerDigits=1, useGrouping=true):Intl.NumberFormat {
+  const key=JSON.stringify([language,minimumIntegerDigits,useGrouping])
+  const cached=integerFormats.get(key)
+  if(cached)return cached
+  const formatter=new Intl.NumberFormat(dashboardLocale(language),{maximumFractionDigits:0,minimumIntegerDigits,useGrouping})
+  integerFormats.set(key,formatter)
+  return formatter
+}
+const separators=new Map<DashboardLanguage,string>()
+function decimalSeparator(language:DashboardLanguage):string{
+  const cached=separators.get(language)
+  if(cached!==undefined)return cached
+  const value=new Intl.NumberFormat(dashboardLocale(language)).formatToParts(1.1).find(part=>part.type==='decimal')?.value??'.'
+  separators.set(language,value)
+  return value
+}
+
 export function formatDashboardCount(value: number | bigint, language: DashboardLanguage): string {
-  return new Intl.NumberFormat(dashboardLocale(language), { maximumFractionDigits: 0 }).format(value)
+  return integerFormat(language).format(value)
 }
 
 export function formatDashboardAmount(value: DashboardCurrencyAmount, language: DashboardLanguage): string {
+  if(!/^-?(?:0|[1-9][0-9]{0,79})$/.test(value.amountMinor)||!Number.isInteger(value.minorUnits)||value.minorUnits<0||value.minorUnits>18)return '—'
   const amount = BigInt(value.amountMinor)
   const negative = amount < 0n
   const abs = negative ? -amount : amount
   const divisor = 10n ** BigInt(value.minorUnits)
   const whole = abs / divisor
   const remainder = abs % divisor
-  const locale = dashboardLocale(language)
-  const integer = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(whole)
-  const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'
-  const fraction = value.minorUnits > 0 ? new Intl.NumberFormat(locale, { useGrouping: false, minimumIntegerDigits: value.minorUnits, maximumFractionDigits: 0 }).format(remainder) : ''
+  const integer = integerFormat(language).format(whole)
+  const decimal = decimalSeparator(language)
+  const fraction = value.minorUnits > 0 ? integerFormat(language,value.minorUnits,false).format(remainder) : ''
   const sign = negative ? '−' : ''
   return `${sign}${integer}${fraction ? decimal + fraction : ''} ${value.currencyCode}`
 }
@@ -53,10 +71,10 @@ export function dashboardChangeBasisPoints(current: bigint, previous: bigint): b
 export function formatDashboardChange(basisPoints: bigint, language: DashboardLanguage): string {
   const locale = dashboardLocale(language)
   const magnitude = basisPoints < 0n ? -basisPoints : basisPoints
-  const integer = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(magnitude / 100n)
+  const integer = integerFormat(language).format(magnitude / 100n)
   const remainder = magnitude % 100n
-  const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'
-  const fraction = new Intl.NumberFormat(locale, { useGrouping: false, minimumIntegerDigits: 2, maximumFractionDigits: 0 }).format(remainder)
+  const decimal = decimalSeparator(language)
+  const fraction = integerFormat(language,2,false).format(remainder)
   const numeric = remainder === 0n ? integer : `${integer}${decimal}${fraction}`
   const signDisplay = basisPoints === 0n ? 'never' : 'always'
   const parts = new Intl.NumberFormat(locale, { style: 'percent', signDisplay }).formatToParts(basisPoints < 0n ? -1 : 1)

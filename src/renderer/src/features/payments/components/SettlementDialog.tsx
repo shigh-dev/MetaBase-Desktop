@@ -30,7 +30,7 @@ export default function SettlementDialog({scope,account,revision,canManage,onClo
   finally{mutex.current=false;setBusy(false)}
  }
  const Icon=direction==='RECEIPT'?ArrowDownLeft:ArrowUpRight
- return <section className="rounded-app-lg border border-brand/40 bg-surface p-3 space-y-3" aria-label={t('unified.newPayment')}>
+ return <section className="mb-pro-surface min-w-0 rounded-app-lg border border-brand/40 bg-surface p-3 space-y-3" aria-label={t('unified.newPayment')}>
   <header className="flex flex-wrap justify-between gap-2 items-center">
    <h3 className="flex items-center gap-2 text-sm font-semibold"><Icon size={18}/>{t('unified.directions.'+direction)} · {account.partyName}</h3>
    <button type="button" className={financialButton} disabled={disabled} title={t('unified.close')} aria-label={t('unified.close')} onClick={onClose}><X size={16}/></button>

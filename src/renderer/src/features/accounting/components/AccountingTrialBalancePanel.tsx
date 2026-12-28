@@ -1,3 +1,4 @@
+import { formatDocumentMoney, useDocumentCurrencyScales } from '../../../lib/number-format'
 // src/renderer/src/features/accounting/components/AccountingTrialBalancePanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +17,7 @@ function nextDayUtc(input: string): string | null {
   date.setUTCDate(date.getUTCDate()+1)
   return date.toISOString()
 }
-export default function AccountingTrialBalancePanel({ scope, permitted, revision }:
+export default function AccountingTrialBalancePanel({ identityKey, scope, permitted, revision }:
   AccountingPanelProps): React.JSX.Element {
   const { t } = useTranslation('accounting')
   const canView = permitted('accounting.integrity.view')
@@ -42,12 +43,13 @@ export default function AccountingTrialBalancePanel({ scope, permitted, revision
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [scope.legalEntityId,scope.branchId,canView,page,request,revision])
+  const scales=useDocumentCurrencyScales(identityKey,scope,canView&&data?[data.currencyCode]:[],revision)
+  const money=(value:string,code:string)=>formatDocumentMoney(value,code,scales,t('amountMinor'))
   if (!canView) return <p>{t('permission')}</p>
-  return <section className="space-y-3" aria-label={t('trialBalanceTitle')}>
+  return <section className="min-w-0 mb-pro-surface space-y-2.5" aria-label={t('trialBalanceTitle')}>
     <div className="flex items-center gap-2"><Calculator size={18} aria-hidden="true" />
       <h3 className="font-semibold">{t('trialBalanceTitle')}</h3></div>
     <p className="text-xs text-content-secondary">{t('trialBalanceHint')}</p>
-    <p className="text-xs text-content-secondary">{t('amountsInMinorUnits')}</p>
     <div className="flex flex-wrap items-end gap-2">
       <label className="text-sm">{t('asOfDate')}<input type="date" value={date}
         className="mt-1 block rounded-app-md border border-line bg-surface px-3 py-2"
@@ -63,21 +65,21 @@ export default function AccountingTrialBalancePanel({ scope, permitted, revision
     {data && <>
       <div className="grid grid-cols-2 gap-2 rounded-app-md border border-line p-3 text-sm">
         <div><p className="text-xs text-content-secondary">{t('debitLabel')}</p>
-          <strong className="break-all tabular-nums">{data.totalDebitMinor} {data.currencyCode}</strong></div>
+          <strong className="mb-pro-number">{money(data.totalDebitMinor,data.currencyCode)}</strong></div>
         <div><p className="text-xs text-content-secondary">{t('creditLabel')}</p>
-          <strong className="break-all tabular-nums">{data.totalCreditMinor} {data.currencyCode}</strong></div>
+          <strong className="mb-pro-number">{money(data.totalCreditMinor,data.currencyCode)}</strong></div>
       </div>
       <p className="text-xs text-content-secondary">{data.balanced?t('totalsMathematicallyBalanced'):t('totalsOutOfBalance')}</p>
       <p className="text-xs text-amber-600">{t('trialNotCertified')}</p>
       {data.warnings.length > 1 && <p className="text-xs text-amber-600 break-all">{data.warnings.join(' · ')}</p>}
-      <div className="overflow-x-auto"><table className="text-start min-w-full text-[13px]">
+      <div className="mb-pro-table-scroll"><table className="mb-pro-table text-start min-w-full text-[13px]">
         <thead><tr><th className="font-semibold text-xs text-start p-2">{t('accounts')}</th>
           <th className="font-semibold text-xs text-end p-2">{t('debitLabel')}</th>
           <th className="font-semibold text-xs text-end p-2">{t('creditLabel')}</th></tr></thead>
         <tbody>{data.items.map(row => <tr key={row.id} className="border-t border-line">
           <td className="p-2"><strong>{row.code}</strong><span className="block text-xs text-content-secondary">{row.name}</span></td>
-          <td className="p-2 text-end tabular-nums">{row.netDebitMinor}</td>
-          <td className="p-2 text-end tabular-nums">{row.netCreditMinor}</td></tr>)}</tbody>
+          <td className="p-2 text-end mb-pro-number">{money(row.netDebitMinor,data.currencyCode)}</td>
+          <td className="p-2 text-end mb-pro-number">{money(row.netCreditMinor,data.currencyCode)}</td></tr>)}</tbody>
       </table></div>
       {data.items.length===0 && <p className="text-sm text-content-secondary">{t('empty')}</p>}
       <nav aria-label={t('pagination')} className="flex items-center justify-between gap-2">

@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/pricing/components/PriceListItemForm.tsx
 
 import { useEffect, useRef, useState } from 'react'
@@ -981,7 +982,7 @@ export default function PriceListItemForm({
             <CheckCircle2 size={18} className="shrink-0 text-emerald-600" aria-hidden="true" />
 
             <bdi className="font-semibold text-content">
-              {scaledToDecimal(scaledAmount, scale)} {priceList.currencyCode}
+              {formatDisplayScaled(scaledAmount, scale)} {priceList.currencyCode}
             </bdi>
 
             <span className="text-content-secondary">/ {unitName}</span>

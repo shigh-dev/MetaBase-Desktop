@@ -74,7 +74,7 @@ export default function PaymentHistoryPanel({scope,revision,refresh}:PaymentsPan
  const field='block min-w-0 space-y-1 text-xs text-content-secondary'
  const action=financialButton+' px-2 text-xs'
  const totalPages=Math.max(1,Math.ceil((data?.total??0)/pageSize))
- return <section className="space-y-3" aria-busy={read.loading}>
+ return <section className="min-w-0 mb-pro-surface space-y-2.5" aria-busy={read.loading}>
   <header className="flex flex-wrap items-center justify-between gap-2">
    <h2 className="flex items-center gap-2 font-semibold text-sm"><History size={18}/>{t(key('tab'))}</h2>
    <div className="flex flex-wrap items-center gap-1">
@@ -122,7 +122,7 @@ export default function PaymentHistoryPanel({scope,revision,refresh}:PaymentsPan
    </article>)}</div>
    <div className="rounded-app-lg border border-line bg-surface overflow-hidden">
     <div className="flex items-center justify-between px-3 py-2 border-b border-line"><span className="text-sm font-semibold">{num(data.total)} {t(key('records'))}</span><label className="flex items-center gap-1 text-xs"><span>{t(key('pageSize'))}</span><select className={financialInput+' w-auto'} value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPage(1);setSelectedId(null)}}>{pageSizes.map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
-    <div className="overflow-x-auto"><table className="w-full text-xs"><thead className="bg-surface-secondary text-content-secondary"><tr>{['date','party','document','type','received','paid','currency','actions'].map(k=><th className={cell+' font-medium'} key={k}>{t(key(k))}</th>)}</tr></thead><tbody className="divide-y divide-line">
+    <div className="mb-pro-table-scroll"><table className="mb-pro-table w-full text-xs"><thead className="bg-surface-secondary text-content-secondary"><tr>{['date','party','document','type','received','paid','currency','actions'].map(k=><th className={cell+' font-medium'} key={k}>{t(key(k))}</th>)}</tr></thead><tbody className="divide-y divide-line">
      {data.items.map(row=>{const received=row.direction==='RECEIPT',Icon=row.kind==='REFUND'||row.kind==='CORRECTION'?RotateCcw:received?ArrowDownLeft:ArrowUpRight;return <tr key={row.id} className={'hover:bg-surface-secondary '+(selectedId===row.id?'bg-surface-secondary':'')}>
       <td className={cell}><bdi>{historyDateTime(row.date,i18n.language)}</bdi></td><td className={cell}><span className="block max-w-48 truncate font-semibold" title={row.partyName}>{row.partyName}</span><span className="text-content-secondary">{t(key('accountTypes.'+row.accountType))}</span></td>
       <td className={cell}><bdi className="block max-w-40 truncate" title={historyDocument(row)}>{historyDocument(row)}</bdi></td><td className={cell}><span className="flex items-center gap-1"><Icon size={15} className={received?'text-success':'text-danger'}/>{t(key('kinds.'+row.kind))}</span>{row.reversed&&<span className="text-warning">{t('unified.reversed')}</span>}</td>

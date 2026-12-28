@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/sales/components/SalesResourcePicker.tsx
 import { ChevronDown, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -79,8 +80,8 @@ function Notice({method,error,retry}:{method:string;error:string;retry:()=>void}
   const diagnostic=`${method} · ${error.replace(/^errors\./,'')}`
   return <div role="alert" className="space-y-1 text-xs text-danger">
     <p>{t(error,{defaultValue:error})}</p><p dir="ltr" className="break-all">{diagnostic}</p>
-    <div className="flex gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={retry}>{text.retry}</button>
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button></div>
+    <div className="flex gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} onClick={retry}>{text.retry}</button>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button></div>
     {copyFailed && <p>{text.copyFailed}</p>}
   </div>
 }
@@ -119,8 +120,8 @@ export default function SalesResourcePicker({identityKey,tenantId,scope,kind,lab
           onClick={()=>{onSelect(row);setOpen(false)}}>{row.name} · <bdi className="text-content-secondary">{row.currencyCode ?? row.code}</bdi></button>)}
         {!blocked&&!list.data?.items.length&&<p className="p-2 text-xs">{text.empty}</p>}
       </div>
-      <div className="flex items-center justify-end gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked||query.page<=1} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{text.previous}</button>
-        <bdi className="text-xs">{query.page}/{pages}</bdi><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked||query.page>=pages} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{text.next}</button></div>
+      <div className="flex items-center justify-end gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={blocked||query.page<=1} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{text.previous}</button>
+        <bdi className="text-xs">{query.page}/{pages}</bdi><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={blocked||query.page>=pages} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{text.next}</button></div>
     </div>}
   </div>
 }
@@ -201,15 +202,15 @@ export function SalesLineEditor({identityKey,tenantId,scope,warehouseId:headerWa
 
     </div>
     {manual&&<><SalesResourcePicker identityKey={identityKey} tenantId={tenantId} scope={scope} kind="CURRENCY" label={text.currency} value={line.currencyCode} disabled={disabled} onSelect={row=>updateManual(manualInput,row.code)}/><label className="text-sm">{text.price}<input className={salesUiControl} dir="ltr" inputMode="decimal" maxLength={48} disabled={disabled} value={manualInput} onChange={e=>updateManual(e.target.value)}/></label></>}
-    <div className="flex items-end"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} title={text.remove} aria-label={text.remove} disabled={disabled||!canRemove} onClick={onRemove}><Trash2 size={16}/></button></div>
+    <div className="flex items-end"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} title={text.remove} aria-label={text.remove} disabled={disabled||!canRemove} onClick={onRemove}><Trash2 size={16}/></button></div>
     {stockLookup.loading&&<p role="status" className="text-xs sm:col-span-2">{stockText('بررسی موجودی…','زېرمه کتل کېږي…','Checking stock…')}</p>}
     {stockLookup.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={STOCK_BALANCE_METHODS.LIST} error={stockLookup.error} retry={stockLookup.retry}/></div>}
     {stockLookup.data&&stockLookup.data.total===0&&<p role="alert" className="text-xs text-danger sm:col-span-2">{stockText('برای این محصول در گدام انتخاب‌شده موجودی ثبت نشده است.','په ټاکلي ګدام کې د دې توکي زېرمه نه ده ثبت شوې.','No stock is registered for this item in the selected warehouse.')}</p>}
     {stockLookup.data&&stockLookup.data.total>0&&line.unitId&&!stock&&<p role="alert" className="text-xs text-danger sm:col-span-2">{stockText('موجودی عادی این واحد قابل تأیید نیست.','د دې واحد عادي زېرمه نه شي تاییدېدای.','Ordinary stock for this unit cannot be verified.')}</p>}
-    {stock&&<p role={insufficient?'alert':'status'} className={`text-xs sm:col-span-2 ${insufficient||stock.available==='0'?'text-danger':'text-content-secondary'}`}>{stockText('موجودی قابل فروش','د خرڅلاو وړ زېرمه','Available stock')}: <bdi>{formatSalesScaled(stock.available,stock.scale)} {selected?.name??''}</bdi>{insufficient&&<> · {stockText('مقدار درخواستی بیشتر از موجودی است.','غوښتل شوی مقدار له زېرمې زیات دی.','Requested quantity exceeds available stock.')}</>} <button type="button" className="underline" onClick={stockLookup.retry}>{stockText('تازه‌سازی','تازه کول','Refresh')}</button></p>}
+    {stock&&<p role={insufficient?'alert':'status'} className={`text-xs sm:col-span-2 ${insufficient||stock.available==='0'?'text-danger':'text-content-secondary'}`}>{stockText('موجودی قابل فروش','د خرڅلاو وړ زېرمه','Available stock')}: <bdi>{formatDisplayScaled(stock.available,stock.scale)} {selected?.name??''}</bdi>{insufficient&&<> · {stockText('مقدار درخواستی بیشتر از موجودی است.','غوښتل شوی مقدار له زېرمې زیات دی.','Requested quantity exceeds available stock.')}</>} <button type="button" className="underline" onClick={stockLookup.retry}>{stockText('تازه‌سازی','تازه کول','Refresh')}</button></p>}
     {quote.data&&<div className="text-sm sm:col-span-2 lg:col-span-4 rounded-md bg-surface-secondary p-2">
-      <div className="flex flex-wrap gap-x-4 gap-y-1"><span>{text.price}: <bdi>{formatSalesScaled(quote.data.unitPriceScaled,quote.data.unitPriceScale)} {quote.data.currencyCode}</bdi></span>
-        <span className="font-semibold">{text.subtotal}: <bdi>{formatSalesScaled(quote.data.grossAmountMinor,quote.data.minorUnits)} {quote.data.currencyCode}</bdi></span></div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1"><span>{text.price}: <bdi>{formatDisplayScaled(quote.data.unitPriceScaled,quote.data.unitPriceScale)} {quote.data.currencyCode}</bdi></span>
+        <span className="font-semibold">{text.subtotal}: <bdi>{formatDisplayScaled(quote.data.grossAmountMinor,quote.data.minorUnits)} {quote.data.currencyCode}</bdi></span></div>
       <p className="text-xs text-content-secondary">{text.estimate}</p></div>}
     {(quote.loading||candidateText&&quoteText!==candidateText)&&<p role="status" className="text-xs sm:col-span-2">{text.loading}</p>}
     {quote.error&&<div className="sm:col-span-2 lg:col-span-4"><Notice method={SALES_ORDER_METHODS.QUOTE} error={quote.error} retry={quote.retry}/></div>}

@@ -169,14 +169,14 @@ function Content({
                   <p>{t('integrity.noIssues')}</p>
                 )}
 
-                {report.issues.map((issue, index) => (
-                  <p
+                {report.issues.length>0&&<ul className="divide-y divide-line rounded-app-sm border border-line">{report.issues.map((issue, index) => (
+                  <li
                     key={`${issue.code}:${issue.resourceId}:${index}`}
-                    className="text-content-secondary"
+                    className="px-2 py-1.5 text-content-secondary"
                   >
                     {t(`integrity.codes.${issue.code}`)}
-                  </p>
-                ))}
+                  </li>
+                ))}</ul>}
 
                 {(report.scanStatus === 'INCOMPLETE' || report.issuesTruncated) && (
                   <p role="alert">{t('integrity.incompleteWarning')}</p>

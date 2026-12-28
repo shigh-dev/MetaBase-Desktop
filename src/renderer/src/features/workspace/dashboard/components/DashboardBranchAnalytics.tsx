@@ -33,14 +33,14 @@ export default function DashboardBranchAnalytics({ request, sessionKey, language
   const status = (metric: DashboardMetric<unknown>): string => t(metric.status === 'DENIED' ? 'states.deniedTitle' : 'states.unavailable')
   const money = (metric: DashboardMoney): React.ReactNode => metric.status !== 'READY'
     ? <span className="text-xs text-content-muted">{status(metric)}</span>
-    : metric.value.length ? <div className="space-y-1">{metric.value.map(row => <bdi key={row.currencyCode} className="block tabular-nums">{formatDashboardAmount(row, language)}</bdi>)}</div>
+    : metric.value.length ? <div className="space-y-1">{metric.value.map(row => <bdi key={row.currencyCode} className="block mb-pro-number">{formatDashboardAmount(row, language)}</bdi>)}</div>
       : <bdi>{formatDashboardCount(0, language)}</bdi>
   const count = (metric: DashboardCount): React.ReactNode => metric.status === 'READY'
-    ? <bdi className="tabular-nums">{formatDashboardCount(metric.value, language)}</bdi>
+    ? <bdi className="mb-pro-number">{formatDashboardCount(metric.value, language)}</bdi>
     : <span className="text-xs text-content-muted">{status(metric)}</span>
   const metrics = (values: DashboardBranchMetrics): React.ReactNode => <>
-    {MONEY_KEYS.map(key => <td key={key} className="text-sm" data-align="end">{money(values[key])}</td>)}
-    <td className="text-sm" data-align="end">{count(values.salesTransactions)}</td>
+    {MONEY_KEYS.map(key => <td key={key} className="text-sm" data-numeric="true">{money(values[key])}</td>)}
+    <td className="text-sm" data-numeric="true">{count(values.salesTransactions)}</td>
   </>
 
   return (
@@ -73,10 +73,10 @@ export default function DashboardBranchAnalytics({ request, sessionKey, language
                     </div>
                   </details>
                 </div>
-                <div className="mb-table-scroll">
-                  <table className="mb-table w-full min-w-[600px] text-start" data-density="compact">
+                <div className="mb-pro-table-scroll" role="region" aria-label={t('branches.title')} tabIndex={0}>
+                  <table className="mb-table mb-pro-table w-full min-w-[600px] text-start" data-density="compact">
                     <thead><tr><th scope="col">{t('filters.branch')}</th>{MONEY_KEYS.map(key => <th key={key} scope="col" data-align="end">{t(`kpi.${key}`)}</th>)}<th scope="col" data-align="end">{t('kpi.salesTransactions')}</th></tr></thead>
-                    <tbody>{(branch ? [branch] : data.branches).map(row => <tr key={row.branchId}><th scope="row" className="text-sm font-medium text-content">{row.name}<bdi className="block text-xs text-content-muted">{row.code}</bdi></th>{metrics(row.metrics)}</tr>)}</tbody>
+                    <tbody>{(branch ? [branch] : data.branches).map(row => <tr key={row.branchId}><th scope="row" className="text-sm font-medium text-content"><span className="mb-pro-text" title={row.name} tabIndex={row.name.length>24?0:undefined}>{row.name}</span><bdi className="block text-xs text-content-muted">{row.code}</bdi></th>{metrics(row.metrics)}</tr>)}</tbody>
                     {!branch && <tfoot className="bg-surface-secondary font-semibold text-content"><tr><th scope="row">{t('branches.total')}</th>{metrics(data.totals)}</tr></tfoot>}
                   </table>
                 </div>

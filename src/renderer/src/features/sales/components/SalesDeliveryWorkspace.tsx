@@ -1,9 +1,12 @@
+import { UiPagination } from '../../../components/ui/UiPagination'
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/sales/components/SalesDeliveryWorkspace.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SalesDeliverySummary, SalesDeliveryListRequest } from
   '../../../../../shared/contracts/sales/sales-deliveries/sales-deliveries'
-import { salesUiButton, salesUiCard, formatSalesScaled, salesErrorKey } from '../hooks/useSalesOrderResources'
+import { salesUiButton, salesUiCard, salesErrorKey } from '../hooks/useSalesOrderResources'
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import { useSalesDeliveryPage, useSalesDeliveryRecord, salesDocumentApi } from '../hooks/useSalesDocumentResources'
 import SalesOrderWorkflowFeedback from './SalesOrderWorkflowFeedback'
@@ -84,34 +87,38 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
       if (active.current) setPosting(false)
     }
   }
-  return <div className="grid gap-3 xl:grid-cols-[minmax(300px,1fr)_minmax(0,1.5fr)]">
-    <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+  return <div className="grid gap-3 2xl:grid-cols-[minmax(340px,0.8fr)_minmax(0,1.6fr)]">
+    <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">{t('sections.deliveries', {defaultValue: 'Deliveries'})}</h2>
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting || !canView} onClick={refresh}>
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={posting || !canView} onClick={refresh}>
           {t('actions.refresh', {defaultValue: 'Refresh'})}</button>
       </div>
-      {canManage && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting}
+      {canManage && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={posting}
         aria-expanded={creating} onClick={() => setCreating(value => !value)}>
         {t('actions.createDelivery', {defaultValue: 'Create delivery draft'})}</button>}
       <SalesOrderWorkflowFeedback loading={result.loading} error={result.error}/>
-      <div className="space-y-2">{result.items.map(item => <button type="button"
-        key={item.id} aria-pressed={selected?.id === item.id} onClick={() => select(item)}
-        disabled={posting} className={`w-full rounded-app-md border px-3 py-2 text-start text-sm hover:bg-surface-secondary ${selected?.id === item.id ? 'border-brand' : 'border-line'}`}>
-        <strong><bdi>{item.deliveryCode}</bdi></strong>
-        <span className="ms-2">{t(`statuses.${item.status}`, {defaultValue: item.status})}</span>
-      </button>)}</div>
+      <UiTable density="compact" label={t('sections.deliveries')}>
+          <UiTableHead>
+          <tr>
+          <UiTh>{tr('شماره سند','د سند شمېره','Document')}</UiTh>
+          <UiTh>{t('fields.status')}</UiTh>
+          </tr>
+          </UiTableHead>
+          <tbody>{result.items.map(item=><tr key={item.id} data-selected={selected?.id===item.id}>
+          <UiTd><button type="button" className="mb-pro-row-button" disabled={posting} aria-pressed={selected?.id===item.id} onClick={()=>select(item)}><bdi>{item.deliveryCode}</bdi></button></UiTd>
+          <UiTd>{t(`statuses.${item.status}`,{defaultValue:item.status})}</UiTd>
+          </tr>)}</tbody>
+          </UiTable>
       {!result.loading && !result.items.length && !result.error && <p className="text-sm text-content-secondary">
         {t('states.emptyDeliveries', {defaultValue: 'No delivery documents found.'})}</p>}
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting || result.loading || page <= 1}
-          onClick={() => setPage(value => Math.max(1, value - 1))}>{t('actions.previous')}</button>
-        <span>{t('common.page')} {page} / {pages}</span>
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={posting || result.loading || page >= pages}
-          onClick={() => setPage(value => Math.min(pages, value + 1))}>{t('actions.next')}</button>
-      </div>
+      <UiPagination label={t('common.page')} previous={t('actions.previous')} next={t('actions.next')}
+        busy={posting || result.loading || !canView} canPrevious={page>1} canNext={page<pages}
+        onPrevious={()=>setPage(value=>Math.max(1,value-1))} onNext={()=>setPage(value=>Math.min(pages,value+1))}>
+        <bdi>{page} / {pages}</bdi>
+      </UiPagination>
     </section>
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3">
       {creating && canManage && <SalesDeliveryCreateForm key={`${identityKey}:create-delivery`}
         identityKey={identityKey} scope={scope} onCreated={created => {
           if (created.legalEntityId !== scope.legalEntityId || created.branchId !== scope.branchId) return
@@ -120,7 +127,7 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
           setPage(1)
           refresh()
         }} onCancel={() => setCreating(false)}/>}
-      {selected && <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+      {selected && <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
         <h3 className="font-semibold"><bdi>{selected.deliveryCode}</bdi></h3>
         <p className="text-sm">{t('fields.status')}: {t(`statuses.${selected.status}`, {defaultValue: selected.status})}</p>
         <SalesOrderWorkflowFeedback loading={detail.loading || posting} error={error ?? detail.error}/>
@@ -128,7 +135,7 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
           <p>{tr('نتیجه ثبت خروج نیاز به بررسی دارد؛ وضعیت سند و موجودی را تازه‌سازی کنید و از ثبت مجدد بدون بررسی خودداری کنید.',
             'د توکو د وتلو پایله باید وکتل شي؛ د سند او موجودۍ حالت تازه کړئ او بې له کتنې بیا ثبت مه کوئ.',
             'Review the delivery status and stock before another posting attempt; the previous outcome may be uncertain.')}</p>
-          <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => {
+          <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} onClick={() => {
             setCopyFailed(false)
             void navigator.clipboard.writeText(`sales.deliveries.post: ${error}`).catch(() => setCopyFailed(true))
           }}>{tr('کپی کد خطا', 'د خطا کوډ کاپي کړئ', 'Copy error code')}</button>
@@ -138,17 +145,28 @@ export default function SalesDeliveryWorkspace({identityKey, scope, canView,
           <p className="text-sm">{t('fields.deliveryMethod')}: {t(`deliveryMethods.${record.deliveryMethod}`, {defaultValue: record.deliveryMethod})}</p>
           <p className="text-sm">{record.customerName ?? '—'}</p>
           <h4 className="font-semibold">{t('fields.lines')}</h4>
-          <div className="max-h-96 space-y-2 overflow-y-auto">{record.lines.map(line => <div key={line.id}
-            className="rounded-app-sm border border-line p-3 text-sm">
-            <p className="font-medium">{line.productName ?? '—'}</p>
-            <p>{t('fields.quantityScaled')}: <bdi>{formatSalesScaled(line.requestedQuantityScaled, line.quantityScale)}</bdi> {line.unitName}</p>
-            <p>{t('fields.postedQuantity')}: <bdi>{formatSalesScaled(line.postedQuantityScaled, line.quantityScale)}</bdi> {line.unitName}</p>
-            <p>{t('fields.status')}: {t(`statuses.${line.status}`, {defaultValue: line.status})}</p>
-          </div>)}</div>
-          {canLocalPost && record.status === 'DRAFT' && !error && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
+          <UiTable density="compact" bounded label={t('fields.lines')}>
+          <UiTableHead>
+          <tr>
+          <UiTh>{tr('جنس','توکی','Product')}</UiTh>
+          <UiTh align="end">{tr('تعداد درخواستی','غوښتل شوی مقدار','Requested quantity')}</UiTh>
+          <UiTh align="end">{t('fields.postedQuantity')}</UiTh>
+          <UiTh>{tr('واحد','واحد','Unit')}</UiTh>
+          <UiTh>{t('fields.status')}</UiTh>
+          </tr>
+          </UiTableHead>
+          <tbody>{record.lines.map(line=><tr key={line.id}>
+          <UiTd><UiCellText value={line.productName??'—'}/></UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.requestedQuantityScaled,line.quantityScale)}</bdi></UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.postedQuantityScaled,line.quantityScale)}</bdi></UiTd>
+          <UiTd><UiCellText value={line.unitName}/></UiTd>
+          <UiTd>{t(`statuses.${line.status}`,{defaultValue:line.status})}</UiTd>
+          </tr>)}</tbody>
+          </UiTable>
+          {canLocalPost && record.status === 'DRAFT' && !error && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`}
             disabled={posting} onClick={() => void post()}>
             {tr('تأیید و ثبت خروج اجناس', 'د توکو وتل تایید او ثبت کړئ', 'Confirm and post issue')}</button>}
-          {canPost && record.status === 'APPROVED' && !error && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
+          {canPost && record.status === 'APPROVED' && !error && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`}
             disabled={posting} onClick={() => void post()}>
             {t('actions.postDelivery', {defaultValue: 'Post inventory issue'})}</button>}
         </>}

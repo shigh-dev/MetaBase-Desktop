@@ -1,3 +1,4 @@
+import { UiTable, UiTableHead, UiTh, UiTd } from '../../../components/ui/UiTable'
 // src/renderer/src/features/inventory/components/InventoryCountCreateForm.tsx
 import {
   ChevronLeft,
@@ -381,7 +382,7 @@ function CountForm({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
     >
       <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
         <ClipboardList
@@ -669,14 +670,9 @@ function CountForm({
               {text.selected} ({chosen.length})
             </p>
 
-            {chosen.map((row) => (
-              <div
-                key={row.id}
-                className="flex items-center justify-between gap-2 rounded-app-sm border border-line p-2"
-              >
-                <span>{row.name}</span>
-
-                <button
+            {chosen.length>0&&<UiTable density="compact" bounded label={text.selected}>
+              <UiTableHead><tr><UiTh>{t('fields.product')}</UiTh><UiTh align="center">{text.remove}</UiTh></tr></UiTableHead>
+              <tbody>{chosen.map(row=><tr key={row.id}><UiTd>{row.name}</UiTd><UiTd align="center">                <button
                   type="button"
                   className={`${inventoryUiButton} inline-flex items-center justify-center gap-2`}
                   onClick={() =>
@@ -686,9 +682,8 @@ function CountForm({
                   title={text.remove}
                 >
                   <Trash2 size={16} aria-hidden="true" />
-                </button>
-              </div>
-            ))}
+                </button></UiTd></tr>)}</tbody>
+            </UiTable>}
           </div>
         )}
 

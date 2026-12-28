@@ -1,3 +1,5 @@
+import { formatDocumentMoney, useDocumentCurrencyScales } from '../../../lib/number-format'
+import { UiTable, UiTableHead, UiTh, UiTd } from '../../../components/ui/UiTable'
 // src/renderer/src/features/sales/components/SalesInvoiceReadinessPanel.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -62,6 +64,7 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
     return () => {active = false}
   }, [key, scope.legalEntityId, scope.branchId, invoiceId])
   const report = state.key === key ? state.report : null
+  const scales = useDocumentCurrencyScales(identityKey,scope,report?.currencies.map(row=>row.currencyCode)??[],revision)
   async function submit(post: boolean): Promise<void> {
     if (!report || !(post ? report.canPostNow : report.canApproveLocal) || !confirmed || busy.current) return
     const submittedKey = key
@@ -88,10 +91,10 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
       submittingKey.current = null
     }
   }
-  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <div className="flex items-center justify-between gap-2">
       <h4 className="font-semibold">{t('sections.readiness', {defaultValue: 'Invoice readiness'})}</h4>
-      <button className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={saving} onClick={() => {setFailure(null); setConfirmed(false); setRevision((v) => v + 1)}}>
+      <button className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} type="button" disabled={saving} onClick={() => {setFailure(null); setConfirmed(false); setRevision((v) => v + 1)}}>
         {t('actions.refresh')}</button>
     </div>
     <SalesOrderWorkflowFeedback loading={state.key !== key || state.loading}
@@ -101,7 +104,7 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
       <p>{tr('پیش از تلاش دوباره، وضعیت فاکتور را تازه‌سازی کنید. ممکن است عملیات قبلی ثبت شده باشد.',
         'له بیا هڅې مخکې د بل حالت تازه کړئ. ښايي مخکینی عملیات ثبت شوي وي.',
         'Refresh the invoice status before trying again; the previous operation may have completed.')}</p>
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => {
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} onClick={() => {
         setCopyFailed(false)
         void navigator.clipboard.writeText(failure).catch(() => setCopyFailed(true))
       }}>{tr('کپی کد خطا', 'د تېروتنې کوډ کاپي کړئ', 'Copy error code')}</button>
@@ -109,12 +112,20 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
     </div>}
     {report && !failure && <>
       <p>{t('fields.taxState')}: {report.invoiceTaxFinalized ? tr('نهایی','وروستی','Final') : t('messages.invoiceTaxPending')}</p>
-      {report.currencies.map((currency) => <div key={currency.currencyCode}
-        className="rounded-app-md border border-line p-3 text-sm">
-        <strong>{currency.currencyCode}</strong>
-        <p>{t('fields.totalMinor')}: {currency.totalAmountMinor}</p>
-        <p>{t('fields.receivableAccount')}: {t(currency.receivableAccountReady ? 'common.yes' : 'common.no')}</p>
-      </div>)}
+      <UiTable density="compact" label={t('sections.readiness')}>
+          <UiTableHead>
+          <tr>
+          <UiTh>{t('fields.currency')}</UiTh>
+          <UiTh align="end">{tr('مجموع','ټول','Total')}</UiTh>
+          <UiTh>{t('fields.receivableAccount')}</UiTh>
+          </tr>
+          </UiTableHead>
+          <tbody>{report.currencies.map(currency=><tr key={currency.currencyCode}>
+          <UiTd><bdi dir="ltr" className="mb-pro-number">{currency.currencyCode}</bdi></UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDocumentMoney(currency.totalAmountMinor,currency.currencyCode,scales,t('common.minorUnits'))}</bdi></UiTd>
+          <UiTd>{t(currency.receivableAccountReady?'common.yes':'common.no')}</UiTd>
+          </tr>)}</tbody>
+          </UiTable>
       {report.issues.length > 0 && <ul className="list-inside list-disc text-sm text-content-secondary">
         {report.issues.map((issue) => <li key={issue}>
           {t(`readinessIssues.${issue}`, {defaultValue: issue === 'SOURCE_COST_EVIDENCE_MISSING' ? tr('شواهد بهای تمام‌شده خروج موجودی موجود نیست.','د وتلو توکو د لګښت شواهد نشته.','Stock issue cost evidence is missing.') : issue === 'LOCAL_OWNER_REQUIRED' ? tr('تأیید فقط برای مالک یگانه مجاز است.','تایید یوازې د یوازیني مالک لپاره دی.','Sole owner required.') : issue === 'LOCAL_TAX_UNSUPPORTED' ? tr('قاعده مالیاتی فعلی در این مسیر پشتیبانی نمی‌شود.','د مالیې اوسنۍ قاعده نه ملاتړ کېږي.','Current tax rule is unsupported.') : postingIssues[issue] ?? issue})}</li>)}
@@ -122,12 +133,12 @@ export default function SalesInvoiceReadinessPanel({identityKey, scope,
       {report.canApproveLocal && <div className="space-y-2">
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={saving}
           onChange={e => setConfirmed(e.target.checked)}/>{tr('مبلغ فاکتور و مسئولیت اعتبار مشتری را تأیید می‌کنم.','د بل اندازه او د پېرودونکي اعتبار منم.','I confirm the invoice amount and accept responsibility for customer credit.')}</label>
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed || saving} onClick={() => void submit(false)}>{tr('تأیید فاکتور','بل تایید کړئ','Approve invoice')}</button>
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!confirmed || saving} onClick={() => void submit(false)}>{tr('تأیید فاکتور','بل تایید کړئ','Approve invoice')}</button>
       </div>}
       {report.canPostNow && <div className="space-y-2">
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={saving}
           onChange={e => setConfirmed(e.target.checked)}/>{tr('ثبت نهایی درآمد، بدهی مشتری و بهای تمام‌شده را تأیید می‌کنم.','د عاید، د پېرودونکي پور او لګښت وروستی ثبت منم.','I confirm final posting of revenue, customer debt and cost of goods.')}</label>
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed || saving} onClick={() => void submit(true)}>{tr('ثبت مالی فاکتور','د بل مالي ثبت','Post invoice')}</button>
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!confirmed || saving} onClick={() => void submit(true)}>{tr('ثبت مالی فاکتور','د بل مالي ثبت','Post invoice')}</button>
       </div>}
       {report.financialPostingPerformed && <p role="status">{tr('سند مالی ثبت شد','مالي سند ثبت شو','Journal posted')}: {report.journalCode}</p>}
       {report.status !== 'POSTED' && <p className="text-xs text-content-secondary">{tr('تأیید فاکتور به معنی ثبت مالی نیست.','د بل تایید مالي ثبت نه دی.','Approval is not financial posting.')}</p>}

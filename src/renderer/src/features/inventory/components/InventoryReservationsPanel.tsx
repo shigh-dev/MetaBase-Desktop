@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/inventory/components/InventoryReservationsPanel.tsx
 import { useEffect, useState } from 'react'
 import {
@@ -27,7 +28,6 @@ import {
   inventoryUiButton,
   inventoryUiControl,
   useInventoryPage,
-  inventoryFormatScaled
 } from '../hooks/useInventoryResources'
 import type { InventoryPanelProps } from '../hooks/useInventoryResources'
 
@@ -118,7 +118,7 @@ function ScopedPanel({
 
   return (
     <section
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
       aria-label={t('sections.holds')}
       aria-busy={data.loading}
     >
@@ -222,8 +222,8 @@ function ScopedPanel({
               {t('messages.loading')}
             </p>
           )}
-          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
-            <table className="text-[13px] text-start w-full min-w-[650px]">
+          <div className="mb-pro-table-scroll rounded-app-md border border-line">
+            <table className="mb-pro-table text-start w-full min-w-[650px]" data-density="compact">
               <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   <th scope="col" className={th}>
@@ -235,13 +235,13 @@ function ScopedPanel({
                   <th scope="col" className={th}>
                     {t('fields.status')}
                   </th>
-                  <th scope="col" className={th}>
+                  <th scope="col" data-align="end" className={th}>
                     {t('fields.quantity')}
                   </th>
-                  <th scope="col" className={th}>
+                  <th scope="col" data-align="end" className={th}>
                     {t('fields.fulfilled')}
                   </th>
-                  <th scope="col" className={th}>
+                  <th scope="col" data-align="end" className={th}>
                     {t('fields.released')}
                   </th>
 
@@ -274,25 +274,25 @@ function ScopedPanel({
                             {t(`reservationStatuses.${row.status}`)}
                           </span>
                         </td>
-                        <td className={td}>
-                          <bdi className="tabular-nums font-semibold">
-                            {inventoryFormatScaled(
+                        <td className={td} data-numeric="true">
+                          <bdi className="mb-pro-number font-semibold">
+                            {formatDisplayScaled(
                               row.reservedQuantityScaled,
                               row.quantityScale
                             )}
                           </bdi>
                         </td>
-                        <td className={td}>
-                          <bdi className="tabular-nums">
-                            {inventoryFormatScaled(
+                        <td className={td} data-numeric="true">
+                          <bdi className="mb-pro-number">
+                            {formatDisplayScaled(
                               row.fulfilledQuantityScaled,
                               row.quantityScale
                             )}
                           </bdi>
                         </td>
-                        <td className={td}>
-                          <bdi className="tabular-nums">
-                            {inventoryFormatScaled(
+                        <td className={td} data-numeric="true">
+                          <bdi className="mb-pro-number">
+                            {formatDisplayScaled(
                               row.releasedQuantityScaled,
                               row.quantityScale
                             )}
@@ -334,25 +334,25 @@ function ScopedPanel({
                             {t(`allocationStatuses.${row.status}`)}
                           </span>
                         </td>
-                        <td className={td}>
-                          <bdi className="tabular-nums font-semibold">
-                            {inventoryFormatScaled(
+                        <td className={td} data-numeric="true">
+                          <bdi className="mb-pro-number font-semibold">
+                            {formatDisplayScaled(
                               row.quantityScaled,
                               row.quantityScale
                             )}
                           </bdi>
                         </td>
-                        <td className={td}>
-                          <bdi className="tabular-nums">
-                            {inventoryFormatScaled(
+                        <td className={td} data-numeric="true">
+                          <bdi className="mb-pro-number">
+                            {formatDisplayScaled(
                               row.fulfilledQuantityScaled,
                               row.quantityScale
                             )}
                           </bdi>
                         </td>
-                        <td className={td}>
-                          <bdi className="tabular-nums">
-                            {inventoryFormatScaled(
+                        <td className={td} data-numeric="true">
+                          <bdi className="mb-pro-number">
+                            {formatDisplayScaled(
                               row.releasedQuantityScaled,
                               row.quantityScale
                             )}

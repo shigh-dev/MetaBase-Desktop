@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/inventory/components/InventoryMovementsPanel.tsx
 import {
   ArrowDownLeft,
@@ -35,7 +36,6 @@ import type {
 import { findPresetUnit } from '../../../../../shared/contracts/product-presets'
 import {
   inventoryApi,
-  inventoryFormatScaled,
   inventoryUiButton,
   inventoryUiControl,
   useInventoryPage
@@ -299,14 +299,14 @@ function Content({
   }
 
   const quantity = (row: StockMovementRecord) =>
-    `${row.baseQuantityDeltaScaled.startsWith('-') ? '' : '+'}${inventoryFormatScaled(
+    `${row.baseQuantityDeltaScaled.startsWith('-') ? '' : '+'}${formatDisplayScaled(
       row.quantityDeltaScaled,
       row.quantityScale
     )} ${unit(row)}`
 
   return (
     <section
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
       aria-busy={state.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -500,8 +500,8 @@ function Content({
             </p>
           )}
 
-          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
-            <table className="text-[13px] text-start w-full min-w-[640px]">
+          <div className="mb-pro-table-scroll rounded-app-md border border-line">
+            <table className="mb-pro-table text-start w-full min-w-[640px]" data-density="compact">
               <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   {[
@@ -515,6 +515,7 @@ function Content({
                     <th
                       key={i}
                       scope="col"
+                      data-align={v===t('fields.quantity')?'end':undefined}
                       className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary"
                     >
                       {v}
@@ -525,7 +526,7 @@ function Content({
 
               <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
                 {state.items.map((row) => (
-                  <tr key={row.id}>
+                  <tr key={row.id} data-selected={selectedId===row.id}>
                     <td className="px-3 py-2">
                       <p className="font-medium">{row.display?.productName}</p>
                       <bdi className="text-xs text-content-secondary">
@@ -553,7 +554,7 @@ function Content({
                       {t(`movementTypes.${row.movementType}`)}
                     </td>
 
-                    <td className="whitespace-nowrap px-3 py-2 font-medium tabular-nums">
+                    <td className="mb-pro-number px-3 py-1.5 font-medium" data-numeric="true">
                       <bdi>{quantity(row)}</bdi>
                     </td>
 

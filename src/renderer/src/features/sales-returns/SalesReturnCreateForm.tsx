@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../lib/number-format'
 // src/renderer/src/features/sales-returns/SalesReturnCreateForm.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +17,7 @@ import type {
   SalesReturnLineDraftInput
 } from '../../../../shared/contracts/sales/sales-returns/sales-returns'
 import {
-  formatSalesScaled, salesUiButton, salesUiCard, salesUiControl
+  salesUiButton, salesUiCard, salesUiControl
 } from '../sales/hooks/useSalesOrderResources'
 
 const knownErrors = new Set([
@@ -196,7 +197,7 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
     }
   }
 
-  return <section className={`${salesUiCard} mb-panel p-3!  space-y-3`} aria-label={t('new')}>
+  return <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`} aria-label={t('new')}>
     <div>
       <h2 className="font-semibold">{t('new')}</h2>
       <p className="mt-1 text-xs text-content-secondary">
@@ -221,18 +222,18 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
             {t('noSources')}
           </p> : listValue.items.map(invoice =>
             <button type="button" key={invoice.id} aria-pressed={invoice.id === selectedId}
-              className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!  block w-full text-start`}
+              className={`${salesUiButton} rounded-app-md! min-h-8! py-1!  block w-full text-start`}
               onClick={() => { setSelectedId(invoice.id); setError(null) }}>
               <strong>{invoice.invoiceCode}</strong>
               <span className="ms-2 text-content-secondary">{invoice.customerName}</span>
             </button>)}
       </div>
       <div className="flex items-center justify-between gap-2 text-sm">
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page <= 1 || loadingList}
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={query.page <= 1 || loadingList}
           onClick={() => { setSelectedId(''); setQuery(current => ({ ...current,
             page: Math.max(1, current.page - 1) })) }}>{t('previous')}</button>
         <span>{t('page')} {query.page}</span>
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loadingList ||
+        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={loadingList ||
           !listValue || query.page * 25 >= listValue.total}
           onClick={() => { setSelectedId(''); setQuery(current => ({ ...current, page: current.page + 1 })) }}>
           {t('next')}
@@ -243,7 +244,7 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
         <p role="alert" className="text-sm text-danger">
           {t(`errors.${detail.error}`, { defaultValue: t('error') })}
         </p>}
-      {detailValue && <div className="space-y-3">
+      {detailValue && <div className="min-w-0 mb-pro-surface space-y-2.5">
         <h3 className="font-semibold">{detailValue.invoiceCode} · {detailValue.customerName}</h3>
         {!detailValue.lines.some(line => line.remainingQuantityScaled !== '0') &&
           <p className="text-sm text-content-secondary">{t('noReturnLines')}</p>}
@@ -252,7 +253,7 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
           <div>
             <p className="font-medium">{line.productName}</p>
             <p className="text-xs text-content-secondary">{t('remaining')}: <bdi dir="ltr">
-              {formatSalesScaled(line.remainingQuantityScaled, line.quantityScale)} {line.unitName}
+              {formatDisplayScaled(line.remainingQuantityScaled, line.quantityScale)} {line.unitName}
             </bdi></p>
           </div>
           <label className="text-sm">{t('returnQuantity')}
@@ -274,7 +275,7 @@ export default function SalesReturnCreateForm({ scope, onCreated }: {
         </label>
       </div>}
     </fieldset>
-    <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
+    <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`}
       disabled={saving || (!pending && (!detailValue || loadingDetail))}
       onClick={() => void submit()}>
       {saving ? t('busy') : pending ? t('retrySame') : t('create')}

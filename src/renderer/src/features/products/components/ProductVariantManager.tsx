@@ -1,3 +1,4 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
 // src/renderer/src/features/products/components/ProductVariantManager.tsx
 
 import { useState } from 'react'
@@ -525,27 +526,7 @@ export default function ProductVariantManager({
             {t('messages.noVariants')}
           </p>
         ) : (
-          <div className="divide-y divide-line">
-            {list.items.map((row) => (
-              <div
-                key={row.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-4"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold">
-                    {row.displayName ?? row.name ?? row.variantKey}
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-3 text-xs text-content-secondary">
-                    <code dir="ltr">{row.variantKey}</code>
-                    {row.sku && <code dir="ltr">{row.sku}</code>}
-                    <span>{t(`statuses.${row.status}`)}</span>
-                    {row.isDefault && (
-                      <span>{t('fields.defaultVariant')}</span>
-                    )}
-                  </div>
-                </div>
-
-                {!readOnly && row.status !== 'ARCHIVED' && (
+          <UiTable density="compact" label={t('sections.variants')}><UiTableHead><tr><UiTh>{t('fields.displayName')}</UiTh><UiTh>{t('fields.variantKey')}</UiTh><UiTh>{t('fields.sku')}</UiTh><UiTh>{t('fields.status')}</UiTh><UiTh>{t('table.actions')}</UiTh></tr></UiTableHead><tbody>{list.items.map(row=><tr key={row.id}><UiTd><UiCellText value={row.displayName??row.name??row.variantKey}/>{row.isDefault&&<span className="text-xs text-content-secondary">{t('fields.defaultVariant')}</span>}</UiTd><UiTd><bdi>{row.variantKey}</bdi></UiTd><UiTd><bdi>{row.sku??'—'}</bdi></UiTd><UiTd>{t(`statuses.${row.status}`)}</UiTd><UiTd>{!readOnly && row.status !== 'ARCHIVED' && (
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -567,10 +548,7 @@ export default function ProductVariantManager({
                       </button>
                     ))}
                   </div>
-                )}
-              </div>
-            ))}
-          </div>
+                )}</UiTd></tr>)}</tbody></UiTable>
         )}
 
         <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3">

@@ -1,3 +1,4 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiTableEmpty } from '../../../components/ui/UiTable'
 // src\renderer\src\features\accounting\components\AccountingReviewPanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -100,10 +101,10 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
       setRuleCode(''); setRuleName(''); refresh()
     })
   }
-  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel mb-pro-surface min-w-0 rounded-app-lg border border-line bg-surface p-3 space-y-2.5">
     <h2 className="font-semibold">{t('review')}</h2>
     {error && <p role="alert" className="break-all text-danger">{error}</p>}
-    {canInspect ? <div className="space-y-3">
+    {canInspect ? <div className="min-w-0 mb-pro-surface space-y-2.5">
       <button className={button} type="button" disabled={busy} onClick={loadOverview}>
         {t('loadOverview')}</button>
       {overview && <div className="rounded-app-md border border-line p-3 text-sm space-y-1">
@@ -130,13 +131,11 @@ export default function AccountingReviewPanel({ scope, permitted, revision, refr
         <p className="break-all">{t('blockers')}: {sourceResult.blockers.join(' · ')}</p>
       </div>}
     </div> : <p>{t('permission')}</p>}
-    {canRules && <div className="space-y-3">
+    {canRules && <div className="min-w-0 mb-pro-surface space-y-2.5">
       <h3 className="font-medium">{t('rules')}</h3>
-      <ul className="space-y-1 text-sm">{rules.map(rule =>
-        <li key={rule.id} className="rounded-app-md border border-line p-2">
-          {rule.ruleCode} · {rule.sourceType} · {rule.side} · {rule.status}</li>)}
-        {rules.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
-      </ul>
+      <UiTable density="compact" label={t('rules')}>
+<UiTableHead><tr><UiTh>{t('ruleCode')}</UiTh><UiTh>{t('sourceType')}</UiTh><UiTh>{t('side')}</UiTh><UiTh>{t('status')}</UiTh></tr></UiTableHead>
+<tbody>{rules.map(rule=><tr key={rule.id}><UiTd><bdi dir="ltr" className="mb-pro-number">{rule.ruleCode}</bdi></UiTd><UiTd>{rule.sourceType}</UiTd><UiTd>{rule.side}</UiTd><UiTd>{rule.status}</UiTd></tr>)}{rules.length===0&&<UiTableEmpty columns={4}>{t('empty')}</UiTableEmpty>}</tbody></UiTable>
       <button type="button" className={button + ' inline-flex items-center gap-2'}
         aria-expanded={showForm} onClick={() => setShowForm(value => !value)}>
         <Plus size={16} aria-hidden="true" />{t('newDraftRule')}

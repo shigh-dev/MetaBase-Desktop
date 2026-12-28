@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/inventory/components/InventoryTransferCreateForm.tsx
 import {
   ChevronLeft,
@@ -34,7 +35,6 @@ import type { WorkspaceBranch } from '../../../../../shared/contracts/workspace'
 import { useWarehouses } from '../../warehouses/hooks/useWarehouseCore'
 import {
   inventoryApi,
-  inventoryFormatScaled,
   inventoryUiButton,
   inventoryUiControl,
   useInventoryMutation,
@@ -646,7 +646,7 @@ function Content({
                     {row.productName} · {row.productCode}
                     {row.variantName ? ` · ${row.variantName}` : ''}
                     {' · '}
-                    {inventoryFormatScaled(
+                    {formatDisplayScaled(
                       row.availableQuantityScaled,
                       row.quantityScale
                     )}{' '}
@@ -726,7 +726,7 @@ function Content({
               <p className="text-sm">
                 {text.available}:{' '}
                 <bdi>
-                  {inventoryFormatScaled(
+                  {formatDisplayScaled(
                     selected.availableQuantityScaled,
                     selected.quantityScale
                   )}{' '}
@@ -759,8 +759,8 @@ function Content({
               </button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="text-[13px] text-start w-full">
+            <div className="mb-pro-table-scroll ">
+              <table className="mb-pro-table text-start w-full" data-density="compact">
                 <thead>
                   <tr>
                     <th className="whitespace-nowrap font-semibold text-xs text-start p-2">{t('fields.product')}</th>

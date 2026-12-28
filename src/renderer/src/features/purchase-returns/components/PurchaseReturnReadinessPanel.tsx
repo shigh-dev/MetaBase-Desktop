@@ -1,3 +1,5 @@
+import { formatDocumentMoney } from '../../../lib/number-format'
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
 // src/renderer/src/features/purchase-returns/components/PurchaseReturnReadinessPanel.tsx
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ClipboardCheck, Wallet, ShieldCheck } from 'lucide-react'
@@ -9,7 +11,7 @@ import { isPostPurchaseReturnCreditRequest, isPurchaseReturnCreditReadinessReque
 import type { PurchaseReturnCreditReadinessResult } from '../../../../../shared/contracts/purchase-return-credit-readiness'
 import { isInventoryInteger, isPurchaseNonnegativeInt64 } from '../../../../../shared/contracts/purchasing-validation'
 import { usePurchasingInvalidation } from '../../purchasing/hooks/usePurchasingResources'
-import { purchaseReturnApi, purchaseReturnErrorKey, purchaseReturnUiButton, purchaseReturnUiCard, formatPurchaseReturnScaled } from '../hooks/usePurchaseReturnResources'
+import { purchaseReturnApi, purchaseReturnErrorKey, purchaseReturnUiButton, purchaseReturnUiCard } from '../hooks/usePurchaseReturnResources'
 import type { PurchaseReturnScope } from '../hooks/usePurchaseReturnResources'
 import PurchaseReturnWorkflowFeedback from './PurchaseReturnWorkflowFeedback'
 
@@ -67,7 +69,8 @@ function matchingCredit(result: PurchaseReturnCreditReadinessResult, record: Pur
 }
 
 function Content({ scope, record, canCheckStock, canCheckCredit, onUpdated, onBusyChange }: PurchaseReturnReadinessPanelProps) {
-  const { t } = useTranslation('purchaseReturns')
+  const { t,i18n } = useTranslation('purchaseReturns')
+  const minorLabel=i18n.language.startsWith('en')?'minor units':i18n.language.startsWith('ps')?'فرعي واحدونه':'واحد فرعی ارز'
   const [stock, setStock] = useState<PurchaseReturnLineReadinessResult | null>(null)
   const [credit, setCredit] = useState<PurchaseReturnCreditReadinessResult | null>(null)
   const [confirmed, setConfirmed] = useState(false)
@@ -163,29 +166,31 @@ function Content({ scope, record, canCheckStock, canCheckCredit, onUpdated, onBu
 
   if (!checkStock && !checkCredit) return null
   const lineNames = new Map(record.lines.map(line => [line.lineKey, line.productNameSnapshot]))
-  return <section className={`${purchaseReturnUiCard} mb-panel p-3!  space-y-3`}>
+  return <section className={`${purchaseReturnUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <h3 className="font-semibold">{t('sections.readiness')}</h3>
     <div className="flex flex-wrap gap-2">
-      {checkStock && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={activity !== null} onClick={() => void check('stock')}><ClipboardCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkStock')}</button>}
-      {checkCredit && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={activity !== null} onClick={() => void check('credit')}><Wallet size={16} aria-hidden className="inline me-2"/>{t('actions.checkCredit')}</button>}
+      {checkStock && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={activity !== null} onClick={() => void check('stock')}><ClipboardCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkStock')}</button>}
+      {checkCredit && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={activity !== null} onClick={() => void check('credit')}><Wallet size={16} aria-hidden className="inline me-2"/>{t('actions.checkCredit')}</button>}
     </div>
     {stale && <p role="status" className="text-sm text-content-secondary">{t('messages.recheckRequired')}</p>}
     <PurchaseReturnWorkflowFeedback loading={activity === 'stock' || activity === 'credit'} saving={activity === 'post'} error={error}/>
     {checkStock && stock && <div className="space-y-2 rounded-app-sm border border-line p-3 text-sm">
       <p className="font-semibold">{t('fields.stockReady')}: {t(stock.stockReady ? 'messages.yes' : 'messages.no')}</p>
-      <ul className="divide-y divide-line">{stock.items.map(item => <li key={item.lineKey} className="flex justify-between gap-3 py-2"><span>{lineNames.get(item.lineKey) ?? '—'}</span><span>{t(`stockIssues.${item.stockIssueCode}`)}</span></li>)}</ul>
+      <UiTable density="compact" label={t('fields.stockReady')}>
+<UiTableHead><tr><UiTh>{t('fields.product',{defaultValue:'Product'})}</UiTh><UiTh>{t('fields.stockReady')}</UiTh></tr></UiTableHead>
+<tbody>{stock.items.map(item=><tr key={item.lineKey}><UiTd><UiCellText value={lineNames.get(item.lineKey)??'—'}/></UiTd><UiTd>{t(`stockIssues.${item.stockIssueCode}`)}</UiTd></tr>)}</tbody></UiTable>
       <p className="text-xs text-content-secondary">{t('messages.recheckStock')}</p>
     </div>}
     {checkCredit && credit && <div className="space-y-3 rounded-app-sm border border-line p-3 text-sm">
       <h4 className="font-semibold">{t('sections.credit')}</h4>
       <p role="status">{t(credit.creditApplied ? 'messages.creditPosted' : 'messages.creditPending')}{credit.journalCode && <> · <bdi>{credit.journalCode}</bdi></>}</p>
       <ul className="divide-y divide-line">{credit.currencies.map(item => <li key={item.currencyCode} className="flex flex-wrap justify-between gap-2 py-2">
-        <bdi className="font-semibold">{formatPurchaseReturnScaled(item.returnTotalMinor, record.currencyMinorUnits?.[item.currencyCode] ?? (credit.currencies.length === 1 ? credit.minorUnits ?? -1 : -1))} {item.currencyCode}</bdi>
+        <bdi className="font-semibold">{formatDocumentMoney(item.returnTotalMinor,item.currencyCode,{[item.currencyCode]:record.currencyMinorUnits?.[item.currencyCode] ?? (credit.currencies.length === 1 ? credit.minorUnits : undefined)},minorLabel)}</bdi>
         <span>{t(item.supplierPayableAccountReady ? 'fields.payableReady' : 'fields.payableUnavailable')}</span></li>)}</ul>
       {credit.blockers.length > 0 && <ul className="list-disc ps-5">{credit.blockers.map(item => <li key={item}>{t(`blockers.${item}`)}</li>)}</ul>}
       {credit.financialPostingEnabled && !credit.creditApplied && credit.fingerprint && <fieldset disabled={activity !== null} className="space-y-2">
         <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>{t('messages.confirmCredit')}</label>
-        <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!confirmed || activity !== null} onClick={() => void postCredit()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.postCredit')}</button>
+        <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!confirmed || activity !== null} onClick={() => void postCredit()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.postCredit')}</button>
       </fieldset>}
     </div>}
   </section>

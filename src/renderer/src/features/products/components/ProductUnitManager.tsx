@@ -1,6 +1,7 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
 // src/renderer/src/features/products/components/ProductUnitManager.tsx
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus, Ruler, Save, X } from 'lucide-react'
@@ -173,7 +174,9 @@ export default function ProductUnitManager({
   })
 
   const [units, setUnits] = useState<CatalogUnit[]>([])
+
   const [variants, setVariants] = useState<ProductVariantRecord[]>([])
+  const variantsById=useMemo(()=>{const map=new Map<string,ProductVariantRecord>();for(const row of variants)if(!map.has(row.id))map.set(row.id,row);return map},[variants])
   const [search, setSearch] = useState('')
   const [referencesLoading, setReferencesLoading] = useState(true)
   const [referencesError, setReferencesError] = useState(false)
@@ -383,7 +386,7 @@ export default function ProductUnitManager({
 
   const variantLabel = (id: string | null): string => {
     if (id === null) return t('sections.general')
-    const variant = variants.find((row) => row.id === id)
+    const variant = variantsById.get(id)
     return variant?.displayName ??
       variant?.name ??
       variant?.variantKey ??
@@ -715,35 +718,7 @@ export default function ProductUnitManager({
           <p className="p-4 text-sm text-content-secondary">
             {t('messages.noUnits')}
           </p>
-        ) : list.items.map((row) => (
-          <div
-            key={row.id}
-            className="flex flex-wrap items-center justify-between gap-3 p-4"
-          >
-            <div>
-              <p className="font-semibold">
-                {row.displayName ?? row.unitName}
-                {row.unitSymbol ? ` (${row.unitSymbol})` : ''}
-              </p>
-              <div className="mt-1 flex flex-wrap gap-3 text-xs text-content-secondary">
-                <span>{variantLabel(row.productVariantId)}</span>
-                <span>{t(`statuses.${row.status}`)}</span>
-                {row.isBaseUnit && (
-                  <span>{t('fields.baseUnit')}</span>
-                )}
-                {row.isDefaultSalesUnit && (
-                  <span>{t('fields.defaultSalesUnit')}</span>
-                )}
-                {row.isDefaultPurchaseUnit && (
-                  <span>{t('fields.defaultPurchaseUnit')}</span>
-                )}
-                {row.isDefaultStockUnit && (
-                  <span>{t('fields.defaultStockUnit')}</span>
-                )}
-              </div>
-            </div>
-
-            {!readOnly && row.status !== 'ARCHIVED' && (
+        ) : (<UiTable density="compact" label={t('sections.units')}><UiTableHead><tr><UiTh>{t('fields.unitName')}</UiTh><UiTh>{t('sections.variants')}</UiTh><UiTh>{t('fields.status')}</UiTh><UiTh>{t('fields.baseUnit')}</UiTh><UiTh>{t('table.actions')}</UiTh></tr></UiTableHead><tbody>{list.items.map(row=><tr key={row.id}><UiTd><UiCellText value={row.displayName??row.unitName}/>{row.unitSymbol&&<bdi className="text-xs text-content-secondary">{row.unitSymbol}</bdi>}</UiTd><UiTd>{variantLabel(row.productVariantId)}</UiTd><UiTd>{t(`statuses.${row.status}`)}</UiTd><UiTd><div className="flex flex-wrap gap-1 text-xs">{row.isBaseUnit&&<span>{t('fields.baseUnit')}</span>}{row.isDefaultSalesUnit&&<span>{t('fields.defaultSalesUnit')}</span>}{row.isDefaultPurchaseUnit&&<span>{t('fields.defaultPurchaseUnit')}</span>}{row.isDefaultStockUnit&&<span>{t('fields.defaultStockUnit')}</span>}</div></UiTd><UiTd>{!readOnly && row.status !== 'ARCHIVED' && (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -775,9 +750,7 @@ export default function ProductUnitManager({
                   {t('actions.archive')}
                 </button>
               </div>
-            )}
-          </div>
-        ))}
+            )}</UiTd></tr>)}</tbody></UiTable>)}
 
         <div className="flex justify-end gap-2 border-t border-line p-3">
           <button

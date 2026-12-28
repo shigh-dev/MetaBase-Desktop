@@ -200,6 +200,30 @@ body {
   display: block;
 }
 
+/* MC13: explicit opt-in, never targets document preview or studio. */
+.mb-pro-surface { min-width: 0; }
+.mb-pro-surface .mb-pro-line { min-width:0; background:var(--mb-surface-secondary); border-radius:var(--mb-radius-md); }
+.mb-pro-surface .mb-pro-table-scroll, .mb-pro-table-scroll {
+  max-inline-size:100%; min-inline-size:0; overflow:auto;
+  border:1px solid var(--mb-border); border-radius:var(--mb-radius-md);
+  background:var(--mb-surface);
+}
+.mb-pro-table-scroll[data-scroll="limited"] { max-block-size:24rem; }
+.mb-pro-table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; line-height:1.4; text-align:start; }
+.mb-pro-table :is(th,td) { padding:6px 10px; vertical-align:middle; text-align:start; border-block-end:1px solid var(--mb-border); }
+.mb-pro-table thead th { position:sticky; inset-block-start:0; z-index:1; background:var(--mb-surface-secondary); color:var(--mb-text-secondary); font-weight:600; font-size:12px; white-space:nowrap; }
+.mb-pro-table tbody tr:last-child td { border-block-end:none; }
+.mb-pro-table tbody tr:hover, .mb-pro-table tbody tr[data-selected="true"] { background:var(--mb-surface-hover); }
+.mb-pro-table [data-align="center"] { text-align:center; }
+.mb-pro-table [data-align="end"] { text-align:end; }
+.mb-pro-table [data-numeric], .mb-pro-number { font-variant-numeric:tabular-nums; white-space:nowrap; unicode-bidi:isolate; }
+.mb-pro-table td[data-numeric] { text-align:end; }
+.mb-pro-table .mb-pro-text { display:block; max-inline-size:18rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mb-pro-table .mb-pro-text:focus-visible { outline:2px solid var(--mb-focus); outline-offset:2px; white-space:normal; overflow-wrap:anywhere; }
+.mb-pro-table .mb-pro-row-button { display:inline-flex; align-items:center; gap:6px; min-block-size:28px; font-weight:600; text-align:start; color:var(--mb-primary); white-space:nowrap; }
+.mb-pro-table .mb-pro-row-button:focus-visible { outline:2px solid var(--mb-focus); outline-offset:2px; }
+.mb-pro-surface .mb-pro-total { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; background:var(--mb-surface-secondary); border-radius:var(--mb-radius-md); }
+.mb-pro-surface .mb-pro-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 @media (prefers-reduced-motion: reduce) {
   .mb-app-shell *,
   .mb-auth-shell * {

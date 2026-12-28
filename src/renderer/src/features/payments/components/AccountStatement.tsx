@@ -16,8 +16,8 @@ export default function AccountStatement({account,scope,revision}:{account:Party
   {read.loading&&<p role="status" className="text-xs">{t('unified.loading')}</p>}
   {read.error&&<p role="alert" className="text-xs text-danger">{t('unified.blocked')}</p>}
   {read.data&&<>
-   <div className="overflow-x-auto rounded-app-md border border-line">
-    <table className="w-full text-xs"><thead className="bg-surface-secondary"><tr>{['date','purpose','document','increase','decrease','balance'].map(k=><th key={k} className="p-2 text-start whitespace-nowrap">{t('unified.'+k)}</th>)}</tr></thead>
+   <div className="mb-pro-table-scroll rounded-app-md border border-line">
+    <table className="mb-pro-table w-full text-xs"><thead className="bg-surface-secondary"><tr>{['date','purpose','document','increase','decrease','balance'].map(k=><th key={k} className="p-2 text-start whitespace-nowrap">{t('unified.'+k)}</th>)}</tr></thead>
      <tbody className="divide-y divide-line">{read.data.items.map(r=>{
       const kind=r.movementKind??movementKind(r.sourceType,null,false)
       const number=visibleInvoiceNumber(r.invoiceCode??(kind==='INVOICE'?r.documentNumber:null))??numericReceiptNumber(r.receiptNumber)

@@ -66,7 +66,7 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
     finally{busy.current=false;if(active.current===submittedIdentity)setSaving(false)}
   }
   const diagnostic=error?`${SALES_INVOICE_METHODS.CREATE_DRAFT} · ${error}`:sources.error?`${SALES_INVOICE_METHODS.SOURCES} · ${sources.error}`:null
-  return <form onSubmit={event=>void submit(event)} className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+  return <form onSubmit={event=>void submit(event)} className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <h3 className="font-semibold">{t('actions.createInvoice')}</h3>
     <p className="text-xs text-content-secondary">{text.auto} {text.pending}</p>
     <label className="block text-sm">{text.source}<input type="search" maxLength={120} className={`${salesUiControl} rounded-app-md!`} value={search} disabled={saving||attempted} placeholder={text.search} onChange={e=>{setSearch(e.target.value);setSelected(null);setError(null)}}/></label>
@@ -78,13 +78,13 @@ export default function SalesInvoiceCreateForm({identityKey, scope, onCreated, o
           <strong><bdi>{row.deliveryCode}</bdi></strong> · {row.customerName}<span className="block text-xs text-content-secondary"><bdi>{row.orderCode}</bdi> · {new Date(row.postedAt).toLocaleDateString(i18n.language)}</span></button>)}
       </div>
       {!sources.loading&&!sources.error&&!sources.items.length&&<p className="text-sm">{text.empty}</p>}
-      <div className="flex items-center justify-between gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page<=1||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{t('actions.previous')}</button><span>{query.page} / {pages}</span><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={query.page>=pages||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{t('actions.next')}</button><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={sources.loading} onClick={sources.refresh}>{text.retry}</button></div>
+      <div className="flex items-center justify-between gap-2"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={query.page<=1||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page-1}))}>{t('actions.previous')}</button><span>{query.page} / {pages}</span><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={query.page>=pages||sources.loading} onClick={()=>setQuery(q=>({...q,page:q.page+1}))}>{t('actions.next')}</button><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={sources.loading} onClick={sources.refresh}>{text.retry}</button></div>
     </>}
     {selected && !!selected.currencies?.length && <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">{t('labor.optional')}<input className={`${salesUiControl} rounded-app-md!`} dir="ltr" inputMode="decimal" placeholder="0" maxLength={30} disabled={saving||attempted} value={laborInput} onChange={e=>setLaborInput(e.target.value)}/></label><label className="text-sm">{t('fields.currencyCode')}<select className={`${salesUiControl} rounded-app-md!`} value={laborCurrency} disabled={saving||attempted} onChange={e=>{setLaborCurrency(e.target.value);setLaborInput('')}}>{selected.currencies.map(c=><option key={c.currencyCode}>{c.currencyCode}</option>)}</select></label></div>}
     {!selected&&<p className="text-xs">{text.choose}</p>}
     <SalesOrderWorkflowFeedback loading={saving} error={error}/>
     {attempted&&error&&<p role="alert" className="text-xs">{text.locked}</p>}
-    {diagnostic&&<div className="space-y-1 text-xs text-danger"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
-    <div className="flex gap-2"><button type="submit" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={saving||!selected}>{t('actions.save')}</button><button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={saving} onClick={onCancel}>{t('actions.close')}</button></div>
+    {diagnostic&&<div className="space-y-1 text-xs text-danger"><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} onClick={()=>{void navigator.clipboard.writeText(diagnostic).then(()=>setCopyFailed(false)).catch(()=>setCopyFailed(true))}}>{text.copy}</button>{copyFailed&&<p>{text.failed}</p>}</div>}
+    <div className="flex gap-2"><button type="submit" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={saving||!selected}>{t('actions.save')}</button><button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={saving} onClick={onCancel}>{t('actions.close')}</button></div>
   </form>
 }

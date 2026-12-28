@@ -948,7 +948,7 @@ export function TaxPolicyManager<
   }
 
   return (
-    <section className="space-y-3">
+    <section className="mb-pro-surface min-w-0 space-y-2.5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold text-content">{title}</h2>
 
@@ -1073,8 +1073,8 @@ export function TaxPolicyManager<
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="text-start w-full min-w-[720px] text-[13px]">
+        <div className="mb-pro-table-scroll" role="region" aria-label={t('fields.name')} tabIndex={0}>
+          <table className="mb-pro-table text-start w-full min-w-[640px]" data-density="compact">
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary">
               <tr>
                 {[
@@ -1093,14 +1093,14 @@ export function TaxPolicyManager<
 
             <tbody className="divide-y divide-line">
               {list.items.map((row) => (
-                <tr key={row.id} className="align-top hover:bg-surface-secondary/40">
+                <tr key={row.id} className="align-middle hover:bg-surface-secondary/40">
                   <td className="min-w-40 px-3 py-2">
-                    <p className="break-words font-semibold">{row.name}</p>
+                    <p className="mb-pro-text font-semibold" title={row.name} tabIndex={row.name.length>24?0:undefined}>{row.name}</p>
 
-                    <bdi className="mt-1 block text-xs text-content-secondary">{row.code}</bdi>
+                    <bdi className="block text-xs text-content-secondary">{row.code}</bdi>
                   </td>
 
-                  <td className="min-w-40 px-3 py-2 text-xs leading-6 text-content-secondary">
+                  <td className="min-w-40 px-3 py-1.5 text-xs leading-5 text-content-secondary">
                     {describe(row)}
                   </td>
 
@@ -1117,11 +1117,11 @@ export function TaxPolicyManager<
                   </td>
 
                   <td className="px-3 py-2 text-xs text-content-secondary">
-                    <bdi>{new Date(row.effectiveFrom).toLocaleString()}</bdi>
+                    <bdi className="mb-pro-number">{new Date(row.effectiveFrom).toLocaleString(i18n.language,{dateStyle:'short',timeStyle:'short'})}</bdi>
 
                     {row.effectiveUntil && (
-                      <bdi className="mt-1 block">
-                        {new Date(row.effectiveUntil).toLocaleString()}
+                      <bdi className="mb-pro-number block">
+                        {new Date(row.effectiveUntil).toLocaleString(i18n.language,{dateStyle:'short',timeStyle:'short'})}
                       </bdi>
                     )}
                   </td>

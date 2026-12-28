@@ -18,6 +18,7 @@ const AccountingPostedLedgerPanel = lazy(() => import('./components/AccountingPo
 const AccountingTrialBalancePanel = lazy(() => import('./components/AccountingTrialBalancePanel'))
 
 export interface AccountingPanelProps {
+  readonly identityKey: string
   readonly scope: AccountingBranchScope
   readonly permitted: (permission: string) => boolean
   readonly revision: number
@@ -43,8 +44,8 @@ function allowed(context: WorkspaceContextResult, branch: WorkspaceBranch,
 const NAV_PERMISSIONS = ['accounting.accounts.view', 'accounting.periods.view',
   'accounting.journals.view', 'accounting.integrity.view', 'accounting.posting.manage'] as const
 
-function EntityWorkspace({ branch, context }: { readonly branch: WorkspaceBranch,
-  readonly context: WorkspaceContextResult }): React.JSX.Element {
+function EntityWorkspace({ branch, context, identityKey }: { readonly branch: WorkspaceBranch,
+  readonly context: WorkspaceContextResult; readonly identityKey:string }): React.JSX.Element {
   const { t } = useTranslation('accounting')
   const [revision, setRevision] = useState(0)
   const [selected, setSelected] = useState<SectionId | 'none'>('none')
@@ -52,7 +53,7 @@ function EntityWorkspace({ branch, context }: { readonly branch: WorkspaceBranch
     legalEntityId: branch.legalEntityId, branchId: branch.id
   }
   const permitted = (code: string): boolean => allowed(context, branch, code)
-  const props: AccountingPanelProps = { scope, revision, permitted,
+  const props: AccountingPanelProps = { identityKey, scope, revision, permitted,
     refresh: () => setRevision(value => value + 1) }
   const sections = [
     { id: 'posted-ledger' as const, icon: BookText, title: t('postedLedgerTitle'),
@@ -75,7 +76,7 @@ function EntityWorkspace({ branch, context }: { readonly branch: WorkspaceBranch
   ].filter(section => section.access)
   const active = selected === 'none' ? null :
     sections.some(section => section.id === selected) ? selected : sections[0]?.id ?? null
-  return <div className="space-y-3">
+  return <div className="min-w-0 mb-pro-surface space-y-2.5">
     <div role="status" className="flex items-start gap-3 rounded-app-md border border-line bg-surface p-3 text-sm">
       <Info size={19} aria-hidden="true" className="mt-0.5 shrink-0 text-content-secondary" />
       <div className="space-y-1">
@@ -141,7 +142,7 @@ export default function AccountingWorkspace(): React.JSX.Element | null {
       </header>
       {!branch ? <p role="alert">{t('permission')}</p> :
         <EntityWorkspace key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${branch.legalEntityId}:${branch.id}`}
-          branch={branch} context={workspace} />}
+          branch={branch} context={workspace} identityKey={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}`} />}
     </main>
   }}</WorkspaceLayout>
 }

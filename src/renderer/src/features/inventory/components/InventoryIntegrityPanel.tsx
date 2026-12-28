@@ -187,7 +187,7 @@ function ScopedIntegrity({
 
   return (
     <section
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
       aria-label={t('sections.integrity')}
       aria-busy={loading}
     >
@@ -311,8 +311,8 @@ function ScopedIntegrity({
                 </p>
               )}
               {result.issues.length > 0 ? (
-                <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
-                  <table className="text-[13px] text-start w-full min-w-[600px]">
+                <div className="mb-pro-table-scroll rounded-app-md border border-line">
+                  <table className="mb-pro-table text-start w-full min-w-[600px]" data-density="compact">
                     <thead className="text-content-secondary bg-surface-secondary">
                       <tr>
                         {['issue', 'resource', 'identifier'].map((key) => (

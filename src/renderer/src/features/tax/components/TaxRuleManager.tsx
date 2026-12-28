@@ -469,21 +469,14 @@ function RulesContent(props: TaxPolicyProps): React.JSX.Element {
         })
       }
       describe={(row) => (
-        <>
-          <p className="font-medium text-content">{row.taxCategoryName}</p>
-
-          <p>{t(`mechanisms.${row.mechanism}`)}</p>
-
-          <p>{t(`transactionTypes.${row.transactionType}`)}</p>
-
-          <p>{t(`treatments.${row.treatment}`)}</p>
-
-          {row.productName && <p>{row.productName}</p>}
-
-          <p>
-            {t('sections.rates')}: {row.rateCount}
-          </p>
-        </>
+        <div className="min-w-0 space-y-1">
+          <p className="mb-pro-text font-medium text-content" title={row.taxCategoryName} tabIndex={row.taxCategoryName.length>24?0:undefined}>{row.taxCategoryName}</p>
+          <div className="flex flex-wrap items-center gap-1">
+            {[t(`mechanisms.${row.mechanism}`),t(`transactionTypes.${row.transactionType}`),t(`treatments.${row.treatment}`)].map((label,index)=><span key={index} className="rounded-app-sm bg-surface-secondary px-1.5 py-0.5">{label}</span>)}
+          </div>
+          {row.productName && <p className="mb-pro-text" title={row.productName} tabIndex={row.productName.length>24?0:undefined}>{row.productName}</p>}
+          <p>{t('sections.rates')}: <bdi className="mb-pro-number">{row.rateCount}</bdi></p>
+        </div>
       )}
       filter={
         <TaxReferencePicker

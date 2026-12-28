@@ -58,7 +58,7 @@ function ProductsContent({auth,workspace}:{auth:AuthLoginResult;workspace:Worksp
  const locked=!!deleteTarget||!!stockTarget||!!batch
  const querySuffix='?'+new URLSearchParams({branchId:branch?.id??'',...(warehouseId?{warehouseId}:{})}).toString()
  const linkedProductId=params.get('productId')
- return <div className="space-y-3">
+ return <div className="min-w-0 mb-pro-surface space-y-2.5">
   <ProductCenterActions workspace={workspace}/>
   <header className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-xl font-semibold">{t('title')}</h1><div className="flex flex-wrap gap-2">
    <button className={button} type="button" disabled={locked} onClick={()=>{read.refresh();whs.list.refresh();whs.linked.refresh()}} title={t('actions.refresh')} aria-label={t('actions.refresh')}><RefreshCw size={17}/></button>

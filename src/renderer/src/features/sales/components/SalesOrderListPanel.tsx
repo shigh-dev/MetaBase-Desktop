@@ -1,3 +1,4 @@
+import { UiPagination } from '../../../components/ui/UiPagination'
 // src/renderer/src/features/sales/components/SalesOrderListPanel.tsx
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,10 +34,10 @@ export default function SalesOrderListPanel({identityKey, scope, canView,
   } : null
   const result = useSalesOrderPage(identityKey, request, revision)
   const pages = Math.max(1, Math.ceil(result.total / 20))
-  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
       <h2 className="font-semibold">{t('sections.orders', {defaultValue: 'Sales orders'})}</h2>
-      {canManage && scope && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
+      {canManage && scope && <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`}
         onClick={onCreate}>{t('actions.create', {defaultValue: 'New order'})}</button>}
     </div>
     <label className="block text-sm">{t('fields.status', {defaultValue: 'Status'})}
@@ -54,15 +55,11 @@ export default function SalesOrderListPanel({identityKey, scope, canView,
       <SalesOrderListItems items={result.items} selectedId={selectedId} onSelect={onSelect}/>
       {!result.loading && result.items.length === 0 && !result.error && <p className="text-sm text-content-secondary">
         {t('states.empty', {defaultValue: 'No sales orders found.'})}</p>}
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={page <= 1}
-          onClick={() => setPage((value) => Math.max(1, value - 1))}>
-          {t('actions.previous', {defaultValue: 'Previous'})}</button>
-        <span>{t('common.page', {defaultValue: 'Page'})} {page} / {pages}</span>
-        <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={result.loading || page >= pages}
-          onClick={() => setPage((value) => Math.min(pages, value + 1))}>
-          {t('actions.next', {defaultValue: 'Next'})}</button>
-      </div>
+      <UiPagination label={t('common.page')} previous={t('actions.previous')} next={t('actions.next')}
+        busy={result.loading} canPrevious={page>1} canNext={page<pages}
+        onPrevious={()=>setPage(value=>Math.max(1,value-1))} onNext={()=>setPage(value=>Math.min(pages,value+1))}>
+        <bdi>{page} / {pages}</bdi>
+      </UiPagination>
     </>}
   </section>
 }

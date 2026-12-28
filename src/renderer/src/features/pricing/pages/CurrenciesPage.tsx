@@ -1,6 +1,7 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/pricing/pages/CurrenciesPage.tsx
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Banknote, Check, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +11,6 @@ import type { CreateCurrencyRequest, CurrencyStatus } from '../../../../../share
 import type { WorkspaceContextResult } from '../../../../../shared/contracts/workspace'
 import { currencyDisplayName, currencyLanguage } from '../../../../../shared/contracts/currency-reference'
 import { openingRateFraction, type OpeningCurrency } from '../../../../../shared/contracts/inventory-opening-fx'
-import { formatExactMoney } from '../../../../../shared/contracts/money-input'
 import { hasNavigationPermission } from '../../../app/navigation/registry'
 import WorkspaceLayout from '../../workspace/WorkspaceLayout'
 import { useSettings } from '../../settings/SettingsProvider'
@@ -110,7 +110,7 @@ function RateCell({ currency, functional, entityId, canEdit, refresh }: RateCell
 
   if (!canEdit || value === null) return (
     <div className="flex items-center gap-2 whitespace-nowrap">
-      {rate && <bdi dir="ltr" className="tabular-nums">{pair}</bdi>}
+      {rate && <bdi dir="ltr" className="mb-pro-number">{pair}</bdi>}
       {canEdit ? <button type="button" className={buttonClass} title={label} aria-label={`${label} ${code}`}
         onClick={() => setValue(rate ?? '')}>
         <Pencil size={14} aria-hidden="true" />{!rate && label}
@@ -148,7 +148,7 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
   const entityId = branch?.legalEntityId ?? workspace.device.legalEntityId ?? null
   const rates = useCurrencyRates(identityKey, entityId)
   const rateText = rateLabels[language]
-  const byCode = new Map(rates.config?.currencies.map(row => [row.code, row] as const))
+  const byCode = useMemo(()=>new Map(rates.config?.currencies.map(row => [row.code, row] as const)),[rates.config])
   const defaultCode = entityId === null ? snapshot?.configuration.defaultCurrencyCode ?? null
     : snapshot?.legalEntity?.id === entityId ? snapshot.legalEntityConfiguration?.defaultCurrencyCode ?? null : null
   const configuredSize = snapshot?.preferences.defaultPageSize ?? 25
@@ -254,7 +254,7 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
           : snapshot && !snapshot.activeCurrencies.includes(defaultCode) ? <span className="text-xs text-danger">{t('currencyEditor.inactive')}</span> : null}
       </section>
       {open && canCreate && (
-        <form onSubmit={submit} className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-4" aria-busy={saving}>
+        <form onSubmit={submit} className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-4" aria-busy={saving}>
           <header className="flex items-center justify-between gap-2"><h2 className="font-semibold text-content">{t('currencyEditor.add')}</h2><button type="button" disabled={saving} className={buttonClass} onClick={closeForm} aria-label={t('actions.close')}><X size={16} aria-hidden="true" /></button></header>
           <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-sm text-content-secondary">{t('fields.currencyCode')} *<input className={inputClass} dir="ltr" maxLength={3} autoComplete="off" required value={form.code} onChange={(event) => setForm((old) => ({ ...old, code: event.target.value.toUpperCase() }))} placeholder="EUR" /></label>
@@ -279,8 +279,8 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
           <button type="button" className={buttonClass} onClick={rates.refresh}>{t('actions.retry')}</button>
         </div>}
         {currencies.error && <div role="alert" className="flex items-center justify-between gap-2 border-b border-line p-3"><p className="text-sm text-danger">{t(currencies.error)}</p><button type="button" className={buttonClass} onClick={refresh}>{t('actions.retry')}</button></div>}
-        <div className="overflow-x-auto">
-          <table className="text-start w-full min-w-[560px] text-[13px]">
+        <div className="mb-pro-table-scroll ">
+          <table className="mb-pro-table text-start w-full min-w-[560px]" data-density="compact">
             <caption className="sr-only">{t('sections.currencies')}</caption>
             <thead className="border-b border-line bg-surface-secondary text-xs text-content-secondary"><tr>{[t('fields.currencyCode'), t('fields.currencyName'), t('fields.currencySymbol'), t('currencyEditor.example'), rateText.title, t('fields.status')].map((heading) => <th key={heading} scope="col" className="font-semibold text-xs px-3 py-2 text-start font-medium">{heading}</th>)}</tr></thead>
             <tbody className="divide-y divide-line">{currencies.items.map((row) => (
@@ -288,7 +288,7 @@ function CurrenciesContent({ identityKey, workspace, canCreate }: Props): React.
                 <td className="px-3 py-2"><bdi className="font-semibold text-content">{row.code}</bdi></td>
                 <td className="px-3 py-2"><div className="flex items-center gap-2 text-content">{currencyDisplayName(row, language)}{(row.code === 'AFN' || row.code === 'USD') && <span title={t('currencyEditor.standard')} aria-label={t('currencyEditor.standard')}><ShieldCheck size={15} className="text-content-secondary" aria-hidden="true" /></span>}</div><span className="text-xs text-content-secondary">{row.code === defaultCode ? t('currencyEditor.defaultCurrency') : row.isCustom ? t('currencyEditor.custom') : row.name}</span></td>
                 <td className="px-3 py-2 text-content"><bdi>{row.symbol ?? '—'}</bdi></td>
-                <td className="px-3 py-2 text-content"><bdi className="tabular-nums">{formatExactMoney((100n * 10n ** BigInt(row.minorUnits)).toString(), row.minorUnits, row.minorUnits) ?? '—'}</bdi><div className="text-xs text-content-secondary">{t('currencyEditor.precision')}: {row.minorUnits}</div></td>
+                <td className="mb-pro-number px-3 py-2 text-content" data-numeric="true"><bdi className="mb-pro-number">{formatDisplayScaled((100n * 10n ** BigInt(row.minorUnits)).toString(), row.minorUnits, row.minorUnits)}</bdi><div className="text-xs text-content-secondary">{t('currencyEditor.precision')}: {row.minorUnits}</div></td>
                 <td className="px-3 py-2 text-content">
                   {entityId && rates.config && row.status === 'ACTIVE' && byCode.has(row.code)
                     ? <RateCell key={JSON.stringify([entityId, rates.config.baseCurrencyCode, byCode.get(row.code)?.rateId])}

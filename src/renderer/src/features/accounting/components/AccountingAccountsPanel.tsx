@@ -1,6 +1,6 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText, UiTableEmpty } from '../../../components/ui/UiTable'
 // src\renderer\src\features\accounting\components\AccountingAccountsPanel.tsx
 import { useEffect, useState } from 'react'
-import AccountingAccountIdentity from './AccountingAccountIdentity'
 import { useTranslation } from 'react-i18next'
 import { ACCOUNTING_TYPES, ACCOUNTING_BALANCES } from
   '../../../../../shared/contracts/accounting/accounting-common'
@@ -21,7 +21,7 @@ const invoke = <T,>(method: string, input: unknown): Promise<T> =>
 
 export default function AccountingAccountsPanel({ scope, permitted, revision, refresh }:
   AccountingPanelProps): React.JSX.Element {
-  const { t } = useTranslation('accounting')
+  const { t,i18n } = useTranslation('accounting')
   const canView = permitted('accounting.accounts.view')
   const canManage = permitted('accounting.accounts.manage')
   const [items, setItems] = useState<readonly LedgerAccountRecord[]>([])
@@ -70,21 +70,12 @@ export default function AccountingAccountsPanel({ scope, permitted, revision, re
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel mb-pro-surface min-w-0 rounded-app-lg border border-line bg-surface p-3 space-y-2.5">
     <h2 className="font-semibold">{t('accounts')}</h2>
     {error && <p role="alert" className="break-all text-danger">{error}</p>}
-    {!canView ? <p>{t('permission')}</p> : <ul className="space-y-2 text-sm">
-      {items.map(item => <li key={item.id} className="rounded-app-md border border-line p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <AccountingAccountIdentity code={item.code} name={item.name} status={item.status}/>
-          {canManage && (item.status === 'DRAFT' || item.status === 'ACTIVE') &&
-            <button className={button} type="button" disabled={busy}
-              onClick={() => void transition(item)}>{t(item.status === 'DRAFT' ? 'activate' : 'deactivate')}</button>}
-        </div>
-        <p className="text-xs text-content-secondary">{item.type} · {item.normalBalance} · {item.currencyPolicy}</p>
-      </li>)}
-      {items.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
-    </ul>}
+    {!canView ? <p>{t('permission')}</p> : <UiTable density="compact" label={t('accounts')}>
+<UiTableHead><tr><UiTh>{t('code')}</UiTh><UiTh>{t('name')}</UiTh><UiTh>{t('accountType')}</UiTh><UiTh>{t('normalBalance')}</UiTh><UiTh>{t('status')}</UiTh><UiTh>{i18n.language.startsWith('en')?'Actions':i18n.language.startsWith('ps')?'کړنې':'عملیات'}</UiTh></tr></UiTableHead>
+<tbody>{items.map(item=><tr key={item.id}><UiTd><bdi dir="ltr" className="mb-pro-number">{item.code}</bdi></UiTd><UiTd><UiCellText value={item.name}/></UiTd><UiTd>{item.type}</UiTd><UiTd>{item.normalBalance}<span className="block text-xs text-content-secondary">{item.currencyPolicy}</span></UiTd><UiTd>{item.status}</UiTd><UiTd>{canManage&&(item.status==='DRAFT'||item.status==='ACTIVE')&&<button className={button} type="button" disabled={busy} onClick={()=>void transition(item)}>{t(item.status==='DRAFT'?'activate':'deactivate')}</button>}</UiTd></tr>)}{items.length===0&&<UiTableEmpty columns={6}>{t('empty')}</UiTableEmpty>}</tbody></UiTable>}
     {canManage && <form className="grid gap-2" onSubmit={event => void create(event)}>
       <h3 className="font-medium">{t('newDraftAccount')}</h3>
       <label>{t('code')}<input className={control} required value={code}

@@ -40,13 +40,13 @@ import {
 ensurePricingTranslations()
 
 const inputClass =
-  'min-h-10 w-full min-w-0 rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'min-h-9 w-full min-w-0 rounded-app-md border border-line bg-surface px-3 text-sm text-content outline-none focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const secondaryButton =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md border border-line px-4 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-9 items-center justify-center gap-2 rounded-app-md border border-line px-4 text-xs font-semibold text-content hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 const primaryButton =
-  'inline-flex min-h-10 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+  'inline-flex min-h-9 items-center justify-center gap-2 rounded-app-md bg-brand px-4 text-sm font-semibold text-on-brand hover:opacity-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
 
 type Editor =
   | { readonly mode: 'create' }
@@ -396,7 +396,7 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div className="flex min-w-0 items-start gap-3">
           <div className="flex size-12 shrink-0 items-center justify-center rounded-app-lg bg-brand-soft text-brand">
@@ -433,10 +433,10 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
 
       <section
         aria-label={t('actions.search')}
-        className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+        className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
       >
         <fieldset disabled={busy} className="grid items-end gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <div role="group" aria-label={t('fields.type')} className="flex flex-wrap gap-1.5 lg:col-span-2">
+          <div role="group" aria-label={t('fields.type')} className="flex flex-wrap items-center gap-1.5 lg:col-span-2">
             {(['ALL', ...PRICE_LIST_TYPES] as const).map((type) => (
               <button
                 key={type}
@@ -449,7 +449,7 @@ function PageContent({ identityKey, workspace }: PageContentProps): React.JSX.El
                     type
                   }))
                 }
-                className={`min-h-10 rounded-app-sm px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
+                className={`min-h-9 rounded-app-sm px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${
                   (list.query.type ?? 'ALL') === type
                     ? 'bg-brand-soft! text-brand!'
                     : 'text-content-secondary hover:bg-surface-secondary'
@@ -583,7 +583,7 @@ export default function PriceListsPage(): React.JSX.Element {
       {({ auth, workspace }) => {
         const identityKey = `${auth.identity.tenantId}:${auth.identity.userId}:${workspace.device.id}:${JSON.stringify([workspace.activeBranchId, workspace.permissions, workspace.moduleAccess])}`
 
-        return <div className="space-y-3"><ProductCenterActions workspace={workspace}/><PageContent key={identityKey} identityKey={identityKey} workspace={workspace} /></div>
+        return <div className="space-y-2.5"><ProductCenterActions workspace={workspace}/><PageContent key={identityKey} identityKey={identityKey} workspace={workspace} /></div>
       }}
     </WorkspaceLayout>
   )

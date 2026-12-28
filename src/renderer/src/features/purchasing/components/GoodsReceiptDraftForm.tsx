@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/purchasing/components/GoodsReceiptDraftForm.tsx
 import { useMemo, useRef, useState } from 'react'
 import { CheckCheck, PackageCheck, Save, X } from 'lucide-react'
@@ -123,7 +124,7 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
   }
 
   if (!allowed) return <p role="alert" className={`${purchasingUiCard} mb-panel p-3!`}>{t('errors.receiptNotEligible')}</p>
-  return <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault() }} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
+  return <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault() }} className={`${purchasingUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <header><h2 className="text-lg font-bold">{t('forms.createReceipt')}</h2>
       <p className="text-sm">{t('fields.purchaseOrder')}: <bdi>{order.orderCode}</bdi></p>
       <label className="block text-sm">{lang==='fa'?'گدام مقصد':lang==='ps'?'د مقصد ګدام':'Receiving warehouse'}<select className={purchasingUiControl} value={warehouseId} disabled={!!pending||mutation.saving} onChange={e=>{setChosenWarehouse(e.target.value);setAmounts({});setConfirmed(false);setValidation(null)}}>{warehouses.map((id,index)=><option key={id} value={id}>{order.lines.find(line=>(line.warehouseId??order.receivingWarehouseId)===id)?.warehouseName??(id===order.receivingWarehouseId?order.warehouseName:null)??`${lang==='fa'?'گدام':lang==='ps'?'ګدام':'Warehouse'} ${index+1}`}</option>)}</select></label>
@@ -131,7 +132,7 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
     <fieldset disabled={!canManage || mutation.saving || !!pending} className="space-y-3">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h3 className="font-semibold">{t('sections.receiptLines')}</h3>
-        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!eligible.length} onClick={() => {
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!eligible.length} onClick={() => {
           setAmounts(Object.fromEntries(eligible.map(({ line, remaining }) => [line.id, formatPurchaseScaled(remaining.toString(), line.quantityScale)])))
           setConfirmed(false)
         }}><CheckCheck size={16} aria-hidden className="inline me-2"/>{text.all}</button>
@@ -143,7 +144,7 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
         return <div key={line.id} className="grid gap-2 rounded-app-sm border border-line p-3 sm:grid-cols-2">
           <div><p className="font-medium">{line.productNameSnapshot}</p>
             <p className="text-xs text-content-secondary">{[line.productCodeSnapshot, line.variantNameSnapshot].filter(Boolean).join(' · ')}</p>
-            <p className="text-sm">{text.remaining}: <bdi>{formatPurchaseScaled(remaining.toString(), line.quantityScale)} {unit}</bdi></p>
+            <p className="text-sm">{text.remaining}: <bdi>{formatDisplayScaled(remaining.toString(), line.quantityScale)} {unit}</bdi></p>
           </div>
           <label className="text-sm">{text.quantity} {unit && `(${unit})`}
             <input className={`${purchasingUiControl} rounded-app-md!`} dir="ltr" inputMode="decimal" maxLength={48} placeholder="0"
@@ -159,12 +160,12 @@ export default function GoodsReceiptDraftForm({ scope, order, canManage, onSaved
     {pending && !mutation.saving && <p role="status" className="text-sm">{text.uncertain}</p>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error} />
     <div className="flex flex-wrap justify-end gap-2">
-      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving || !!pending} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button>
-      {pending ? <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving || !canManage}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={mutation.saving || !!pending} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button>
+      {pending ? <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={mutation.saving || !canManage}
         onClick={() => void save(pending.confirmGoodAndPost === true)}>{text.retry}</button> : <>
-        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!canManage || !ready || mutation.saving}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!canManage || !ready || mutation.saving}
           onClick={() => void save(false)}><Save size={16} aria-hidden className="inline me-2"/>{text.draft}</button>
-        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!canManage || !ready || !confirmed || mutation.saving}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!canManage || !ready || !confirmed || mutation.saving}
           onClick={() => void save(true)}><PackageCheck size={16} aria-hidden className="inline me-2"/>{text.post}</button>
       </>}
     </div>

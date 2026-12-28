@@ -1,3 +1,4 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText, UiTableEmpty } from '../../../components/ui/UiTable'
 // src\renderer\src\features\accounting\components\AccountingPeriodsPanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,7 +19,7 @@ const invoke = <T,>(method: string, input: unknown): Promise<T> =>
 
 export default function AccountingPeriodsPanel({ scope, permitted, revision, refresh }:
   AccountingPanelProps): React.JSX.Element {
-  const { t } = useTranslation('accounting')
+  const { t,i18n } = useTranslation('accounting')
   const canView = permitted('accounting.periods.view')
   const canManage = permitted('accounting.periods.manage')
   const [items, setItems] = useState<readonly AccountingPeriodRecord[]>([])
@@ -80,22 +81,12 @@ export default function AccountingPeriodsPanel({ scope, permitted, revision, ref
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
+  return <section className="mb-panel mb-pro-surface min-w-0 rounded-app-lg border border-line bg-surface p-3 space-y-2.5">
     <h2 className="font-semibold">{t('periods')}</h2>
     {error && <p role="alert" className="break-all text-danger">{error}</p>}
-    {canView ? <ul className="space-y-2 text-sm">{items.map(period =>
-      <li key={period.id} className="rounded-app-md border border-line p-3 space-y-2">
-        <p><strong>{period.periodCode}</strong> · {period.name} · {period.status}</p>
-        <p className="text-xs text-content-secondary">{period.startsAt.slice(0,10)} – {period.endsAt.slice(0,10)} · {period.baseCurrencyCode}</p>
-        {canManage && period.status === 'PLANNED' && <div className="flex gap-2 flex-wrap">
-          <button className={button} disabled={busy} type="button"
-            onClick={() => void open(period, false)}>{t('previewOpen')}</button>
-          <button className={button} disabled={busy} type="button"
-            onClick={() => void open(period, true)}>{t('openReadOnly')}</button>
-        </div>}
-      </li>)}
-      {items.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
-    </ul> : <p>{t('permission')}</p>}
+    {canView ? <UiTable density="compact" label={t('periods')}>
+<UiTableHead><tr><UiTh>{t('code')}</UiTh><UiTh>{t('name')}</UiTh><UiTh>{t('startDate')}</UiTh><UiTh>{t('endDate')}</UiTh><UiTh>{t('status')}</UiTh><UiTh>{i18n.language.startsWith('en')?'Actions':i18n.language.startsWith('ps')?'کړنې':'عملیات'}</UiTh></tr></UiTableHead>
+<tbody>{items.map(period=><tr key={period.id}><UiTd><bdi dir="ltr" className="mb-pro-number">{period.periodCode}</bdi></UiTd><UiTd><UiCellText value={period.name}/><span className="text-xs text-content-secondary">{period.baseCurrencyCode}</span></UiTd><UiTd><bdi dir="ltr" className="mb-pro-number">{period.startsAt.slice(0,10)}</bdi></UiTd><UiTd><bdi dir="ltr" className="mb-pro-number">{period.endsAt.slice(0,10)}</bdi></UiTd><UiTd>{period.status}</UiTd><UiTd>{canManage&&period.status==='PLANNED'&&<div className="flex flex-wrap gap-1"><button className={button} disabled={busy} type="button" onClick={()=>void open(period,false)}>{t('previewOpen')}</button><button className={button} disabled={busy} type="button" onClick={()=>void open(period,true)}>{t('openReadOnly')}</button></div>}</UiTd></tr>)}{items.length===0&&<UiTableEmpty columns={6}>{t('empty')}</UiTableEmpty>}</tbody></UiTable> : <p>{t('permission')}</p>}
     {preview && <div className="rounded-app-md border border-line p-3 text-sm" role="status">
       <p>{t('canOpen')}: {String(preview.canOpenReadOnly)}</p>
       <p className="break-all">{t('blockers')}: {preview.blockers.join(' · ') || t('none')}</p>

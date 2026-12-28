@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/purchasing/components/DirectPurchaseForm.tsx
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronLeft, PackagePlus, ShoppingCart, Wallet } from 'lucide-react'
@@ -135,7 +136,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     } catch { if (mounted.current) setFailed(true) }
     finally { busy.current = false }
   }
-  return <><form onSubmit={e => void save(e)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
+  return <><form onSubmit={e => void save(e)} className={`${purchasingUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <h2 className="flex items-center gap-2 text-lg font-bold"><ShoppingCart size={21} aria-hidden="true"/>{text.title}{initialProduct ? ` · ${initialProduct.name}`:''}</h2>
     {initialProduct&&<p className="text-xs text-content-secondary"><bdi>{initialProduct.code}</bdi> · {replenishmentText}</p>}
     {initialProduct&&initialOptions.error&&<p role="alert" className="text-xs text-danger">{t(initialOptions.error)} · <bdi>{initialProduct.code}</bdi></p>}
@@ -165,7 +166,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
       </div>
       <div className="flex items-center justify-between gap-3 rounded-app-md border border-line bg-surface-secondary p-4">
         <span className="flex items-center gap-2 text-sm"><Wallet size={18} aria-hidden="true"/>{paymentText.total}</span>
-        <bdi className="text-xl font-bold tabular-nums">{total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(),currency.minorUnits) : '—'} {currency?.code ?? ''}</bdi>
+        <bdi className="text-xl font-bold tabular-nums">{total !== null && currency?.minorUnits != null ? formatDisplayScaled(total.toString(),currency.minorUnits) : '—'} {currency?.code ?? ''}</bdi>
       </div>
       <label className="block text-sm">{t('labor.optional')} {currency?.code ?? ''}
         <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={30} placeholder="0" disabled={!currency} value={laborInput} onChange={e=>{setLaborInput(e.target.value);changed()}}/>
@@ -174,7 +175,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
         <label className="block text-sm">{paymentText.amount} ({currency?.code ?? '—'})
           <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} readOnly={paymentMode === 'FULL'} value={paymentMode === 'FULL' && total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(), currency.minorUnits) : paymentAmount}
             onChange={e => { setPaymentAmount(e.target.value); changed() }}/></label>
-        {total !== null && parsedAmount && currency?.minorUnits != null && BigInt(parsedAmount.scaled) <= total && <p className="text-sm">{paymentText.due}: <bdi>{formatPurchaseScaled((total-BigInt(parsedAmount.scaled)).toString(),currency.minorUnits)} {currency.code}</bdi></p>}
+        {total !== null && parsedAmount && currency?.minorUnits != null && BigInt(parsedAmount.scaled) <= total && <p className="text-sm">{paymentText.due}: <bdi>{formatDisplayScaled((total-BigInt(parsedAmount.scaled)).toString(),currency.minorUnits)} {currency.code}</bdi></p>}
 
       </div>}
       <label className="block text-sm">{text.notes}<textarea className={`${purchasingUiControl} rounded-app-md!`} rows={2} maxLength={1000}
@@ -185,9 +186,9 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     {failed && <p role="alert" className="text-sm">{text.failed}</p>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={mutation.error}/>
     <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
-      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2`} disabled={mutation.saving} onClick={onCancel}>
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1! inline-flex items-center gap-2`} disabled={mutation.saving} onClick={onCancel}>
         <ChevronLeft className="rtl:rotate-180" size={16} aria-hidden="true"/>{attempt ? text.close : t('actions.cancel')}</button>
-      <button type="submit" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! inline-flex items-center gap-2 bg-brand! text-on-brand! hover:bg-brand-hover!`}
+      <button type="submit" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1! inline-flex items-center gap-2 bg-brand! text-on-brand! hover:bg-brand-hover!`}
         disabled={mutation.saving || (!attempt && (!supplier || !warehouse || basisPoints === null || !validPayment || !selectedProductValid || total === null))}>
         <CheckCircle2 size={17} aria-hidden="true"/>{attempt ? text.retry : text.save}</button>
     </div>

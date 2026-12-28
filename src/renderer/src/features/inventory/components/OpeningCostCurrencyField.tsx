@@ -73,7 +73,7 @@ export default function OpeningCostCurrencyField({ resource, code, disabled, onC
   const source = config.currencies.find(c => c.code === selected)
   const foreign = selected !== config.baseCurrencyCode
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       <select className={inventoryUiControl} aria-label={t('openingCostCurrency')} value={selected}
         aria-invalid={!source?.rate} disabled={disabled} onChange={event => onChange(event.target.value)}>
         {!source && <option value={selected} disabled>{selected}</option>}
@@ -82,7 +82,7 @@ export default function OpeningCostCurrencyField({ resource, code, disabled, onC
       {foreign && (
         <div className="flex flex-wrap items-center gap-1 text-xs text-content-secondary" aria-live="polite">
           {source?.rate
-            ? <bdi dir="ltr" className="tabular-nums" title={t('openingExchangeRate')}>
+            ? <bdi dir="ltr" className="mb-pro-number" title={t('openingExchangeRate')}>
                 1 {selected} = {source.rate} {config.baseCurrencyCode}
               </bdi>
             : <span role="alert" className="text-danger">
@@ -92,8 +92,8 @@ export default function OpeningCostCurrencyField({ resource, code, disabled, onC
         </div>
       )}
       {equivalent && foreign && (
-        <p className="text-xs text-content-secondary">
-          {t('openingEquivalent')} <bdi dir="ltr">{equivalent} {config.baseCurrencyCode}</bdi>
+        <p className="rounded-app-sm bg-surface-secondary px-2 py-1.5 text-xs text-content-secondary" role="status">
+          {t('openingEquivalent')} <bdi dir="ltr" className="mb-pro-number">{equivalent} {config.baseCurrencyCode}</bdi>
         </p>
       )}
     </div>

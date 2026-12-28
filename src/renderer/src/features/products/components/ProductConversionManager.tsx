@@ -1,6 +1,8 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
 // src/renderer/src/features/products/components/ProductConversionManager.tsx
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeftRight, Plus, Save, X } from 'lucide-react'
@@ -137,6 +139,7 @@ export default function ProductConversionManager({
   })
 
   const [units, setUnits] = useState<ProductUnitRecord[]>([])
+  const unitsByKey=useMemo(()=>{const map=new Map<string,ProductUnitRecord>();for(const row of units){const key=JSON.stringify([row.unitOwnerKey,row.unitId]);if(!map.has(key))map.set(key,row)}return map},[units])
   const [unitsLoading, setUnitsLoading] = useState(true)
   const [unitsError, setUnitsError] = useState(false)
   const [unitsRevision, setUnitsRevision] = useState(0)
@@ -354,11 +357,7 @@ export default function ProductConversionManager({
     ownerKey: string,
     unitId: string
   ): string => {
-    const unit = units.find(
-      (row) =>
-        row.unitOwnerKey === ownerKey &&
-        row.unitId === unitId
-    )
+    const unit = unitsByKey.get(JSON.stringify([ownerKey,unitId]))
 
     return unit?.displayName ??
       unit?.unitName ??
@@ -655,36 +654,7 @@ export default function ProductConversionManager({
           <p className="p-4 text-sm text-content-secondary">
             {t('messages.noConversions')}
           </p>
-        ) : list.items.map((row) => (
-          <div
-            key={row.id}
-            className="flex flex-wrap items-center justify-between gap-3 p-4"
-          >
-            <div className="min-w-0">
-              <p className="font-semibold">
-                {unitName(row.fromUnitOwnerKey, row.fromUnitId)}
-                {' → '}
-                {unitName(row.toUnitOwnerKey, row.toUnitId)}
-              </p>
-
-              <p className="mt-1 break-words text-xs text-content-secondary">
-                <code dir="ltr">
-                  {row.numerator} / {row.denominator}
-                </code>
-                {' · '}
-                {t(`statuses.${row.status}`)}
-              </p>
-
-              <p className="mt-1 text-xs text-content-secondary">
-                {formatDate(row.effectiveFrom)}
-                {' — '}
-                {row.effectiveUntil
-                  ? formatDate(row.effectiveUntil)
-                  : '∞'}
-              </p>
-            </div>
-
-            {!readOnly && nextStatuses(row.status).length > 0 && (
+        ) : (<UiTable density="compact" label={t('sections.conversions')}><UiTableHead><tr><UiTh>{t('fields.fromUnit')}</UiTh><UiTh>{t('fields.toUnit')}</UiTh><UiTh align="end">{t('fields.numerator')}</UiTh><UiTh align="end">{t('fields.denominator')}</UiTh><UiTh>{t('fields.effectiveFrom')}</UiTh><UiTh>{t('fields.effectiveUntil')}</UiTh><UiTh>{t('fields.status')}</UiTh><UiTh>{t('table.actions')}</UiTh></tr></UiTableHead><tbody>{list.items.map(row=><tr key={row.id}><UiTd><UiCellText value={unitName(row.fromUnitOwnerKey,row.fromUnitId)}/></UiTd><UiTd><UiCellText value={unitName(row.toUnitOwnerKey,row.toUnitId)}/></UiTd><UiTd numeric><bdi>{formatDisplayScaled(row.numerator,0)}</bdi></UiTd><UiTd numeric><bdi>{formatDisplayScaled(row.denominator,0)}</bdi></UiTd><UiTd><bdi>{formatDate(row.effectiveFrom)}</bdi></UiTd><UiTd><bdi>{row.effectiveUntil?formatDate(row.effectiveUntil):'∞'}</bdi></UiTd><UiTd>{t(`statuses.${row.status}`)}</UiTd><UiTd>{!readOnly && nextStatuses(row.status).length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {row.status === 'DRAFT' && (
                   <button
@@ -708,9 +678,7 @@ export default function ProductConversionManager({
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-        ))}
+            )}</UiTd></tr>)}</tbody></UiTable>)}
 
         <div className="flex justify-end gap-2 border-t border-line p-3">
           <button

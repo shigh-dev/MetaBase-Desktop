@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/inventory/components/InventoryTransferWorkflowForm.tsx
 import {
   Check,
@@ -27,7 +28,6 @@ import {
 import {
   inventoryApi,
   inventoryRpc,
-  inventoryFormatScaled,
   inventoryUiButton,
   inventoryUiControl,
   useInventoryMutation,
@@ -268,7 +268,7 @@ function SpecialistWorkflow({
   return (
     <form
       onSubmit={(event) => void commit(event)}
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
       aria-label={t('forms.transferWorkflow')}
     >
       <h2 className="text-lg font-bold flex flex-wrap items-center gap-2">
@@ -369,7 +369,7 @@ function SpecialistWorkflow({
                 {lines.items.map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.lineKey} · {row.productName ?? '—'} ·{' '}
-                    {inventoryFormatScaled(
+                    {formatDisplayScaled(
                       row.requestedQuantityScaled,
                       row.quantityScale
                     )}
@@ -398,7 +398,7 @@ function SpecialistWorkflow({
                     .map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.shipmentLineKey} ·{' '}
-                        {inventoryFormatScaled(
+                        {formatDisplayScaled(
                           item.remainingQuantityScaled,
                           item.quantityScale
                         )}
@@ -834,8 +834,8 @@ function TransferDetails({
           </div>
         ))}
       </div>
-      <div className="overflow-x-auto">
-        <table className="text-[13px] text-start w-full min-w-[460px]">
+      <div className="mb-pro-table-scroll ">
+        <table className="mb-pro-table text-start w-full min-w-[460px]" data-density="compact">
           <thead>
             <tr>
               {['product', 'requested', 'shipped', 'received'].map((key) => (
@@ -854,25 +854,25 @@ function TransferDetails({
                     {row.unitCode ?? ''}
                   </p>
                 </td>
-                <td className="p-2">
+                <td className="mb-pro-number p-2" data-numeric="true">
                   <bdi>
-                    {inventoryFormatScaled(
+                    {formatDisplayScaled(
                       row.requestedQuantityScaled,
                       row.quantityScale
                     )}
                   </bdi>
                 </td>
-                <td className="p-2">
+                <td className="mb-pro-number p-2" data-numeric="true">
                   <bdi>
-                    {inventoryFormatScaled(
+                    {formatDisplayScaled(
                       row.shippedQuantityScaled,
                       row.quantityScale
                     )}
                   </bdi>
                 </td>
-                <td className="p-2">
+                <td className="mb-pro-number p-2" data-numeric="true">
                   <bdi>
-                    {inventoryFormatScaled(
+                    {formatDisplayScaled(
                       row.receivedQuantityScaled,
                       row.quantityScale
                     )}

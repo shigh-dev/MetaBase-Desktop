@@ -15,7 +15,7 @@ export function initialPriceFromDraft(draft:PriceDraft):InitialPrice|null|undefi
   const scaled=localizedPriceToScaled(draft.amount,draft.list.unitPriceScale)
   return scaled&&BigInt(scaled)>0n?{priceListId:draft.list.id,priceListVersion:draft.list.version,unitPriceScaled:scaled}:undefined
 }
-const ctl='min-h-10 w-full rounded-app-sm border border-line bg-field px-3 text-sm text-content focus-visible:outline-2 focus-visible:outline-brand'
+const ctl='min-h-9 w-full rounded-app-sm border border-line bg-field px-3 text-sm text-content focus-visible:outline-2 focus-visible:outline-brand'
 export function ProductPriceListPicker({identity,entityId,purchase,value,onChange,disabled=false,excludedIds=[]}:{
  identity:string;entityId:string;purchase:boolean;value:PriceListRecord|null;onChange:(value:PriceListRecord|null)=>void;disabled?:boolean;excludedIds?:readonly string[]
 }) {
@@ -44,10 +44,10 @@ export default function ProductPriceFields({identity,entityId,sale,purchase,onSa
 }) {
  const {t}=useTranslation('products')
  const changeSale=(index:number,draft:PriceDraft)=>onSale(sale.map((old,i)=>i===index?draft:old))
- return <section className="grid gap-3 rounded-app-md border border-line p-3 md:grid-cols-2" aria-label={t('center.prices')}>
+ return <section className="grid min-w-0 gap-2.5 rounded-app-md border border-line p-3 md:grid-cols-2" aria-label={t('center.prices')}>
   <div className="space-y-2">
     <h3 className="text-sm font-semibold">{t('center.salePrice')}</h3>
-    {sale.map((draft,index)=><div key={index} className="space-y-2 border-b border-line pb-2">
+    {sale.map((draft,index)=><div key={index} className="space-y-2 rounded-app-sm bg-surface-secondary p-2">
       <ProductPriceListPicker identity={identity} entityId={entityId} purchase={false} value={draft.list} excludedIds={sale.flatMap((row,i)=>i!==index&&row.list?[row.list.id]:[])}
         onChange={list=>changeSale(index,{list,amount:list?.id===draft.list?.id?draft.amount:''})} disabled={disabled}/>
       {draft.list&&<label className="block text-xs text-content-secondary">{draft.list.currencyCode}<input className={ctl} dir="ltr" inputMode="decimal" maxLength={48} value={draft.amount} disabled={disabled} onChange={e=>changeSale(index,{...draft,amount:e.target.value})}/></label>}

@@ -62,7 +62,7 @@ export default function PartyListTable<T extends PartyListPresentation>({items,o
  const {t}=useTranslation('parties')
  return (
             <div className="mb-table-scroll overflow-x-auto">
-              <table className="text-start w-full min-w-[600px] text-[13px]">
+              <table className="mb-pro-table text-start w-full min-w-[600px] text-[13px]">
                 <thead className="text-content-secondary border-b border-line bg-surface-secondary">
                   <tr>
                     {[

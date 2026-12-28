@@ -212,7 +212,7 @@ function Content({
   }
 
   return (
-    <form onSubmit={(event) => void save(event)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
+    <form onSubmit={(event) => void save(event)} className={`${purchasingUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
       <h2 className="text-lg font-bold">
         {t(initial ? 'forms.editOrder' : 'forms.createOrder')}
 
@@ -276,7 +276,7 @@ function Content({
       <div className="flex flex-wrap justify-end gap-2">
         <button
           type="button"
-          className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`}
+          className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`}
           disabled={mutation.saving}
           onClick={onCancel}
         >
@@ -285,7 +285,7 @@ function Content({
 
         <button
           type="submit"
-          className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5! bg-brand! text-on-brand! hover:bg-brand-hover!`}
+          className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1! bg-brand! text-on-brand! hover:bg-brand-hover!`}
           disabled={disabled || !supplierPartyId}
         >
           <span className="inline-flex items-center gap-2"><Save size={16} aria-hidden="true"/>{attempted ? (i18n.language.startsWith('ps') ? 'بیا هڅه' : i18n.language.startsWith('en') ? 'Retry same request' : 'تلاش مجدد همان درخواست') : t('actions.saveDraft')}</span>

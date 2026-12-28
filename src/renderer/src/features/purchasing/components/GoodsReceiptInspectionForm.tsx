@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/purchasing/components/GoodsReceiptInspectionForm.tsx
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -70,7 +71,7 @@ export default function GoodsReceiptInspectionForm({ scope, receipt, canManage,
     } catch { return } finally { busy.current = false }
   }
   if (!allowed) return <p role="alert">{t('errors.receiptNotEligible')}</p>
-  return <form className={`${purchasingUiCard} mb-panel p-3! space-y-3`} onSubmit={(e) => void save(e)}>
+  return <form className={`${purchasingUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`} onSubmit={(e) => void save(e)}>
     <h2 className="text-lg font-bold">{t('forms.inspectReceipt')}</h2>
     <p className="text-xs text-content-secondary">{t('messages.inspectorMustDiffer')}</p>
     <label className="block max-w-sm text-sm">{t('fields.inspectionReference')} *
@@ -80,7 +81,7 @@ export default function GoodsReceiptInspectionForm({ scope, receipt, canManage,
       {receipt.lines.map((source) => {
         const line = lines.find((item) => item.lineId === source.id)
         return <div key={source.id} className="grid gap-3 rounded-app-md border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
-          <p className="col-span-full text-sm font-medium">{source.productName ?? source.productCode ?? source.productId} · {source.variantName} · {t('fields.physicallyReceived')}: <bdi>{formatPurchaseScaled(source.physicallyReceivedQuantityScaled, source.quantityScale)} {source.unitName}</bdi></p>
+          <p className="col-span-full text-sm font-medium">{source.productName ?? source.productCode ?? source.productId} · {source.variantName} · {t('fields.physicallyReceived')}: <bdi>{formatDisplayScaled(source.physicallyReceivedQuantityScaled, source.quantityScale)} {source.unitName}</bdi></p>
           {line && (['acceptedQuantityScaled', 'rejectedQuantityScaled'] as const).map(key =>
             <label key={key} className="text-sm">{t(`fields.${key}`)}<input className={`${purchasingUiControl} rounded-app-md!`} dir="ltr" required inputMode="decimal" maxLength={48}
               value={line[key]} onChange={e => changeLine(source.id, key, e.target.value)}/></label>)}
@@ -95,8 +96,8 @@ export default function GoodsReceiptInspectionForm({ scope, receipt, canManage,
         </div>
       })}</fieldset>
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
-    <div className="flex flex-wrap gap-2"><button type="submit" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`}
+    <div className="flex flex-wrap gap-2"><button type="submit" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`}
       disabled={!canManage || mutation.saving}>{t('actions.confirmInspection')}</button>
-      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={mutation.saving} onClick={onCancel}>{t('actions.cancel')}</button></div>
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={mutation.saving} onClick={onCancel}>{t('actions.cancel')}</button></div>
   </form>
 }

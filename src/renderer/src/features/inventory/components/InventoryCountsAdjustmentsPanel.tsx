@@ -527,7 +527,7 @@ function Content({
 
   return (
     <section
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
       aria-busy={data.loading}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -650,8 +650,8 @@ function Content({
             </p>
           )}
 
-          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
-            <table className="text-[13px] text-start w-full min-w-[560px]">
+          <div className="mb-pro-table-scroll rounded-app-md border border-line">
+            <table className="mb-pro-table text-start w-full min-w-[560px]" data-density="compact">
               <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   {['code', 'type', 'status', 'lines', 'actions'].map((v) => (

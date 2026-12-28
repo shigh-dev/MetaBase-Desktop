@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/purchasing/components/PurchaseInvoiceDraftForm.tsx
 import { useRef, useState } from 'react'
 import { Calculator, Save, X } from 'lucide-react'
@@ -8,7 +9,7 @@ import type { PurchaseInvoiceRecord, PurchaseInvoicePricingPreview, CreatePurcha
 import type { GoodsReceiptDraftRecord } from '../../../../../shared/contracts/goods-receipt-drafts'
 import { parseLaborMinor } from '../../../../../shared/contracts/invoice-labor'
 import { parsePurchaseDecimal } from '../../../../../shared/contracts/purchase-order-options'
-import { formatPurchaseScaled, purchasingApi, purchasingUiButton, purchasingUiCard, purchasingUiControl, usePurchasingMutation } from '../hooks/usePurchasingResources'
+import { purchasingApi, purchasingUiButton, purchasingUiCard, purchasingUiControl, usePurchasingMutation } from '../hooks/usePurchasingResources'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
 import PurchaseAccountingSetupPanel from './PurchaseAccountingSetupPanel'
@@ -103,7 +104,7 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
     } catch { return } finally { busy.current = false }
   }
   if (!allowed) return <p role="alert">{t('errors.receiptNotEligible')}</p>
-  return <form onSubmit={(e) => void save(e)} className={`${purchasingUiCard} mb-panel p-3! space-y-3`}>
+  return <form onSubmit={(e) => void save(e)} className={`${purchasingUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <h2 className="text-lg font-bold">{t('forms.createInvoice')}</h2>
     <p className="text-sm">{t('fields.goodsReceipt')}: {receipt.receiptCode}</p>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -122,19 +123,19 @@ export default function PurchaseInvoiceDraftForm({ scope, receipt, canManage, on
         value={discount} disabled={!canManage || mutation.saving || setupBusy || !!submitted} onChange={e => { setDiscount(e.target.value); setPreview(null) }}/></label>
       {!!laborCurrencies.length && <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">{t('labor.optional')}<input className={`${purchasingUiControl} rounded-app-md!`} value={laborInput} dir="ltr" inputMode="decimal" maxLength={30} placeholder="0" disabled={!canManage || mutation.saving || setupBusy || !!submitted} onChange={e=>{setLaborInput(e.target.value);if(!laborCurrency)setLaborCurrency(laborCurrencies[0].currencyCode);setPreview(null)}}/></label><label className="text-sm">{t('fields.currencyCode')}<select className={`${purchasingUiControl} rounded-app-md!`} value={laborCurrency || laborCurrencies[0].currencyCode} disabled={!canManage || mutation.saving || setupBusy || !!submitted} onChange={e=>{setLaborCurrency(e.target.value);setLaborInput('');setPreview(null)}}>{laborCurrencies.map(row=><option key={row.currencyCode}>{row.currencyCode}</option>)}</select></label></div>}
       <p className="text-xs text-content-secondary">{labels.domestic}</p>
-      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!canManage || mutation.saving || setupBusy || !!submitted || basisPoints === null}
+      <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!canManage || mutation.saving || setupBusy || !!submitted || basisPoints === null}
         onClick={() => void calculate()}><Calculator size={16} aria-hidden className="inline me-2"/>{labels.preview}</button>
       {current && <div className="space-y-2 text-sm">{current.currencies.map(row => <div key={row.currencyCode} className="rounded-app-sm border border-line p-3">
         <bdi className="font-semibold">{row.currencyCode}</bdi>
         {[[labels.gross,row.grossMinor],[labels.discount,row.discountMinor],[labels.tax,row.taxMinor],[labels.withholding,row.withholdingMinor],...(row.laborFeeMinor ? [[t('labor.label'),row.laborFeeMinor]] : []),[labels.total,row.totalMinor]].map(([label,amount]) =>
-          <p key={label} className="flex justify-between gap-2"><span>{label}</span><bdi>{formatPurchaseScaled(amount,row.minorUnits)}</bdi></p>)}
+          <p key={label} className="mb-pro-total text-sm"><span>{label}</span><bdi className="mb-pro-number">{formatDisplayScaled(amount,row.minorUnits)}</bdi></p>)}
       </div>)}{!current.canCreate && <p role="alert" className="text-danger">{labels.blocked}</p>}</div>}
     </div>
     <p className="text-xs text-content-secondary">{t('messages.invoiceDraftNoPayables')}</p>
     {canManage && !submitted && <PurchaseAccountingSetupPanel key={`${scope.legalEntityId}:${scope.branchId}:${receipt.id}`} scope={scope}
       goodsReceiptId={receipt.id} disabled={mutation.saving} onBusyChange={setSetupBusy} onApplied={() => { setPreview(null); setPreviewKey('') }}/>}
     <PurchasingWorkflowFeedback saving={mutation.saving} error={validation ?? mutation.error}/>
-    <div className="flex gap-2"><button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="submit" disabled={!canManage || mutation.saving || setupBusy || (!submitted && !current?.canCreate)}>
-      <Save size={16} aria-hidden className="inline me-2"/>{submitted ? labels.retry : t('actions.createInvoice')}</button><button className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} type="button" disabled={mutation.saving || setupBusy || !!submitted} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button></div>
+    <div className="flex gap-2"><button className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} type="submit" disabled={!canManage || mutation.saving || setupBusy || (!submitted && !current?.canCreate)}>
+      <Save size={16} aria-hidden className="inline me-2"/>{submitted ? labels.retry : t('actions.createInvoice')}</button><button className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} type="button" disabled={mutation.saving || setupBusy || !!submitted} onClick={onCancel}><X size={16} aria-hidden className="inline me-2"/>{t('actions.cancel')}</button></div>
   </form>
 }

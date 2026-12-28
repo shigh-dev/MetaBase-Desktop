@@ -1,6 +1,7 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
 // src/renderer/src/features/products/components/ProductAttributeValueEditor.tsx
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Save, SlidersHorizontal } from 'lucide-react'
@@ -133,6 +134,8 @@ export default function ProductAttributeValueEditor({
     useState<ProductAttributeRecord[]>([])
   const [variants, setVariants] =
     useState<ProductVariantRecord[]>([])
+  const definitionsById=useMemo(()=>new Map([...definitions].reverse().map(row=>[row.id,row] as const)),[definitions])
+  const variantsById=useMemo(()=>new Map([...variants].reverse().map(row=>[row.id,row] as const)),[variants])
   const [referencesLoading, setReferencesLoading] = useState(true)
   const [referencesError, setReferencesError] = useState(false)
 
@@ -433,7 +436,7 @@ export default function ProductAttributeValueEditor({
       {!readOnly && (
         <form
           onSubmit={(event) => void save(event)}
-          className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4"
+          className="mb-panel mb-pro-surface space-y-2.5 rounded-app-lg border border-line bg-surface p-4"
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <label>
@@ -529,37 +532,10 @@ export default function ProductAttributeValueEditor({
           <p className="p-4 text-sm text-content-secondary">
             {t('table.empty')}
           </p>
-        ) : list.items.map((row) => {
-          const definition = definitions.find(
-            (item) => item.id === row.attributeId
-          )
-          const variant = variants.find(
-            (item) => item.id === row.productVariantId
-          )
-
-          return (
-            <div
-              key={row.id}
-              className="flex flex-wrap items-center justify-between gap-3 p-4"
-            >
-              <div className="min-w-0">
-                <p className="font-semibold">
-                  {definition?.name ?? row.attributeId}
-                </p>
-                <p className="mt-1 break-all text-xs text-content-secondary">
-                  {variant?.displayName ??
-                    variant?.name ??
-                    variant?.variantKey ??
-                    (row.productVariantId ??
-                      t('sections.general'))}
-                  {' · '}
-                  {valueToText(row.value) || '—'}
-                  {' · '}
-                  {t(`statuses.${row.status}`)}
-                </p>
-              </div>
-
-              {!readOnly && (
+        ) : (<UiTable density="compact" label={t('sections.attributes')}><UiTableHead><tr><UiTh>{t('fields.name')}</UiTh><UiTh>{t('sections.variants')}</UiTh><UiTh>{t('fields.options')}</UiTh><UiTh>{t('fields.status')}</UiTh><UiTh>{t('table.actions')}</UiTh></tr></UiTableHead><tbody>{list.items.map(row=>{
+   const definition=definitionsById.get(row.attributeId)
+   const variant=row.productVariantId===null?undefined:variantsById.get(row.productVariantId)
+   return <tr key={row.id}><UiTd><UiCellText value={definition?.name??row.attributeId}/></UiTd><UiTd><UiCellText value={variant?.displayName??variant?.name??variant?.variantKey??(row.productVariantId??t('sections.general'))}/></UiTd><UiTd><UiCellText value={valueToText(row.value)||'—'}/></UiTd><UiTd>{t(`statuses.${row.status}`)}</UiTd><UiTd>{!readOnly && (
                 <div className="flex gap-2">
                   {definition &&
                     definition.status === 'ACTIVE' && (
@@ -586,10 +562,7 @@ export default function ProductAttributeValueEditor({
                     </button>
                   )}
                 </div>
-              )}
-            </div>
-          )
-        })}
+              )}</UiTd></tr>})}</tbody></UiTable>)}
 
         <div className="flex justify-end gap-2 border-t border-line p-3">
           <button

@@ -1,3 +1,5 @@
+import { formatDisplayScaled, formatDocumentMoney, useDocumentCurrencyScales } from '../../lib/number-format'
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../components/ui/UiTable'
 // src/renderer/src/features/sales-returns/SalesReturnsWorkspace.tsx
 import PrintButton from "../printing/components/PrintButton"
 import PartyEvidencePicker from "../parties/components/PartyEvidencePicker"
@@ -31,7 +33,6 @@ import {
 import type {
   SalesReturnPostingRequest, SalesReturnPostingResult
 } from '../../../../shared/contracts/sales/sales-returns/sales-return-posting'
-import { formatSalesScaled } from '../sales/hooks/useSalesOrderResources'
 import SalesReturnCreateForm, { salesReturnErrorCode } from './SalesReturnCreateForm'
 import ReturnTabs from '../returns/components/ReturnTabs'
 import WorkspaceLayout from '../workspace/WorkspaceLayout'
@@ -70,12 +71,13 @@ interface ReturnDetailState {
   readonly error: string | null
 }
 
-function ReturnBranch({ branch, context,onLock }: {
+function ReturnBranch({ branch, context,onLock, identityKey }: {
   readonly branch: WorkspaceBranch
   readonly context: WorkspaceContextResult
   readonly onLock:(locked:boolean)=>void
+  readonly identityKey:string
 }): React.JSX.Element {
-  const { t } = useTranslation('salesReturns')
+  const { t,i18n } = useTranslation('salesReturns')
   const scope = { legalEntityId: branch.legalEntityId, branchId: branch.id }
   const can = (permission: string): boolean => permitted(context, branch, permission)
   const access = can(P.VIEW) && can(P.SALES_INVOICE_VIEW) &&
@@ -115,6 +117,8 @@ function ReturnBranch({ branch, context,onLock }: {
   const total = list.key === listKey ? list.total : 0
   const listLoading = list.key !== listKey || list.loading
   const detail = detailState.key === detailKey ? detailState.record : null
+  const scales=useDocumentCurrencyScales(identityKey,scope,access?[...items.map(item=>item.currencyCode),...(detail?[detail.currencyCode,...detail.lines.map(line=>line.currencyCode)]:[])]:[],revision)
+  const money=(value:string,code:string)=>formatDocumentMoney(value,code,scales,t('minorUnits'))
   const detailLoading = selectedId !== '' &&
     (detailState.key !== detailKey || detailState.loading)
 
@@ -353,20 +357,9 @@ function ReturnBranch({ branch, context,onLock }: {
               {errorMessage(list.error)}
             </p> : !items.length ? <p className="text-sm text-content-secondary">
               {t('empty')}
-            </p> : <div className="space-y-2">
-              {items.map(item => <button type="button" key={item.id}
-                className={`${button} block w-full text-start transition-colors focus-visible:outline-offset-2`}
-                aria-pressed={selectedId === item.id} disabled={busy || !!retry}
-                onClick={() => selectReturn(item.id)}>
-                <span className="font-semibold">{item.returnCode}</span>
-                <span className="ms-2 text-xs text-content-secondary">
-                  {item.status === 'DRAFT' ? t('statusDraft') : t('statusPosted')}
-                </span>
-                <span className="block text-xs text-content-secondary" dir="ltr">
-                  {item.totalAmountMinor} {item.currencyCode} · {t('minorUnits')}
-                </span>
-              </button>)}
-            </div>}
+            </p> : <UiTable density="compact" label={t('list')}>
+<UiTableHead><tr><UiTh>{t('list')}</UiTh><UiTh>{t('status')}</UiTh><UiTh align="end">{i18n.language.startsWith('en')?'Amount':i18n.language.startsWith('ps')?'مبلغ':'مبلغ'}</UiTh></tr></UiTableHead>
+<tbody>{items.map(item=><tr key={item.id} data-selected={selectedId===item.id}><UiTd><button type="button" className="mb-pro-row-button" aria-pressed={selectedId===item.id} disabled={busy||!!retry} onClick={()=>selectReturn(item.id)}><bdi>{item.returnCode}</bdi></button></UiTd><UiTd>{item.status==='DRAFT'?t('statusDraft'):t('statusPosted')}</UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{money(item.totalAmountMinor,item.currencyCode)}</bdi></UiTd></tr>)}</tbody></UiTable>}
           <div className="flex items-center justify-between gap-2 text-sm">
             <button type="button" className={button} disabled={busy || !!retry || page <= 1}
               onClick={() => { setSelectedId(''); setPage(value => Math.max(1, value - 1)) }}>
@@ -411,22 +404,12 @@ function ReturnBranch({ branch, context,onLock }: {
             <button className={button} type="button" disabled={busy || !!retry}
               onClick={refresh}>{t('reloadDetail')}</button>
           </div>
-          <p className="text-sm">{t('amount')}: <bdi dir="ltr">
-            {detail.totalAmountMinor} {detail.currencyCode} · {t('minorUnits')}
+          <p className="text-sm">{i18n.language.startsWith('en')?'Amount':i18n.language.startsWith('ps')?'مبلغ':'مبلغ'}: <bdi dir="ltr">
+            {money(detail.totalAmountMinor,detail.currencyCode)}
           </bdi></p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {detail.lines.map(line => <div key={line.id} className="space-y-2 rounded-app-md border border-line p-3">
-              <p className="font-medium">{line.productName}</p>
-              <p className="text-sm">{t('quantity')}: <bdi dir="ltr">
-                {formatSalesScaled(line.returnedQuantityScaled, line.quantityScale)} {line.unitName}
-              </bdi></p>
-              <p className="text-xs text-content-secondary">
-                {line.inspected ? t('inspectedLine') : t('awaitInspection')}
-              </p>
-              <p className="text-sm">{t('amount')}: <bdi dir="ltr">
-                {line.lineTotalMinor} {line.currencyCode}
-              </bdi></p>
-              {detail.status === 'DRAFT' && !line.inspected && can(P.MANAGE) &&
+          <UiTable density="compact" bounded label={t('quantity')}>
+<UiTableHead><tr><UiTh>{i18n.language.startsWith('en')?'Product':i18n.language.startsWith('ps')?'توکی':'محصول'}</UiTh><UiTh align="end">{t('quantity')}</UiTh><UiTh align="end">{i18n.language.startsWith('en')?'Amount':i18n.language.startsWith('ps')?'مبلغ':'مبلغ'}</UiTh><UiTh>{t('condition')}</UiTh></tr></UiTableHead>
+<tbody>{detail.lines.map(line=><tr key={line.id}><UiTd><UiCellText value={line.productName}/></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.returnedQuantityScaled,line.quantityScale)}</bdi> <span>{line.unitName}</span></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{money(line.lineTotalMinor,line.currencyCode)}</bdi></UiTd><UiTd>{line.inspected?t('inspectedLine'):t('awaitInspection')}{detail.status === 'DRAFT' && !line.inspected && can(P.MANAGE) &&
                 <label className="block text-sm">{t('condition')}
                   <select className={control} value={conditions[line.id] ?? ''}
                     disabled={busy || !!retry || mustRefresh}
@@ -439,9 +422,7 @@ function ReturnBranch({ branch, context,onLock }: {
                     <option value="DEFECTIVE">{t('defective')}</option>
                     <option value="EXPIRED">{t('expired')}</option>
                   </select>
-                </label>}
-            </div>)}
-          </div>
+                </label>}</UiTd></tr>)}</tbody></UiTable>
           <div className="flex flex-wrap gap-2">
             {detail.status === 'DRAFT' && !detail.lines.some(line => line.inspected) && can(P.MANAGE) &&
               <button type="button" className={button}
@@ -468,10 +449,10 @@ function ReturnBranch({ branch, context,onLock }: {
                 [t('outstandingAfter'), credit.outstandingAfterMinor, credit.minorUnits, credit.currencyCode],
                 [t('customerCredit'), credit.customerCreditAfterMinor, credit.minorUnits, credit.currencyCode]
               ] as const).map(([label, value, scale, currency]) => <p className="text-sm" key={label}>
-                {label}: <bdi dir="ltr">{formatSalesScaled(value, scale)} {currency}</bdi>
+                {label}: <bdi dir="ltr">{formatDisplayScaled(value, scale)} {currency}</bdi>
               </p>)}
               {blockers(credit.blockers)}
-              {credit.canPost && !retry && <div className="space-y-3">
+              {credit.canPost && !retry && <div className="min-w-0 mb-pro-surface space-y-2.5">
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" className="mt-1" checked={confirmed} disabled={busy || mustRefresh}
                     onChange={event => setConfirmed(event.target.checked)} />
@@ -492,10 +473,10 @@ function ReturnBranch({ branch, context,onLock }: {
             <div role="status" className="space-y-2 rounded-app-md border border-line p-3">
               <h3 className="font-semibold">{t('refundReadiness')}</h3>
               <p className="text-sm">{t('receipts')}: <bdi dir="ltr">
-                {readiness.availableOriginalReceiptMinor} {readiness.currencyCode} · {t('minorUnits')}
+                {money(readiness.availableOriginalReceiptMinor,readiness.currencyCode)}
               </bdi></p>
               <p className="text-sm">{t('refund')}: <bdi dir="ltr">
-                {readiness.postedRefundMinor} {readiness.currencyCode} · {t('minorUnits')}
+                {money(readiness.postedRefundMinor,readiness.currencyCode)}
               </bdi></p>
               {blockers(readiness.blockers)}
               <p className="text-xs text-content-secondary">{t('noRefund')}</p>
@@ -540,7 +521,7 @@ export default function SalesReturnsWorkspace(): React.JSX.Element | null {
       {!branch ? <p role="alert">{t('permission')}</p> :
         <ReturnBranch
           key={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}:${branch.legalEntityId}:${branch.id}`}
-          branch={branch} context={workspace} onLock={setLocked} />}
+          branch={branch} context={workspace} onLock={setLocked} identityKey={`${auth.identity.tenantId}:${auth.identity.userId}:${auth.identity.deviceId}`} />}
     </main>
   }}</WorkspaceLayout>
 }

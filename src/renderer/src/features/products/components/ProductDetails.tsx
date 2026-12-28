@@ -77,7 +77,7 @@ export default function ProductDetails({
   return (
     <div className={`space-y-3 ${className}`}>
       {product.status !== 'ACTIVE' && <p role="note" className="rounded-app-md border border-line bg-surface p-3 text-sm text-content-secondary">{t('messages.legacyUnavailable')}</p>}
-      <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 sm:p-4">
+      <section className="mb-pro-surface min-w-0 mb-panel rounded-app-lg border border-line bg-surface p-3 sm:p-3">
         <h2 className="mb-5 text-base font-semibold text-content">
           {t('productInformation')}
         </h2>

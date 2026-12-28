@@ -1,3 +1,4 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/sales/components/DirectSalesForm.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -245,7 +246,7 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     'Stock cannot be verified for this product and unit. Check warehouse movements.'
   ) : null
 
-  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <h3 className="font-semibold">{tr('فروش مستقیم', 'مستقیم پلور', 'Direct sale')}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
       <SalesCustomerPicker access={customerAccess} value={customer} disabled={!edit}
@@ -265,19 +266,19 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
       <input className={`${salesUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={30} placeholder="0" disabled={!edit || !customerReady} value={laborInput} onChange={e=>{setLaborInput(e.target.value);invalidate()}}/>
     </label>
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !customerReady || lines.length >= 50}
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!edit || !customerReady || lines.length >= 50}
         onClick={() => {setLines(old => [...old, blank(undefined,lines[0]?.currencyCode)]); invalidate()}}>
         {tr('افزودن قلم', 'توکی زیاتول', 'Add item')}
       </button>
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={!edit || !ready}
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={!edit || !ready}
         onClick={() => void calculate()}>{tr('محاسبه مجموع', 'ټول مبلغ حسابول', 'Calculate total')}</button>
     </div>
     {busy && <p role="status" aria-live="polite" className="text-sm text-content-secondary">
       {tr('در حال بررسی یا ثبت…', 'کتنه یا ثبت روان دی…', 'Checking or posting…')}
     </p>}
     {quote && <div className="space-y-3 rounded-app-md border border-line bg-surface-secondary/50 p-3">
-      {quote.laborMinor !== '0' && <p className="flex justify-between gap-2 text-sm"><span>{t('labor.label')}</span><bdi>{formatSalesScaled(quote.laborMinor,quote.minorUnits)} {quote.currencyCode}</bdi></p>}
-      <p className="text-xl font-semibold tabular-nums"><bdi>{formatSalesScaled(quote.totalMinor, quote.minorUnits)} {quote.currencyCode}</bdi></p>
+      {quote.laborMinor !== '0' && <p className="flex justify-between gap-2 text-sm"><span>{t('labor.label')}</span><bdi>{formatDisplayScaled(quote.laborMinor,quote.minorUnits)} {quote.currencyCode}</bdi></p>}
+      <p className="mb-pro-number text-xl font-semibold"><bdi>{formatDisplayScaled(quote.totalMinor, quote.minorUnits)} {quote.currencyCode}</bdi></p>
       <label className="block text-sm">{tr('نوع پرداخت', 'د تادیې ډول', 'Payment mode')}
         <select className={`${salesUiControl} rounded-app-md!`} disabled={!edit} value={mode}
           onChange={event => {
@@ -302,12 +303,12 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
           value={mode==='FULL'?formatSalesScaled(quote.totalMinor,quote.minorUnits):amount} readOnly={mode==='FULL'} onChange={event => setAmount(event.target.value)}/>
       </label>}
       {valid && minor !== null && <p className="text-sm">{tr('مانده بدهی', 'پاتې پور', 'Outstanding')}:{' '}
-        <bdi>{formatSalesScaled((BigInt(quote.totalMinor) - BigInt(minor)).toString(), quote.minorUnits)} {quote.currencyCode}</bdi>
+        <bdi>{formatDisplayScaled((BigInt(quote.totalMinor) - BigInt(minor)).toString(), quote.minorUnits)} {quote.currencyCode}</bdi>
       </p>}
     </div>}
     {error && <div role="alert" aria-live="assertive" className="space-y-2 text-sm text-danger">
       <p>{stockError ?? t(error, {defaultValue: t('errors.INTERNAL_ERROR', {defaultValue: 'Operation failed.'})})}</p>
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => {
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} onClick={() => {
         if (!navigator.clipboard) {setCopyFailed(true); return}
         void navigator.clipboard.writeText(diagnostic).then(() => setCopyFailed(false)).catch(() => setCopyFailed(true))
       }}>{tr('کپی کد خطا', 'د تېروتنې کوډ کاپي', 'Copy error code')}</button>
@@ -322,10 +323,10 @@ function Form({identityKey, scope, customerAccess, canSell, canCollect,
     {result ? <div role="status" className="space-y-2 text-sm">
       <p>{tr('فروش ثبت شد', 'پلور ثبت شو', 'Sale posted')} ·{' '}
         <bdi>{result.invoiceCode} / {result.journalCode} {result.receiptCode ?? ''}</bdi></p>
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={() => onPosted(result)}>
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} onClick={() => onPosted(result)}>
         {tr('نمایش فاکتور', 'بل وګورئ', 'View invoice')}
       </button>
-    </div> : <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`}
+    </div> : <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`}
       disabled={!canSell || !paymentAllowed || busy || (!retry && (!valid || !ready))}
       onClick={() => void submit()}>{busy ? tr('در حال پردازش', 'پروسس روان دی', 'Processing') : retry ?
         tr('تکرار همان درخواست', 'هماغه غوښتنه بیا واستوئ', 'Retry same request') :

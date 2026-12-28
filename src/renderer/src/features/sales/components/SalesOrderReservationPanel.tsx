@@ -1,3 +1,5 @@
+import { UiTable, UiTableHead, UiTh, UiTd } from '../../../components/ui/UiTable'
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/sales/components/SalesOrderReservationPanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,7 +8,7 @@ import type { SalesOrderSummary } from
 import type { SalesOrderReservationReadiness } from
   '../../../../../shared/contracts/sales/sales-orders/sales-order-reservations'
 import { salesOrderApi, salesUiCard, salesUiButton,
-  formatSalesScaled, salesErrorKey } from '../hooks/useSalesOrderResources'
+  salesErrorKey } from '../hooks/useSalesOrderResources'
 import type { SalesBranchScope } from '../hooks/useSalesOrderResources'
 import SalesOrderWorkflowFeedback from './SalesOrderWorkflowFeedback'
 
@@ -47,10 +49,10 @@ export default function SalesOrderReservationPanel({identityKey, scope,
   if (!canInspect) return <p className="text-sm text-content-secondary">
     {t('messages.stockPermissionRequired', {defaultValue: 'Stock balance and reservation view permissions are required.'})}</p>
   const report = state.key === key ? state.report : null
-  return <section className={`${salesUiCard} mb-panel p-3! space-y-3`}>
+  return <section className={`${salesUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <div className="flex items-center justify-between gap-2">
       <h3 className="font-semibold">{t('sections.reservations', {defaultValue: 'Reservation readiness'})}</h3>
-      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={state.key === key && state.loading}
+      <button type="button" className={`${salesUiButton} rounded-app-md! min-h-8! py-1!`} disabled={state.key === key && state.loading}
         onClick={() => setRevision((v) => v + 1)}>
         {t('actions.refresh', {defaultValue: 'Refresh'})}</button>
     </div>
@@ -61,19 +63,26 @@ export default function SalesOrderReservationPanel({identityKey, scope,
         defaultValue: 'Read-only stock check. This view does not reserve inventory.'})}</p>
       {report.blockers.map((issue) => <p key={issue} className="text-sm text-content-secondary">
         {t(`reservationBlockers.${issue}`, {defaultValue: issue})}</p>)}
-      {report.lines.map((line, index) => <div key={line.lineId} className="border-t border-line pt-2 text-sm">
-        <p className="font-medium">{tr('قلم', 'توکی', 'Line')} {index + 1}</p>
-        <div className="grid gap-1 sm:grid-cols-2">
-          <p>{t('fields.needed', {defaultValue: 'Needed'})}: <bdi>{formatSalesScaled(line.stillNeededQuantityScaled, line.quantityScale)}</bdi></p>
-          <p>{tr('رزروشده', 'رزرو شوې', 'Reserved')}: <bdi>{formatSalesScaled(line.alreadyReservedQuantityScaled, line.quantityScale)}</bdi></p>
-          <p>{tr('تخصیص‌یافته', 'تخصیص شوې', 'Allocated')}: <bdi>{formatSalesScaled(line.alreadyAllocatedQuantityScaled, line.quantityScale)}</bdi></p>
-          <p>{t('fields.available', {defaultValue: 'Available'})}: {line.availableQuantityScaled === null
-            ? tr('نامشخص؛ بررسی لازم است', 'نامعلوم؛ کتنه اړینه ده', 'Unavailable; verification required')
-            : <bdi>{formatSalesScaled(line.availableQuantityScaled, line.quantityScale)}</bdi>}</p>
-        </div>
-        {line.blockers.map((issue) => <p key={issue} className="text-content-secondary">
-          {t(`reservationBlockers.${issue}`, {defaultValue: issue})}</p>)}
-      </div>)}
+      <UiTable density="compact" bounded label={t('sections.reservations')}>
+          <UiTableHead>
+          <tr>
+          <UiTh>{tr('قلم','توکی','Line')}</UiTh>
+          <UiTh align="end">{t('fields.needed')}</UiTh>
+          <UiTh align="end">{tr('رزروشده','رزرو شوې','Reserved')}</UiTh>
+          <UiTh align="end">{tr('تخصیص‌یافته','تخصیص شوې','Allocated')}</UiTh>
+          <UiTh align="end">{t('fields.available')}</UiTh>
+          <UiTh>{tr('وضعیت','حالت','Status')}</UiTh>
+          </tr>
+          </UiTableHead>
+          <tbody>{report.lines.map((line,index)=><tr key={line.lineId}>
+          <UiTd>{index+1}</UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.stillNeededQuantityScaled,line.quantityScale)}</bdi></UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.alreadyReservedQuantityScaled,line.quantityScale)}</bdi></UiTd>
+          <UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.alreadyAllocatedQuantityScaled,line.quantityScale)}</bdi></UiTd>
+          <UiTd numeric>{line.availableQuantityScaled===null?tr('نامشخص؛ بررسی لازم است','نامعلوم؛ کتنه اړینه ده','Unavailable; verification required'):<bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.availableQuantityScaled,line.quantityScale)}</bdi>}</UiTd>
+          <UiTd>{line.blockers.map(issue=><p key={issue}>{t(`reservationBlockers.${issue}`,{defaultValue:issue})}</p>)}</UiTd>
+          </tr>)}</tbody>
+          </UiTable>
     </>}
   </section>
 }

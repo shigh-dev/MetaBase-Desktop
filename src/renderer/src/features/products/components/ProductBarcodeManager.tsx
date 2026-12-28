@@ -259,7 +259,7 @@ export default function ProductBarcodeManager({
   }
 
   return (
-    <section className="space-y-3">
+    <section className="min-w-0 mb-pro-surface space-y-2.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-bold">
           <Barcode size={21} aria-hidden="true" />
@@ -306,7 +306,7 @@ export default function ProductBarcodeManager({
             </button>
           </div>
 
-          <form onSubmit={(event) => void save(event)} className="space-y-3">
+          <form onSubmit={(event) => void save(event)} className="min-w-0 mb-pro-surface space-y-2.5">
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
                 <span className="mb-2 block text-xs font-semibold">

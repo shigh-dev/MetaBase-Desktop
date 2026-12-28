@@ -1,8 +1,8 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 import { useRef,useState } from 'react'
 import { BookOpen,Plus,RefreshCw,RotateCcw,Save,X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PARTY_OPENING_METHODS,type PartyOpeningBatch,type PartyOpeningRecord,type PartyOpeningScope } from '../../../../../shared/contracts/party-opening'
-import { formatExactMoney } from '../../../../../shared/contracts/money-input'
 import type { PartyRecord } from '../../../../../shared/contracts/parties'
 import PartyOpeningEditor from './PartyOpeningEditor'
 import PartyAccountSummary from './PartyAccountSummary'
@@ -11,7 +11,7 @@ import PartyDocumentHistory from './PartyDocumentHistory'
 import { usePartyFinancialAccount } from '../hooks/usePartyFinancialAccount'
 import { partiesErrorKey } from '../hooks/useParties'
 const btn='inline-flex min-h-9 items-center justify-center gap-2 rounded-app-md border border-line px-3 text-xs font-medium hover:bg-surface-secondary disabled:opacity-50'
-const money=(v:string,scale:number,code:string)=>`${formatExactMoney(v,scale)??'—'} ${code}`
+const money=(v:string,scale:number,code:string)=>`${formatDisplayScaled(v,scale)} ${code}`
 export default function PartyFinancialPanel({party,scope,canWrite}:{party:PartyRecord;scope:PartyOpeningScope;canWrite:boolean}):React.JSX.Element{
  const {t}=useTranslation('parties')
  const [page,setPage]=useState(1),[selected,setSelected]=useState<string|null>(null),[error,setError]=useState<string|null>(null)

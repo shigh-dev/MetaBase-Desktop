@@ -1,3 +1,4 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
 // src/renderer/src/features/products/components/ProductAttributeManager.tsx
 
 import { useState } from 'react'
@@ -683,23 +684,7 @@ export default function ProductAttributeManager({
           <p className="p-4 text-sm text-content-secondary">
             {t('table.empty')}
           </p>
-        ) : list.items.map((row) => (
-          <div
-            key={row.id}
-            className="flex flex-wrap items-center justify-between gap-3 p-4"
-          >
-            <div>
-              <p className="font-semibold">{row.name}</p>
-              <div className="mt-1 flex flex-wrap gap-3 text-xs text-content-secondary">
-                <code>{row.code}</code>
-                <span>{row.dataType}</span>
-                <span>{row.scope}</span>
-                <span>{t(`statuses.${row.status}`)}</span>
-                <span>{row.valueCount}</span>
-              </div>
-            </div>
-
-            {canManage && row.status !== 'ARCHIVED' && (
+        ) : (<UiTable density="compact" label={t('sections.attributes')}><UiTableHead><tr><UiTh>{t('fields.name')}</UiTh><UiTh>{t('fields.attributeCode')}</UiTh><UiTh>{t('fields.attributeType')}</UiTh><UiTh>{t('fields.attributeScope')}</UiTh><UiTh>{t('fields.status')}</UiTh><UiTh>{t('table.actions')}</UiTh></tr></UiTableHead><tbody>{list.items.map(row=><tr key={row.id}><UiTd><UiCellText value={row.name}/></UiTd><UiTd><bdi>{row.code}</bdi></UiTd><UiTd>{row.dataType}</UiTd><UiTd>{row.scope}</UiTd><UiTd>{t(`statuses.${row.status}`)} <bdi className="text-xs text-content-secondary">({row.valueCount})</bdi></UiTd><UiTd>{canManage && row.status !== 'ARCHIVED' && (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -743,9 +728,7 @@ export default function ProductAttributeManager({
                   </button>
                 )}
               </div>
-            )}
-          </div>
-        ))}
+            )}</UiTd></tr>)}</tbody></UiTable>)}
 
         <div className="flex justify-end gap-2 border-t border-line p-3">
           <button

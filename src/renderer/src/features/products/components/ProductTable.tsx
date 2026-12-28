@@ -1,3 +1,5 @@
+import { useMemo } from 'react'
+import { formatDisplayScaled } from '../../../lib/number-format'
 // src/renderer/src/features/products/components/ProductTable.tsx
 
 import {
@@ -21,7 +23,6 @@ import type {
 import { productUnitLabel, type ProductUnitPresentation } from '../product-presentation'
 import type { StockLevel } from '../../../../../shared/contracts/product-center'
 import type { ProductStockRow } from '../../../../../shared/contracts/products'
-import { inventoryFormatScaled } from '../../inventory/hooks/useInventoryResources'
 
 export type ProductTableRow = Pick<ProductRecord,'id'|'name'|'code'|'trackInventory'> & {status:string;category:{name:string}|null;isSystemProtected?:boolean} & ProductUnitPresentation
 
@@ -81,6 +82,8 @@ export default function ProductTable<T extends ProductTableRow>({
 }: ProductTableProps<T>): React.JSX.Element {
   const { t, i18n } = useTranslation('products')
 
+  const stockById=useMemo(()=>{const index=new Map<string,ProductStockRow['summary']>();for(const row of stock??[])if(!index.has(row.productId))index.set(row.productId,row.summary);return index},[stock])
+  const levelsById=useMemo(()=>{const index=new Map<string,StockLevel|null>();for(const row of levels??[])if(!index.has(row.productId))index.set(row.productId,row.level);return index},[levels])
   const rtl = !i18n.language.startsWith('en')
 
   const Previous = rtl ? ChevronRight : ChevronLeft
@@ -177,8 +180,8 @@ export default function ProductTable<T extends ProductTableRow>({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="text-[13px] text-start w-full min-w-[660px] border-collapse">
+        <div className="mb-pro-table-scroll">
+          <table className="mb-pro-table text-[13px] text-start w-full min-w-[660px] ">
             <caption className="sr-only">
               {title ?? t('productList')}
             </caption>
@@ -199,8 +202,8 @@ export default function ProductTable<T extends ProductTableRow>({
 
             <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
               {items.map((product) => {
-                const summary = stock?.find(row=>row.productId===product.id)?.summary
-                const level = levels?.find(row=>row.productId===product.id)?.level
+                const summary = stockById.get(product.id)
+                const level = levelsById.get(product.id)
                 const selected =
                   selectedProductId === product.id
 
@@ -226,7 +229,7 @@ export default function ProductTable<T extends ProductTableRow>({
                       <button
                         type="button"
                         onClick={() => onOpen(product)}
-                        className="break-words text-start font-semibold text-content hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
+                        title={product.name} className="mb-pro-text text-start font-semibold text-content hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
                       >
                         {product.name}
                       </button>
@@ -244,12 +247,12 @@ export default function ProductTable<T extends ProductTableRow>({
                     </td>
 
                     <td className={`${cellClass} whitespace-nowrap tabular-nums`}>
-                      {!product.trackInventory ? '—' : stockLoading ? '…' : summary?.state === 'CURRENT' ? <bdi className={summary.available === '0' ? 'text-danger' : 'font-medium'}>{inventoryFormatScaled(summary.available,summary.scale)}</bdi> : summary?.state === 'UNREGISTERED' ? <bdi className="text-danger">0</bdi> : <span title={summary?.reason ?? ''}>—</span>}
+                      {!product.trackInventory ? '—' : stockLoading ? '…' : summary?.state === 'CURRENT' ? <bdi className={summary.available === '0' ? 'text-danger' : 'font-medium'}>{formatDisplayScaled(summary.available,summary.scale)}</bdi> : summary?.state === 'UNREGISTERED' ? <bdi className="text-danger">0</bdi> : <span title={summary?.reason ?? ''}>—</span>}
                       {level==='LOW'&&<span className="ms-2 text-xs text-amber-600 dark:text-amber-300">{t('center.low')}</span>}
                       {level==='REVIEW'&&<span className="ms-2 text-xs text-danger">{t('center.review')}</span>}
                     </td>
                     <td className={`${cellClass} min-w-28 text-xs text-content-secondary`}>
-                      <div className="break-words text-content">
+                      <div className="mb-pro-text text-content" title={product.category?.name??'—'}>
                         {product.category?.name ?? '—'}
                       </div>
 

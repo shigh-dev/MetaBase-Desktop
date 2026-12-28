@@ -336,7 +336,7 @@ export default function InventoryOpeningForm({
 
   if (completion) {
     return (
-      <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4">
+      <section className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3">
         <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
           <PackagePlus
             size={20}
@@ -363,7 +363,7 @@ export default function InventoryOpeningForm({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3 sm:p-4"
+      className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3"
     >
       <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
         <PackagePlus
@@ -524,8 +524,8 @@ export default function InventoryOpeningForm({
         )}
 
         {entries.length > 0 && (
-          <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line">
-            <table className="text-[13px] text-start w-full min-w-[480px]">
+          <div className="mb-pro-table-scroll rounded-app-md border border-line">
+            <table className="mb-pro-table text-start w-full min-w-[480px]" data-density="compact">
               <thead className="text-content-secondary bg-surface-secondary">
                 <tr>
                   <th className="whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-content-secondary">

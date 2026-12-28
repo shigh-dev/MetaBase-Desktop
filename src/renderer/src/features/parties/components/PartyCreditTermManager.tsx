@@ -1,3 +1,4 @@
+import { formatDocumentMoney } from '../../../lib/number-format'
 // src/renderer/src/features/parties/components/PartyCreditTermManager.tsx
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -162,7 +163,10 @@ const api = {
 export default function PartyCreditTermManager({
   party, identityKey, canManage, canViewSensitive, canManageSensitive
 }: Props): React.JSX.Element {
-  const { t } = useTranslation('parties')
+  const { t,i18n } = useTranslation('parties')
+  const english=i18n.language.startsWith('en'),pashto=i18n.language.startsWith('ps')
+  const minorLabel=english?'minor units':pashto?'فرعي واحدونه':'واحد فرعی ارز'
+  const creditLabel=(key:string)=>key==='creditLimitMinor'?(english?'Credit limit':pashto?'د پور حد':'سقف اعتبار'):key==='maximumOverdueMinor'?(english?'Maximum overdue':pashto?'د ځنډېدلي پور حد':'حداکثر بدهی معوق'):t(`creditTerms.fields.${key}`)
   const [accounts, setAccounts] = useState<readonly PartyAccountRecord[]>([])
   const [accountCount, setAccountCount] = useState(0)
   const [accountsKey, setAccountsKey] = useState<string | null>(null)
@@ -192,6 +196,7 @@ export default function PartyCreditTermManager({
   const currentAccounts = accountsKey === accountQueryKey && canViewSensitive ? accounts : []
   const staleAccounts = accountsKey !== accountQueryKey
   const selectedAccount = currentAccounts.find((account) => account.id === accountId) ?? null
+  const displayAmount=(value:string|null)=>value===null||!selectedAccount?'—':formatDocumentMoney(value,selectedAccount.currencyCode,{[selectedAccount.currencyCode]:selectedAccount.currencyMinorUnits},minorLabel)
   const selectedAccountId = selectedAccount?.id ?? null
   const accountIdRef = useRef(accountId)
   accountIdRef.current = accountId
@@ -489,17 +494,17 @@ export default function PartyCreditTermManager({
             </label>
           </div>
           <div className="mb-table-scroll overflow-x-auto rounded-app-md border border-line bg-surface">
-            <table className="w-full min-w-[850px] text-start text-[13px]">
+            <table className="mb-pro-table w-full min-w-[850px] text-start text-[13px]">
               <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>
                 {(['termCode', 'dueRule', 'creditLimitMinor', 'effectiveFrom', 'effectiveUntil', 'status'] as const).map((key) =>
-                  <th key={key} scope="col" className="font-semibold text-xs px-3 py-2 text-start">{t(`creditTerms.fields.${key}`)}</th>)}
+                  <th key={key} scope="col" className="font-semibold text-xs px-3 py-2 text-start">{creditLabel(key)}</th>)}
                 <th scope="col" className="font-semibold text-xs px-3 py-2 text-start">{t('sections.actions')}</th>
               </tr></thead>
               <tbody className="divide-y divide-line">{currentTerms.map((row) => <tr key={row.id} className="hover:bg-surface-secondary/60">
                 <td className="px-3 py-2 text-content"><span dir="ltr" className="font-semibold">{row.termCode}</span>
                   {row.name && <div className="mt-1 text-xs text-content-secondary">{row.name}</div>}</td>
                 <td className="px-3 py-2 text-content-secondary">{t(`creditTerms.dueRules.${row.dueRule}`)}</td>
-                <td className="px-3 py-2 text-content-secondary" dir="ltr">{row.creditLimitMinor ?? '—'} {selectedAccount.currencyCode}</td>
+                <td className="px-3 py-2 text-content-secondary" dir="ltr">{displayAmount(row.creditLimitMinor)}</td>
                 <td className="px-3 py-2 text-content-secondary" dir="ltr">{row.effectiveFrom.slice(0, 10)}</td>
                 <td className="px-3 py-2 text-content-secondary" dir="ltr">{row.effectiveUntil?.slice(0, 10) ?? '—'}</td>
                 <td className="px-3 py-2 text-content-secondary">{t(`creditTerms.statuses.${row.status}`)}</td>
@@ -542,9 +547,9 @@ export default function PartyCreditTermManager({
                 ['internalNotes', inspected.internalNotes]
               ] as const).map(([key, value]) => (
                 <div key={key} className="min-w-0 rounded-app-sm bg-surface-secondary p-3">
-                  <dt className="text-xs font-semibold text-content-secondary">{t(`creditTerms.fields.${key}`)}</dt>
+                  <dt className="text-xs font-semibold text-content-secondary">{creditLabel(key)}</dt>
                   <dd className="mt-1 break-words text-sm text-content" dir={key.endsWith('Minor') || key.startsWith('effective') ? 'ltr' : undefined}>
-                    {typeof value === 'boolean' ? t(value ? 'creditTerms.values.yes' : 'creditTerms.values.no') : value ?? '—'}
+                    {typeof value === 'boolean' ? t(value ? 'creditTerms.values.yes' : 'creditTerms.values.no') : key.endsWith('Minor')&&typeof value==='string'?displayAmount(value):value ?? '—'}
                   </dd>
                 </div>
               ))}

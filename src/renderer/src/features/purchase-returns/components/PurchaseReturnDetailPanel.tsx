@@ -1,3 +1,5 @@
+import { formatDisplayScaled, formatDocumentMoney } from '../../../lib/number-format'
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText } from '../../../components/ui/UiTable'
 // src/renderer/src/features/purchase-returns/components/PurchaseReturnDetailPanel.tsx
 import PrintButton from "../../printing/components/PrintButton"
 import PartyEvidencePicker from "../../parties/components/PartyEvidencePicker"
@@ -5,7 +7,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { X, RefreshCw, Pencil, ShieldCheck, ClipboardList } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PurchaseReturnRecord } from '../../../../../shared/contracts/purchase-returns'
-import { purchaseReturnUiButton, purchaseReturnUiCard, formatPurchaseReturnScaled } from
+import { purchaseReturnUiButton, purchaseReturnUiCard } from
   '../hooks/usePurchaseReturnResources'
 import type { PurchaseReturnScope } from '../hooks/usePurchaseReturnResources'
 import PurchaseReturnWorkflowFeedback from './PurchaseReturnWorkflowFeedback'
@@ -53,40 +55,34 @@ export default function PurchaseReturnDetailPanel({ identityKey, scope, returnId
     detail.record.branchId === scope.branchId ? detail.record : null
   if (!canView || !scope) return <p role="alert">{t('errors.ACCESS_DENIED')}</p>
   if (!returnId) return <></>
-  return <section className="space-y-3">
-    <div className={`${purchaseReturnUiCard} mb-panel p-3!  space-y-3`}>
+  return <section className="min-w-0 mb-pro-surface space-y-2.5">
+    <div className={`${purchaseReturnUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">{t('sections.detail', { defaultValue: 'Return details' })}</h2>
-        <div className="flex gap-2"><button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`}
+        <div className="flex gap-2"><button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`}
           disabled={loading || !canView || busy} onClick={() => { setSection(null); refresh() }}>
           <RefreshCw size={16} aria-hidden className="inline me-2"/>{t('actions.refresh')}</button>
-          <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} onClick={onClose}>
+          <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={busy} onClick={onClose}>
             <X size={16} aria-hidden className="inline me-2"/>{t('actions.close')}</button></div>
       </div>
       <PurchaseReturnWorkflowFeedback loading={loading} error={error}/>
       {!loading && !error && !record && <p>{t('messages.notFound', { defaultValue: 'Return not found' })}</p>}
-      {record && <div className="space-y-3">
+      {record && <div className="min-w-0 mb-pro-surface space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong>{record.returnCode}</strong>{record.status==="POSTED"&&<div className="flex gap-1"><PrintButton source={{...scope,documentType:"trade-returns.purchase",documentId:record.id}} disabled={busy}/><PartyEvidencePicker key={record.id} scope={scope} kind="PURCHASE_RETURN" documentId={record.id} canWrite={canManage} disabled={busy}/></div>}
           {canManage && onEdit && record.status === 'DRAFT' &&
-            <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} onClick={onEdit}>
+            <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={busy} onClick={onEdit}>
               <Pencil size={16} aria-hidden className="inline me-2"/>{t('actions.edit')}</button>}
         </div>
         <p className="text-sm">{t('fields.status', { defaultValue: 'Status' })}: {t(`statuses.${record.status}`, { defaultValue: record.status })}</p>
         <p className="break-all text-xs">{t('fields.invoiceId', { defaultValue: 'Original invoice' })}: {record.originalInvoiceCode??'—'}</p>
         <p className="text-sm">{record.supplierNameSnapshot}</p>
-        <ul className="divide-y divide-line">{record.lines.map((line) => <li key={line.id} className="py-2 text-sm">
-          <strong>{line.productNameSnapshot}</strong>
-          <p>{formatPurchaseReturnScaled(line.returnedQuantityScaled, line.quantityScale)}
-            {' · '}{line.currencyCode} {formatPurchaseReturnScaled(line.lineTotalMinor,record.currencyMinorUnits?.[line.currencyCode]??-1)}</p>
-        </li>)}</ul>
-        <ul className="text-sm">{record.currencyTotals.map((total) =>
-          <li key={total.currencyCode} className="space-y-1 py-2">
-            <div>{moneyLabels.gross}: {formatPurchaseReturnScaled(total.grossMinor,record.currencyMinorUnits?.[total.currencyCode]??-1)} {total.currencyCode}</div>
-            <div>{moneyLabels.discount}: {formatPurchaseReturnScaled(total.discountMinor,record.currencyMinorUnits?.[total.currencyCode]??-1)} {total.currencyCode}</div>
-            <div>{moneyLabels.tax}: {formatPurchaseReturnScaled(total.taxMinor,record.currencyMinorUnits?.[total.currencyCode]??-1)} {total.currencyCode}</div>
-            <strong>{moneyLabels.total}: {formatPurchaseReturnScaled(total.totalMinor,record.currencyMinorUnits?.[total.currencyCode]??-1)} {total.currencyCode}</strong>
-          </li>)}</ul>
+        <UiTable density="compact" bounded label={t('sections.returns')}>
+<UiTableHead><tr><UiTh>{t('fields.product',{defaultValue:'Product'})}</UiTh><UiTh align="end">{t('fields.quantity',{defaultValue:'Quantity'})}</UiTh><UiTh align="end">{moneyLabels.total}</UiTh></tr></UiTableHead>
+<tbody>{record.lines.map(line=><tr key={line.id}><UiTd><UiCellText value={line.productNameSnapshot}/></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDisplayScaled(line.returnedQuantityScaled,line.quantityScale)}</bdi></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDocumentMoney(line.lineTotalMinor,line.currencyCode,record.currencyMinorUnits??{},moneyLabels.minor)}</bdi></UiTd></tr>)}</tbody></UiTable>
+        <UiTable density="compact" label={moneyLabels.total}>
+<UiTableHead><tr><UiTh>{t('fields.currency',{defaultValue:'Currency'})}</UiTh><UiTh align="end">{moneyLabels.gross}</UiTh><UiTh align="end">{moneyLabels.discount}</UiTh><UiTh align="end">{moneyLabels.tax}</UiTh><UiTh align="end">{moneyLabels.total}</UiTh></tr></UiTableHead>
+<tbody>{record.currencyTotals.map(total=><tr key={total.currencyCode}><UiTd><bdi dir="ltr" className="mb-pro-number">{total.currencyCode}</bdi></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDocumentMoney(total.grossMinor,total.currencyCode,record.currencyMinorUnits??{},moneyLabels.minor)}</bdi></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDocumentMoney(total.discountMinor,total.currencyCode,record.currencyMinorUnits??{},moneyLabels.minor)}</bdi></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDocumentMoney(total.taxMinor,total.currencyCode,record.currencyMinorUnits??{},moneyLabels.minor)}</bdi></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{formatDocumentMoney(total.totalMinor,total.currencyCode,record.currencyMinorUnits??{},moneyLabels.minor)}</bdi></UiTd></tr>)}</tbody></UiTable>
       </div>}
     </div>
     {record && scope && !loading && !error && <>
@@ -94,8 +90,8 @@ export default function PurchaseReturnDetailPanel({ identityKey, scope, returnId
         record={record} canManage={canManage} canApprove={canApprove} canConfirmLocal={canConfirmLocal} canPost={canPost} disabled={section === 'readiness'} onBusyChange={lock}
         onUpdated={() => { setSection(null); onUpdated() }}/>
       <div className="flex flex-wrap gap-2">
-        {(canCheckStock || canCheckCredit) && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} aria-expanded={section === 'readiness'} onClick={() => setSection(value => value === 'readiness' ? null : 'readiness')}><ClipboardList size={17} aria-hidden className="inline me-2"/>{t('sections.readiness')}</button>}
-        {canCheckIntegrity && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={busy} aria-expanded={section === 'integrity'} onClick={() => setSection(value => value === 'integrity' ? null : 'integrity')}><ShieldCheck size={17} aria-hidden className="inline me-2"/>{t('sections.integrity')}</button>}
+        {(canCheckStock || canCheckCredit) && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={busy} aria-expanded={section === 'readiness'} onClick={() => setSection(value => value === 'readiness' ? null : 'readiness')}><ClipboardList size={17} aria-hidden className="inline me-2"/>{t('sections.readiness')}</button>}
+        {canCheckIntegrity && <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={busy} aria-expanded={section === 'integrity'} onClick={() => setSection(value => value === 'integrity' ? null : 'integrity')}><ShieldCheck size={17} aria-hidden className="inline me-2"/>{t('sections.integrity')}</button>}
       </div>
       <Suspense fallback={<p role="status">{t('messages.loading')}</p>}>
         {section === 'readiness' && (canCheckStock || canCheckCredit) && <PurchaseReturnReadinessPanel key={`${record.id}:${record.version}`} identityKey={identityKey} scope={scope} record={record}

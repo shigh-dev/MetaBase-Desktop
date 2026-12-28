@@ -210,7 +210,7 @@ function InventoryWorkspace({
     : 'no-branch'
 
   return (
-    <main className="mx-auto w-full max-w-[1800px] space-y-3 pb-6">
+    <main className="mx-auto w-full max-w-[1800px] min-w-0 space-y-2.5 pb-6">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <h1 className="tracking-tight flex items-center gap-3 text-xl font-semibold">
           <PackageSearch size={24} aria-hidden="true" />
@@ -714,7 +714,7 @@ function InventoryBranchWorkspace({
   return (
     <div className="space-y-3">
       {allowedWarehouses && (
-        <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3">
+        <section className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3">
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-56 flex-1 text-xs font-medium">
               <span className="mb-1 flex items-center gap-2">
@@ -866,7 +866,7 @@ function InventoryBranchWorkspace({
       {!allowedWarehouses && <p role="alert">{t('errors.ACCESS_DENIED')}</p>}
 
       {scope && !editor && (
-        <section className="mb-panel space-y-3 rounded-app-md border border-line bg-surface p-3">
+        <section className="mb-panel mb-pro-surface space-y-2.5 rounded-app-md border border-line bg-surface p-3">
           <div className="flex flex-wrap gap-2">
             {canCreateOpening && (
               <button

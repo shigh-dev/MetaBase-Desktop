@@ -518,27 +518,14 @@ function ExemptionsContent(props: TaxPolicyProps): React.JSX.Element {
         })
       }
       describe={(row) => (
-        <>
+        <div className="min-w-0 space-y-1">
           <p className="font-medium text-content">{t(`exemptionTargets.${row.targetType}`)}</p>
-
-          <p>{t(`exemptionTypes.${row.exemptionType}`)}</p>
-
-          {row.exemptionType === 'PARTIAL' && (
-            <bdi className="block font-semibold text-content">
-              {exemptionBasisPointsToPercent(row.exemptPercentageBasisPoints) ?? '—'}%
-            </bdi>
-          )}
-
-          {row.taxCategoryName && <p>{row.taxCategoryName}</p>}
-          {row.productName && <p>{row.productName}</p>}
-          {row.taxRuleName && <p>{row.taxRuleName}</p>}
-
-          {row.certificateNumber && (
-            <p>
-              {t('fields.certificateNumber')}: <bdi>{row.certificateNumber}</bdi>
-            </p>
-          )}
-        </>
+          <div className="flex flex-wrap gap-1 items-center"><span className="rounded-app-sm bg-surface-secondary px-1.5 py-0.5">{t(`exemptionTypes.${row.exemptionType}`)}</span>
+            {row.exemptionType==='PARTIAL'&&<bdi className="mb-pro-number font-semibold text-content">{exemptionBasisPointsToPercent(row.exemptPercentageBasisPoints)??'—'}%</bdi>}
+          </div>
+          {[row.taxCategoryName,row.productName,row.taxRuleName].map((name,index)=>name?<p key={index} className="mb-pro-text" title={name} tabIndex={name.length>24?0:undefined}>{name}</p>:null)}
+          {row.certificateNumber&&<p>{t('fields.certificateNumber')}: <bdi className="mb-pro-number">{row.certificateNumber}</bdi></p>}
+        </div>
       )}
       filter={
         <TaxReferencePicker

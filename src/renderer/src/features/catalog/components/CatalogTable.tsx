@@ -140,8 +140,8 @@ export default function CatalogTable<T>({
           </p>
         </div>
       ) : (
-        <div className="w-full overflow-x-auto">
-          <table className="text-[13px] w-full min-w-[640px] border-collapse text-start">
+        <div className="mb-pro-table-scroll w-full">
+          <table className="mb-pro-table w-full min-w-[640px]  text-start" data-density="compact">
             <caption className="sr-only">
               {title}
             </caption>
@@ -156,7 +156,7 @@ export default function CatalogTable<T>({
                       column.className ?? ''
                     }`}
                   >
-                    {column.title}
+                    {column.title || <span className="sr-only">{t('actions')}</span>}
                   </th>
                 ))}
               </tr>
@@ -166,6 +166,7 @@ export default function CatalogTable<T>({
               {items.map((record) => (
                 <tr
                   key={getRowId(record)}
+                  data-selected={selectedRowId===getRowId(record)}
                   onClick={onRowActivate ? (event) => {
                     const target = event.target
                     if (target instanceof Element && target.closest('button, a, input, select, textarea, [role="button"]')) return

@@ -73,10 +73,10 @@ function Content({ scope, record, canCheck }: PurchaseReturnIntegrityPanelProps)
   }
 
   if (!allowed) return null
-  return <section className={`${purchaseReturnUiCard} mb-panel p-3!  space-y-3`}>
+  return <section className={`${purchaseReturnUiCard} mb-panel mb-pro-surface min-w-0 p-3! space-y-2.5`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{t('sections.integrity')}</h3>
-      <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={loading} onClick={() => void check()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkIntegrity')}</button>
+      <button type="button" className={`${purchaseReturnUiButton} rounded-app-md! min-h-8! py-1!`} disabled={loading} onClick={() => void check()}><ShieldCheck size={16} aria-hidden className="inline me-2"/>{t('actions.checkIntegrity')}</button>
     </div>
     {stale && <p role="status" className="text-sm text-content-secondary">{t('messages.recheckRequired')}</p>}
     <PurchaseReturnWorkflowFeedback loading={loading} error={error}/>

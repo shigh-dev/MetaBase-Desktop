@@ -157,7 +157,7 @@ function Picker({ identityKey, scope, kind, label, value,
           }}/>
         <ChevronDown size={16} className="shrink-0 text-content-secondary" aria-hidden="true"/>
       </div>
-      {optional && value && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={disabled}
+      {optional && value && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={disabled}
         onClick={() => { setCached(null); setSearch(''); setOpen(false); onSelect(null) }}
         aria-label={text.clear} title={text.clear}><X size={16} aria-hidden="true"/></button>}
     </div>
@@ -177,14 +177,14 @@ function Picker({ identityKey, scope, kind, label, value,
         {!blocked && !state.items.length && <p className="p-2 text-sm" role="status">{t('messages.noRecords')}</p>}
       </div>
       <div className="flex items-center justify-end gap-2">
-        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked || query.page <= 1}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={blocked || query.page <= 1}
           onClick={() => { setQuery(old => ({ ...old, page: old.page - 1 })); setActiveIndex(0) }}
           aria-label={t('pagination.previous')}><ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true"/></button>
         <bdi className="text-xs">{query.page}/{pages}</bdi>
-        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} disabled={blocked || query.page >= pages}
+        <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} disabled={blocked || query.page >= pages}
           onClick={() => { setQuery(old => ({ ...old, page: old.page + 1 })); setActiveIndex(0) }}
           aria-label={t('pagination.next')}><ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true"/></button>
-        {state.error && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-9! py-1.5!`} onClick={state.refresh}>{t('actions.refresh')}</button>}
+        {state.error && <button type="button" className={`${purchasingUiButton} rounded-app-md! min-h-8! py-1!`} onClick={state.refresh}>{t('actions.refresh')}</button>}
       </div>
     </div>}
   </div>

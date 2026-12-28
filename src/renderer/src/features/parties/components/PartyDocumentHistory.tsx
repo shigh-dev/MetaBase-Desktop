@@ -10,8 +10,8 @@ export default function PartyDocumentHistory({scope,result,canWrite,disabled,onC
  const {t,i18n}=useTranslation('parties'),page=result.page
  const rtl=!i18n.language.startsWith('en'),Prev=rtl?ChevronRight:ChevronLeft,Next=rtl?ChevronLeft:ChevronRight
  return <>
-    <div className="overflow-x-auto">
-      <table className="w-full text-start text-xs"><thead className="border-b border-line text-content-secondary"><tr>{['reference','paperDate','amount','description','status'].map(k=><th key={k} className="p-2 text-start">{t('opening.'+k)}</th>)}<th className="p-2"/></tr></thead><tbody>
+    <div className="mb-pro-table-scroll">
+      <table className="mb-pro-table w-full text-start text-xs"><thead className="border-b border-line text-content-secondary"><tr>{['reference','paperDate','amount','description','status'].map(k=><th key={k} className="p-2 text-start">{t('opening.'+k)}</th>)}<th className="p-2"/></tr></thead><tbody>
       {result.items.map(row=><tr key={row.id} className="border-b border-line align-top">
         <td className="p-2"><span className="font-medium">{row.paperReference}</span><bdi className="block max-w-44 break-all text-content-secondary" title={row.documentCode}>{row.documentCode}</bdi></td>
         <td className="p-2"><bdi>{row.paperDate}</bdi></td>

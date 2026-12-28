@@ -1,3 +1,5 @@
+import { UiTable, UiTableHead, UiTh, UiTd, UiCellText, UiTableEmpty } from '../../../components/ui/UiTable'
+import { formatDocumentMoney, useDocumentCurrencyScales } from '../../../lib/number-format'
 // src\renderer\src\features\accounting\components\AccountingJournalsPanel.tsx
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,7 +24,7 @@ const button = 'min-h-9 rounded-app-md border border-line px-3 py-2 text-sm font
 const invoke = <T,>(method: string, input: unknown): Promise<T> =>
   window.api.rpc.invoke<T>(method, input)
 
-export default function AccountingJournalsPanel({ scope, permitted, revision, refresh }:
+export default function AccountingJournalsPanel({ identityKey, scope, permitted, revision, refresh }:
   AccountingPanelProps): React.JSX.Element {
   const { t } = useTranslation('accounting')
   const canView = permitted('accounting.journals.view')
@@ -104,18 +106,14 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'RPC_ERROR') }
     finally { setBusy(false) }
   }
-  return <section className="mb-panel rounded-app-lg border border-line bg-surface p-4 space-y-3">
+  const scales=useDocumentCurrencyScales(identityKey,scope,canView?items.map(item=>item.baseCurrencyCode):[],revision)
+  const money=(value:string,code:string)=>formatDocumentMoney(value,code,scales,t('amountMinor'))
+  return <section className="mb-panel mb-pro-surface min-w-0 rounded-app-lg border border-line bg-surface p-3 space-y-2.5">
     <h2 className="font-semibold">{t('journals')}</h2>
     {error && <p role="alert" className="break-all text-danger">{error}</p>}
-    {canView ? <ul className="space-y-2 text-sm">{items.map(item =>
-      <li className="rounded-app-md border border-line p-3" key={item.id}>
-        <strong>{item.entryCode}</strong> · {item.status} · {item.description}
-        <p className="text-xs text-content-secondary">{item.baseDebitMinor} / {item.baseCreditMinor} {item.baseCurrencyCode}</p>
-        <button type="button" className="text-xs underline" onClick={() => setSelectedId(item.id)}>
-          {t('selectForReview')}</button>
-      </li>)}
-      {items.length === 0 && <li className="text-content-secondary">{t('empty')}</li>}
-    </ul> : <p>{t('permission')}</p>}
+    {canView ? <UiTable density="compact" label={t('journals')}>
+<UiTableHead><tr><UiTh>{t('code')}</UiTh><UiTh>{t('description')}</UiTh><UiTh>{t('status')}</UiTh><UiTh align="end">{t('debitLabel')}</UiTh><UiTh align="end">{t('creditLabel')}</UiTh></tr></UiTableHead>
+<tbody>{items.map(item=><tr key={item.id} data-selected={selectedId===item.id}><UiTd><button type="button" className="mb-pro-row-button" aria-pressed={selectedId===item.id} onClick={()=>{setSelectedId(item.id);setIntegrity(null);setReadiness(null)}}><bdi>{item.entryCode}</bdi></button></UiTd><UiTd><UiCellText value={item.description}/></UiTd><UiTd>{item.status}</UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{money(item.baseDebitMinor,item.baseCurrencyCode)}</bdi></UiTd><UiTd numeric><bdi dir="ltr" className="mb-pro-number">{money(item.baseCreditMinor,item.baseCurrencyCode)}</bdi></UiTd></tr>)}{items.length===0&&<UiTableEmpty columns={5}>{t('empty')}</UiTableEmpty>}</tbody></UiTable> : <p>{t('permission')}</p>}
     {canView && total > 50 && <nav aria-label={t('pagination')} className="flex items-center justify-between gap-2 text-sm">
       <button type="button" className={button} disabled={page <= 1 || busy}
         onClick={() => setPage(value => Math.max(1, value - 1))}>{t('previous')}</button>
@@ -138,7 +136,7 @@ export default function AccountingJournalsPanel({ scope, permitted, revision, re
       </div>}
       {readiness && <p className="break-all text-sm">{t('blockers')}: {readiness.blockers.join(' · ')}</p>}
     </div>}
-    {canManage && <div className="space-y-3">
+    {canManage && <div className="min-w-0 mb-pro-surface space-y-2.5">
       <button type="button" className={button + ' inline-flex items-center gap-2'}
         aria-expanded={showForm} onClick={() => setShowForm(value => !value)}>
         <Plus size={16} aria-hidden="true" />{t('newDraftJournal')}

@@ -1,9 +1,10 @@
+import { formatDisplayScaled } from '../../../lib/number-format'
 import { useEffect,useMemo,useState } from 'react'
 import { ArrowDownLeft,ArrowUpRight,BookOpen,Plus,Trash2,RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PARTY_OPENING_METHODS,isPartyOpeningBatch,partyOpeningFx,type PartyOpeningBatch,type PartyOpeningScope,type PartyOpeningType } from '../../../../../shared/contracts/party-opening'
 import { isOpeningCurrencyConfig,type OpeningCurrencyConfig } from '../../../../../shared/contracts/inventory-opening-fx'
-import { parseLocalizedMoney,formatExactMoney } from '../../../../../shared/contracts/money-input'
+import { parseLocalizedMoney } from '../../../../../shared/contracts/money-input'
 import { partiesErrorKey } from '../hooks/useParties'
 
 type Draft={id:string;accountType:PartyOpeningType;currencyCode:string;amount:string;paperDate:string;paperReference:string;description:string}
@@ -64,7 +65,7 @@ export default function PartyOpeningEditor({scope,disabled=false,onChange}:{scop
           <label className={label}>{t('opening.reference')}<input className={field} maxLength={120} value={row.paperReference} onChange={e=>change(row.id,{paperReference:e.target.value})}/></label>
         </div>
         <label className={label}>{t('opening.description')}<input className={field} maxLength={1000} value={row.description} onChange={e=>change(row.id,{description:e.target.value})}/></label>
-        {fx&&c&&base&&c.code!==base.code&&<p className="text-xs text-content-secondary"><bdi dir="ltr">1 {c.code} = {c.rate} {base.code} · {formatExactMoney(fx.baseAmountMinor.toString(),base.minorUnits)} {base.code}</bdi></p>}
+        {fx&&c&&base&&c.code!==base.code&&<p className="text-xs text-content-secondary"><bdi dir="ltr">1 {c.code} = {c.rate} {base.code} · {formatDisplayScaled(fx.baseAmountMinor.toString(),base.minorUnits)} {base.code}</bdi></p>}
       </fieldset>
     })}
     {config&&!value&&<p role="status" className="text-xs text-content-secondary">{t('opening.required')}</p>}

@@ -61,7 +61,7 @@ export default function StorageBinListPanel({
     !['CLOSED', 'ARCHIVED'].includes(warehouse.status) && location.status === 'ACTIVE')
 
   return (
-    <section className="mb-panel space-y-3 rounded-app-lg border border-line bg-surface p-4 sm:p-4" aria-label={t('sections.bins')}>
+    <section className="mb-panel mb-pro-surface space-y-2.5 rounded-app-lg border border-line bg-surface p-4 sm:p-4" aria-label={t('sections.bins')}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3"><Layers size={20} className="text-brand" aria-hidden="true" />
           <div><h2 className="text-lg font-bold text-content">{t('sections.bins')}</h2>
@@ -97,8 +97,8 @@ export default function StorageBinListPanel({
             <button type="button" onClick={data.refresh} disabled={data.loading} className={button}><RefreshCw size={16} aria-hidden="true" />{t('actions.refresh')}</button>
           </div>
           <div className="overflow-hidden rounded-app-md border border-line">
-            <div className="overflow-x-auto">
-              <table className="text-[13px] w-full min-w-[760px] text-start">
+            <div className="mb-pro-table-scroll ">
+              <table className="mb-pro-table w-full min-w-[760px] text-start" data-density="compact">
                 <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>
                   <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.code')}</th>
                   <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('fields.name')}</th>
@@ -109,7 +109,7 @@ export default function StorageBinListPanel({
                   <th scope="col" className="whitespace-nowrap font-semibold text-xs px-3 py-2 text-start">{t('table.actions')}</th>
                 </tr></thead>
                 <tbody className="[&_tr:hover]:bg-surface-secondary/50 divide-y divide-line">
-                  {data.items.map((row) => <tr key={row.id} className={selectedId === row.id ? 'bg-brand-soft/30' : ''}>
+                  {data.items.map((row) => <tr key={row.id} data-selected={selectedId===row.id} className={selectedId === row.id ? 'bg-brand-soft/30' : ''}>
                     <td dir="ltr" className="px-3 py-2 text-start font-mono text-xs text-content">{row.code}</td>
                     <td className="px-3 py-2 font-medium text-content">{row.name || '—'}{row.isDefault && <span className="ms-2 rounded-app-sm bg-brand-soft px-2 py-1 text-xs text-brand">{t('fields.isDefault')}</span>}</td>
                     <td className="px-3 py-2 text-content-secondary">{t(`binTypes.${row.type}`)}</td>

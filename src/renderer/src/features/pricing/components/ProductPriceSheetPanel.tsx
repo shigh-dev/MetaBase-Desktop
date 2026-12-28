@@ -179,22 +179,22 @@ function PageContent({ identityKey, workspace }: PageProps) {
         <span>{t('sheet.total')}: {result.total}</span><span className="ms-auto">{t('sheet.asOf')}: {new Date(result.asOf).toLocaleString(i18n.language)}</span>
         {busy && <span role="status">{t('sheet.updating')}</span>}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-start text-[13px] text-content">
+      <div className="mb-pro-table-scroll ">
+        <table className="mb-pro-table w-full min-w-[820px] text-start  text-content" data-density="compact">
           <thead className="bg-surface-secondary text-xs text-content-secondary"><tr>
-            {['number', 'code', 'product', 'category', 'model', 'stockUnit', 'available', 'sale'].map(key => <th key={key} scope="col" className="text-xs px-3 py-2 text-start font-semibold">{t(`sheet.columns.${key}`)}</th>)}
-            {result.purchaseList && <th scope="col" className="text-xs px-3 py-2 text-start font-semibold">{t('sheet.columns.purchase')}</th>}
+            {['number', 'code', 'product', 'category', 'model', 'stockUnit', 'available', 'sale'].map(key => <th key={key} scope="col" data-align={['number','available','sale'].includes(key)?'end':undefined} className="text-xs px-3 py-2 text-start font-semibold">{t(`sheet.columns.${key}`)}</th>)}
+            {result.purchaseList && <th scope="col" data-align="end" className="text-xs px-3 py-2 text-start font-semibold">{t('sheet.columns.purchase')}</th>}
           </tr></thead>
-          <tbody>{result.items.map((row, index) => <tr key={row.id} className="border-t border-line align-top hover:bg-surface-secondary">
-            <td className="px-3 py-2 tabular-nums">{(result.page - 1) * result.pageSize + index + 1}</td>
+          <tbody>{result.items.map((row, index) => <tr key={row.id} className="border-t border-line align-middle hover:bg-surface-secondary">
+            <td className="px-3 py-1.5 mb-pro-number" data-numeric="true">{(result.page - 1) * result.pageSize + index + 1}</td>
             <td className="px-3 py-2 text-xs"><bdi dir="ltr">{row.code}</bdi></td>
             <th scope="row" className="font-semibold text-xs px-3 py-2 font-medium text-start break-words max-w-[240px]">{row.name}</th>
             <td className="px-3 py-2 break-words max-w-[180px]">{row.category ?? '—'}</td>
             <td className="px-3 py-2 break-words max-w-[180px]">{row.model ?? '—'}</td>
             <td className="px-3 py-2">{row.stockUnit ?? '—'}</td>
-            <td className="px-3 py-2 tabular-nums">{row.stock.state === 'CURRENT' ? <bdi dir="ltr">{formatSheetAmount(row.stock.amount, row.stock.scale)}</bdi> : <span className="text-xs text-content-muted">{t(`sheet.stockState.${row.stock.state}`)}</span>}</td>
-            <td className="px-3 py-2"><PriceCell price={row.sale} currency={result.saleList.currencyCode} /></td>
-            {result.purchaseList && <td className="px-3 py-2">{row.purchase && <PriceCell price={row.purchase} currency={result.purchaseList.currencyCode} />}</td>}
+            <td className="px-3 py-1.5 mb-pro-number" data-numeric="true">{row.stock.state === 'CURRENT' ? <bdi dir="ltr">{formatSheetAmount(row.stock.amount, row.stock.scale)}</bdi> : <span className="text-xs text-content-muted">{t(`sheet.stockState.${row.stock.state}`)}</span>}</td>
+            <td className="px-3 py-1.5" data-numeric="true"><PriceCell price={row.sale} currency={result.saleList.currencyCode} /></td>
+            {result.purchaseList && <td className="px-3 py-1.5" data-numeric="true">{row.purchase && <PriceCell price={row.purchase} currency={result.purchaseList.currencyCode} />}</td>}
           </tr>)}</tbody>
         </table>
         {result.items.length === 0 && <p className="p-4 text-center text-sm text-content-muted">{t('sheet.noProducts')}</p>}
