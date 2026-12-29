@@ -32,5 +32,5 @@ export function studioSource(type:string):StudioSourceDescriptor|undefined{retur
 export const STUDIO_FIELD_KEYS = [
  'document.title','document.subtitle','branding.name','branding.line.0','branding.line.1','branding.line.2','branding.line.3','branding.line.4','party.name','party.code','party.sale-list','party.purchase-list',
  'metadata.number','metadata.date','metadata.posted','metadata.reference','metadata.journal','metadata.from','metadata.to','metadata.party','metadata.direction','metadata.currency','metadata.kind','metadata.search','metadata.count','metadata.page','metadata.balance','metadata.branch',
- 'summary.amount','summary.before','summary.after','summary.total','summary.count','summary.paid','summary.remaining','summary.currency'
+ 'summary.amount','summary.before','summary.after','summary.total','summary.count','summary.paid','summary.remaining','summary.currency','summary.returned','summary.refunded','summary.credit','summary.status'
 ] as const

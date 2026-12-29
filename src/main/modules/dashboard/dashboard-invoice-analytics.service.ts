@@ -7,6 +7,7 @@ import { invoiceCurrencyTotals } from '../purchasing/purchasing.invoices.data'
 import { loadInvoice as loadPurchaseInvoice } from '../purchasing/purchasing.settlement.service'
 import { loadInvoice as loadSaleInvoice } from '../sales/sales.settlement.service'
 import { readVerifiedSalesReturnCredits } from '../sales-returns/sales-returns.posting'
+import { readInvoiceAccountPositions } from '../printing/printing.invoice-balances'
 import { addDashboardAmount, dashboardMoneyFromAmounts } from './dashboard-commerce.service'
 
 type Tx = Prisma.TransactionClient
@@ -67,6 +68,14 @@ export async function readInvoiceAnalytics(tx: Tx, args: Args): Promise<InvoiceA
   const total=Number(count?.n)
   if(!Number.isSafeInteger(total)||total<0)throw new RpcFault('CONFLICT')
   const index=await tx.$queryRaw<{id:string;branchId:string;kind:'SALE'|'PURCHASE'}[]>`SELECT id,branchId,kind FROM (${union}) ORDER BY d DESC,kind,id DESC LIMIT ${query.pageSize} OFFSET ${(query.page-1)*query.pageSize}`
+  async function accountPosition(kind:'SALE'|'PURCHASE',id:string,branchId:string,postedAt:Date|null,currencyCode:string,paymentIds:readonly string[]){
+    if(!partyId||!postedAt)return {}
+    try{
+      const positions=await readInvoiceAccountPositions(tx,{tenantId:actor.tenantId,legalEntityId:query.legalEntityId,branchId},partyId,kind,id,postedAt,paymentIds)
+      const p=positions.find(v=>v.currencyCode===currencyCode)
+      return {accountBeforeMinor:p?.beforeMinor??null,accountCurrentMinor:p?.currentMinor??null}
+    }catch(e){if(!(e instanceof RpcFault)||e.code==='ACCESS_DENIED')throw e;return {accountBeforeMinor:null,accountCurrentMinor:null}}
+  }
   const rows:InvoiceAnalyticsRow[]=[]
   const branchNames=new Map(branches.map(b=>[b.id,b.name]))
   for(const item of index){
@@ -80,7 +89,7 @@ export async function readInvoiceAnalytics(tx: Tx, args: Args): Promise<InvoiceA
       const t=invoice.currencyTotals[0]
       let settlement:Awaited<ReturnType<typeof loadSaleInvoice>>|null=null
       try{settlement=await loadSaleInvoice(tx,actor,ref,readVerifiedSalesReturnCredits)}catch(e){if(!(e instanceof RpcFault)||e.code==='ACCESS_DENIED')throw e}
-      rows.push({id:item.id,kind:item.kind,branchId:item.branchId,branchName,invoiceCode:invoice.invoiceCode,partyName:invoice.customerNameSnapshot,date:invoice.accountingDate.toISOString(),itemCount:invoice._count.lines,quantities:invoiceQuantities(invoice.lines),currencyCode:t.currencyCode,minorUnits:t.currency.minorUnits,goodsMinor:(t.totalAmountMinor-t.laborFeeMinor).toString(),laborMinor:t.laborFeeMinor.toString(),totalMinor:t.totalAmountMinor.toString(),paidMinor:settlement?.paid.toString()??null,returnedMinor:settlement?.credited.toString()??null,refundedMinor:settlement?.refunded.toString()??null,outstandingMinor:settlement?.outstanding.toString()??null,creditMinor:settlement?.customerCredit.toString()??null})
+      rows.push({id:item.id,kind:item.kind,branchId:item.branchId,branchName,invoiceCode:invoice.invoiceCode,partyName:invoice.customerNameSnapshot,date:invoice.accountingDate.toISOString(),itemCount:invoice._count.lines,quantities:invoiceQuantities(invoice.lines),currencyCode:t.currencyCode,minorUnits:t.currency.minorUnits,goodsMinor:(t.totalAmountMinor-t.laborFeeMinor).toString(),laborMinor:t.laborFeeMinor.toString(),totalMinor:t.totalAmountMinor.toString(),paidMinor:settlement?.paid.toString()??null,returnedMinor:settlement?.credited.toString()??null,refundedMinor:settlement?.refunded.toString()??null,outstandingMinor:settlement?.outstanding.toString()??null,creditMinor:settlement?.customerCredit.toString()??null,...await accountPosition('SALE',invoice.id,item.branchId,invoice.postedAt,t.currencyCode,settlement?.payments.map(p=>p.id)??[])})
     }else{
       const invoice=await tx.purchaseInvoice.findFirst({where:{...purchasesWhere,id:item.id,branchId:item.branchId},include:{lines:{select:quantitySelect,take:101},_count:{select:{lines:true}}}})
       if(!invoice?.accountingDate||invoice.lines.length>100||invoice.lines.length!==invoice._count.lines)throw new RpcFault('CONFLICT')
@@ -90,7 +99,7 @@ export async function readInvoiceAnalytics(tx: Tx, args: Args): Promise<InvoiceA
       if(!currency||fee!==invoice.laborFeeMinor)throw new RpcFault('CONFLICT')
       let settlement:Awaited<ReturnType<typeof loadPurchaseInvoice>>|null=null
       try{settlement=await loadPurchaseInvoice(tx,actor,ref)}catch(e){if(!(e instanceof RpcFault)||e.code==='ACCESS_DENIED')throw e}
-      rows.push({id:item.id,kind:item.kind,branchId:item.branchId,branchName,invoiceCode:invoice.invoiceCode,partyName:invoice.supplierNameSnapshot,date:invoice.accountingDate.toISOString(),itemCount:invoice._count.lines,quantities:invoiceQuantities(invoice.lines),currencyCode:t.currencyCode,minorUnits:currency.minorUnits,goodsMinor:(BigInt(t.totalMinor)-fee).toString(),laborMinor:fee.toString(),totalMinor:t.totalMinor,paidMinor:settlement?.paid.toString()??null,returnedMinor:settlement?.credited.toString()??null,refundedMinor:settlement?.refunded.toString()??null,outstandingMinor:settlement?.outstanding.toString()??null,creditMinor:settlement?.supplierCredit.toString()??null})
+      rows.push({id:item.id,kind:item.kind,branchId:item.branchId,branchName,invoiceCode:invoice.invoiceCode,partyName:invoice.supplierNameSnapshot,date:invoice.accountingDate.toISOString(),itemCount:invoice._count.lines,quantities:invoiceQuantities(invoice.lines),currencyCode:t.currencyCode,minorUnits:currency.minorUnits,goodsMinor:(BigInt(t.totalMinor)-fee).toString(),laborMinor:fee.toString(),totalMinor:t.totalMinor,paidMinor:settlement?.paid.toString()??null,returnedMinor:settlement?.credited.toString()??null,refundedMinor:settlement?.refunded.toString()??null,outstandingMinor:settlement?.outstanding.toString()??null,creditMinor:settlement?.supplierCredit.toString()??null,...await accountPosition('PURCHASE',invoice.id,item.branchId,invoice.postedAt,t.currencyCode,settlement?.payments.map(p=>p.id)??[])})
     }
   }
   const [salesAmounts,purchaseAmounts,salesFees,purchaseFees]=await Promise.all([analyticsAmounts(tx,sales),analyticsAmounts(tx,purchases),analyticsAmounts(tx,salesLabor),analyticsAmounts(tx,purchaseLabor)])

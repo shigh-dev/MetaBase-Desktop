@@ -7,6 +7,7 @@ import type { PrintPreviewRequest, PrintSubmitRequest } from '../../../shared/co
 import { printingActor } from './printing.security'
 import { getPrintProvider } from './printing.providers'
 import { resolvePrintBranding } from './printing.branding.service'
+import { authorizeInvoiceBalanceAccess } from './printing.invoice-balances'
 import { resolvePrintingTemplate } from './printing.templates'
 import { renderPrintDocument } from './printing.renderer'
 import { generatePrintPdf } from './printing.pdf.service'
@@ -27,7 +28,8 @@ export const printingService={
       const html=renderPrintDocument({...doc,branding:brand},resolved.settings,undefined,resolved.project??undefined)
       const pdf=await generatePrintPdf(html,resolved.settings)
       await provider.authorize(ctx,input.source)
-      return storePrintArtifact(ctx,input.source,resolved.settings,doc.title,pdf,resolved.snapshot,resolved.allowExport,resolved.allowReprint)
+      if(doc.requiresPartyFinancialAccess)await authorizeInvoiceBalanceAccess(ctx,input.source)
+      return storePrintArtifact(ctx,input.source,resolved.settings,doc.title,pdf,resolved.snapshot,resolved.allowExport,resolved.allowReprint,doc.requiresPartyFinancialAccess===true)
     }finally{active.delete(ctx.senderId)}
   },
   release:releasePrintArtifact,

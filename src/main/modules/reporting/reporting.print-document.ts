@@ -1,7 +1,9 @@
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PrintSource } from '../../../shared/contracts/printing/printing'
 import type { PrintDocument,PrintColumn,PrintTable } from '../../../shared/contracts/printing/printing-document'
-import { formatPrintScaled } from '../../../shared/contracts/printing/printing-document'
+import { invoiceBalanceWords } from '../printing/printing.invoice-balances'
+import { invoiceAccountTableWords } from '../../../shared/contracts/printing/printing-document'
+import { formatPrintScaled, formatPrintDate,formatPrintDateTime } from '../../../shared/contracts/printing/printing-document'
 import type { PrintLocale } from '../../../shared/contracts/printing/printing-template'
 import type { InvoiceAnalyticsQuery,InvoiceAnalyticsResult } from '../../../shared/contracts/invoice-analytics'
 import type { DashboardCurrencyAmount } from '../../../shared/contracts/dashboard/dashboard'
@@ -29,21 +31,30 @@ const labels={
 }
 type PartyInfo={name:string;code:string;result:PartyAnalyticsResult}
 export function analyticsDocument(locale:PrintLocale,q:InvoiceAnalyticsQuery,r:InvoiceAnalyticsResult,party?:PartyInfo):PrintDocument{
+ const accountWords=invoiceAccountTableWords[locale]
+ const invoiceOrder=new Intl.Collator('en',{numeric:true,sensitivity:'base'})
+ const rows=[...r.rows].sort((a,b)=>invoiceOrder.compare(a.invoiceCode,b.invoiceCode)||a.kind.localeCompare(b.kind)||a.currencyCode.localeCompare(b.currencyCode)||a.id.localeCompare(b.id))
  const t=labels[locale],title=party?t.partyTitle:t.laborTitle,kind=(x:string)=>x==='SALE'?t.sale:x==='PURCHASE'?t.purchase:t.all
  const fmt=(x:string|null,scale:number)=>x===null?'—':formatPrintScaled(x,scale)
  const totals:[string,readonly DashboardCurrencyAmount[]][]=[[t.sales,r.sales],[t.purchases,r.purchases],[t.salesLabor,r.salesLabor],[t.purchaseLabor,r.purchaseLabor]]
  if(party){const p=party.result;totals.push([t.receivables,p.receivables],[t.payables,p.payables],[t.received,p.received],[t.payments,p.paid],[t.salesReturns,p.salesReturns],[t.purchaseReturns,p.purchaseReturns])}
  const columns:PrintColumn[]=[
-  {key:'number',title:t.number,weight:1.3},{key:'kind',title:t.kind,weight:.8},{key:'date',title:t.date,weight:1.3},{key:'branch',title:t.branch,weight:1.2},{key:'party',title:t.party,weight:1.6},{key:'items',title:t.items,weight:.7},
+  {key:'number',title:t.number,weight:1.3},{key:'kind',title:t.kind,weight:.8},{key:'date',title:t.date,weight:1.3,direction:'ltr' as const},{key:'branch',title:t.branch,weight:1.2},{key:'party',title:t.party,weight:1.6},{key:'items',title:t.items,weight:.7},
   {key:'currency',title:t.currency,weight:.7},{key:'goods',title:t.goods,weight:1},{key:'labor',title:t.labor,weight:1},{key:'total',title:t.total,weight:1},{key:'paid',title:t.paid,weight:1},{key:'returned',title:t.returned,weight:1},{key:'refunded',title:t.refunded,weight:1},{key:'remaining',title:t.remaining,weight:1},{key:'credit',title:t.credit,weight:1}
  ].map((x,i)=>i>=5?{...x,align:'end',direction:'ltr'}:x)
  const tables:PrintTable[]=[
   {key:'totals',title:t.metrics,columns:[{key:'metric',title:t.metric,weight:3},{key:'currency',title:t.currency,weight:1,direction:'ltr'},{key:'amount',title:t.value,weight:2,align:'end',direction:'ltr'}],rows:totals.flatMap(([label,values])=>values.length?values.map(v=>[label,v.currencyCode,fmt(v.amountMinor,v.minorUnits)]):[[label,'—','0']]),emptyText:t.noRows},
-  {key:'invoices',title:t.detail,columns,rows:r.rows.map(x=>[x.invoiceCode,kind(x.kind),x.date.slice(0,10),x.branchName,x.partyName,String(x.itemCount),x.currencyCode,...[x.goodsMinor,x.laborMinor,x.totalMinor,x.paidMinor,x.returnedMinor,x.refundedMinor,x.outstandingMinor,x.creditMinor].map(v=>fmt(v,x.minorUnits))]),emptyText:t.noRows},
-  {key:'quantities',title:t.quantities,columns:[{key:'number',title:t.number,weight:2},{key:'kind',title:t.kind,weight:1},{key:'unit',title:t.unit,weight:2},{key:'quantity',title:t.quantity,weight:1,align:'end',direction:'ltr'}],rows:r.rows.flatMap(x=>x.quantities.map(v=>[x.invoiceCode,kind(x.kind),v.unit,fmt(v.scaled,v.scale)])),emptyText:t.noRows}
+  {key:'invoices',title:t.detail,columns,rows:rows.map(x=>[x.invoiceCode,kind(x.kind),formatPrintDate(x.date),x.branchName,x.partyName,String(x.itemCount),x.currencyCode,...[x.goodsMinor,x.laborMinor,x.totalMinor,x.paidMinor,x.returnedMinor,x.refundedMinor,x.outstandingMinor,x.creditMinor].map(v=>fmt(v,x.minorUnits))]),emptyText:t.noRows},
+  {key:'quantities',title:t.quantities,columns:[{key:'number',title:t.number,weight:2},{key:'kind',title:t.kind,weight:1},{key:'unit',title:t.unit,weight:2},{key:'quantity',title:t.quantity,weight:1,align:'end',direction:'ltr'}],rows:rows.flatMap(x=>x.quantities.map(v=>[x.invoiceCode,kind(x.kind),v.unit,fmt(v.scaled,v.scale)])),emptyText:t.noRows}
  ]
+ if(party)tables.push({key:'account-balances',title:accountWords.title,columns:[
+   {key:'number',title:t.number,weight:1.2},{key:'kind',title:t.kind,weight:.8},
+   {key:'currency',title:t.currency,weight:.7,direction:'ltr'},
+   {key:'before',title:accountWords.before,weight:1.6,align:'end',direction:'ltr'},
+   {key:'after',title:accountWords.after,weight:1.6,align:'end',direction:'ltr'}
+ ],rows:rows.map(x=>[x.invoiceCode,kind(x.kind),x.currencyCode,fmt(x.accountBeforeMinor??null,x.minorUnits),fmt(x.accountCurrentMinor??null,x.minorUnits)]),emptyText:t.noRows})
  return {title,branding:{name:'MetaBase',lines:[]},...(party?{party:{title:t.party,fields:[{key:'name',label:t.party,value:party.name},{key:'code',label:'ID',value:party.code}]}}:{}),
-  metadata:{title:t.metrics,fields:[{key:'from',label:t.from,value:r.period.fromDate+' · '+r.period.timeZone,direction:'ltr'},{key:'to',label:t.to,value:r.period.toDate+' · '+r.period.timeZone,direction:'ltr'},{key:'date',label:t.asOf,value:r.asOfUtc,direction:'ltr'},
+  metadata:{title:t.metrics,fields:[{key:'from',label:t.from,value:formatPrintDate(r.period.fromDate)+'\n'+r.period.timeZone,direction:'ltr'},{key:'to',label:t.to,value:formatPrintDate(r.period.toDate)+'\n'+r.period.timeZone,direction:'ltr'},{key:'date',label:t.asOf,value:formatPrintDateTime(r.asOfUtc),direction:'ltr'},
     {key:'kind',label:t.kind,value:kind(q.kind)},{key:'search',label:t.search,value:q.search||'—'},{key:'page',label:t.page,value:r.page+' / '+Math.max(1,Math.ceil(r.total/r.pageSize)),direction:'ltr'},{key:'count',label:t.count,value:String(r.total)},{key:'branch',label:t.branches,value:String(r.branchCount)}]},
-  tables,summary:{title:t.metrics,fields:[{key:'count',label:t.sale,value:String(r.saleCount)},{key:'total',label:t.purchase,value:String(r.purchaseCount)}]},notes:[t.note],footer:['MetaBase']}
+  tables,summary:{title:t.metrics,fields:[{key:'count',label:t.sale,value:String(r.saleCount)},{key:'total',label:t.purchase,value:String(r.purchaseCount)}]},notes:[t.note,...(party?[invoiceBalanceWords[locale].note]:[])],footer:['MetaBase']}
 }

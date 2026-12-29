@@ -40,7 +40,9 @@ function qr(value:string):string {
 function image(project:StudioProject,doc:PrintDocument,id:string):string|undefined{return id==='branding-logo'?doc.branding.logoDataUrl:project.assets.find(a=>a.id===id)?.dataUrl}
 export function renderStudioDocument(doc:PrintDocument,project:StudioProject,settings:PrintSettings=project.layout.settings):string {
   validatePrintDocument(doc)
-  if(!isStudioProject(project)||!isPrintSettings(settings)||settings.paper!==project.layout.settings.paper||settings.orientation!==project.layout.settings.orientation||settings.locale!==project.layout.settings.locale)throw new Error('INVALID_STUDIO_PROJECT')
+  // The document provider uses the requested language. The saved layout owns its geometry,
+  // not the language or direction of an individual print job.
+  if(!isStudioProject(project)||!isPrintSettings(settings)||settings.paper!==project.layout.settings.paper||settings.orientation!==project.layout.settings.orientation)throw new Error('INVALID_STUDIO_PROJECT')
   const layout=project.layout,mono=settings.monochrome
   let codeCount=0
   function node(n:StudioNode):string{

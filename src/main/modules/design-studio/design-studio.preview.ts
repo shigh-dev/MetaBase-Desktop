@@ -9,7 +9,8 @@ import { renderStudioDocument } from './design-studio.render'
 import { generatePrintPdf,MAX_PDF_BYTES } from '../printing/printing.pdf.service'
 import { resolvePrintBranding } from '../printing/printing.branding.service'
 import { getPrintProvider } from '../printing/printing.providers'
-type Preview={senderId:number;actor:StudioActor;scope:StudioScope;source:PrintSource|null;bytes:Buffer;expires:number}
+import { authorizeInvoiceBalanceAccess } from '../printing/printing.invoice-balances'
+type Preview={senderId:number;actor:StudioActor;scope:StudioScope;source:PrintSource|null;requiresPartyFinancialAccess:boolean;bytes:Buffer;expires:number}
 const previews=new Map<string,Preview>()
 const TTL=5*60_000,MAX_TOTAL=48*1024*1024
 let busy=false
@@ -30,18 +31,24 @@ export async function createStudioPreview(ctx:RpcContext,q:StudioPreviewRequest)
     const bytes=await generatePrintPdf(renderStudioDocument(doc,project,settings),settings)
     const current=await authorizeStudio(ctx,q)
     if(current.sessionId!==actor.sessionId)throw new RpcFault('ACCESS_DENIED')
-    if(q.source&&provider)await provider.authorize(ctx,q.source)
+    if(q.source&&provider){
+      await provider.authorize(ctx,q.source)
+      if(doc.requiresPartyFinancialAccess)await authorizeInvoiceBalanceAccess(ctx,q.source)
+    }
     sweep();clearStudioPreviews(ctx.senderId)
     if(bytes.length>MAX_PDF_BYTES||previews.size>=4||bytes.length+[...previews.values()].reduce((n,e)=>n+e.bytes.length,0)>MAX_TOTAL)throw new RpcFault('BUSY')
     const handle=randomBytes(24).toString('hex'),expires=Date.now()+TTL
-    previews.set(handle,{senderId:ctx.senderId,actor:current,scope:{legalEntityId:q.legalEntityId,branchId:q.branchId},source:q.source?structuredClone(q.source):null,bytes,expires})
+    previews.set(handle,{senderId:ctx.senderId,actor:current,scope:{legalEntityId:q.legalEntityId,branchId:q.branchId},source:q.source?structuredClone(q.source):null,requiresPartyFinancialAccess:doc.requiresPartyFinancialAccess===true,bytes,expires})
     return {handle,sizeBytes:bytes.length,expiresAt:new Date(expires).toISOString()}
   }finally{busy=false}
 }
 export async function readStudioPreview(ctx:RpcContext,a:StudioActor,s:StudioScope,handle:string):Promise<Uint8Array>{
   sweep();const p=previews.get(handle)
   if(!p||!same(p,ctx,a,s))throw new RpcFault('ACCESS_DENIED')
-  if(p.source)await getPrintProvider(p.source.documentType).authorize(ctx,p.source)
+  if(p.source){
+    await getPrintProvider(p.source.documentType).authorize(ctx,p.source)
+    if(p.requiresPartyFinancialAccess)await authorizeInvoiceBalanceAccess(ctx,p.source)
+  }
   if(previews.get(handle)!==p||p.expires<=Date.now())throw new RpcFault('ACCESS_DENIED')
   return Uint8Array.from(p.bytes)
 }

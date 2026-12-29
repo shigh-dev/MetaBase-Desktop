@@ -29,6 +29,9 @@ export interface InvoiceAnalyticsRow {
   readonly refundedMinor: string | null
   readonly outstandingMinor: string | null
   readonly creditMinor: string | null
+  /** Only the authorized single-party report includes these account balances. */
+  readonly accountBeforeMinor?: string | null
+  readonly accountCurrentMinor?: string | null
 }
 export interface InvoiceAnalyticsResult extends DashboardContextResult {
   readonly sales: readonly DashboardCurrencyAmount[]
@@ -72,6 +75,7 @@ export function isInvoiceAnalyticsResult(v: unknown, q: InvoiceAnalyticsQuery): 
       !isAnalyticsCount(r.itemCount) || !Array.isArray(r.quantities) || r.quantities.length>100 || !r.quantities.every(unit=>isAnalyticsRecord(unit)&&typeof unit.unit==='string'&&unit.unit.length<=512&&isAnalyticsAmount(unit.scaled)&&BigInt(unit.scaled)>0n&&isAnalyticsCount(unit.scale)&&unit.scale<=12) || !isCurrencyCode(r.currencyCode) || !isCurrencyMinorUnits(r.minorUnits) ||
       !isAnalyticsAmount(r.goodsMinor) || !isAnalyticsAmount(r.laborMinor) || !isAnalyticsAmount(r.totalMinor) ||
       BigInt(r.goodsMinor) < 0n || BigInt(r.laborMinor) < 0n || BigInt(r.goodsMinor) + BigInt(r.laborMinor) !== BigInt(r.totalMinor)) return false
+    if([r.accountBeforeMinor,r.accountCurrentMinor].some(x=>x!==undefined&&x!==null&&!isAnalyticsAmount(x)))return false
     const values=[r.paidMinor,r.returnedMinor,r.refundedMinor,r.outstandingMinor,r.creditMinor]
     if (values.every(x=>x===null)) return true
     if (!values.every(x=>isAnalyticsAmount(x) && BigInt(x)>=0n)) return false

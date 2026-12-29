@@ -59,17 +59,18 @@ export async function resolveStudioTemplate(ctx:RpcContext,source:PrintSource,se
   if(choice?.id===BUILTIN_PRINT_SNAPSHOT.id)return builtin(settings)
   const actor=await printingActor(ctx),db=await connectDatabase(),now=new Date()
   const where={tenantId:actor.tenantId,legalEntityId:source.legalEntityId,branchId:source.branchId,scope:'BRANCH' as const,
-    documentType:source.documentType,locale:settings.locale,renderFormat:'PDF' as const,engine:'STRUCTURED_LAYOUT' as const,status:'ACTIVE' as const,
+    documentType:source.documentType,renderFormat:'PDF' as const,engine:'STRUCTURED_LAYOUT' as const,status:'ACTIVE' as const,
     rendererVersion:STUDIO_RENDERER_VERSION,archivedAt:null,allowOfflineRendering:true,requiresApproval:false,
     AND:[{OR:[{effectiveFrom:null},{effectiveFrom:{lte:now}}]},{OR:[{effectiveUntil:null},{effectiveUntil:{gt:now}}]}],
-    ...(choice?{id:choice.id,revision:choice.revision}:{isDefault:true,paperType:studioPaperDb(settings.paper)})}
-  const rows=await db.documentTemplate.findMany({where,select:{id:true,revision:true,templateKey:true,name:true,layoutSchema:true,contentHash:true,allowExport:true,allowReprint:true},take:9})
+    // Explicit choices are language-independent; automatic defaults remain locale-specific.
+    ...(choice?{id:choice.id,revision:choice.revision}:{isDefault:true,locale:settings.locale,paperType:studioPaperDb(settings.paper)})}
+  const rows=await db.documentTemplate.findMany({where,select:{id:true,revision:true,templateKey:true,name:true,locale:true,layoutSchema:true,contentHash:true,allowExport:true,allowReprint:true},take:9})
   if(rows.length>8)throw new RpcFault('CONFLICT')
   const eligible:ResolvedStudioTemplate[]=[]
   for(const row of rows){
     const project=row.layoutSchema
-    if(!isStudioProject(project)||row.contentHash!==studioProjectHash(project))throw new RpcFault('CONFLICT')
-    if(project.layout.settings.paper!==settings.paper||project.layout.settings.orientation!==settings.orientation||project.layout.settings.locale!==settings.locale)continue
+    if(!isStudioProject(project)||row.contentHash!==studioProjectHash(project)||row.locale!==project.layout.settings.locale)throw new RpcFault('CONFLICT')
+    if(project.layout.settings.paper!==settings.paper||project.layout.settings.orientation!==settings.orientation||(!choice&&project.layout.settings.locale!==settings.locale))continue
     verifyStudioProjectImages(project)
     eligible.push({snapshot:{id:row.id,key:row.templateKey,name:row.name,revision:row.revision,contentHash:row.contentHash},project,settings:{...settings},allowExport:row.allowExport,allowReprint:row.allowReprint})
   }

@@ -1,5 +1,5 @@
 import { DEFAULT_STUDIO_STYLE, studioFontFamily, type StudioCanvasNode, type StudioGroup, type StudioLayout, type StudioNode, type StudioStyle, type StudioWatermark } from './design-document'
-import type { PrintDocument, PrintFieldGroup, PrintTable } from '../printing/printing-document'
+import { visiblePrintSummary, type PrintDocument, type PrintFieldGroup, type PrintTable } from '../printing/printing-document'
 
 /** Pure, renderer-independent rules: no HTML, DOM, IPC, or stored data mutation. */
 export type StudioCss = Record<string,string>
@@ -47,7 +47,7 @@ export function studioGroupTree(doc:PrintDocument,g:StudioGroup):StudioVisual[] 
  case 'header':return [cls('header','business-header',[...headerFields(doc.party,'party'),cls('section','brand',[...(doc.branding.logoDataUrl?[el('img',[],{src:doc.branding.logoDataUrl,alt:''})]:[]),el('h2',[studioText(doc.branding.name)]),...doc.branding.lines.filter(s=>s.trim()).map(s=>el('p',[studioText(s)]))]),...headerFields(doc.metadata,'metadata')])]
  case 'party':return fields(doc.party)
  case 'metadata':return fields(doc.metadata)
- case 'summary':return fields(doc.summary)
+ case 'summary':return fields(visiblePrintSummary(doc))
  case 'branding':return [el('strong',[studioText(doc.branding.name)]),...doc.branding.lines.map(s=>el('p',[studioText(s)]))]
  case 'notes':return (doc.notes??[]).map(s=>el('p',[studioText(s)]))
  case 'signatures':return doc.signatures?.length?[cls('div','studio-signatures',doc.signatures.map(s=>el('span',[studioText(s)])))]:[]
@@ -70,9 +70,17 @@ export const studioRequiredTable:StudioTableNode={id:'required-table',type:'tabl
 export function studioNodes(layout:StudioLayout):StudioNode[]{return layout.sections.flatMap<StudioNode>(s=>s.kind==='flow'?[s.node]:s.nodes)}
 export function studioTableIndices(doc:PrintDocument,layout:StudioLayout,n:StudioTableNode):number[]{
  const seen=new Set<number>()
- for(const node of studioNodes(layout)){
- if(node.type!=='table')continue
- const selected=doc.tables.flatMap((t,i)=>(node.target==='all'||t.key===node.target)&&!seen.has(i)?[i]:[])
+ const nodes=studioNodes(layout).filter((node):node is StudioTableNode=>node.type==='table')
+ const last=nodes[nodes.length-1]
+ const targets=new Set(nodes.map(x=>x.target)),invoice=doc.tables.some(x=>x.key==='invoice-settlement')
+ // Older templates that target items/totals individually still receive new account tables
+ // adjacent to their last data table, unless an explicit target already handles them.
+ for(const node of nodes){
+ const selected=doc.tables.flatMap((t,i)=>{
+   const account=invoice&&['invoice-settlement','invoice-adjustments','account-balances'].includes(t.key??'')
+   const fallback=account&&node===last&&!targets.has('all')&&!targets.has(t.key??'')
+   return (node.target==='all'||t.key===node.target||fallback)&&!seen.has(i)?[i]:[]
+ })
  if(node.id===n.id)return selected
  selected.forEach(i=>seen.add(i))
  }
@@ -85,7 +93,9 @@ export function studioRequired(doc:PrintDocument,layout:StudioLayout):{content:S
  if(!nodes.some(n=>n.type==='field'&&n.key==='document.title'))content.push(el('h1',[studioText(doc.title)]))
  if(doc.subtitle&&!nodes.some(n=>n.type==='field'&&n.key==='document.subtitle'))content.push(el('p',[studioText(doc.subtitle)]))
  for(const g of ['branding','party','metadata','summary','notes','signatures','footer'] as const)if(!groups.has(g))content.push(...studioGroupTree(doc,g))
- const tables=doc.tables.flatMap(t=>nodes.some(n=>n.type==='table'&&(n.target==='all'||n.target===t.key))?[]:studioTableTree(t,studioRequiredTable))
+ const targets=new Set(nodes.flatMap(n=>n.type==='table'?[n.target]:[]))
+ const hasAccountFallback=targets.size>0&&doc.tables.some(t=>t.key==='invoice-settlement')
+ const tables=doc.tables.flatMap(t=>targets.has('all')||targets.has(t.key??'')||hasAccountFallback&&['invoice-settlement','invoice-adjustments','account-balances'].includes(t.key??'')?[]:studioTableTree(t,studioRequiredTable))
  return {content,tables}
 }
 /** Identical document styles in the GrapesJS iframe and Chromium PDF. UI chrome is separate. */

@@ -11,7 +11,7 @@ import { requireReportingActiveScope } from './reporting.scope'
 import { REPORTING_PRINT_PERMISSIONS as P,type ReportingPrintKind } from './reporting.access'
 import { isReportingPeriodRequest,type ReportingPeriodRequest } from '../../../shared/contracts/reporting/report-filters'
 import type { PrintSource } from '../../../shared/contracts/printing/printing'
-import type { PrintDocument,PrintTable } from '../../../shared/contracts/printing/printing-document'
+import { formatPrintDateTime,type PrintDocument,type PrintTable } from '../../../shared/contracts/printing/printing-document'
 import type { PrintLocale } from '../../../shared/contracts/printing/printing-template'
 import { studioSource } from '../../../shared/contracts/design-studio/design-catalog'
 
@@ -99,8 +99,8 @@ export function reportDocument(l:PrintLocale,type:string,q:ReportingPeriodReques
   if(q.legalEntityId!==s.legalEntityId||q.branchId!==s.branchId||q.fromInclusive!==s.fromInclusive||q.toExclusive!==s.toExclusive||s.calculationBasis!=='OPERATIONAL_CURRENT')throw new RpcFault('CONFLICT')
   const title=studioSource(type)?.label[l]??type
   return {title,branding:{name:'MetaBase',lines:[]},metadata:{title,fields:[
-    {key:'from',label:reportWord(l,reportWords.from),value:s.fromInclusive,direction:'ltr'},
-    {key:'to',label:reportWord(l,reportWords.to),value:s.toExclusive,direction:'ltr'},
-    {key:'date',label:reportWord(l,reportWords.asOf),value:s.asOfUtc,direction:'ltr'}
+    {key:'from',label:reportWord(l,reportWords.from),value:formatPrintDateTime(s.fromInclusive),direction:'ltr'},
+    {key:'to',label:reportWord(l,reportWords.to),value:formatPrintDateTime(s.toExclusive),direction:'ltr'},
+    {key:'date',label:reportWord(l,reportWords.asOf),value:formatPrintDateTime(s.asOfUtc),direction:'ltr'}
   ]},tables,notes:[...new Set([reportWord(l,reportWords.basis),...s.warnings.map(w=>warnings[w]?reportWord(l,warnings[w]!):w),...extraNotes])],footer:['MetaBase']}
 }
