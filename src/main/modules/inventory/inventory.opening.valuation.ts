@@ -269,7 +269,7 @@ async function prepareAccounts(tx: Tx, actor: AuthorizedInventoryActor, scope: S
     }
     if (!account || account.sourceKey !== spec.sourceKey || account.type !== spec.type || account.normalBalance !== spec.normalBalance ||
       account.requiresPartyAccount !== spec.requiresPartyAccount || account.status !== 'ACTIVE' || account.archivedAt || !account.isPostable ||
-      !account.allowAutomaticPosting || account.allowManualPosting || account.currencyPolicy !== 'BASE_ONLY' || account.currencyCode !== null ||
+      !account.allowAutomaticPosting || account.allowManualPosting || (account.currencyPolicy !== 'BASE_ONLY' && !(spec.code === 'PUR-AP' && account.currencyPolicy === 'MULTI_CURRENCY')) || account.currencyCode !== null ||
       account.isCashAccount || account.isBankAccount || account.isTaxAccount || account.requiresBankReconciliation || account.version >= 2147483647)
       return fail('OPENING_ACCOUNTS_REQUIRED')
     accounts.push(account)

@@ -155,6 +155,7 @@ const BASELINE: Readonly<Record<string,readonly [BackupPolicyMode,string]>> = Ob
   TaxRule: ['INCLUDE_CANDIDATE', '753eff6784ea8d3f79dc7c3f1c1506afd6b49399864ad4e4c0e651d75d6138de'],
   Tenant: ['INCLUDE_CANDIDATE', 'ad281e89cceb133f0e3bc1a36fc98a68d56420f5f347538a31b445962c46978f'],
   TenantSettings: ['INCLUDE_CANDIDATE', '07739f0fb1ef6b5a25a24b349e3963f33c94ed29deb279292d2d908b590fc874'],
+  TenantUnitVisibility: ['INCLUDE_CANDIDATE', '227b8246093eed863885b72d2bcb5d2718022532a29cc8480dc4d894c1dd30c6'],
   Unit: ['INCLUDE_CANDIDATE', '2d4c8a1fa58f5138e9409c58ae1c9123c695583d7bbd95957abc0d9540814cf4'],
   UnitConversion: ['INCLUDE_CANDIDATE', 'd1ca616bc6b1edad7226c67415d7d0bf2eda37bc3ffa7224f6861f201bb9da5b'],
   User: ['INCLUDE_CANDIDATE', '3047623edd208b17bd34bd3a6a8587addb1963eeade6fea058a246f3e56c88c4'],
@@ -173,22 +174,75 @@ const BASELINE: Readonly<Record<string,readonly [BackupPolicyMode,string]>> = Ob
   Warehouse: ['INCLUDE_CANDIDATE', '5377c4a7a1be5a59654d100a7ec58633d15a9cd29db99cefd6eed96ace3bf0ce'],
   _prisma_migrations: ['MIGRATION_METADATA', '6e3d68b57424c3b1d74ed1c7e1046dc0563cb57f17586d8c75dbb8e995965103'],
 })
-// Only the exact reviewed, non-hidden fields are approved as additive extensions.
+// Only the exact reviewed fields and warehouse relation are approved.
+// Older reviewed schemas still match BASELINE directly.
 function isReviewedSchemaExtension(table: BackupTable, baselineHash: string): boolean {
+  const snapshotFields = [
+    { name: 'priceListIdSnapshot', type: 'TEXT', notNull: false },
+    { name: 'priceSelectionMode', type: 'TEXT', notNull: false }
+  ]
+  const itemSnapshot = { name: 'priceListItemIdSnapshot', type: 'TEXT', notNull: false }
+  const warehouseField = { name: 'warehouseId', type: 'TEXT', notNull: false }
+  const orderLine = table.name === 'PurchaseOrderLine' || table.name === 'SalesOrderLine'
   const expected = table.name === 'PriceList'
     ? [{ name: 'customTypeName', type: 'TEXT', notNull: false }]
     : table.name === 'PurchaseInvoice'
     ? [{ name: 'laborFeeMinor', type: 'BIGINT', notNull: true }, { name: 'laborFeeCurrencyCode', type: 'TEXT', notNull: false }]
-    : table.name === 'SalesInvoiceCurrencyTotal' ? [{ name: 'laborFeeMinor', type: 'BIGINT', notNull: true }] : []
+    : table.name === 'SalesInvoiceCurrencyTotal'
+    ? [{ name: 'laborFeeMinor', type: 'BIGINT', notNull: true }]
+    : table.name === 'PurchaseInvoiceLine'
+    ? [...snapshotFields, itemSnapshot]
+    : table.name === 'SalesInvoiceLine'
+    ? snapshotFields
+    : table.name === 'PurchaseOrderLine'
+    ? [...snapshotFields, itemSnapshot, warehouseField]
+    : table.name === 'SalesOrderLine'
+    ? [...snapshotFields, warehouseField]
+    : []
+
   if (!expected.length || !expected.every(field => {
     const matches = table.columns.filter(column => column.name === field.name)
     return matches.length === 1 && matches[0].type === field.type &&
-      matches[0].notNull === field.notNull && matches[0].primaryKey === 0 && matches[0].hidden === 0
+      matches[0].notNull === field.notNull &&
+      matches[0].primaryKey === 0 && matches[0].hidden === 0
   })) return false
-  return tableSchemaHash({ ...table, columns: table.columns.filter(column => !expected.some(field => field.name === column.name)) }) === baselineHash
+
+  let foreignKeys = table.foreignKeys
+  if (orderLine) {
+    // The reviewed addition is precisely the optional warehouseId -> Warehouse.id
+    // relation. Any extra, composite or altered relation remains untrusted.
+    const warehouseKeys = foreignKeys.filter(f => f.from === 'warehouseId')
+    if (warehouseKeys.length !== 1) return false
+    const w = warehouseKeys[0]
+    if (w.seq !== 0 || w.table !== 'Warehouse' || w.to !== 'id' ||
+        w.onUpdate !== 'RESTRICT' || w.onDelete !== 'RESTRICT' ||
+        w.match !== 'NONE' || foreignKeys.filter(f => f.id === w.id).length !== 1) return false
+
+    // SQLite numbers foreign keys by declaration order. Removing one reviewed
+    // key shifts later ids; preserve every other relation and its sequence.
+    const ids = [...new Set(foreignKeys.map(f => f.id))].sort((a, b) => a - b)
+    if (ids.some((id, i) => id !== i)) return false
+    foreignKeys = foreignKeys.filter(f => f.id !== w.id)
+      .map(f => ({ ...f, id: f.id > w.id ? f.id - 1 : f.id }))
+  }
+
+  return tableSchemaHash({
+    ...table,
+    columns: table.columns.filter(column => !expected.some(field => field.name === column.name)),
+    foreignKeys
+  }) === baselineHash
 }
 export function classifyTable(table: BackupTable): BackupPolicyMode {
-  if (!Object.hasOwn(BASELINE,table.name)) throw new BackupError('SCHEMA_UNCLASSIFIED')
+  if (!Object.hasOwn(BASELINE, table.name)) {
+  console.error('[Backup] Unclassified table:', {
+    table: table.name,
+    actualHash: tableSchemaHash(table),
+    columns: table.columns,
+    foreignKeys: table.foreignKeys
+  })
+
+  throw new BackupError('SCHEMA_UNCLASSIFIED')
+}
   const [mode,hash] = BASELINE[table.name]
   const actualHash = tableSchemaHash(table)
 

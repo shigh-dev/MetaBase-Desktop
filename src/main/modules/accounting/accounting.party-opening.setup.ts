@@ -73,23 +73,45 @@ export async function preparePartyOpeningAccount(tx:Tx,actor:PartiesActor,scope:
   const fields={createdById:actor.userId,updatedById:actor.userId,originDeviceId:actor.deviceId}
   const log=(type:string,id:string,state:Prisma.InputJsonObject,before:Prisma.InputJsonObject|null=null,version=1)=>
     audit(tx,actor,scope.legalEntityId,type,id,before,state,before?version-1:null,version,true,scope.branchId)
+  const accountScope={...entity,partyId,currencyCode:currency,accountType:kind}
+  let account=await tx.partyAccount.findFirst({where:accountScope})
+  // Existing FX-specific accounts are historical identities: never relink them
+  // or rewrite their journals. New accounts share the normal invoice ledger.
+  const linked=account?.ledgerAccountId?await tx.ledgerAccount.findFirst({where:{...entity,id:account.ledgerAccountId}}):null
+  if(account?.ledgerAccountId&&!linked)return fail()
+  const legacy=foreign&&linked?.code===`${code}-${currency}`
+  if(linked&&linked.code!==code&&!legacy)return fail()
   async function ledger(def:{code:string;name:string;type:'ASSET'|'LIABILITY'|'EQUITY';normalBalance:'DEBIT'|'CREDIT';sourceKey:string;requiresPartyAccount:boolean;currencyCode:string|null}):Promise<LedgerAccount>{
-    const policy=def.currencyCode?'SPECIFIC_CURRENCY' as const:'BASE_ONLY' as const
+    const shared=def.requiresPartyAccount&&def.currencyCode===null&&(def.code==='SAL-AR'||def.code==='PUR-AP')
+    const policy=def.currencyCode?'SPECIFIC_CURRENCY' as const:shared&&foreign?'MULTI_CURRENCY' as const:'BASE_ONLY' as const
     let a=await tx.ledgerAccount.findFirst({where:{...entity,code:def.code}})
     if(!a){
       a=await tx.ledgerAccount.create({data:{...entity,...fields,...def,normalizedName:def.name.toLowerCase(),currencyPolicy:policy,status:'ACTIVE',activatedAt:now,isPostable:true,allowAutomaticPosting:true,allowManualPosting:false}})
       await log('LEDGER_ACCOUNT',a.id,{code:a.code,type:a.type,normalBalance:a.normalBalance,status:'ACTIVE',currencyPolicy:policy})
     }
+    const policyMatches=shared?(a.currencyPolicy==='BASE_ONLY'||a.currencyPolicy==='MULTI_CURRENCY'):a.currencyPolicy===policy
     if(a.sourceKey!==def.sourceKey||a.type!==def.type||a.normalBalance!==def.normalBalance||a.requiresPartyAccount!==def.requiresPartyAccount||
-      a.currencyPolicy!==policy||a.currencyCode!==def.currencyCode||a.status!=='ACTIVE'||a.archivedAt||!a.isPostable||!a.allowAutomaticPosting||
-      a.allowManualPosting||a.isCashAccount||a.isBankAccount||a.isTaxAccount||a.requiresBankReconciliation||a.version>=2147483647)return fail()
+      !policyMatches||a.currencyCode!==def.currencyCode||a.status!=='ACTIVE'||a.archivedAt||!a.isPostable||!a.allowAutomaticPosting||
+      a.allowManualPosting||a.isCashAccount||a.isBankAccount||a.isTaxAccount||a.requiresBankReconciliation||a.version>=2147483647){
+      console.warn('[MetaBase] Party opening ledger conflict:',{reason:'OPENING_LEDGER_INCOMPATIBLE',ledgerCode:def.code,actualPolicy:a.currencyPolicy})
+      return fail()
+    }
+    // Same verified control ledger and same identity; widen currency support
+    // only for an authorized, unprotected system account, transactionally.
+    if(shared&&foreign&&a.currencyPolicy==='BASE_ONLY'){
+      if(a.isSystemProtected||a.version>=2147483646)return fail()
+      const changed=await tx.ledgerAccount.updateMany({where:{...entity,id:a.id,version:a.version,sourceKey:def.sourceKey,
+        status:'ACTIVE',currencyPolicy:'BASE_ONLY',currencyCode:null,isSystemProtected:false},
+        data:{currencyPolicy:'MULTI_CURRENCY',updatedById:actor.userId,version:{increment:1}}})
+      if(changed.count!==1)return fail()
+      await log('LEDGER_ACCOUNT',a.id,{currencyPolicy:'MULTI_CURRENCY'},{currencyPolicy:'BASE_ONLY'},a.version+1)
+      a={...a,currencyPolicy:'MULTI_CURRENCY',updatedById:actor.userId,version:a.version+1}
+    }
     return a
   }
-  const control=await ledger({code:foreign?`${code}-${currency}`:code,...spec,
-    sourceKey:foreign?'METABASE:PARTY_OPENING_FX_V1':spec.sourceKey,requiresPartyAccount:true,currencyCode:foreign?currency:null})
+  const control=await ledger({code:legacy?`${code}-${currency}`:code,...spec,
+    sourceKey:legacy?'METABASE:PARTY_OPENING_FX_V1':spec.sourceKey,requiresPartyAccount:true,currencyCode:legacy?currency:null})
   const equity=await ledger({code:'OPN-EQUITY',name:'Opening balance equity',type:'EQUITY',normalBalance:'CREDIT',sourceKey:'METABASE:OPENING_ACCOUNTING_V1',requiresPartyAccount:false,currencyCode:null})
-  const accountScope={...entity,partyId,currencyCode:currency,accountType:kind}
-  let account=await tx.partyAccount.findFirst({where:accountScope})
   if(!account){
     const id=randomUUID()
     account=await tx.partyAccount.create({data:{...accountScope,...fields,id,accountCode:'PAC-'+id.replace(/-/g,''),ledgerAccountId:control.id,status:'ACTIVE',openingBalanceMinor:0n}})

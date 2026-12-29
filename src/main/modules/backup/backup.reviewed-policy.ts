@@ -136,6 +136,7 @@ export const REVIEWED_BACKUP_TABLES:readonly string[]=Object.freeze([...new Set(
   "TaxRule",
   "Tenant",
   "TenantSettings",
+  "TenantUnitVisibility",
   "Unit",
   "UnitConversion",
   "User",
