@@ -4,16 +4,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronLeft, PackagePlus, ShoppingCart, Wallet } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PURCHASE_DIRECT_METHOD, MAX_DIRECT_PURCHASE_LINES, isDirectPurchaseRequest,
+import { PURCHASE_DIRECT_METHOD, PURCHASE_DIRECT_CASH_METHOD, isMatchingDirectPurchaseCash, MAX_DIRECT_PURCHASE_LINES, isDirectPurchaseRequest,
   isMatchingDirectPurchase, matchesDirectPurchasePaymentTotal } from '../../../../../shared/contracts/purchase-direct'
-import type { DirectPurchaseRequest, DirectPurchaseResult } from '../../../../../shared/contracts/purchase-direct'
+import type { DirectPurchaseRequest, DirectPurchaseResult, DirectPurchaseCashRequest, DirectPurchaseCashResult } from '../../../../../shared/contracts/purchase-direct'
 import { parsePurchaseDecimal } from '../../../../../shared/contracts/purchase-order-options'
 import type { PurchaseOrderLineDraft } from '../../../../../shared/contracts/purchase-orders'
-import { purchasingUiButton, purchasingUiControl, purchasingUiCard, usePurchasingMutation } from '../hooks/usePurchasingResources'
+import { purchasingUiButton, purchasingUiControl, purchasingUiCard, usePurchasingMutation, usePurchasingRecord } from '../hooks/usePurchasingResources'
 import type { PurchasingBranchScope } from '../hooks/usePurchasingResources'
 import PurchaseResourcePicker, { usePurchaseResources } from './PurchaseResourcePicker'
 import { parseLaborMinor, MAX_INVOICE_MINOR } from '../../../../../shared/contracts/invoice-labor'
-import { exactPurchaseSubtotalMinor, isPurchaseCurrency } from '../../../../../shared/contracts/purchasing-validation'
+import { exactPurchaseSubtotalMinor, isPurchaseCurrency, isInventoryPositiveInt64 } from '../../../../../shared/contracts/purchasing-validation'
 import { formatPurchaseScaled } from '../hooks/usePurchasingResources'
 import PurchaseOrderLineEditor, { newPurchaseOrderLine } from './PurchaseOrderLineEditor'
 import PurchasingWorkflowFeedback from './PurchasingWorkflowFeedback'
@@ -22,21 +22,28 @@ import { ensureProductsTranslations } from '../../products/routes'
 
 ensureProductsTranslations()
 
+async function readCash(request: DirectPurchaseCashRequest): Promise<(DirectPurchaseCashResult & {id:string}) | null> {
+  const result=await window.api.rpc.invoke<unknown>(PURCHASE_DIRECT_CASH_METHOD,request)
+  if(!isMatchingDirectPurchaseCash(result,request))throw new Error('INVALID_RESPONSE')
+  return {...result,id:request.branchId}
+}
+
+
 const labels = {
   fa: { title: 'خرید مستقیم', supplier: 'فروشنده', warehouse: 'گدام مقصد', notes: 'توضیحات (اختیاری)',
-    hint: 'خرید به یک ارز فعال؛ حسابداری و حساب پرداختنی فروشنده باید آماده باشند. اگر آماده نیستند، اولین خرید را از مسیر سفارش، دریافت و آماده‌سازی فاکتور انجام دهید.',
+    hint: 'خرید به یک ارز فعال ثبت می‌شود؛ حسابداری در صورت داشتن مجوز لازم آماده می‌شود.',
     confirm: 'تمام اجناس سالم دریافت شده‌اند و مقدار و قیمت را برای ثبت نهایی خرید تأیید می‌کنم.',
     save: 'ثبت نهایی خرید', retry: 'تلاش مجدد همان خرید', close: 'بستن و بررسی اسناد',
     invalid: 'فروشنده، گدام و اقلام معتبر به یک ارز انتخاب کنید. هر جنس و واحد فقط یک بار و حداکثر ۲۰ قلم.',
     failed: 'ثبت تأیید نشد. حسابداری، مجوزها و اقلام را بررسی کنید. برای جلوگیری از ثبت دوباره، ابتدا همان درخواست را تکرار کنید یا اسناد را بررسی کنید.' },
   ps: { title: 'مستقیم پېرود', supplier: 'پلورونکی', warehouse: 'د مقصد ګدام', notes: 'توضیحات (اختیاري)',
-    hint: 'په یوه فعال اسعارو پېرود؛ حسابداري او د پلورونکي د ورکړې حساب باید چمتو وي. که چمتو نه وي، لومړی پېرود د امر، ترلاسه کولو او د بیل چمتو کولو له لارې وکړئ.',
+    hint: 'پېرود په یوه فعال اسعارو ثبتېږي؛ حسابداري د لازمو اجازو په شتون کې چمتو کېږي.',
     confirm: 'ټول روغ توکي ترلاسه شوي او د وروستي ثبت لپاره مقدار او بیه تاییدوم.',
     save: 'د پېرود وروستی ثبت', retry: 'هماغه پېرود بیا هڅه کول', close: 'تړل او اسناد کتل',
     invalid: 'پلورونکی، ګدام او په یوه اسعارو معتبر توکي وټاکئ. هر جنس او واحد یو ځل، تر ۲۰ قلمونو.',
     failed: 'ثبت تایید نه شو. حسابداري، اجازې او توکي وګورئ. د دوه ځلي ثبت د مخنیوي لپاره هماغه غوښتنه بیا وازمویئ یا اسناد وګورئ.' },
   en: { title: 'Direct purchase', supplier: 'Supplier', warehouse: 'Receiving warehouse', notes: 'Description (optional)',
-    hint: 'Purchase in one enabled currency; accounting and the supplier payable account must be ready. If not ready, use the order, receipt and invoice setup workflow for the first purchase.',
+    hint: 'Purchase in one enabled currency. Accounting setup is prepared when the required permissions are available.',
     confirm: 'All goods have been received in good condition. I confirm quantities and prices for final posting.',
     save: 'Post purchase', retry: 'Retry same purchase', close: 'Close and review documents',
     invalid: 'Select a supplier, warehouse and valid lines in one currency. Each product and unit once; maximum 20 lines.',
@@ -76,6 +83,11 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
   const currencies = usePurchaseResources(identityKey, { ...scope, kind: 'CURRENCY', page: 1, pageSize: 1, search: '',
     ...(isPurchaseCurrency(selectedCode) ? { selectedCode } : { baseOnly: true }) })
   const currency = !currencies.loading && !currencies.error ? currencies.items.find(row => !selectedCode || row.code === selectedCode) : undefined
+  const cashRequest: DirectPurchaseCashRequest | null = currency && isPurchaseCurrency(currency.code) ? {...scope,currencyCode:currency.code} : null
+  const cash=usePurchasingRecord(identityKey,cashRequest,readCash,(row,q)=>isMatchingDirectPurchaseCash(row,q),0,true)
+  const cashText=i18n.language.startsWith('ps')?{current:'د صندوق اوسنی بیلانس',after:'له پېرود وروسته اټکلي بیلانس',unknown:'د صندوق بیلانس تایید نه شو',loading:'د صندوق بیلانس لوستل کېږي…',refresh:'تازه کول',insufficient:'د صندوق موجودي کافي نه ده.'}:
+    i18n.language.startsWith('en')?{current:'Current branch cash',after:'Estimated cash after purchase',unknown:'Cash balance unavailable',loading:'Reading cash balance…',refresh:'Refresh',insufficient:'Insufficient recorded cash.'}:
+    {current:'موجودی فعلی صندوق شعبه',after:'موجودی تخمینی صندوق بعد از خرید',unknown:'موجودی صندوق قابل تأیید نیست',loading:'در حال خواندن موجودی صندوق…',refresh:'تازه‌سازی',insufficient:'موجودی ثبت‌شده صندوق کافی نیست.'}
   const newProductLabel = i18n.language.startsWith('ps') ? 'نوی محصول' : i18n.language.startsWith('en') ? 'New product' : 'محصول جدید'
   useEffect(() => { setPaymentAmount(''); setLaborInput('') }, [selectedCode])
   const warehouse=lines[0]?.warehouseId??''
@@ -105,7 +117,7 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     if (!currency || currency.minorUnits === null || basisPoints === null) return null
     let sum = 0n
     for (const line of lines) {
-      if (line.currencyCode !== currency.code || !line.warehouseId || !line.priceSelectionMode || !line.unitPriceScaled || BigInt(line.unitPriceScaled)<=0n) return null
+      if (line.currencyCode !== currency.code || !line.warehouseId || !line.priceSelectionMode || !isInventoryPositiveInt64(line.unitPriceScaled)) return null
       const gross = exactPurchaseSubtotalMinor(line.orderedQuantityScaled, line.quantityScale, line.unitPriceScaled, line.unitPriceScale, currency.minorUnits)
       if (gross === null) return null
       sum += gross - (gross * BigInt(basisPoints) + 5000n) / 10000n
@@ -116,6 +128,11 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
     ? { scaled: total.toString() } : parsePurchaseDecimal(paymentAmount, currency.minorUnits)) : null
   const payment = paymentMode !== 'CREDIT' && parsedAmount ? { mode: paymentMode, amountMinor: parsedAmount.scaled, confirmed: true as const } : undefined
   const validPayment = paymentMode === 'CREDIT' || (payment !== undefined && total !== null && matchesDirectPurchasePaymentTotal(payment, total.toString()))
+
+  const cashAmount=cash.record?.status==='READY'?BigInt(cash.record.amountMinor):null
+  const intendedPayment=paymentMode==='CREDIT'?0n:validPayment&&payment?BigInt(payment.amountMinor):null
+  const cashAfter=cashAmount!==null&&intendedPayment!==null?cashAmount-intendedPayment:null
+  const displayMoney=(amount:bigint)=>currency?.minorUnits!=null?formatDisplayScaled(amount.toString(),currency.minorUnits)+' '+currency.code:'—'
 
   function changed(): void { setInvalid(false); mutation.clearError() }
   async function save(e: FormEvent<HTMLFormElement>): Promise<void> {
@@ -175,9 +192,19 @@ export default function DirectPurchaseForm({ identityKey, scope, initialProduct,
         <label className="block text-sm">{paymentText.amount} ({currency?.code ?? '—'})
           <input className={`${purchasingUiControl} rounded-app-md!`} inputMode="decimal" dir="ltr" maxLength={48} readOnly={paymentMode === 'FULL'} value={paymentMode === 'FULL' && total !== null && currency?.minorUnits != null ? formatPurchaseScaled(total.toString(), currency.minorUnits) : paymentAmount}
             onChange={e => { setPaymentAmount(e.target.value); changed() }}/></label>
-        {total !== null && parsedAmount && currency?.minorUnits != null && BigInt(parsedAmount.scaled) <= total && <p className="text-sm">{paymentText.due}: <bdi>{formatDisplayScaled((total-BigInt(parsedAmount.scaled)).toString(),currency.minorUnits)} {currency.code}</bdi></p>}
 
       </div>}
+      <div className="grid gap-2 sm:grid-cols-2 rounded-app-md border border-line bg-surface-secondary p-3 text-sm" aria-live="polite">
+        <div className="flex items-center justify-between gap-2">
+          <span>{paymentText.due}</span><bdi className="font-semibold tabular-nums">{total!==null&&intendedPayment!==null?displayMoney(total-intendedPayment):'—'}</bdi>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span>{cashText.current}</span><bdi className="font-semibold tabular-nums">{cashAmount!==null?displayMoney(cashAmount):'—'}</bdi>
+        </div>
+        {cashAfter!==null&&<div className="flex items-center justify-between gap-2 sm:col-span-2"><span>{cashText.after}</span><bdi className={'font-bold tabular-nums '+(cashAfter<0n?'text-danger':'')}>{displayMoney(cashAfter)}</bdi></div>}
+        {cashAfter!==null&&cashAfter<0n&&<p role="alert" className="text-xs text-danger sm:col-span-2">{cashText.insufficient}</p>}
+        {cashRequest&&cashAmount===null&&<div className="flex items-center justify-between gap-2 sm:col-span-2 text-xs text-content-secondary"><span>{cash.loading?cashText.loading:cashText.unknown}</span>{!cash.loading&&<button type="button" className={purchasingUiButton} onClick={cash.refresh}>{cashText.refresh}</button>}</div>}
+      </div>
       <label className="block text-sm">{text.notes}<textarea className={`${purchasingUiControl} rounded-app-md!`} rows={2} maxLength={1000}
         value={notes} onChange={e => { setNotes(e.target.value); changed() }}/></label>
 

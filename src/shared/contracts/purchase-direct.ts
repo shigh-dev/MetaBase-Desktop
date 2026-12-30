@@ -88,3 +88,22 @@ export function isMatchingDirectPurchase(value: unknown, q: DirectPurchaseReques
     isPurchaseCurrency(value.currencyCode) && value.currencyCode === q.order.lines[0].currencyCode &&
     isInventoryPositiveInt64(value.totalMinor) && matchingPayment(value.initialPayment, q.payment, value.totalMinor)
 }
+
+export const PURCHASE_DIRECT_CASH_METHOD = 'purchasing.direct.cash'
+export interface DirectPurchaseCashRequest {
+  readonly legalEntityId: string
+  readonly branchId: string
+  readonly currencyCode: PurchaseCurrency
+}
+export type DirectPurchaseCashResult = DirectPurchaseCashRequest & (
+  { readonly status: 'READY'; readonly amountMinor: string } |
+  { readonly status: 'UNAVAILABLE'; readonly amountMinor: null })
+export function isDirectPurchaseCashRequest(value: unknown): value is DirectPurchaseCashRequest {
+  return isInventoryRecord(value) && hasOnlyInventoryKeys(value,['legalEntityId','branchId','currencyCode']) &&
+    isInventoryUuid(value.legalEntityId) && isInventoryUuid(value.branchId) && isPurchaseCurrency(value.currencyCode)
+}
+export function isMatchingDirectPurchaseCash(value: unknown, request: DirectPurchaseCashRequest): value is DirectPurchaseCashResult {
+  return isInventoryRecord(value) && value.legalEntityId===request.legalEntityId && value.branchId===request.branchId &&
+    value.currencyCode===request.currencyCode && (value.status==='UNAVAILABLE'&&value.amountMinor===null ||
+      value.status==='READY'&&typeof value.amountMinor==='string'&&/^-?(0|[1-9][0-9]{0,23})$/.test(value.amountMinor))
+}

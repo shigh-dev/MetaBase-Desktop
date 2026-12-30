@@ -8,6 +8,7 @@ export interface ConnectEndpoint {
 }
 export interface ConnectStatus {
   readonly running: boolean
+  readonly consentPolicyReady?:boolean
   readonly network?: ConnectNetworkView
   readonly shortId?: string
   readonly pairOutcome?: 'trusted'|'denied'|'expired'

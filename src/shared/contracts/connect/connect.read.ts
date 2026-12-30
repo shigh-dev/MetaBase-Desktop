@@ -1,4 +1,5 @@
 // src/shared/contracts/connect/connect.read.ts
+import { isConnectConsentPolicy } from './connect.consent'
 import { connectRecord, exactKeys } from './connect.protocol'
 import { isConnectDataset, isConnectDatasetList, type ConnectDataset } from './connect.datasets'
 export const CONNECT_PAGE_BYTES=48*1024
@@ -9,7 +10,7 @@ export type ConnectRow=(string|null)[]
 type PageRequest={version:1;snapshot:string;dataset:ConnectDataset;after:string;index:number;known:string|null}
 export type ConnectDeltaSelection={index:number;hash:string;missing:number[]}
 export type ConnectReadRequest =
- | {version:1;kind:'read-open';requestId:string}
+ | {version:1;kind:'read-open';requestId:string;policy?:string}
  | {version:1;kind:'read-close';snapshot:string}
  | (PageRequest & {kind:'read-page'|'read-index'})
  | ({version:1;kind:'read-delta';snapshot:string;dataset:ConnectDataset}&ConnectDeltaSelection)
@@ -19,7 +20,7 @@ type PageReply={version:1;dataset:ConnectDataset;index:number;hash:string;next:s
 export type ConnectPageReply=(PageReply & {state:'read-page';payload:string|null}) | (PageReply & {state:'read-index';hashes:string[]|null})
 export type ConnectDeltaReply={version:1;state:'read-delta';dataset:ConnectDataset;index:number;hash:string;payload:string}
 export type ConnectReadReply =
- | {version:1;state:'read-open';snapshot:string;datasets:ConnectDataset[];capturedAt:number}
+ | {version:1;state:'read-open';snapshot:string;datasets:ConnectDataset[];capturedAt:number;policy?:string;emptyDatasets?:ConnectDataset[]}
  | ConnectPageReply | ConnectDeltaReply
  | {version:1;state:'read-batch';dataset:ConnectDataset;index:number;pages:ConnectPageReply[]}
  | {version:1;state:'read-delta-batch';dataset:ConnectDataset;index:number;pages:ConnectDeltaReply[]}
@@ -34,7 +35,7 @@ const digestOrNull=(v:unknown):v is string|null=>v===null||isDigest(v)
 const selection=(v:unknown):v is ConnectDeltaSelection=>connectRecord(v)&&exactKeys(v,['index','hash','missing'])&&isPageIndex(v.index)&&isDigest(v.hash)&&indexes(v.missing)&&v.missing.length>0
 export function isConnectReadRequest(v:unknown):v is ConnectReadRequest {
  if(!connectRecord(v)||v.version!==1)return false
- if(v.kind==='read-open')return exactKeys(v,['version','kind','requestId'])&&isSnapshot(v.requestId)
+ if(v.kind==='read-open')return isSnapshot(v.requestId)&&(exactKeys(v,['version','kind','requestId'])||(exactKeys(v,['version','kind','requestId','policy'])&&isConnectConsentPolicy(v.policy)))
  if(v.kind==='read-close')return exactKeys(v,['version','kind','snapshot'])&&isSnapshot(v.snapshot)
  if(!isSnapshot(v.snapshot)||!isConnectDataset(v.dataset)||!isPageIndex(v.index))return false
  const index=v.index
@@ -53,7 +54,11 @@ function isDelta(v:unknown):v is ConnectDeltaReply{return connectRecord(v)&&v.ve
 export function isConnectReadReply(v:unknown):v is ConnectReadReply {
  if(!connectRecord(v)||v.version!==1)return false
  if(v.state==='read-closed')return exactKeys(v,['version','state'])
- if(v.state==='read-open')return exactKeys(v,['version','state','snapshot','datasets','capturedAt'])&&isSnapshot(v.snapshot)&&isConnectDatasetList(v.datasets)&&v.datasets.length>0&&typeof v.capturedAt==='number'&&Number.isSafeInteger(v.capturedAt)&&v.capturedAt>0
+ if(v.state==='read-open'){
+  if(!isSnapshot(v.snapshot)||!isConnectDatasetList(v.datasets)||!v.datasets.length||typeof v.capturedAt!=='number'||!Number.isSafeInteger(v.capturedAt)||v.capturedAt<=0)return false
+  const datasets=v.datasets
+  return exactKeys(v,['version','state','snapshot','datasets','capturedAt'])||(exactKeys(v,['version','state','snapshot','datasets','capturedAt','policy','emptyDatasets'])&&isConnectConsentPolicy(v.policy)&&isConnectDatasetList(v.emptyDatasets)&&v.emptyDatasets.every(d=>datasets.includes(d)))
+ }
  if(v.state==='read-batch'||v.state==='read-delta-batch'){
   if(!exactKeys(v,['version','state','dataset','index','pages'])||!isConnectDataset(v.dataset)||!isPageIndex(v.index)||!Array.isArray(v.pages)||!v.pages.length||v.pages.length>CONNECT_BATCH_PAGES)return false
   const index=v.index

@@ -32,8 +32,8 @@ export class ConnectStore {
     if(raw===null)return store
     if (!connectRecord(raw) || !((raw.version===1&&exactKeys(raw,['version','tenantId','deviceId','self','peers']))||(raw.version===2&&exactKeys(raw,['version','tenantId','deviceId','self','peers','revoked','outbox']))) || !matchesBinding(raw,binding) || raw.self !== self || !Array.isArray(raw.peers)) throw new Error('CONNECT_TRUST_INVALID')
     for (const peer of raw.peers) {
-      if (!connectRecord(peer) || !(exactKeys(peer,['peerId','addresses','label','pairedAt'])||(exactKeys(peer,['peerId','addresses','label','pairedAt','role','requestId'])&&isConnectRelationshipRole(peer.role)&&isConnectRequestId(peer.requestId))||(exactKeys(peer,['peerId','addresses','label','pairedAt','role','requestId','consentPolicy'])&&peer.role==='branch'&&isConnectRequestId(peer.requestId)&&isConnectConsentPolicy(peer.consentPolicy))) || !isConnectEndpoint(peer) || !isConnectLabel(peer.label) || typeof peer.pairedAt !== 'number' || !Number.isSafeInteger(peer.pairedAt) || peer.pairedAt <= 0 || peer.peerId === self || store.peers.has(peer.peerId)) throw new Error('CONNECT_TRUST_INVALID')
-      store.peers.set(peer.peerId,{...normalizeEndpoint(peer),label:peer.label,pairedAt:peer.pairedAt,...(isConnectRelationshipRole(peer.role)&&isConnectRequestId(peer.requestId)?{role:peer.role,requestId:peer.requestId}:{}),...(peer.role==='branch'&&isConnectConsentPolicy(peer.consentPolicy)?{consentPolicy:peer.consentPolicy}:{})})
+      if (!connectRecord(peer) || !(exactKeys(peer,['peerId','addresses','label','pairedAt'])||(exactKeys(peer,['peerId','addresses','label','pairedAt','role','requestId'])&&isConnectRelationshipRole(peer.role)&&isConnectRequestId(peer.requestId))||(exactKeys(peer,['peerId','addresses','label','pairedAt','role','requestId','consentPolicy'])&&isConnectRelationshipRole(peer.role)&&isConnectRequestId(peer.requestId)&&isConnectConsentPolicy(peer.consentPolicy))) || !isConnectEndpoint(peer) || !isConnectLabel(peer.label) || typeof peer.pairedAt !== 'number' || !Number.isSafeInteger(peer.pairedAt) || peer.pairedAt <= 0 || peer.peerId === self || store.peers.has(peer.peerId)) throw new Error('CONNECT_TRUST_INVALID')
+      store.peers.set(peer.peerId,{...normalizeEndpoint(peer),label:peer.label,pairedAt:peer.pairedAt,...(isConnectRelationshipRole(peer.role)&&isConnectRequestId(peer.requestId)?{role:peer.role,requestId:peer.requestId}:{}),...(isConnectRelationshipRole(peer.role)&&isConnectConsentPolicy(peer.consentPolicy)?{consentPolicy:peer.consentPolicy}:{})})
     }
     if(raw.version===2){
       const {revoked,outbox}=parseRevocations(raw.revoked,raw.outbox,self)
@@ -57,11 +57,11 @@ export class ConnectStore {
   }
   async put(peer:TrustedPeerView):Promise<void>{
     return this.serialize(async()=>{
-      if(peer.peerId===this.self||!isConnectLabel(peer.label)||!isConnectRelationshipRole(peer.role)||!isConnectRequestId(peer.requestId)||!Number.isSafeInteger(peer.pairedAt)||peer.pairedAt<=0||(peer.role==='branch'?peer.consentPolicy!==CONNECT_CONSENT_POLICY:peer.consentPolicy!==undefined))throw new Error('CONNECT_TRUST_INVALID')
+      if(peer.peerId===this.self||!isConnectLabel(peer.label)||!isConnectRelationshipRole(peer.role)||!isConnectRequestId(peer.requestId)||!Number.isSafeInteger(peer.pairedAt)||peer.pairedAt<=0||(peer.consentPolicy!==undefined&&peer.consentPolicy!==CONNECT_CONSENT_POLICY))throw new Error('CONNECT_TRUST_INVALID')
       const old=this.peers.get(peer.peerId)
       if(this.isRevoked(peer.peerId,peer.requestId)||(old?.role&&(old.requestId!==peer.requestId||old.role!==peer.role||old.pairedAt!==peer.pairedAt)))throw new Error('CONNECT_ALREADY_PAIRED')
       if(!old?.role&&this.revoked.size+this.peers.size>=MAX_REVOKED_RELATIONSHIPS)throw new Error('CONNECT_REVOCATION_LIMIT')
-      const next=new Map(this.peers);next.set(peer.peerId,{...normalizeEndpoint(peer),label:peer.label,pairedAt:peer.pairedAt,role:peer.role,requestId:peer.requestId,...(peer.role==='branch'?{consentPolicy:peer.consentPolicy}:{})});await this.commit(next)
+      const next=new Map(this.peers);next.set(peer.peerId,{...normalizeEndpoint(peer),label:peer.label,pairedAt:peer.pairedAt,role:peer.role,requestId:peer.requestId,...(peer.consentPolicy!==undefined?{consentPolicy:peer.consentPolicy}:{})});await this.commit(next)
     })
   }
   // A revocation is scoped to one authenticated peer and one relationship ID.
@@ -76,7 +76,7 @@ export class ConnectStore {
       if(matching)next.delete(id)
       if(!revoked.has(key)){
         if(revoked.size+next.size>=MAX_REVOKED_RELATIONSHIPS)throw new Error('CONNECT_REVOCATION_LIMIT')
-        revoked.set(key,{peerId:id,requestId,...(matching?.role==='owner'?{cacheAt:matching.pairedAt}:{})})
+        revoked.set(key,{peerId:id,requestId,...(matching?.role?{cacheAt:matching.pairedAt}:{})})
       }
       if(notify&&!outbox.has(key)){
         if(outbox.size>=MAX_PENDING_REVOCATIONS)throw new Error('CONNECT_REVOCATION_LIMIT')

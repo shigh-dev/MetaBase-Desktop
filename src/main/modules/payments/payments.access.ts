@@ -21,7 +21,7 @@ export type PaymentsPermission = typeof PAYMENTS_PERMISSIONS[keyof typeof PAYMEN
 export const PAYMENTS_RPC_GATE_PERMISSION = 'payments.rpc.access' as const
 export const PAYMENTS_RPC_GATE_DEFINITION = {
   code: PAYMENTS_RPC_GATE_PERMISSION, module: 'payments', resource: 'rpc',
-  action: 'access', riskLevel: 'LOW', allowedScope: 'TENANT', canUseOffline: false
+  action: 'access', riskLevel: 'LOW', allowedScope: 'TENANT', canUseOffline: true
 } as const
 const risks = [
   ['methods', 'view', 'LOW'], ['methods', 'manage', 'HIGH'],
@@ -36,7 +36,7 @@ export const PAYMENTS_PERMISSION_DEFINITIONS = Object.values(PAYMENTS_PERMISSION
   .map((code, index) => ({ code, module: 'payments' as const,
     resource: risks[index][0], action: risks[index][1], riskLevel: risks[index][2],
     allowedScope: code === PAYMENTS_PERMISSIONS.METHODS_MANAGE ?
-      'TENANT' as const : 'BRANCH' as const, canUseOffline: false }))
+      'TENANT' as const : 'BRANCH' as const, canUseOffline: true }))
 export function authorizePaymentMethodManage(context: RpcContext): Promise<AuthorizedFeatureActor> {
   return authorizeFeatureOperation(context, PAYMENTS_PERMISSIONS.METHODS_MANAGE,
     { scope: 'TENANT' })

@@ -37,7 +37,8 @@ export async function verifyOriginalInvoicePayableJournal(
 import { createHash } from 'node:crypto'
 import { purchaseReturnCurrencyTotals } from './purchase-returns.data'
 import { inspectPurchaseReturnSourceEvidenceWithInvoice } from './purchase-returns.integrity.source'
-import { verifyPostedPurchaseReturnStockEvidence } from './purchase-returns.credit.integrity'
+import { readPostedPurchaseReturnStockEvidence, type PostedReturnStockEvidence } from './purchase-returns.credit.integrity'
+import { isReturnVarianceAccount,returnVarianceKey,type ReturnVarianceKind } from './purchase-returns.credit.accounts'
 import { fingerprintPurchaseReturnApproval } from './purchase-returns.lifecycle.approval'
 import { fingerprintPurchaseReturnLines } from './purchase-returns.audit'
 import { inspectPurchaseReturnAuditEvidence } from './purchase-returns.integrity.audit'
@@ -57,7 +58,7 @@ export interface CreditEntry {
   readonly currencyCode:string
   readonly fx: PurchaseFx|null
 }
-export function returnCreditEntries(document: ReturnDocument, original: CreditJournal): readonly CreditEntry[] | null {
+export function returnCreditEntries(document: ReturnDocument, original: CreditJournal, stockCost?:bigint, varianceLedgerId?:string): readonly CreditEntry[] | null {
   const totals = purchaseReturnCurrencyTotals(document.currencyTotalsSnapshot)
   const total = totals[0]
   if (totals.length !== 1 || !total ||
@@ -76,22 +77,39 @@ export function returnCreditEntries(document: ReturnDocument, original: CreditJo
     { key:'INVENTORY', ledgerAccountId:inventory.ledgerAccountId, partyAccountId:null, debit:0n, credit:base.inventory,baseDebit:0n,baseCredit:base.inventory,currencyCode:original.baseCurrencyCode,fx:null }
   ]
   if (tax > 0n && taxLine) entries.push({ key:'RECOVERABLE_TAX', ledgerAccountId:taxLine.ledgerAccountId, partyAccountId:null, debit:0n, credit:base.tax,baseDebit:0n,baseCredit:base.tax,currencyCode:original.baseCurrencyCode,fx:null })
-  return new Set(entries.map(e=>e.ledgerAccountId)).size === entries.length ? entries : null
+  if(stockCost!==undefined){
+    if(stockCost<0n||stockCost>MAX_ACCOUNTING_MINOR)return null
+    const difference=stockCost-base.inventory
+    if(difference!==0n){
+      if(!varianceLedgerId)return null
+      if(stockCost===0n)entries.splice(1,1)
+      else entries[1]={...entries[1],credit:stockCost,baseCredit:stockCost}
+      const kind:ReturnVarianceKind=difference>0n?'LOSS':'GAIN'
+      const debit=difference>0n?difference:0n,credit=difference<0n?-difference:0n
+      entries.push({key:returnVarianceKey(kind),ledgerAccountId:varianceLedgerId,partyAccountId:null,
+        debit,credit,baseDebit:debit,baseCredit:credit,currencyCode:original.baseCurrencyCode,fx:null})
+    }
+  }
+  const debitTotal=entries.reduce((sum,e)=>sum+e.baseDebit,0n)
+  const creditTotal=entries.reduce((sum,e)=>sum+e.baseCredit,0n)
+  return debitTotal>0n&&debitTotal<=MAX_ACCOUNTING_MINOR&&debitTotal===creditTotal&&
+    new Set(entries.map(e=>e.ledgerAccountId)).size===entries.length?entries:null
 }
 
 export async function inspectReturnCreditEvidence(tx: Prisma.TransactionClient, document: ReturnDocument) {
-  const [source, stockPostingVerified, audit] = await Promise.all([
+  const [source, stockEvidence, audit] = await Promise.all([
     inspectPurchaseReturnSourceEvidenceWithInvoice(tx, document),
-    verifyPostedPurchaseReturnStockEvidence(tx, document),
+    readPostedPurchaseReturnStockEvidence(tx, document),
     inspectPurchaseReturnAuditEvidence(tx, document)
   ])
+  const stockPostingVerified=stockEvidence!==null
   let sourceValid = false
-  if (document.status === 'POSTED' && stockPostingVerified && source.sourceInvoiceValid &&
+  if (document.status === 'POSTED' && stockEvidence && source.sourceInvoiceValid &&
     source.sourceLinesValid && source.withinOriginalQuantities && source.currencyTotalsValid &&
     audit.auditEvidencePresent && audit.auditUnique && audit.auditChainLinksConsistent) {
-    sourceValid = await verifyHeaderAndCreditAudit(tx, document)
+    sourceValid = await verifyHeaderAndCreditAudit(tx, document, stockEvidence)
   }
-  return { source, stockPostingVerified, audit, sourceValid }
+  return { source, stockEvidence,stockPostingVerified, audit, sourceValid }
 }
 
 export async function verifyReturnCreditSource(tx: Prisma.TransactionClient, document: ReturnDocument): Promise<boolean> {
@@ -100,18 +118,20 @@ export async function verifyReturnCreditSource(tx: Prisma.TransactionClient, doc
   return (await inspectReturnCreditEvidence(tx, document)).sourceValid
 }
 
-async function verifyHeaderAndCreditAudit(tx: Prisma.TransactionClient, document: ReturnDocument): Promise<boolean> {
+async function verifyHeaderAndCreditAudit(tx: Prisma.TransactionClient, document: ReturnDocument,stock:PostedReturnStockEvidence): Promise<boolean> {
   if (!document.postedAt || document.voidedAt || document.cancelledAt || !document.approvedAt || !document.approvedById || !document.postedById || !document.requestedById) return false
   const local=document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')===true
   if(local){if(document.approvalReference!=='LOCAL_OWNER_RETURN:'+fingerprintPurchaseReturnApproval(document)||document.requestedById!==document.approvedById||document.postedById!==document.approvedById)return false}
   else{if(new Set([document.requestedById,document.approvedById,document.postedById]).size!==3)return false;try{await (await import('./purchase-returns.posting.workflow')).verifyAppliedApproval(tx,{tenantId:document.tenantId},document,true)}catch{return false}}
   const scope = { tenantId:document.tenantId, legalEntityId:document.legalEntityId, branchId:document.branchId }
   const approvalHash = creditHash({ fingerprint:fingerprintPurchaseReturnApproval(document), status:'APPROVED', version:document.version-1 })
-  const moves = await tx.stockMovement.findMany({ where:{...scope, sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}, select:{id:true},take:101 })
-  const stockHash = creditHash({status:'POSTED',version:document.version,lineCount:document.lines.length,lineFingerprint:fingerprintPurchaseReturnLines(document.lines),movementDigest:creditHash(moves.map(m=>m.id).sort())})
+  // Old audit hashes remain byte-for-byte valid. New valued movements must bind every cost.
+  const stockHash = creditHash({status:'POSTED',version:document.version,lineCount:document.lines.length,
+    lineFingerprint:fingerprintPurchaseReturnLines(document.lines),movementDigest:creditHash([...stock.movementIds].sort()),
+    ...(stock.costDigest!==null?{costDigest:stock.costDigest}:{})})
   const approvals = await tx.auditEvent.findMany({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:local?'PURCHASE_RETURN_CONFIRM_LOCAL':'PURCHASE_RETURN_APPLY_APPROVAL',outcome:'SUCCESS',actorUserId:document.approvedById,resourceVersionAfter:document.version-1,afterStateHash:approvalHash},select:{id:true},take:2})
   const postings = await tx.auditEvent.findMany({where:{...scope,resourceType:'PURCHASE_RETURN',resourceId:document.id,actionCode:'PURCHASE_RETURN_POST_STOCK',outcome:'SUCCESS',actorUserId:document.postedById,resourceVersionAfter:document.version,afterStateHash:stockHash},select:{id:true},take:2})
-  return approvals.length===1 && postings.length===1 && moves.length===document.lines.length
+  return approvals.length===1 && postings.length===1 && stock.movementIds.length===document.lines.length
 }
 
 export function returnCreditJournalHash(document:ReturnDocument,original:CreditJournal,j:CreditJournal):string {
@@ -122,13 +142,29 @@ export function returnCreditJournalHash(document:ReturnDocument,original:CreditJ
 }
 
 export async function verifyReturnCreditJournal(tx:Prisma.TransactionClient,document:ReturnDocument,original:CreditJournal,j:CreditJournal):Promise<boolean> {
-  const entries=returnCreditEntries(document,original)
-  if (!entries) return false
+  const nominal=returnCreditEntries(document,original)
+  const stock=await readPostedPurchaseReturnStockEvidence(tx,document)
+  if(!nominal||!stock||(stock.currencyCode!==null&&stock.currencyCode!==original.baseCurrencyCode)||
+    !await verifyHeaderAndCreditAudit(tx,document,stock))return false
   const scope={tenantId:document.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId}
+  const difference=stock.totalCostMinor===null?0n:stock.totalCostMinor-nominal[1].baseCredit
+  let varianceLedgerId:string|undefined
+  if(difference!==0n){
+    const kind:ReturnVarianceKind=difference>0n?'LOSS':'GAIN'
+    const line=j.lines.find(l=>l.lineKey===returnVarianceKey(kind))
+    if(!line)return false
+    const account=await tx.ledgerAccount.findFirst({where:{tenantId:scope.tenantId,legalEntityId:scope.legalEntityId,id:line.ledgerAccountId}})
+    if(!account||!isReturnVarianceAccount(account,kind,false))return false
+    if(line.accountTypeSnapshot!==account.type||line.normalBalanceSnapshot!==account.normalBalance||line.accountCodeSnapshot!==account.code)return false
+    varianceLedgerId=account.id
+  }
+  const entries=returnCreditEntries(document,original,stock.totalCostMinor??undefined,varianceLedgerId)
+  if(!entries)return false
+  const baseTotal=entries.reduce((sum,e)=>sum+e.baseDebit,0n)
   if (j.tenantId!==scope.tenantId || j.legalEntityId!==scope.legalEntityId || j.branchId!==scope.branchId || j.status!=='POSTED' || j.type!=='AUTOMATIC' || j.sourceType!=='PURCHASE_RETURN' ||
     j.purchaseReturnId!==document.id || j.purchaseInvoiceId!==null || j.sourceDocumentId!==document.id || j.sourceDocumentNumber!==document.returnCode || j.sourceAggregateVersion!==document.version || j.postingPurpose!=='PRIMARY' || j.postingRevision!==1 ||
     j.reversedAt || j.reversedById || j.reversesJournalEntryId || j.cancelledAt || j.version!==1 || !j.isSystemGenerated || !j.requiresApproval || !j.approvedAt || !j.postedAt || j.postedById!==j.approvedById || !j.postedById ||
-    j.approvedAt.getTime()!==j.postedAt.getTime() || j.accountingDate.getTime()!==j.postedAt.getTime() || j.documentDate?.getTime()!==document.returnDate.getTime() || j.baseCurrencyCode!==original.baseCurrencyCode || j.baseDebitMinor!==entries[0].baseDebit || j.baseCreditMinor!==entries[0].baseDebit || j.lineCount!==entries.length || j.postedLineCount!==entries.length || j.lines.length!==entries.length ||
+    j.approvedAt.getTime()!==j.postedAt.getTime() || j.accountingDate.getTime()!==j.postedAt.getTime() || j.documentDate?.getTime()!==document.returnDate.getTime() || j.baseCurrencyCode!==original.baseCurrencyCode || j.baseDebitMinor!==baseTotal || j.baseCreditMinor!==baseTotal || j.lineCount!==entries.length || j.postedLineCount!==entries.length || j.lines.length!==entries.length ||
     !j.calculationHash || !/^[a-f0-9]{64}$/.test(j.calculationHash) || j.approvalReference!==`${document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')?'LOCAL_OWNER_RETURN_CREDIT':'ONLINE_RETURN_CREDIT'}:${j.calculationHash}`||(!document.approvalReference?.startsWith('LOCAL_OWNER_RETURN:')&&j.postedById!==document.postedById) || j.idempotencyKey!==`purchase-return-credit:${document.id}` || !/^PRJ-\d{6,12}$/.test(j.entryCode)) return false
   if (!entries.every((e,i)=>{const l=j.lines.find(x=>x.lineNumber===i+1);return !!l && l.lineKey===e.key && l.ledgerAccountId===e.ledgerAccountId && l.partyAccountId===e.partyAccountId && l.currencyCode===e.currencyCode && l.source==='SYSTEM' && l.sourceDocumentType==='PURCHASE_RETURN' && l.sourceDocumentId===document.id && l.debitMinor===e.debit && l.creditMinor===e.credit && l.baseDebitMinor===e.baseDebit && l.baseCreditMinor===e.baseCredit && (()=>{const actual=journalPurchaseFx(l,j.baseCurrencyCode);return !!actual&&(e.fx?samePurchaseFx(actual,e.fx)&&(actual.reference===null||l.fxRateSource===PURCHASE_CARRY_SOURCE):actual.reference===null)})()})) return false
   if (j.postingHash!==returnCreditJournalHash(document,original,j)) return false
@@ -142,7 +178,7 @@ export async function verifyReturnCreditJournal(tx:Prisma.TransactionClient,docu
 }
 
 export async function findReturnCreditJournals(tx:Prisma.TransactionClient,document:ReturnDocument):Promise<CreditJournal[]> {
-  return tx.journalEntry.findMany({where:{tenantId:document.tenantId,legalEntityId:document.legalEntityId,OR:[{purchaseReturnId:document.id},{sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}]},include:{lines:{take:4}},take:2})
+  return tx.journalEntry.findMany({where:{tenantId:document.tenantId,legalEntityId:document.legalEntityId,OR:[{purchaseReturnId:document.id},{sourceType:'PURCHASE_RETURN',sourceDocumentId:document.id}]},include:{lines:{take:5}},take:2})
 }
 
 
@@ -182,9 +218,21 @@ export async function readVerifiedPurchaseReturnValue(
   const payable=original.lines.find(l=>l.lineKey==='PAYABLE')
   const fx=payable?journalPurchaseFx(payable,currency):null
   if(!fx||payable?.currencyCode!==line.currencyCode)throw new RpcFault('CONFLICT')
-  const cost=purchaseLineBaseCost(document.lines,line.id,fx)
-  const inventoryTotal=splitPurchaseBase(document.lines.reduce((acc,row)=>acc+row.lineTotalMinor-row.taxMinor,0n),0n,0n,fx).inventory
-  const credit = journals[0].lines.find(row => row.lineKey === 'INVENTORY')
-  if (!credit || credit.creditMinor !== inventoryTotal) throw new RpcFault('CONFLICT')
-  return { cost, recognizedAt: journals[0].postedAt }
+  const stock=await readPostedPurchaseReturnStockEvidence(tx,document)
+  if(!stock)throw new RpcFault('CONFLICT')
+  // Legacy returns used the original invoice value. New returns carry the
+  // independently audited, weighted-average issue cost and balanced variance journal.
+  if(stock.totalCostMinor===null){
+    const cost=purchaseLineBaseCost(document.lines,line.id,fx)
+    const inventoryTotal=splitPurchaseBase(document.lines.reduce((acc,row)=>acc+row.lineTotalMinor-row.taxMinor,0n),0n,0n,fx).inventory
+    const credit=journals[0].lines.find(row=>row.lineKey==='INVENTORY')
+    if(!credit||credit.creditMinor!==inventoryTotal)throw new RpcFault('CONFLICT')
+    return {cost,recognizedAt:journals[0].postedAt}
+  }
+  const cost=stock.perLineCost.get(line.lineKey)
+  if(cost===undefined||movement.totalCostMinor!==cost||movement.costCurrencyCode!==currency||
+    movement.valuationMethodSnapshot!=='WEIGHTED_AVERAGE'||stock.currencyCode!==currency)throw new RpcFault('CONFLICT')
+  const credit=journals[0].lines.find(row=>row.lineKey==='INVENTORY')
+  if(stock.totalCostMinor===0n?!!credit:!credit||credit.creditMinor!==stock.totalCostMinor)throw new RpcFault('CONFLICT')
+  return {cost,recognizedAt:journals[0].postedAt}
 }

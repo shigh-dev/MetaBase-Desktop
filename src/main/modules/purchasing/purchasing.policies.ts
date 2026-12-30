@@ -61,3 +61,8 @@ export function requireDraftOrder(status: string, version: number, expectedVersi
   if (status !== 'DRAFT') throw new RpcFault('INVALID_REQUEST')
   if (version !== expectedVersion) throw new RpcFault('CONFLICT')
 }
+
+/** Static, non-sensitive reason for a rejected purchase. The public RPC code stays compatible. */
+export class PurchaseStageFault extends RpcFault {
+  constructor(code: ConstructorParameters<typeof RpcFault>[0], readonly reason: string) { super(code) }
+}

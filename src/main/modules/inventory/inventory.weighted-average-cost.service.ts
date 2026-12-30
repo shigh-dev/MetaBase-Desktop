@@ -171,7 +171,10 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
   }
   const pendingReversals = new Map<string, { quantity: bigint; value: bigint }>()
   let reversing = false
+  const returnReplay:{previous:{documentId:string;recognizedAt:number}|null}={previous:null}
   for (const movement of movements) {
+    const previousReturn=returnReplay.previous
+    returnReplay.previous=null
     checkBudget()
     const timestamp = movement.postedAt.getTime()
     if (timestamp <= lastTime || movement.unitId !== draft.unitId || movement.storageLocationId !== null ||
@@ -295,18 +298,25 @@ export async function readVerifiedWeightedAverageStock(tx: Prisma.TransactionCli
       else if(delta<0n&&movement.movementType==='PURCHASE_RETURN_ISSUE'&&allocateWeightedAverageIssueCost(value,quantity,-delta)===cost){quantity+=delta;value-=cost}
       else throw new RpcFault('CONFLICT')
     } else if (movement.movementType === 'PURCHASE_RETURN_ISSUE' && delta < 0n) {
-      if (latestInvoiceTime > timestamp) throw new RpcFault('CONFLICT')
+      // Several consecutive issues for the SAME valued return can precede their
+      // shared, atomically posted journal. Do not relax ordering for any other document.
+      const continuing=movement.totalCostMinor!==null&&movement.purchaseReturnId!==null&&
+        previousReturn!==null&&previousReturn.documentId===movement.purchaseReturnId&&
+        previousReturn.recognizedAt===latestInvoiceTime
+      if (latestInvoiceTime > timestamp && !continuing) throw new RpcFault('CONFLICT')
       const { readVerifiedPurchaseReturnValue } = await import('../purchase-returns/purchase-returns.credit.ledger')
       const evidence = await readVerifiedPurchaseReturnValue(tx, actor, movement, currency)
       const cost = allocateWeightedAverageIssueCost(value, quantity, -delta)
-      // The current credit journal uses the original invoice value. Until price
-      // variance accounting exists, do not invent a variance or misstate stock.
-      if (evidence.cost !== cost || evidence.recognizedAt.getTime() > effectiveTime ||
+      const recognizedAt=evidence.recognizedAt.getTime()
+      if (evidence.cost !== cost || recognizedAt > effectiveTime || (movement.totalCostMinor!==null&&recognizedAt<timestamp) ||
+        (continuing&&recognizedAt!==previousReturn?.recognizedAt) ||
         (movement.totalCostMinor !== null && (movement.totalCostMinor !== cost ||
           movement.costCurrencyCode !== currency || movement.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE'))) {
         throw new RpcFault('CONFLICT')
       }
-      latestInvoiceTime = Math.max(latestInvoiceTime, evidence.recognizedAt.getTime())
+      if(movement.totalCostMinor!==null&&movement.purchaseReturnId!==null)
+        returnReplay.previous={documentId:movement.purchaseReturnId,recognizedAt}
+      latestInvoiceTime = Math.max(latestInvoiceTime, recognizedAt)
       value -= cost
       quantity += delta
     } else if (movement.movementType === 'COUNT_LOSS' && movement.sourceType === 'STOCK_COUNT' && delta < 0n) {

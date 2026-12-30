@@ -10,8 +10,8 @@ export function isConnectEmpty(v: unknown): v is Record<string,never> { return c
 export interface ConnectPassword { password: string }
 function password(v: unknown): v is string { return typeof v === 'string' && v.length > 0 && v.length <= 1024 }
 export function isConnectPassword(v: unknown): v is ConnectPassword { return connectRecord(v) && exactKeys(v,['password']) && password(v.password) }
-export type ConnectStart = ConnectPassword
-export function isConnectStart(v: unknown): v is ConnectStart { return isConnectPassword(v) }
+export type ConnectStart = Record<string,never>
+export const isConnectStart=isConnectEmpty
 export interface ConnectPair { deviceId:string }
 export function isConnectPair(v: unknown): v is ConnectPair { return connectRecord(v) && exactKeys(v,['deviceId']) && isConnectDeviceId(v.deviceId) }
 export interface ConnectPeerRequest { peerId: string }
@@ -20,12 +20,12 @@ export interface ConnectPeerPassword extends ConnectPeerRequest, ConnectPassword
 export function isConnectPeerPassword(v: unknown): v is ConnectPeerPassword { return connectRecord(v) && exactKeys(v,['peerId','password','pairedAt','requestId']) && isConnectPeerId(v.peerId) && password(v.password) && typeof v.pairedAt==='number' && Number.isSafeInteger(v.pairedAt) && v.pairedAt>0 && (v.requestId===null||isConnectRequestId(v.requestId)) }
 
 export interface ConnectDecision extends ConnectPeerRequest {requestId:string}
-export interface ConnectApproval extends ConnectDecision,ConnectPassword {consentPolicy:typeof CONNECT_CONSENT_POLICY}
+export type ConnectApproval=ConnectDecision
+export interface ConnectShare extends ConnectDecision,ConnectPassword {consentPolicy:typeof CONNECT_CONSENT_POLICY}
 export function isConnectDecision(v:unknown):v is ConnectDecision{return connectRecord(v)&&exactKeys(v,['peerId','requestId'])&&isConnectPeerId(v.peerId)&&isConnectRequestId(v.requestId)}
-export function isConnectApproval(v:unknown):v is ConnectApproval{return connectRecord(v)&&exactKeys(v,['peerId','requestId','password','consentPolicy'])&&isConnectPeerId(v.peerId)&&isConnectRequestId(v.requestId)&&password(v.password)&&v.consentPolicy===CONNECT_CONSENT_POLICY}
+export const isConnectApproval=isConnectDecision
 
 // Existing method name retained for a one-time upgrade of a legacy relationship.
-export type ConnectShare=ConnectApproval
-export const isConnectShare=isConnectApproval
+export function isConnectShare(v:unknown):v is ConnectShare{return connectRecord(v)&&exactKeys(v,['peerId','requestId','password','consentPolicy'])&&isConnectPeerId(v.peerId)&&isConnectRequestId(v.requestId)&&password(v.password)&&v.consentPolicy===CONNECT_CONSENT_POLICY}
 export interface ConnectCacheQuery extends ConnectPeerRequest {dataset:ConnectDataset;index:number}
 export function isConnectCacheQuery(v:unknown):v is ConnectCacheQuery{return connectRecord(v)&&exactKeys(v,['peerId','dataset','index'])&&isConnectPeerId(v.peerId)&&isConnectDataset(v.dataset)&&isPageIndex(v.index)}

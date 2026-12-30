@@ -21,7 +21,7 @@ export type ReportingPermission = typeof REPORTING_PERMISSIONS[keyof typeof REPO
 export const REPORTING_RPC_GATE_PERMISSION = 'reporting.rpc.access' as const
 export const REPORTING_RPC_GATE_DEFINITION = {
   code: REPORTING_RPC_GATE_PERMISSION, module: 'reporting', resource: 'rpc',
-  action: 'access', riskLevel: 'LOW', allowedScope: 'TENANT', canUseOffline: false
+  action: 'access', riskLevel: 'LOW', allowedScope: 'TENANT', canUseOffline: true
 } as const
 
 const definitions = [
@@ -35,7 +35,7 @@ export const REPORTING_PERMISSION_DEFINITIONS = Object.values(REPORTING_PERMISSI
   .flatMap((code, i) => code === REPORTING_PERMISSIONS.POS_VIEW ? [] : [{
     code, module: 'reporting' as const,
     resource: definitions[i]![0], action: definitions[i]![1], riskLevel: definitions[i]![2],
-    allowedScope: 'BRANCH' as const, canUseOffline: false
+    allowedScope: 'BRANCH' as const, canUseOffline: true
   }])
 
 export async function authorizeReportingSource(
@@ -58,7 +58,7 @@ export async function authorizeReportingSource(
   return actor
 }
 
-/** Separate offline-capable read grants. Existing reporting permissions and online RPC gate are unchanged. */
+/** Separate print grants retained; both reporting and printing now support local offline use. */
 export const REPORTING_PRINT_PERMISSIONS={
   SALES:'reporting.sales.print',PURCHASES:'reporting.purchases.print',INVENTORY:'reporting.inventory.print',
   PAYMENTS:'reporting.payments.print',ACCOUNTING:'reporting.accounting.print',INTEGRITY:'reporting.integrity.print'

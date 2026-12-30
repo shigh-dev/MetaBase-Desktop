@@ -10,6 +10,15 @@ export const CLOUD_ERRORS = [
 ] as const
 export type CloudError = typeof CLOUD_ERRORS[number]
 export const isCloudError=(v:unknown):v is CloudError=>typeof v==='string'&&(CLOUD_ERRORS as readonly string[]).includes(v)
+// Authenticated application-level failures, distinct from Firebase transport errors.
+export const CONNECT_OPERATION_ERRORS = [
+ 'CONNECT_SESSION_INVALID','CONNECT_OWNER_REQUIRED','CONNECT_REMOTE_SESSION_INVALID','CONNECT_REMOTE_OWNER_REQUIRED','CONNECT_CONSENT_REQUIRED',
+ 'CONNECT_POLICY_MISMATCH','CONNECT_RELATIONSHIP_INVALID','CONNECT_PEER_NOT_FOUND',
+ 'CONNECT_PAIR_REJECTED','CONNECT_OPERATION_FAILED','CONNECT_DATASET_DENIED','CONNECT_REAUTH_REQUIRED','CONNECT_WORKSPACE_DENIED','CONNECT_DATA_SCHEMA_MISMATCH','CONNECT_REMOTE_WORKSPACE_DENIED'
+] as const
+export type ConnectOperationError = typeof CONNECT_OPERATION_ERRORS[number]
+export const isConnectOperationError=(v:unknown):v is ConnectOperationError=>typeof v==='string'&&(CONNECT_OPERATION_ERRORS as readonly string[]).includes(v)
+export const isConnectDataDenial=(v:unknown):boolean=>v==='CONNECT_ACCESS_DENIED'||v==='CONNECT_CONSENT_REQUIRED'||v==='CONNECT_POLICY_MISMATCH'||v==='CONNECT_RELATIONSHIP_INVALID'||v==='CONNECT_DATASET_DENIED'||v==='CONNECT_SESSION_INVALID'||v==='CONNECT_OWNER_REQUIRED'||v==='CONNECT_REMOTE_SESSION_INVALID'||v==='CONNECT_REMOTE_OWNER_REQUIRED'
 export const CLOUD_VERSION=1
 export const CLOUD_LEASE_MS=120_000
 export const CLOUD_HEARTBEAT_MS=30_000

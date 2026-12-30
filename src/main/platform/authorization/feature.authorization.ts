@@ -8,6 +8,10 @@ import type { RpcContext } from '../ipc/rpc-router'
 import { requireActiveLicense } from '../../modules/license/license.service'
 import { authSessionService } from '../../modules/auth/auth.session'
 import type { AuthorizationTarget } from '../../modules/auth/auth.authorization'
+import {
+  expectedPolicy, policyDifferences, upgradeReviewedOfflinePermission,
+  type StoredPermissionPolicy
+} from '../permissions/feature-permission-policy'
 
 type PermissionRisk = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
 type PermissionScope = 'TENANT' | 'LEGAL_ENTITY' | 'BRANCH' | 'ANY'
@@ -187,6 +191,17 @@ export function isFeatureModuleLicensed(
   return isLicenseFeatureEntitled(declared.licenseFeature, licensedFeatures)
 }
 
+// A mismatched permission that was isolated during bootstrap must also be
+// denied by every actual scoped authorization, including direct callers.
+export function isFeaturePermissionPolicyCompatible(
+  code: string,
+  stored: StoredPermissionPolicy
+): boolean {
+  const entry = permissionEntries.get(code)
+  if (!entry || LEGACY_MANIFESTS.has(entry.manifestId)) return true
+  return policyDifferences(stored, expectedPolicy(entry.definition)).length === 0
+}
+
 const pendingByTenant = new Map<string, Promise<void>>()
 const provisionedByTenant = new Map<string, Set<string>>()
 
@@ -233,6 +248,7 @@ async function provision(
   if (eligible.length === 0) return
 
   const db = await connectDatabase()
+  const completedCodes: string[] = []
   const synced = await db.$transaction(async (tx: Prisma.TransactionClient) => {
     const now = new Date()
     const tenant = await tx.tenant.findFirst({
@@ -275,47 +291,32 @@ async function provision(
     if (!assignment) return false
 
     for (const [code, entry] of eligible) {
-      const def = entry.definition
-      const expected = {
-        module: def.module,
-        resource: def.resource,
-        action: def.action,
-        riskLevel: def.riskLevel,
-        allowedScope: def.allowedScope ?? 'TENANT',
-        isSystemManaged: true,
-        canUseOffline: def.canUseOffline ?? true,
-        requiresFreshAuthentication:
-          def.requiresFreshAuthentication ?? false,
-        requiresOnlineApproval:
-          def.requiresOnlineApproval ?? false
-      } as const
-
+      const expected = expectedPolicy(entry.definition)
       let permission = await tx.permission.findUnique({ where: { code } })
       if (!permission) {
         permission = await tx.permission.create({
           data: { code, ...expected, status: 'ACTIVE' }
         })
       } else {
-        if (
-          permission.module !== expected.module ||
-          permission.resource !== expected.resource ||
-          permission.action !== expected.action ||
-          permission.riskLevel !== expected.riskLevel ||
-          permission.allowedScope !== expected.allowedScope ||
-          permission.isSystemManaged !== expected.isSystemManaged ||
-          permission.canUseOffline !== expected.canUseOffline ||
-          permission.requiresFreshAuthentication !==
-            expected.requiresFreshAuthentication ||
-          permission.requiresOnlineApproval !==
-            expected.requiresOnlineApproval
-        ) {
-          throw new Error(`FEATURE_PERMISSION_INTEGRITY_ERROR:${code}`)
+        permission = await upgradeReviewedOfflinePermission(tx, permission, entry.manifestId, code, expected)
+        const differences = policyDifferences(permission, expected)
+        if (differences.length) {
+          // Do not grant a mismatched permission or deny the entire workspace
+          // from the scoped provisioning path. Live authorization checks it too.
+          console.error('[MetaBase] Feature permission integrity mismatch', {
+            code,
+            fields: differences,
+            stage: requestedCode === undefined ? 'workspace-provision' : 'permission-provision'
+          })
+          if (requestedCode !== undefined) deny()
+          continue
         }
         if (
           permission.status !== 'ACTIVE' ||
           permission.deprecatedAt !== null ||
           permission.disabledAt !== null
         ) {
+          completedCodes.push(code)
           continue
         }
       }
@@ -338,6 +339,7 @@ async function provision(
           }
         })
       }
+      completedCodes.push(code)
     }
 
     return true
@@ -346,7 +348,7 @@ async function provision(
   })
   if (synced) {
     const completed = provisionedByTenant.get(tenantId) ?? new Set<string>()
-    for (const [code] of eligible) completed.add(code)
+    for (const code of completedCodes) completed.add(code)
     provisionedByTenant.set(tenantId, completed)
   }
 }

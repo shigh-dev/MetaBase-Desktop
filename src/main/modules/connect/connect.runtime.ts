@@ -1,8 +1,10 @@
 // src/main/modules/connect/connect.runtime.ts
 import {maintenance} from '../../platform/lifecycle/maintenance.gate'
+import { performance } from 'node:perf_hooks'
 import { dirname } from 'node:path'
-import { assertConsentPolicy,consentDatasets } from './connect.consent'
+import { assertConsentPolicy,consentDatasets,isConsentPolicyReady } from './connect.consent'
 import type { PairDenial } from '../../../shared/contracts/connect/connect.pairing'
+import { isConnectDataDenial } from '../../../shared/contracts/connect/connect.cloud'
 import { CONNECT_CONSENT_POLICY } from '../../../shared/contracts/connect/connect.consent'
 import { ConnectSnapshots } from './connect.snapshot'
 import { ConnectSync } from './connect.sync'
@@ -25,7 +27,7 @@ import { assertConnectSession } from './connect.auth'
 import { bindConnectSession, matchesConnectSession, type ConnectSession } from './connect.session'
 import { handleConnectControl } from './connect.gateway'
 import { reconcileBeforePair,sendRevocation } from './connect.reconcile'
-import { connectAudit } from './connect.audit'
+import { connectAudit,connectFailure } from './connect.audit'
 import { connectLabel } from './connect.label'
 import { clipboard } from 'electron'
 import { deviceAlias,canReadPeer,canShareWith } from './connect.relationship'
@@ -78,10 +80,10 @@ class ConnectRuntime {
       const check=this.assertActive(state).then(async()=>{
         const peer=state.pairing.pendingOutgoing()[0]
         if(peer&&!this.operation&&!this.stopping&&this.active===state){
-          try { await this.exclusive(()=>this.confirmPeer(state,peer.peerId)) } catch { connectAudit('failed') }
+          try { await this.exclusive(()=>this.confirmPeer(state,peer.peerId)) } catch(error) { connectFailure('pair-confirm',error) }
         }
         if(!this.operation&&!this.stopping&&this.active===state&&state.store.pendingCleanup().length){
-          try{await this.exclusive(()=>this.cleanRevoked(state))}catch{connectAudit('failed')}
+          try{await this.exclusive(()=>this.cleanRevoked(state))}catch(error){connectFailure('revocation-cleanup',error)}
         }
         if(!this.stopping&&this.active===state){
           const pending=state.store.pendingRevocations()
@@ -124,7 +126,7 @@ class ConnectRuntime {
       }catch(error){await Promise.allSettled([transport?.stop()]).then(results=>{if(results.some(x=>x.status==='rejected'))this.shutdownFault=true});throw error}finally{seed.fill(0)}
     })
   }
-  private view(state:Active):ConnectStatus {if(state.pairing.consumeExpired())state.pairOutcome='expired';return {running:true,network:state.transport.network(),shortId:deviceAlias(state.transport.endpoint().peerId),endpoint:state.transport.endpoint(),peers:state.store.list(),pending:state.pairing.pending(),outgoing:state.pairing.pendingOutgoing(),label:state.label,health:[...state.health.values()].map(h=>({...h})),pendingRevocations:state.store.pendingRevocations().length,...(state.pairOutcome?{pairOutcome:state.pairOutcome}:{}) ,...(state.pairReason?{pairReason:state.pairReason}:{})}}
+  private view(state:Active):ConnectStatus {if(state.pairing.consumeExpired())state.pairOutcome='expired';return {running:true,consentPolicyReady:isConsentPolicyReady(),network:state.transport.network(),shortId:deviceAlias(state.transport.endpoint().peerId),endpoint:state.transport.endpoint(),peers:state.store.list(),pending:state.pairing.pending(),outgoing:state.pairing.pendingOutgoing(),label:state.label,health:[...state.health.values()].map(h=>({...h})),pendingRevocations:state.store.pendingRevocations().length,...(state.pairOutcome?{pairOutcome:state.pairOutcome}:{}) ,...(state.pairReason?{pairReason:state.pairReason}:{})}}
   async status(senderId:number,actor:AuthenticatedContext):Promise<ConnectStatus> {
     if(this.active)return this.view(this.current(senderId,actor))
     const binding=bindConnectSession(senderId,actor),epoch=this.epoch
@@ -185,7 +187,6 @@ class ConnectRuntime {
       try{
         await reconcileBeforePair(s.store,s.transport,target,()=>this.assertActive(s),peer=>this.invalidateRelationship(s,peer))
         if(s.pairing.getOutgoing(target.peerId)?.requestId!==p.requestId)return {state:'pending',peerId:target.peerId}
-        await this.cleanRevoked(s)
       }catch(e){s.pairing.clearRequest(target.peerId,p.requestId);throw e}
       try{
         const ticket=await s.transport.request(target,{version:1,kind:'pair-challenge',requestId:p.requestId,targetId:id})
@@ -200,19 +201,18 @@ class ConnectRuntime {
       }catch(e){/* delivery may be uncertain; bounded status polling or cancellation reconciles it */throw e}
     })
   }
-  approve(senderId:number,actor:AuthenticatedContext,id:string,requestId:string,consentPolicy:string):Promise<{approved:true}>{
+  approve(senderId:number,actor:AuthenticatedContext,id:string,requestId:string):Promise<{approved:true}>{
     return this.perform(senderId,actor,async s=>{
-      const peer=s.pairing.getIncoming(id);if(!peer?.requestId||peer.requestId!==requestId||s.store.get(id)?.role||s.store.isRevoked(id,requestId))throw new RpcFault('CONFLICT')
-      assertConsentPolicy(consentPolicy)
-      await this.cleanRevoked(s);await s.snapshots.stop();await s.sync.purge(s.store.get(id));await this.assertActive(s)
+      const peer=s.pairing.getIncoming(id);if(!peer?.requestId||peer.requestId!==requestId)throw new RpcFault('CONNECT_INVITE_EXPIRED');if(s.store.get(id)?.role||s.store.isRevoked(id,requestId))throw new RpcFault('CONNECT_RELATIONSHIP_INVALID')
+      await this.assertActive(s)
       if(!s.pairing.claim(id,peer.requestId))throw new RpcFault('CONFLICT')
-      try{await s.store.put({peerId:peer.peerId,addresses:peer.addresses,label:peer.label,pairedAt:Date.now(),role:'branch',requestId:peer.requestId,consentPolicy:CONNECT_CONSENT_POLICY});s.pairing.finish(id)}catch(error){s.pairing.release(id);throw error}
+      try{await s.store.put({peerId:peer.peerId,addresses:peer.addresses,label:peer.label,pairedAt:Date.now(),role:'branch',requestId:peer.requestId});s.pairing.finish(id)}catch(error){s.pairing.release(id);throw error}
       connectAudit('approved');return {approved:true}
     })
   }
   private async persistOutgoing(s:Active,id:string):Promise<void>{
     const peer=s.pairing.getOutgoing(id);if(!peer?.requestId)throw new RpcFault('CONFLICT')
-    await this.assertActive(s);await this.cleanRevoked(s);await s.sync.purge(s.store.get(id));await this.assertActive(s)
+    await this.assertActive(s)
     if(s.pairing.getOutgoing(id)?.requestId!==peer.requestId||s.store.isRevoked(id,peer.requestId))throw new RpcFault('CONFLICT')
     await s.store.put({peerId:peer.peerId,addresses:peer.addresses,label:peer.label,pairedAt:Date.now(),role:'owner',requestId:peer.requestId})
     if(s.store.get(id)?.requestId!==peer.requestId)throw new RpcFault('CONFLICT')
@@ -271,16 +271,21 @@ class ConnectRuntime {
   private async assertRelationship(s:Active,peer:TrustedPeerView):Promise<void>{
     await this.assertActive(s)
     const current=s.store.get(peer.peerId)
-    if(!current||current.requestId!==peer.requestId||current.pairedAt!==peer.pairedAt||current.role!==peer.role)throw new Error('CONNECT_ACCESS_DENIED')
+    if(!current||current.requestId!==peer.requestId||current.pairedAt!==peer.pairedAt||current.role!==peer.role)throw new Error('CONNECT_RELATIONSHIP_INVALID')
+  }
+  private relationshipGuard(s:Active,peer:TrustedPeerView):()=>Promise<void>{
+    let checked=performance.now()
+    const current=()=>{const found=s.store.get(peer.peerId);if(this.active!==s||isRecoveryPending()||!found||found.requestId!==peer.requestId||found.pairedAt!==peer.pairedAt||found.role!==peer.role)throw new RpcFault('CONNECT_RELATIONSHIP_INVALID')}
+    return async()=>{current();if(performance.now()-checked>=1000){await this.assertRelationship(s,peer);checked=performance.now()}current()}
   }
   probe(senderId:number,actor:AuthenticatedContext,id:string):Promise<{state:string}>{
     return this.perform(senderId,actor,async s=>{const peer=s.store.get(id);if(!peer?.role||!peer.requestId)throw new RpcFault('ACCESS_DENIED');try{const reply=await s.transport.request(peer,{version:1,kind:'probe',requestId:peer.requestId});await this.assertRelationship(s,peer);if(reply.state==='denied'){this.setHealth(s,id,'denied');closeBranchWindowsForPeer(senderId,id);await s.sync.purge(peer)}else this.setHealth(s,id,reply.state==='trusted'?'reachable':'unreachable');return {state:reply.state}}catch(e){if(s.health.get(id)?.state!=='denied')this.setHealth(s,id,'unreachable');throw e}})
   }
   share(senderId:number,actor:AuthenticatedContext,id:string,requestId:string,consentPolicy:string){
     return this.perform(senderId,actor,async s=>{
-      assertConsentPolicy(consentPolicy)
       const peer=s.store.get(id)
-      if(!peer||!canShareWith(peer)||peer.requestId!==requestId)throw new RpcFault('ACCESS_DENIED')
+      if(!peer||!canShareWith(peer)||peer.requestId!==requestId)throw new RpcFault('CONNECT_RELATIONSHIP_INVALID')
+      assertConsentPolicy(consentPolicy)
       if(peer.consentPolicy!==CONNECT_CONSENT_POLICY){
         await s.snapshots.stop();await this.assertActive(s)
         // Relationship and consent are committed in the same protected record.
@@ -291,10 +296,10 @@ class ConnectRuntime {
     })
   }
   shares(senderId:number,actor:AuthenticatedContext,id:string){return this.perform(senderId,actor,async s=>{if(!canShareWith(s.store.get(id)))throw new RpcFault('ACCESS_DENIED');return {datasets:consentDatasets(s.store.get(id))}})}
-  syncBegin(senderId:number,actor:AuthenticatedContext,id:string){return this.perform(senderId,actor,async s=>{const peer=s.store.get(id);if(!peer||!canReadPeer(peer))throw new RpcFault('ACCESS_DENIED');try{const result=await s.sync.begin(peer,()=>this.assertRelationship(s,peer));this.setHealth(s,id,'reachable');return result}catch(e){this.noteSyncDenial(s,senderId,id,e);throw e}})}
-  syncStep(senderId:number,actor:AuthenticatedContext,id:string){return this.perform(senderId,actor,async s=>{const peer=s.store.get(id);if(!peer||!canReadPeer(peer))throw new RpcFault('ACCESS_DENIED');try{return await s.sync.step(id,()=>this.assertRelationship(s,peer))}catch(e){this.noteSyncDenial(s,senderId,id,e);await s.sync.cancel().catch(()=>connectAudit('failed'));throw e}})}
+  syncBegin(senderId:number,actor:AuthenticatedContext,id:string){return this.perform(senderId,actor,async s=>{const peer=s.store.get(id);if(!peer||!canReadPeer(peer))throw new RpcFault('CONNECT_RELATIONSHIP_INVALID');try{const result=await s.sync.begin(peer,this.relationshipGuard(s,peer));this.setHealth(s,id,'reachable');return result}catch(e){this.noteSyncDenial(s,senderId,id,e);throw e}})}
+  syncStep(senderId:number,actor:AuthenticatedContext,id:string){return this.perform(senderId,actor,async s=>{const peer=s.store.get(id);if(!peer||!canReadPeer(peer))throw new RpcFault('CONNECT_RELATIONSHIP_INVALID');try{return await s.sync.step(id,this.relationshipGuard(s,peer))}catch(e){this.noteSyncDenial(s,senderId,id,e);await s.sync.cancel().catch(()=>connectAudit('failed'));throw e}})}
   private noteSyncDenial(s:Active,senderId:number,id:string,error:unknown):void{
-    if(error instanceof Error&&error.message==='CONNECT_ACCESS_DENIED'){
+    if(error instanceof Error&&isConnectDataDenial(error.message)){
       this.setHealth(s,id,'denied');closeBranchWindowsForPeer(senderId,id)
     }
   }
@@ -303,16 +308,16 @@ class ConnectRuntime {
     return this.exclusive(async()=>{
       const state=this.active,binding=bindConnectSession(senderId,actor),epoch=this.epoch
       if(state)this.current(senderId,actor)
-      let selectedPeer:TrustedPeerView|undefined
-      const authorize=async()=>{if(state){if(selectedPeer)await this.assertRelationship(state,selectedPeer);else await this.assertActive(state)}else{await assertConnectSession(binding);if(this.epoch!==epoch||this.active||isRecoveryPending())throw new RpcFault('ACCESS_DENIED')}}
+      let guard:(()=>Promise<void>)|undefined
+      const authorize=async()=>{if(state){if(guard)await guard();else await this.assertActive(state)}else{await assertConnectSession(binding);if(this.epoch!==epoch||this.active||isRecoveryPending())throw new RpcFault('ACCESS_DENIED')}}
       await authorize()
       const paths=await connectPaths(binding)
       const peer=state?state.store.get(id):(await this.savedPeers(paths,binding)).find(p=>p.peerId===id)
       if(!peer||!canReadPeer(peer)||(relationship&&(peer.pairedAt!==relationship.pairedAt||peer.requestId!==relationship.requestId)))throw new RpcFault('ACCESS_DENIED')
-      selectedPeer=peer
-      if(state?.health.get(id)?.state==='denied')throw new Error('CONNECT_ACCESS_DENIED')
+      if(state)guard=this.relationshipGuard(state,peer)
+      if(state?.health.get(id)?.state==='denied')throw new Error('CONNECT_RELATIONSHIP_INVALID')
       const cache=state?await state.sync.openCache(peer):await ConnectCache.open(dirname(paths.trust),binding.userId,peer.peerId,peer.pairedAt)
-      try{await authorize();const result=await work(cache,peer.label,authorize);await authorize();return result}finally{cache.close()}
+      try{await authorize();const result=await work(cache,peer.label,authorize);if(state)await this.assertRelationship(state,peer);else await authorize();return result}finally{cache.close()}
     })
   }
   workspaceInfo(senderId:number,actor:AuthenticatedContext,id:string,relationship:{pairedAt:number;requestId:string}):Promise<BranchWorkspaceView>{
@@ -336,7 +341,7 @@ class ConnectRuntime {
   workspaceExport(ctx:RpcContext,parentId:number,actor:AuthenticatedContext,id:string,relationship:{pairedAt:number;requestId:string},request:BranchBusinessExportRequest,windowAuthorize:()=>Promise<void>){
     return this.cacheOperation(parentId,actor,id,(cache,label,authorize)=>exportBranchBusiness(ctx,cache,label,id,request,async()=>{await authorize();await windowAuthorize()}),relationship)
   }
-  cacheInfo(senderId:number,actor:AuthenticatedContext,id:string){return this.cacheOperation(senderId,actor,id,async c=>({info:c.info()}))}
+  cacheInfo(senderId:number,actor:AuthenticatedContext,id:string){return this.cacheOperation(senderId,actor,id,async c=>({info:c.info()})).catch(error=>{if(error instanceof Error&&error.message==='CONNECT_RELATIONSHIP_INVALID')return {info:null};throw error})}
   cachePage(senderId:number,actor:AuthenticatedContext,id:string,dataset:ConnectDataset,index:number){return this.cacheOperation(senderId,actor,id,async c=>c.read(dataset,index))}
   exportPage(ctx:RpcContext,actor:AuthenticatedContext,q:ConnectExportRequest){return this.cacheOperation(ctx.senderId,actor,q.peerId,(c,label,authorize)=>exportConnectPage(ctx,c,label,q,authorize))}
 }

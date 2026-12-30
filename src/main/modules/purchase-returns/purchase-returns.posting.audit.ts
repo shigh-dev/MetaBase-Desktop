@@ -13,6 +13,7 @@ export interface PurchaseReturnStockAuditPayload {
   readonly lineCount: number
   readonly movementIds: readonly string[]
   readonly lineFingerprint: string
+  readonly costDigest: string
 }
 
 function digest(value: unknown): string {
@@ -23,7 +24,7 @@ export async function appendPurchaseReturnStockAudit(
   tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
   input: PurchaseReturnStockAuditPayload
 ): Promise<void> {
-  if (!/^[a-f0-9]{64}$/.test(input.lineFingerprint) ||
+  if (!/^[a-f0-9]{64}$/.test(input.lineFingerprint) || !/^[a-f0-9]{64}$/.test(input.costDigest) ||
     input.beforeVersion < 1 || input.afterVersion !== input.beforeVersion + 1 ||
     input.lineCount < 1 || input.lineCount > 100 ||
     input.movementIds.length !== input.lineCount ||
@@ -46,7 +47,7 @@ export async function appendPurchaseReturnStockAudit(
     lineFingerprint: input.lineFingerprint }
   const afterSnapshot = { status: 'POSTED', version: input.afterVersion,
     lineCount: input.lineCount, lineFingerprint: input.lineFingerprint,
-    movementDigest: digest([...input.movementIds].sort()) }
+    movementDigest: digest([...input.movementIds].sort()), costDigest: input.costDigest }
   const changedFieldsSnapshot = { names: ['status', 'version', 'postedLineCount',
     'lines', 'stockMovements', 'stockBalances'] }
   const previousEventHash = previous?.eventHash ?? null

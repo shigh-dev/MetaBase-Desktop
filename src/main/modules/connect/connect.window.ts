@@ -21,8 +21,8 @@ export async function openBranchWorkspace(ctx: RpcContext, actor: AuthenticatedC
     const binding = bindConnectSession(ctx.senderId, actor)
     await assertConnectSession(binding)
     const status = await connectRuntime.status(ctx.senderId, actor)
-    const peer = status.peers.find(p => p.peerId === peerId && p.role === 'owner')
-    if (!peer?.requestId || status.health?.some(h => h.peerId === peerId && h.state === 'denied')) throw new RpcFault('ACCESS_DENIED')
+    const peer = status.peers.find(p => p.peerId === peerId && !!p.role)
+    if (!peer?.requestId || status.health?.some(h => h.peerId === peerId && h.state === 'denied')) throw new RpcFault('CONNECT_RELATIONSHIP_INVALID')
     const relationship = { pairedAt: peer.pairedAt, requestId: peer.requestId }
     const existing = findBranchWindow(ctx.senderId, peerId)
     if (existing) {
@@ -54,7 +54,7 @@ export async function openBranchWorkspace(ctx: RpcContext, actor: AuthenticatedC
       await assertConnectSession(binding)
       const current = await connectRuntime.status(binding.senderId, actor)
       const p = current.peers.find(v => v.peerId === peerId)
-      if (!p || p.role !== 'owner' || p.pairedAt !== relationship.pairedAt || p.requestId !== relationship.requestId ||
+      if (!p || !p.role || p.pairedAt !== relationship.pairedAt || p.requestId !== relationship.requestId ||
           current.health?.some(h => h.peerId === peerId && h.state === 'denied') || win.isDestroyed() || parent.isDestroyed()) throw new RpcFault('ACCESS_DENIED')
     }
     let unregister = (): void => {}

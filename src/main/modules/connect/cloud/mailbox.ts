@@ -1,7 +1,7 @@
 // src/main/modules/connect/cloud/mailbox.ts
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { CLOUD_CALL_MS,CLOUD_SYNC_CALL_MS,CLOUD_SLOT_MS,cloudReplyPacket,isCloudSlot,isCloudError,type CloudDirectoryRecord } from '../../../../shared/contracts/connect/connect.cloud'
+import { CLOUD_CALL_MS,CLOUD_SYNC_CALL_MS,CLOUD_SLOT_MS,cloudReplyPacket,isCloudSlot,isCloudError,isConnectOperationError,type CloudDirectoryRecord } from '../../../../shared/contracts/connect/connect.cloud'
 import { isConnectReply,isConnectRequest,type ConnectReply,type ConnectRequest } from '../../../../shared/contracts/connect/connect.pairing'
 import { connectRecord,exactKeys } from '../../../../shared/contracts/connect/connect.protocol'
 import { CloudHttpError,netFault,type CloudDatabase,type CloudResult } from './client'
@@ -10,6 +10,7 @@ import { seal,unseal } from './crypto'
 import { cleanupOwnCall,removeSlot } from './cleanup'
 import { serverTime } from './config'
 import type { ConnectHandler } from '../connect.transport'
+import { connectFailure } from '../connect.audit'
 import { ConnectRateLimit } from '../connect.rate-limit'
 interface Cached {reply:string|null;bulk:boolean;expires:number}
 const transient=(e:unknown)=>e instanceof Error&&['CONNECT_CLOUD_OFFLINE','CONNECT_CLOUD_TIMEOUT','CONNECT_CLOUD_DNS','CONNECT_CLOUD_AUTH'].includes(e.message)
@@ -62,7 +63,8 @@ export class CloudMailbox{
     }
    }catch(error){
     const code=error instanceof Error?error.message:''
-    payload={ok:false,code:code==='CONNECT_ACCESS_DENIED'||code==='ACCESS_DENIED'?'CONNECT_ACCESS_DENIED':code==='CONNECT_SNAPSHOT_TIMEOUT'?'CONNECT_CLOUD_TIMEOUT':code.startsWith('CONNECT_SNAPSHOT_')?'CONNECT_CLOUD_SESSION':code==='CONNECT_ROW_LIMIT'||code==='CONNECT_PAGE_LIMIT'?'CONNECT_CLOUD_PAYLOAD':code==='CONNECT_SYNC_INVALID'?'CONNECT_CLOUD_PROTOCOL':isCloudError(code)?code:'CONNECT_CLOUD_REMOTE'}
+    connectFailure('remote-request',error)
+    payload={ok:false,code:code==='CONNECT_SESSION_INVALID'?'CONNECT_REMOTE_SESSION_INVALID':code==='CONNECT_OWNER_REQUIRED'?'CONNECT_REMOTE_OWNER_REQUIRED':code==='CONNECT_WORKSPACE_DENIED'?'CONNECT_REMOTE_WORKSPACE_DENIED':isConnectOperationError(code)?code:code==='CONNECT_ACCESS_DENIED'||code==='ACCESS_DENIED'?'CONNECT_ACCESS_DENIED':code==='CONNECT_SNAPSHOT_TIMEOUT'?'CONNECT_CLOUD_TIMEOUT':code.startsWith('CONNECT_SNAPSHOT_')?'CONNECT_CLOUD_SESSION':code==='CONNECT_ROW_LIMIT'||code==='CONNECT_PAGE_LIMIT'?'CONNECT_CLOUD_PAYLOAD':code==='CONNECT_SYNC_INVALID'?'CONNECT_CLOUD_PROTOCOL':isCloudError(code)?code:'CONNECT_CLOUD_REMOTE'}
    }
    signal.throwIfAborted()
    let reply:string,bulk=false
@@ -140,7 +142,7 @@ export class CloudMailbox{
       if(exactKeys(opened,['ok','reply'])&&opened.ok===true&&isConnectReply(opened.reply))return opened.reply
       if(exactKeys(opened,['ok','code'])&&opened.ok===false){
        const code=opened.code
-       if(code==='CONNECT_ACCESS_DENIED'||isCloudError(code))throw new Error(code)
+       if(code==='CONNECT_ACCESS_DENIED'||isConnectOperationError(code)||isCloudError(code))throw new Error(code)
       }
       throw new Error('CONNECT_CLOUD_PROTOCOL')
      }
@@ -149,7 +151,7 @@ export class CloudMailbox{
    }
   }catch(error){
    if(signal.aborted){if(this.lifetime.aborted||external?.aborted)throw new Error('CONNECT_CLOUD_SESSION');throw new Error(submitted?'CONNECT_CLOUD_TIMEOUT':'CONNECT_CLOUD_BUSY')}
-   if(error instanceof Error&&error.message==='CONNECT_ACCESS_DENIED')throw error
+   if(error instanceof Error&&(error.message==='CONNECT_ACCESS_DENIED'||isConnectOperationError(error.message)))throw error
    throw netFault(error)
   }finally{
    if(started){const cleanup=AbortSignal.timeout(2200)

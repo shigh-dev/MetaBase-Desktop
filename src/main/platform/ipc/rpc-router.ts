@@ -385,7 +385,13 @@ export class RpcRouter {
 
         errorName: error instanceof Error ? error.name : 'Unknown',
 
-        prismaCode:
+errorReason:
+  error instanceof Error &&
+  /^[A-Z][A-Z0-9_]*(?::[a-z0-9.-]+)?$/.test(error.message)
+    ? error.message
+    : 'UNCLASSIFIED_ERROR',
+
+prismaCode:
           typeof error === 'object' &&
           error !== null &&
           'code' in error &&

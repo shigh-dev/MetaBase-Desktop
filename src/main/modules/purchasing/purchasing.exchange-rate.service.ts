@@ -1,5 +1,6 @@
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
+import { PurchaseStageFault } from './purchasing.policies'
 import { MAX_ACCOUNTING_MINOR as MAX } from '../../../shared/contracts/accounting/accounting-common'
 import { readSalesFx, convertSalesMinor, ratio, ledgerSupportsCurrency } from '../sales/sales.exchange-rate.service'
 import type { SalesFx } from '../sales/sales.exchange-rate.service'
@@ -14,7 +15,7 @@ export { ledgerSupportsCurrency }
 const fail = ():never => { throw new RpcFault('CONFLICT') }
 export async function readPurchaseFx(tx:Tx, scope:Scope, code:string, at:Date):Promise<PurchaseFx> {
   try {return await readSalesFx(tx,scope,code,at)}
-  catch(error){if(error instanceof RpcFault && ['SALES_CURRENCY_UNSUPPORTED','SALES_FX_RATE_REQUIRED'].includes(error.code))return fail();throw error}
+  catch(error){if(error instanceof RpcFault && ['SALES_CURRENCY_UNSUPPORTED','SALES_FX_RATE_REQUIRED'].includes(error.code))throw new PurchaseStageFault('SETUP_REQUIRED',error.code==='SALES_FX_RATE_REQUIRED'?'PURCHASE_FX_RATE_REQUIRED':'PURCHASE_CURRENCY_UNSUPPORTED');throw error}
 }
 export function convertPurchaseMinor(amount:bigint,fx:PurchaseFx):bigint {
   if(amount<0n||fx.numerator<=0n||fx.denominator<=0n)return fail()

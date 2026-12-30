@@ -160,7 +160,13 @@ export const purchaseReturnsDraftService = {
     const codes=[...new Set([...rows.flatMap(row=>purchaseReturnCurrencyTotals(row.currencyTotalsSnapshot).map(t=>t.currencyCode)),...postedTotals.map(t=>t.currencyCode)])]
     const currencies=codes.length ? await tx.currency.findMany({where:{code:{in:codes}},select:{code:true,minorUnits:true}}) : []
     const currencyMinorUnits=Object.fromEntries(currencies.filter(c=>c.minorUnits>=0&&c.minorUnits<=6).map(c=>[c.code,c.minorUnits]))
-    return { items: rows.map(row=>({...purchaseReturnSummary(row),originalInvoiceCode:row.originalInvoice.invoiceCode,currencyMinorUnits})), page: input.page,
+    return { items: rows.map(row=>{
+      const summary=purchaseReturnSummary(row)
+      // RPC responses must be trees, not repeated references to the same object.
+      const rowUnits=Object.fromEntries((summary.currencyTotals ?? purchaseReturnCurrencyTotals(row.currencyTotalsSnapshot)).flatMap(t=>
+        Object.hasOwn(currencyMinorUnits,t.currencyCode)?[[t.currencyCode,currencyMinorUnits[t.currencyCode]] as const]:[]))
+      return {...summary,originalInvoiceCode:row.originalInvoice.invoiceCode,currencyMinorUnits:rowUnits}
+    }), page: input.page,
       pageSize: input.pageSize, total, totalPages: Math.ceil(total / input.pageSize),postedTotals,currencyMinorUnits }
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000})
   },

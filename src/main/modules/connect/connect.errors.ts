@@ -1,6 +1,6 @@
 // src/main/modules/connect/connect.errors.ts
 import { RpcFault } from '../../platform/ipc/rpc-router'
-import { isCloudError } from '../../../shared/contracts/connect/connect.cloud'
+import { isCloudError,isConnectOperationError } from '../../../shared/contracts/connect/connect.cloud'
 import type { RpcErrorCode } from '../../../shared/contracts/rpc'
 const codes: Readonly<Record<string, RpcErrorCode>> = Object.freeze({
   CONNECT_ID_INVALID: 'CONNECT_ID_INVALID',
@@ -11,7 +11,7 @@ const codes: Readonly<Record<string, RpcErrorCode>> = Object.freeze({
   CONNECT_INVITE_EXPIRED: 'CONNECT_INVITE_EXPIRED', CONNECT_SELF: 'CONNECT_SELF',
   CONNECT_REVOCATION_LIMIT: 'BUSY', CONNECT_PAIRING_BUSY: 'BUSY', CONNECT_SYNC_BUSY: 'BUSY', CONNECT_TIMEOUT: 'CONNECT_TIMEOUT',
   CONNECT_SYNC_INVALID:'CONNECT_CLOUD_PROTOCOL', CONNECT_SYNC_CURSOR:'CONNECT_CLOUD_PROTOCOL', CONNECT_HASH_INVALID:'CONNECT_CLOUD_CRYPTO',
-  CONNECT_SYNC_MISSING:'CONNECT_CLOUD_SESSION', CONNECT_IDENTITY_INVALID:'CONNECT_CLOUD_IDENTITY', CONNECT_TRUST_INVALID:'CONNECT_CLOUD_IDENTITY',
+  CONNECT_BUSY:'BUSY', CONNECT_CANCELLED:'CONNECT_CLOUD_SESSION', CONNECT_DATASET_INVALID:'CONNECT_POLICY_MISMATCH', CONNECT_ROW_LIMIT:'CONNECT_CLOUD_PAYLOAD', CONNECT_PAGE_LIMIT:'CONNECT_CLOUD_PAYLOAD', CONNECT_SYNC_MISSING:'CONNECT_CLOUD_SESSION', CONNECT_IDENTITY_INVALID:'CONNECT_CLOUD_IDENTITY', CONNECT_TRUST_INVALID:'CONNECT_CLOUD_IDENTITY',
   CONNECT_CACHE_INVALID:'CONNECT_CACHE_UNAVAILABLE', CONNECT_SNAPSHOT_INVALID:'CONNECT_CLOUD_SESSION',
   CONNECT_UNREACHABLE: 'CONNECT_UNREACHABLE', CONNECT_PORT_BUSY: 'CONNECT_PORT_BUSY',
   CONNECT_ACCESS_DENIED: 'CONNECT_ACCESS_DENIED', CONNECT_CACHE_UNAVAILABLE: 'CONNECT_CACHE_UNAVAILABLE',
@@ -19,7 +19,7 @@ const codes: Readonly<Record<string, RpcErrorCode>> = Object.freeze({
 })
 export function connectFault(error: unknown): RpcFault {
   if (error instanceof RpcFault) return error
-  if(error instanceof Error&&isCloudError(error.message))return new RpcFault(error.message)
+  if(error instanceof Error&&(isCloudError(error.message)||isConnectOperationError(error.message)))return new RpcFault(error.message)
   if (error instanceof Error && Object.hasOwn(codes,error.message)) return new RpcFault(codes[error.message])
-  return new RpcFault('UNAVAILABLE')
+  return new RpcFault('CONNECT_OPERATION_FAILED')
 }

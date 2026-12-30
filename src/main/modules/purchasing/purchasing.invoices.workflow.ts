@@ -19,6 +19,7 @@ import { appendPurchaseInvoiceDraftAudit } from './purchasing.invoices.audit'
 import { purchaseInvoiceRecord } from './purchasing.invoices.data'
 import { inspectPurchaseInvoiceIntegrity, purchaseInvoiceFingerprint } from './purchasing.invoices.integrity'
 import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
+import { PurchaseStageFault } from './purchasing.policies'
 
 export async function createPurchaseInvoiceFromPostedReceipt(
   tx: Prisma.TransactionClient, actor: PurchasingActor,
@@ -199,13 +200,15 @@ export async function confirmLocalPurchaseInvoice(
   if (!await canConfirmLocalInvoice(tx, actor, invoice)) throw new RpcFault('ACCESS_DENIED')
   if (invoice.status === 'APPROVED' && invoice.version === request.version + 1 &&
     invoice.approvedById === actor.userId) {
-    if (!(await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)).valid) throw new RpcFault('CONFLICT')
+    const report = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
+    if (!report.valid) throw new PurchaseStageFault('CONFLICT', report.issues.join(','))
     return purchaseInvoiceRecord(invoice)
   }
   if (request.confirmed !== true || invoice.status !== 'DRAFT' || invoice.version !== request.version ||
     invoice.version !== 1 || invoice.lines.some(line => line.version !== 1) ||
-    invoice.submittedAt || invoice.rejectedAt || invoice.cancelledAt || invoice.voidedAt ||
-    !(await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)).valid) throw new RpcFault('CONFLICT')
+    invoice.submittedAt || invoice.rejectedAt || invoice.cancelledAt || invoice.voidedAt) throw new PurchaseStageFault('CONFLICT', 'INVOICE_DRAFT_STATE_INVALID')
+  const report = await inspectPurchaseInvoiceIntegrity(tx, actor, invoice)
+  if (!report.valid) throw new PurchaseStageFault(report.issues.includes('INVOICE_ACCOUNT_NOT_READY') ? 'SETUP_REQUIRED' : 'CONFLICT', report.issues.join(','))
   const fingerprint = purchaseInvoiceFingerprint(invoice)
   const now = new Date()
   const lines = await tx.purchaseInvoiceLine.updateMany({ where: {
@@ -227,7 +230,9 @@ export async function confirmLocalPurchaseInvoice(
     changedFields: ['status', 'version', 'approvalReference', 'approvedAt', 'lines'], lineFingerprint: fingerprint
   })
   const result = await tx.purchaseInvoice.findFirst({ where, include: { lines: true } })
-  if (!result || !(await inspectPurchaseInvoiceIntegrity(tx, actor, result)).valid) throw new RpcFault('CONFLICT')
+  if (!result) throw new PurchaseStageFault('CONFLICT', 'CONFIRMED_INVOICE_MISSING')
+  const verified = await inspectPurchaseInvoiceIntegrity(tx, actor, result)
+  if (!verified.valid) throw new PurchaseStageFault('CONFLICT', verified.issues.join(','))
   return purchaseInvoiceRecord(result)
 }
 

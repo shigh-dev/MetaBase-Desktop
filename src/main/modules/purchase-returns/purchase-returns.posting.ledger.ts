@@ -12,7 +12,8 @@ type ReturnLine = ReturnDocument['lines'][number]
 
 export async function postPurchaseReturnIssueLine(
   tx: Prisma.TransactionClient, actor: PurchaseReturnActor,
-  document: ReturnDocument, line: ReturnLine, at: Date
+  document: ReturnDocument, line: ReturnLine, at: Date,
+  cost: {totalCostMinor:bigint;costCurrencyCode:string;valuationMethodSnapshot:'WEIGHTED_AVERAGE'}
 ): Promise<string> {
   if (document.tenantId !== actor.tenantId || document.status !== 'APPROVED' ||
     line.tenantId !== actor.tenantId || line.legalEntityId !== document.legalEntityId ||
@@ -22,7 +23,9 @@ export async function postPurchaseReturnIssueLine(
     line.lotNumberSnapshot !== null || line.serialNumberSnapshot !== null ||
     line.expiryDateSnapshot !== null || !line.requiresStockMovement ||
     line.disposition !== 'RETURN_TO_SUPPLIER' ||
-    line.returnedQuantityScaled <= 0n || line.returnedBaseQuantityScaled <= 0n) {
+    line.returnedQuantityScaled <= 0n || line.returnedBaseQuantityScaled <= 0n ||
+    cost.totalCostMinor < 0n || cost.totalCostMinor > 9223372036854775807n ||
+    !cost.costCurrencyCode || cost.valuationMethodSnapshot !== 'WEIGHTED_AVERAGE') {
     throw new RpcFault('INVALID_REQUEST')
   }
   const draft: StockMovementDraft = {
@@ -62,7 +65,8 @@ export async function postPurchaseReturnIssueLine(
     baseQuantityScale: line.baseQuantityScale,
     conversionNumerator: line.conversionNumerator,
     conversionDenominator: line.conversionDenominator,
-    occurredAt: at, effectiveAt: at, actorUserId: actor.userId,
+    occurredAt: at, effectiveAt: at, postedAt: at, actorUserId: actor.userId,
+    ...cost,
     originDeviceId: actor.deviceId, originBranchId: document.branchId,
     reasonCode: line.reason
   })

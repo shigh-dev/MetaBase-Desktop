@@ -34,7 +34,7 @@ export default function BranchWorkspaceRoot(): React.JSX.Element {
       const v = await invoke<unknown>(M.CONTEXT, null)
       if (!isBranchWorkspaceView(v)) throw new Error('CONNECT_CACHE_INVALID')
       if (!active.current) return
-      current.current = v; setView(v); setError(null)
+      if(JSON.stringify(current.current)!==JSON.stringify(v)){current.current = v; setView(v)}setError(null)
     } catch (e) {
       if (!active.current) return
       // Do not clear a valid cache merely because the parent is performing another operation.
@@ -45,7 +45,7 @@ export default function BranchWorkspaceRoot(): React.JSX.Element {
   useEffect(() => {
     active.current = true
     void refresh()
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 4000)
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 10000)
     return () => { active.current = false; clearInterval(timer) }
   }, [refresh])
   useEffect(() => {

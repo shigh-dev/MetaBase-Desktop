@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { getDatabasePath } from '../../database/paths'
 import { openBackupDb,type BackupDb } from '../backup/backup.sqlite'
 import { checkBackupSpace } from '../backup/backup.local-paths'
+import { CONNECT_CONSENT_POLICY } from '../../../shared/contracts/connect/connect.consent'
 import { datasetSpec,datasetScope } from './connect.datasets'
 import { CONNECT_PAGE_BYTES,CONNECT_PAGE_ROWS,type ConnectReadRequest,type ConnectReadReply,type ConnectRow,type ConnectPageReply,type ConnectDeltaReply,type ConnectDeltaSelection } from '../../../shared/contracts/connect/connect.read'
 import type { ConnectDataset } from '../../../shared/contracts/connect/connect.datasets'
@@ -14,7 +15,7 @@ import { encodeRows,pageHash,decodeRows,rowHash } from './connect.manifest'
 const IDLE=5*60_000, BACKUP_TIMEOUT=55_000
 const q=(v:string)=>'"'+v.replaceAll('"','""')+'"'
 function scalar(v:unknown):string|null {if(v===null)return null;if(typeof v==='string'||typeof v==='bigint')return String(v);if(typeof v==='number'&&Number.isFinite(v))return String(v);throw new Error('CONNECT_DATA_TYPE')}
-interface Snapshot {peerId:string;relationshipId:string;token:string;datasets:ConnectDataset[];db:BackupDb;dir:string;capturedAt:number;used:number;pending:Map<number,{dataset:ConnectDataset;hash:string;rows:ConnectRow[]}>;batchStart:number}
+interface Snapshot {peerId:string;relationshipId:string;token:string;datasets:ConnectDataset[];emptyDatasets:ConnectDataset[];db:BackupDb;dir:string;capturedAt:number;used:number;pending:Map<number,{dataset:ConnectDataset;hash:string;rows:ConnectRow[]}>;batchStart:number}
 export class ConnectSnapshots {
  get busy(){return !!(this.current||this.preparing||this.handling)}
  private current:Snapshot|null=null
@@ -43,26 +44,41 @@ export class ConnectSnapshots {
  private async create(peerId:string,relationshipId:string,datasets:ConnectDataset[],authorize:()=>Promise<void>):Promise<Snapshot>{
  const generation=this.generation,started=performance.now();const sourcePath=getDatabasePath();await checkBackupSpace(sourcePath,this.root,this.root);await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED')
  const dir=await mkdtemp(join(this.root,'snapshot-'));const path=join(dir,'local.db');let source:BackupDb|undefined;let snapshot:BackupDb|undefined
- try{source=openBackupDb(sourcePath,true);source.pragma('busy_timeout = 1000');await source.backup(path,{progress:()=>{if(generation!==this.generation||performance.now()-started>BACKUP_TIMEOUT)throw new Error('CONNECT_SNAPSHOT_TIMEOUT');return 2048}});source.close();source=undefined;await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED');snapshot=openBackupDb(path,true);snapshot.pragma('busy_timeout = 1000');const s={peerId,relationshipId,token:randomBytes(16).toString('hex'),datasets:[...datasets],db:snapshot,dir,capturedAt:Date.now(),used:performance.now(),pending:new Map<number,{dataset:ConnectDataset;hash:string;rows:ConnectRow[]}>(),batchStart:0};this.current=s;this.schedule(s);return s
+ try{source=openBackupDb(sourcePath,true);source.pragma('busy_timeout = 1000');await source.backup(path,{progress:()=>{if(generation!==this.generation||performance.now()-started>BACKUP_TIMEOUT)throw new Error('CONNECT_SNAPSHOT_TIMEOUT');return 2048}});source.close();source=undefined;await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED');snapshot=openBackupDb(path,true);snapshot.pragma('busy_timeout = 1000');const emptyDatasets:ConnectDataset[]=[]
+ for(const dataset of datasets){
+  const spec=datasetSpec(dataset)
+  try{
+   // Qualified identifiers prevent SQLite from treating an unknown quoted column as a string.
+   const sql=`SELECT ${spec.columns.map(v=>'src.'+q(v)).join(',')} FROM ${q(spec.table)} AS src WHERE ${datasetScope(spec)} LIMIT 1`
+   snapshot.prepare(sql) // Validate all selected columns without retrieving user data.
+   if(snapshot.prepare(`SELECT 1 FROM ${q(spec.table)} AS src WHERE ${datasetScope(spec)} LIMIT 1`).get(this.tenantId)===undefined)emptyDatasets.push(dataset)
+  }catch(error){if(error instanceof Error&&(error as NodeJS.ErrnoException).code==='SQLITE_ERROR'){console.warn('[MetaBase Connect]',{stage:'snapshot-schema',dataset,code:'CONNECT_DATA_SCHEMA_MISMATCH'});throw new Error('CONNECT_DATA_SCHEMA_MISMATCH')}throw error}
+ }
+ await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED')
+ const s={peerId,relationshipId,token:randomBytes(16).toString('hex'),datasets:[...datasets],emptyDatasets,db:snapshot,dir,capturedAt:Date.now(),used:performance.now(),pending:new Map<number,{dataset:ConnectDataset;hash:string;rows:ConnectRow[]}>(),batchStart:0};this.current=s;this.schedule(s);return s
  }catch(e){source?.close();snapshot?.close();await rm(dir,{recursive:true,force:true});throw e}
  }
  async handle(peerId:string,relationshipId:string,request:ConnectReadRequest,datasets:ConnectDataset[],authorize:()=>Promise<void>):Promise<ConnectReadReply>{
  if(maintenance()||this.handling)throw new Error('CONNECT_BUSY');const generation=this.generation
  const guarded=async()=>{await authorize();if(generation!==this.generation)throw new Error('CONNECT_CANCELLED')}
  const pending=this.handleOne(peerId,relationshipId,request,datasets,guarded);this.handling=pending
- try{return await pending}finally{if(this.handling===pending)this.handling=null}
+ try{return await pending}catch(error){
+  if(error instanceof Error&&(error as NodeJS.ErrnoException).code==='SQLITE_ERROR'&&/no such (?:table|column)|has no column/i.test(error.message))throw new Error('CONNECT_DATA_SCHEMA_MISMATCH')
+  throw error
+ }finally{if(this.handling===pending)this.handling=null}
  }
  private async handleOne(peerId:string,relationshipId:string,request:ConnectReadRequest,datasets:ConnectDataset[],authorize:()=>Promise<void>):Promise<ConnectReadReply>{
  await authorize();if(!datasets.length)throw new Error('CONNECT_ACCESS_DENIED')
  if(request.kind==='read-open'){
+  if(request.policy!==CONNECT_CONSENT_POLICY)throw new Error('CONNECT_POLICY_MISMATCH')
   if(this.preparing)throw new Error('CONNECT_BUSY')
   if(this.current&&this.current.peerId!==peerId)throw new Error('CONNECT_BUSY')
   await this.closeCurrent();const pending=this.create(peerId,relationshipId,datasets,authorize);this.preparing=pending
-  try{const s=await pending;return {version:1,state:'read-open',snapshot:s.token,datasets:[...s.datasets],capturedAt:s.capturedAt}}finally{if(this.preparing===pending)this.preparing=null}
+  try{const s=await pending;return {version:1,state:'read-open',snapshot:s.token,datasets:[...s.datasets],capturedAt:s.capturedAt,policy:CONNECT_CONSENT_POLICY,emptyDatasets:[...s.emptyDatasets]}}finally{if(this.preparing===pending)this.preparing=null}
  }
  const s=this.current;if(!s||s.peerId!==peerId||s.relationshipId!==relationshipId||s.token!==request.snapshot||performance.now()-s.used>=IDLE||s.datasets.length!==datasets.length||s.datasets.some(d=>!datasets.includes(d)))throw new Error('CONNECT_SNAPSHOT_INVALID')
  if(request.kind==='read-close'){await this.closeCurrent();await authorize();return {version:1,state:'read-closed'}}
- if(!datasets.includes(request.dataset))throw new Error('CONNECT_ACCESS_DENIED')
+ if(!datasets.includes(request.dataset))throw new Error('CONNECT_DATASET_DENIED')
  // The active snapshot has no total-duration deadline. Idle sessions still expire.
  s.used=performance.now();this.schedule(s)
  if(request.kind==='read-delta'||request.kind==='read-delta-batch'){
@@ -73,7 +89,7 @@ export class ConnectSnapshots {
   return request.kind==='read-delta'?pages[0]:{version:1,state:'read-delta-batch',dataset:request.dataset,index:request.index,pages}
  }
  s.pending.clear();s.batchStart=request.index
- const spec=datasetSpec(request.dataset);const sql=`SELECT ${spec.columns.map(q).join(',')} FROM ${q(spec.table)} WHERE ${datasetScope(spec)} AND id COLLATE BINARY > ? ORDER BY id COLLATE BINARY LIMIT ?`
+ const spec=datasetSpec(request.dataset);const sql=`SELECT ${spec.columns.map(v=>'src.'+q(v)).join(',')} FROM ${q(spec.table)} AS src WHERE ${datasetScope(spec)} AND id COLLATE BINARY > ? ORDER BY id COLLATE BINARY LIMIT ?`
  const statement=s.db.prepare(sql).safeIntegers(true).raw(true)
  const known=request.kind==='read-batch'?request.known:[request.known]
  const mode=request.kind==='read-batch'?request.mode:request.kind==='read-index'?'index':'page'

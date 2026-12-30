@@ -21,6 +21,7 @@ import type { PurchaseInvoiceIdRequest } from '../../../shared/contracts/purchas
 import { isPurchaseSettlementRequest } from '../../../shared/contracts/purchase-settlement'
 import type { PurchaseSettlementRequest, PurchaseSettlementState, PurchaseSettlementResult, SettlementBlocker } from '../../../shared/contracts/purchase-settlement'
 import { findReturnCreditJournals, verifyReturnCreditSource, verifyReturnCreditJournal } from '../purchase-returns/purchase-returns.credit.ledger'
+import { PurchaseStageFault } from './purchasing.policies'
 import { MAX_ACCOUNTING_MINOR as MAX } from '../../../shared/contracts/accounting/accounting-common'
 
 type Tx = Prisma.TransactionClient
@@ -190,6 +191,9 @@ export function canExtendPurchaseCash(a:{type:string;isCashAccount:boolean;sourc
   return a.type==='ASSET'&&a.isCashAccount&&!a.isSystemProtected&&a.currencyPolicy==='BASE_ONLY'&&a.currencyCode===null&&
     ['METABASE:PURCHASE_PAYMENT_SETUP_V1','METABASE:PARTY_SETTLEMENT_V1'].includes(a.sourceKey??'')
 }
+/** New rules are currency-scoped; legacy generic rules remain readable for their compatible currency. */
+export const purchasePaymentSubtype = (currency: string): string => `PURCHASE_DISBURSEMENT_${currency}`
+
 export async function configuration(tx: Tx, s: InvoiceState, now: Date, requireFunds = true) {
   const { scope, branch, currencyCode, baseCurrencyCode, account } = s
   const blocked = (blocker: SettlementBlocker) => ({ blocker } as const)
@@ -198,13 +202,21 @@ export async function configuration(tx: Tx, s: InvoiceState, now: Date, requireF
   if (periods.length !== 1 || !period || period.type !== 'REGULAR' || !period.allowAutomaticPosting || period.baseCurrencyCode !== baseCurrencyCode ||
     !period.openedAt || !period.openedById || period.openedAt > now || period.expectedEntryCount < period.postedEntryCount || period.postedEntryCount < 0n || period.expectedEntryCount >= MAX ||
     !await tx.fiscalYear.findFirst({ where: { ...scope, id: period.fiscalYearId, status: 'OPEN', startsAt: { lte: period.startsAt }, endsAt: { gte: period.endsAt } }, select: { id: true } })) return blocked('PERIOD_NOT_READY')
-  const rules = await tx.postingRule.findMany({ where: { ...scope, sourceType: 'PAYMENT', status: 'ACTIVE', postingPurpose: 'PRIMARY', effectiveFrom: { lte: now }, AND: [
-    { OR: [{ branchId: null }, { branchId: branch.branchId }] }, { OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] },
-    { OR: [{ documentSubtypeKey: null }, { documentSubtypeKey: 'PURCHASE_DISBURSEMENT' }] } ] }, take: 3 })
+  const ruleScope = { ...scope, sourceType: 'PAYMENT' as const, status: 'ACTIVE' as const, postingPurpose: 'PRIMARY' as const, effectiveFrom: { lte: now }, AND: [
+    { OR: [{ branchId: null }, { branchId: branch.branchId }] }, { OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] }
+  ] }
+  const subtype=purchasePaymentSubtype(currencyCode)
+  const specific=await tx.postingRule.findMany({where:{...ruleScope,documentSubtypeKey:subtype},take:3})
+  if(!specific.length&&await tx.postingRule.count({where:{...scope,sourceType:'PAYMENT',postingPurpose:'PRIMARY',
+    documentSubtypeKey:subtype,status:{in:['DRAFT','ACTIVE','SUSPENDED']},OR:[{branchId:null},{branchId:branch.branchId}]}}))
+    return blocked('RULES_NOT_READY')
+  const rules=specific.length?specific:await tx.postingRule.findMany({where:{...ruleScope,AND:[...ruleScope.AND,
+    {OR:[{documentSubtypeKey:null},{documentSubtypeKey:'PURCHASE_DISBURSEMENT'}]}]},take:3})
+  const expectedSubtype=specific.length?subtype:'PURCHASE_DISBURSEMENT'
   const dr = rules.find(r => r.side === 'DEBIT'), cr = rules.find(r => r.side === 'CREDIT')
   if (rules.length !== 2 || !dr || !cr || !dr.ledgerAccountId || !cr.ledgerAccountId || dr.ledgerAccountId !== account.ledgerAccountId || dr.ledgerAccountId === cr.ledgerAccountId ||
     dr.lineNumber === cr.lineNumber || !dr.requiresPartyAccount || cr.requiresPartyAccount || !dr.paymentMethodCode ||
-    rules.some(r => r.documentSubtypeKey !== 'PURCHASE_DISBURSEMENT' || r.accountSource !== 'FIXED' || r.amountSource !== 'PAYMENT_AMOUNT' || r.currencyBasis !== 'BASE_CURRENCY' ||
+    rules.some(r => r.documentSubtypeKey !== expectedSubtype || r.accountSource !== 'FIXED' || r.amountSource !== 'PAYMENT_AMOUNT' || r.currencyBasis !== 'BASE_CURRENCY' ||
       r.ruleSetKey !== dr.ruleSetKey || r.ruleVersion !== dr.ruleVersion || r.branchId !== dr.branchId || r.paymentMethodCode !== dr.paymentMethodCode ||
       !r.approvedAt || r.approvedAt > now || !r.approvedById || !r.approvalReference || !r.activatedAt || r.activatedAt > now || r.archivedAt ||
       r.appliesToReturns || r.appliesToReversals || !r.requireNonNegativeAmount || r.transactionTypeKey || r.taxCategoryCode || r.productCategoryCode ||
@@ -217,11 +229,18 @@ export async function configuration(tx: Tx, s: InvoiceState, now: Date, requireF
   ])
   if (!method) return blocked('PAYMENT_METHOD_NOT_READY')
   if (!debit || !cash || debit.type !== 'LIABILITY' || debit.normalBalance !== 'CREDIT' || debit.isCashAccount || cash.type !== 'ASSET' || cash.normalBalance !== 'DEBIT' || !cash.isCashAccount || cash.requiresPartyAccount ||
-    [debit,cash].some(a => a.status !== 'ACTIVE' || a.archivedAt || !a.isPostable || !a.allowAutomaticPosting || a.isBankAccount || a.isTaxAccount || a.requiresBankReconciliation || !(ledgerSupportsCurrency(a,currencyCode,baseCurrencyCode) || a.id===cash.id&&canExtendPurchaseCash(a)))) return blocked('CASH_ACCOUNT_NOT_READY')
+    [debit,cash].some(a => a.status !== 'ACTIVE' || a.archivedAt || !a.isPostable || !a.allowAutomaticPosting || a.isBankAccount || a.isTaxAccount || a.requiresBankReconciliation)) return blocked('CASH_ACCOUNT_NOT_READY')
+  if(!ledgerSupportsCurrency(debit,currencyCode,baseCurrencyCode))return blocked('CASH_ACCOUNT_NOT_READY')
+  if(!ledgerSupportsCurrency(cash,currencyCode,baseCurrencyCode)){
+    return blocked(!specific.length&&dr.ruleSetKey.startsWith('PUR-PAY-')&&
+      dr.approvalReference?.startsWith('LOCAL_OWNER_PAYMENT_SETUP:')&&cr.approvalReference?.startsWith('LOCAL_OWNER_PAYMENT_SETUP:')
+      ?'RULES_NOT_READY':'CASH_ACCOUNT_NOT_READY')
+  }
   if (await tx.journalLine.count({ where: { ...scope, ledgerAccountId: cash.id, entry: { ...branch, status: 'REVERSED' } } })) return blocked('CASH_ACCOUNT_NOT_READY')
-  if (cash.currencyPolicy === 'BASE_ONLY' && await tx.journalLine.count({where:{...scope,ledgerAccountId:cash.id,currencyCode:{not:baseCurrencyCode},entry:{...branch,status:'POSTED'}}})) return blocked('CASH_ACCOUNT_NOT_READY')
+  if (await tx.journalLine.count({where:{...scope,ledgerAccountId:cash.id,entry:{...scope,branchId:null,status:{in:['POSTED','REVERSED']}}}}))return blocked('CASH_ACCOUNT_NOT_READY')
+  if (cash.currencyPolicy !== 'MULTI_CURRENCY' && await tx.journalLine.count({where:{...scope,ledgerAccountId:cash.id,currencyCode:{not:currencyCode},entry:{...branch,status:'POSTED'}}})) return blocked('CASH_ACCOUNT_NOT_READY')
   const where = { ...scope, ledgerAccountId: cash.id,currencyCode, entry: { ...branch, status: 'POSTED' as const } }
-  if (await tx.journalLine.count({ where: { ...where, OR: [{ entry: { baseCurrencyCode: { not: baseCurrencyCode } } }, { entry: { accountingDate: { gt: now } } }, { entry: { postedAt: null } }]  } })) return blocked('CASH_ACCOUNT_NOT_READY')
+  if (await tx.journalLine.count({ where: { ...where, OR: [{ entry: { baseCurrencyCode: { not: baseCurrencyCode } } }, { entry: { accountingDate: { gt: now } } }, { entry: { postedAt: null } }, { entry: { postingHash: null } }, { entry: { postedById: null } }]  } })) return blocked('CASH_ACCOUNT_NOT_READY')
   if (await tx.journalLine.count({ where: { ...where, OR: [{ baseDebitMinor: { lt: 0n } }, { baseCreditMinor: { lt: 0n } }, { baseDebitMinor: { gt: 0n }, baseCreditMinor: { gt: 0n } }] } })) return blocked('CASH_ACCOUNT_NOT_READY')
   const balance = await tx.journalLine.aggregate({ where, _sum: { debitMinor:true,creditMinor:true,baseDebitMinor: true, baseCreditMinor: true } })
   const available = (balance._sum.debitMinor ?? 0n) - (balance._sum.creditMinor ?? 0n)
@@ -233,11 +252,12 @@ export async function configuration(tx: Tx, s: InvoiceState, now: Date, requireF
 }
 
 function view(s: InvoiceState, c: Awaited<ReturnType<typeof configuration>>): PurchaseSettlementState {
+  const blocker = s.outstanding === 0n ? 'FULLY_PAID' : c.blocker === null && c.available === 0n ? 'INSUFFICIENT_CASH' : c.blocker
   return { legalEntityId: s.branch.legalEntityId, branchId: s.branch.branchId, invoiceId: s.invoice.id, version: s.invoice.version,
     currencyCode: s.currencyCode, minorUnits: s.minorUnits, totalMinor: s.total.toString(), paidMinor: s.paid.toString(), creditedMinor:s.credited.toString(),supplierCreditMinor:s.supplierCredit.toString(), outstandingMinor: s.outstanding.toString(),
     cashAvailableMinor: c.blocker === null ? c.available.toString() : '0', cashAccountName: c.blocker === null ? c.cash.name : null,
     paymentMethodName: c.blocker === null ? c.method.name : null, allowPartial: s.payments.length < 199 && s.invoice.allowPartialPayment && s.account.allowPartialSettlement && c.blocker === null && c.method.allowPartialPayment,
-    configurationFingerprint: c.blocker === null && s.outstanding > 0n ? c.fingerprint : null, blocker: s.outstanding === 0n ? 'FULLY_PAID' : c.blocker }
+    configurationFingerprint: c.blocker === null && blocker === null ? c.fingerprint : null, blocker }
 }
 
 export async function nextCodes(tx: Tx, s: InvoiceState): Promise<{ paymentCode: string; journalCode: string }> {
@@ -264,7 +284,7 @@ export const purchaseSettlementService = {
     try { return await db.$transaction(async tx => {
       await requireScope(tx,actor,q)
       const s = await loadInvoice(tx,actor,q)
-      return view(s,await configuration(tx,s,new Date()))
+      return view(s,await configuration(tx,s,new Date(),false))
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 }) } catch (error: unknown) { return mapPurchaseInvoiceFailure(error) }
   },
   async post(context: RpcContext, q: PurchaseSettlementRequest): Promise<PurchaseSettlementResult> {
@@ -287,13 +307,15 @@ export async function postPurchaseSettlementInTransaction(tx: Tx, actor: Purchas
     return result(q,replay)
   }
   const now = new Date(), c = await configuration(tx,s,now), amount = BigInt(q.amountMinor)
-  if (s.payments.length >= 200 || c.blocker !== null || q.version !== s.invoice.version || q.currencyCode !== s.currencyCode || q.expectedOutstandingMinor !== s.outstanding.toString() || q.configurationFingerprint !== c.fingerprint ||
-    amount > s.outstanding || amount > c.available || ((s.payments.length >= 199 || !s.invoice.allowPartialPayment || !s.account.allowPartialSettlement || !c.method.allowPartialPayment) && amount !== s.outstanding)) return fail()
+  if (c.blocker !== null) throw new PurchaseStageFault('SETUP_REQUIRED', c.blocker)
+  if (amount > c.available) throw new PurchaseStageFault('INVALID_REQUEST', 'INSUFFICIENT_CASH')
+  if (s.payments.length >= 200 || q.version !== s.invoice.version || q.currencyCode !== s.currencyCode || q.expectedOutstandingMinor !== s.outstanding.toString() || q.configurationFingerprint !== c.fingerprint ||
+    amount > s.outstanding || ((s.payments.length >= 199 || !s.invoice.allowPartialPayment || !s.account.allowPartialSettlement || !c.method.allowPartialPayment) && amount !== s.outstanding)) return fail()
   const {readPartyFinancialAccounts}=await import('../parties/parties.financial-account.service')
   const ledger=(await readPartyFinancialAccounts(tx,s.branch,[s.account.partyId])).get(s.account.partyId)?.find(a=>a.id===s.account.id)
-  if(!ledger||amount>BigInt(ledger.balanceMinor))return fail()
+  if(!ledger||amount>BigInt(ledger.balanceMinor))throw new PurchaseStageFault('CONFLICT', 'SUPPLIER_BALANCE_NOT_VERIFIED')
   const { scope, branch, account, invoice, currencyCode,baseCurrencyCode } = s
-  if(!ledgerSupportsCurrency(c.cash,currencyCode,baseCurrencyCode)||!ledgerSupportsCurrency(c.debit,currencyCode,baseCurrencyCode))return fail()
+  if(!ledgerSupportsCurrency(c.cash,currencyCode,baseCurrencyCode)||!ledgerSupportsCurrency(c.debit,currencyCode,baseCurrencyCode))throw new PurchaseStageFault('SETUP_REQUIRED','PAYMENT_LEDGER_CURRENCY_UNSUPPORTED')
   const payableBase=(amount*s.bookOutstanding+s.outstanding/2n)/s.outstanding
   const cashBase=(amount*c.bookAvailable+c.available/2n)/c.available
   if(payableBase<=0n||cashBase<=0n||payableBase>MAX||cashBase>MAX)return fail()

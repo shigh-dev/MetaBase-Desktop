@@ -114,8 +114,16 @@ export async function verifyPurchaseReturnSource(
     }
     sums.set(line.currencyCode, (sums.get(line.currencyCode) ?? 0n) + line.lineTotalMinor)
   }
-  if (sums.size !== totals.length || totals.some((row) =>
-    sums.get(row.currencyCode)?.toString() !== row.totalMinor)) {
+  // Invoice totals include a separate non-refundable labor expense. Return goods only.
+  const labor = invoice.laborFeeMinor
+  if (labor < 0n || (labor === 0n) !== (invoice.laborFeeCurrencyCode === null) ||
+    (labor > 0n && (!invoice.laborFeeCurrencyCode || !sums.has(invoice.laborFeeCurrencyCode))) ||
+    sums.size !== totals.length || totals.some((row) => {
+      const goods = sums.get(row.currencyCode)
+      const fee = invoice.laborFeeCurrencyCode === row.currencyCode ? labor : 0n
+      return goods === undefined || (goods + fee).toString() !== row.totalMinor ||
+        fee.toString() !== (row.laborFeeMinor ?? '0')
+    })) {
     throw new RpcFault('INVALID_REQUEST')
   }
   return { invoice, supplierName: supplier.displayName }

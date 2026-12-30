@@ -34,6 +34,7 @@ export async function queryBranchSummary(cache:ConnectCache,revision:string,auth
  const counts:BranchSummary['counts']={Product:null,SalesInvoice:null,PurchaseInvoice:null,StockBalance:null,Payment:null,JournalEntry:null}
  for(const dataset of BRANCH_SUMMARY_DATASETS){
   if(!info.datasets.includes(dataset))continue
+  const cached=cache.rowCount(dataset,revision);if(cached!==null){counts[dataset]=cached;continue}
   let total=0;await scan(dataset,[],()=>{total++;return true});counts[dataset]=total
  }
  await check();return {revision,counts}

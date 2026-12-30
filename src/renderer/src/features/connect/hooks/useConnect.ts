@@ -1,14 +1,15 @@
 // src/renderer/src/features/connect/hooks/useConnect.ts
 import { useCallback,useEffect,useRef,useState } from 'react'
+import { isConnectDataDenial } from '../../../../../shared/contracts/connect/connect.cloud'
 import { CONNECT_METHODS as M } from '../../../../../shared/contracts/connect/connect.control'
 import { isConnectStatus } from '../../../../../shared/contracts/connect/connect.views'
 import type { ConnectStatus } from '../../../../../shared/contracts/connect/connect.transport'
 import type { ConnectSyncStatus } from '../../../../../shared/contracts/connect/connect.sync'
 import { driveConnectSync,type ConnectInvoke } from './syncDriver'
 export const connectInvoke:ConnectInvoke=(method,payload)=>window.api.rpc.invoke(method,payload)
-type Message='saved'|'reachable'|'notReachable'|'pending'|'denied'|'complete'|'cancelled'|'copied'|'connected'|'approved'|'requestCancelled'|'revokedLocal'|'revocationPending'|'revocationComplete'
+type Message='saved'|'reachable'|'notReachable'|'pending'|'denied'|'complete'|'cancelled'|'copied'|'connected'|'approved'|'requestCancelled'|'revokedLocal'|'revocationPending'|'revocationComplete'|'consentGranted'
 type AuthRequest={label:string;work:(password:string)=>void|Promise<void>}
-const sessionError=(code:string)=>['ACCESS_DENIED','AUTH_REQUIRED','LOCK_REQUIRED','SESSION_EXPIRED','SETUP_REQUIRED'].includes(code)
+const sessionError=(code:string)=>['ACCESS_DENIED','AUTH_REQUIRED','LOCK_REQUIRED','SESSION_EXPIRED','SETUP_REQUIRED','CONNECT_SESSION_INVALID','CONNECT_OWNER_REQUIRED'].includes(code)
 const codeOf=(error:unknown)=>error instanceof Error?error.message:'UNAVAILABLE'
 export function useConnect(){
   const [status,setStatus]=useState<ConnectStatus|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[message,setMessage]=useState<Message|null>(null)
@@ -24,7 +25,7 @@ export function useConnect(){
     if(!active.current)return
     const code=codeOf(e);setError(code)
     if(sessionError(code)){setStatus(null);setViewEpoch(x=>x+1);authRef.current=null;setAuth(null)}
-    else if(code==='CONNECT_ACCESS_DENIED'||code==='CONNECT_CACHE_UNAVAILABLE')setViewEpoch(x=>x+1)
+    else if((isConnectDataDenial(code)&&code!=='CONNECT_POLICY_MISMATCH'&&code!=='CONNECT_CONSENT_REQUIRED')||code==='CONNECT_CACHE_UNAVAILABLE')setViewEpoch(x=>x+1)
   },[])
   const run=useCallback(async(work:(signal:AbortSignal)=>Promise<void>):Promise<boolean>=>{
     if(!active.current)return false
@@ -68,6 +69,7 @@ export function useConnect(){
         if(method===M.PAIR||method===M.CONFIRM){if(value.state==='pending')setMessage('pending');if(value.state==='denied')setMessage('denied');if(value.state==='trusted')setMessage('connected')}
         if(method===M.INVITE)setMessage('copied')
         if(method===M.APPROVE)setMessage('approved')
+        if(method===M.SHARE)setMessage('consentGranted')
         if(method===M.REVOKE)setMessage(value.remotePending?'revocationPending':value.remoteConfirmed?'revocationComplete':'revokedLocal')
         if(method===M.CANCEL_PAIR)setMessage(value.state==='trusted'?'connected':'requestCancelled')
       }catch(e){if(!signal.aborted&&!sessionError(codeOf(e)))await refresh(signal).catch(()=>undefined);throw e}

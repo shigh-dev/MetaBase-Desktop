@@ -30,6 +30,7 @@ import type { AuthenticatedContext } from './auth.session'
 
 import {
   ensureFeatureOwnerPermissions,
+  isFeaturePermissionPolicyCompatible,
   isFeatureModuleLicensed
 } from '../../platform/authorization/feature.authorization'
 
@@ -270,6 +271,10 @@ async function authorizePermission(
     select: {
       id: true,
       module: true,
+      resource: true,
+      action: true,
+      riskLevel: true,
+      isSystemManaged: true,
       status: true,
       allowedScope: true,
       canUseOffline: true,
@@ -282,6 +287,7 @@ async function authorizePermission(
 
   if (
     !permission ||
+    !isFeaturePermissionPolicyCompatible(permissionCode, permission) ||
     permission.status !== 'ACTIVE' ||
     permission.deprecatedAt !== null ||
     permission.disabledAt !== null ||
@@ -480,6 +486,12 @@ const authorizers: RpcAuthorizers = {
         sessionId: current.sessionId
       }
     } catch (error: unknown) {
+      // Only Connect receives more specific error codes; its authorization rules stay unchanged.
+      if(policy===CONNECT_POLICY){
+        if(error instanceof RpcFault&&error.code==='ACCESS_DENIED')throw new RpcFault('CONNECT_WORKSPACE_DENIED')
+        if(error instanceof LicenseFault)throw new RpcFault('CONNECT_WORKSPACE_DENIED')
+        if(error instanceof AuthFault&&['AUTH_REQUIRED','INVALID_CREDENTIALS','SESSION_LOCKED','PASSWORD_CHANGE_REQUIRED','ACCESS_DENIED'].includes(error.code))throw new RpcFault('CONNECT_SESSION_INVALID')
+      }
       if (error instanceof RpcFault) {
         throw error
       }

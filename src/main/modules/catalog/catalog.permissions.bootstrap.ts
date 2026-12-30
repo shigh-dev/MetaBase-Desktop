@@ -16,12 +16,17 @@ import {
   getFeaturePermissions
 } from '../../platform/permissions/feature-permissions.registry'
 
+import {
+  expectedPolicy, upgradeReviewedOfflinePermission
+} from '../../platform/permissions/feature-permission-policy'
+
 type Transaction = Prisma.TransactionClient
 
-function integrityError(): never {
-  throw new Error(
-    'FEATURE_PERMISSION_INTEGRITY_ERROR'
-  )
+function integrityError(stage: string, code?: string, fields?: string[]): never {
+  console.error('[MetaBase] Owner permission integrity mismatch', {
+    stage, code, fields
+  })
+  throw new Error('FEATURE_PERMISSION_INTEGRITY_ERROR')
 }
 
 export async function grantFeatureOwnerPermissions(
@@ -47,7 +52,7 @@ export async function grantFeatureOwnerPermissions(
   })
 
   if (!owner) {
-    integrityError()
+    integrityError('owner-role')
   }
 
   for (const definition of getFeaturePermissions()) {
@@ -75,27 +80,25 @@ export async function grantFeatureOwnerPermissions(
             definition.requiresOnlineApproval
         }
       })
+    } else {
+      // workspace.context reaches this bootstrap BEFORE feature provisioning.
+      // Apply the same narrowly reviewed migration here, inside this transaction,
+      // then keep the original strict integrity checks.
+      permission = await upgradeReviewedOfflinePermission(tx, permission, definition.featureId, definition.code, expectedPolicy(definition))
     }
 
-    if (
-      permission.code !== definition.code ||
-      permission.module !== definition.module ||
-      permission.resource !== definition.resource ||
-      permission.action !== definition.action ||
-      permission.status !== 'ACTIVE' ||
-      permission.riskLevel !== definition.riskLevel ||
-      permission.allowedScope !== definition.allowedScope ||
-      !permission.isSystemManaged ||
-      permission.canUseOffline !==
-        definition.canUseOffline ||
-      permission.requiresFreshAuthentication !==
-        definition.requiresFreshAuthentication ||
-      permission.requiresOnlineApproval !==
-        definition.requiresOnlineApproval ||
-      permission.deprecatedAt !== null ||
-      permission.disabledAt !== null
-    ) {
-      integrityError()
+    const expected = {
+      ...expectedPolicy(definition),
+      code: definition.code,
+      status: 'ACTIVE',
+      deprecatedAt: null,
+      disabledAt: null
+    } as const
+    const stored = permission
+    const fields = (Object.keys(expected) as (keyof typeof expected)[])
+      .filter(key => stored[key] !== expected[key])
+    if (fields.length) {
+      integrityError('permission-policy', definition.code, fields)
     }
 
     const existing = await tx.rolePermission.findUnique({
@@ -115,7 +118,7 @@ export async function grantFeatureOwnerPermissions(
         existing.suspendedAt !== null ||
         existing.validUntil !== null
       ) {
-        integrityError()
+        integrityError('owner-grant', definition.code)
       }
 
       continue

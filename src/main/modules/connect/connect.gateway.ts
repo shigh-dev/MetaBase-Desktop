@@ -1,7 +1,9 @@
 // src/main/modules/connect/connect.gateway.ts
 import type { ConnectRequest,ConnectReply } from '../../../shared/contracts/connect/connect.pairing'
+import { performance } from 'node:perf_hooks'
+import { CONNECT_CONSENT_POLICY } from '../../../shared/contracts/connect/connect.consent'
 import { isConnectReadRequest } from '../../../shared/contracts/connect/connect.read'
-import { consentDatasets } from './connect.consent'
+import { consentDatasets,requireConsentDatasets } from './connect.consent'
 import type { ConnectSnapshots } from './connect.snapshot'
 import { probeGrant } from './connect.grants'
 import type { ConnectStore } from './connect.store'
@@ -15,18 +17,21 @@ export async function handleConnectControl(peerId:string,request:ConnectRequest,
   await authorize()
   if(isConnectLifecycleRequest(request))return handleRelationshipLifecycle(peerId,request,store,pairing,onRevoked)
   if(isConnectReadRequest(request)){
-    const relationship=store.get(peerId),datasets=consentDatasets(relationship)
-    if(!relationship?.requestId||!datasets.length||(request.kind==='read-open'&&request.requestId!==relationship.requestId))return {version:1,state:'denied'}
+    const relationship=store.get(peerId)
+    if(!relationship?.requestId||(request.kind==='read-open'&&request.requestId!==relationship.requestId))throw new Error('CONNECT_RELATIONSHIP_INVALID')
+    if(request.kind==='read-open'&&request.policy!==CONNECT_CONSENT_POLICY)throw new Error('CONNECT_POLICY_MISMATCH')
+    const datasets=requireConsentDatasets(relationship)
     const permitted=()=>{
       const current=store.get(peerId)
-      return current?.requestId===relationship.requestId&&current?.pairedAt===relationship.pairedAt&&consentDatasets(current).length===datasets.length
+      return current?.requestId===relationship.requestId&&current?.pairedAt===relationship.pairedAt&&current?.role===relationship.role&&consentDatasets(current).length===datasets.length
     }
-    const guard=async()=>{await authorize();if(!permitted())throw new Error('CONNECT_ACCESS_DENIED')}
+    let checked=performance.now()
+    const guard=async()=>{if(!permitted())throw new Error('CONNECT_RELATIONSHIP_INVALID');if(performance.now()-checked>=1000){await authorize();checked=performance.now()}if(!permitted())throw new Error('CONNECT_RELATIONSHIP_INVALID')}
     try {
       const reply=await snapshots.handle(peerId,relationship.requestId,request,datasets,guard)
-      await guard()
+      await authorize();if(!permitted())throw new Error('CONNECT_RELATIONSHIP_INVALID')
       return reply
-    } catch(error) {if(!permitted())return {version:1,state:'denied'};throw error}
+    } catch(error) {if(!permitted())throw new Error('CONNECT_RELATIONSHIP_INVALID');throw error}
   }
   if(request.kind==='probe')return probeGrant(store,pairing,peerId,request.requestId)
   if(request.kind==='pair-status'){

@@ -1,5 +1,6 @@
 // src/main/modules/purchase-returns/purchase-returns.posting.workflow.ts
 import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Prisma } from '../../../../generated/prisma/client'
 import { RpcFault } from '../../platform/ipc/rpc-router'
 import type { PostPurchaseReturnRequest, PostPurchaseReturnResult } from
@@ -12,7 +13,13 @@ import { assertPurchaseReturnLinesMatchOriginalInvoice } from
 import { fingerprintPurchaseReturnApproval } from './purchase-returns.lifecycle.approval'
 import { inspectPurchaseReturnStockReadiness } from './purchase-returns.lines.stock'
 import { postPurchaseReturnIssueLine } from './purchase-returns.posting.ledger'
-import { readVerifiedWeightedAverageStock,allocateWeightedAverageIssueCost } from '../inventory/inventory.weighted-average-cost.service'
+import { readVerifiedWeightedAverageStock, type VerifiedWeightedAverageStock } from '../inventory/inventory.weighted-average-cost.service'
+import { rescaleStockQuantity } from '../inventory/inventory.balances.projection'
+import { valueAvailableIssue } from '../inventory/inventory.adjustment.valuation'
+import { purchaseReturnCostDigest, type ReturnStockCostRow } from './purchase-returns.credit.integrity'
+import { findVerifiedPurchaseInvoiceJournal } from '../purchasing/purchasing.invoices.integrity'
+import { journalPurchaseFx } from '../purchasing/purchasing.exchange-rate.service'
+import { PurchaseStageFault } from '../purchasing/purchasing.policies'
 import { appendPurchaseReturnStockAudit } from './purchase-returns.posting.audit'
 
 type ReturnDocument = Prisma.PurchaseReturnGetPayload<{ include: { lines: true } }>
@@ -44,14 +51,14 @@ export async function assertLocalReturnOwner(
     member.status !== 'ACTIVE' || member.archivedAt !== null ||
     (member.expiresAt !== null && member.expiresAt <= now) || !role ||
     !tenantSettings?.allowOfflineOperation || !branchSettings?.allowOfflinePurchases || approval) {
-    throw new RpcFault('ACCESS_DENIED')
+    throw new PurchaseStageFault('ACCESS_DENIED', 'RETURN_LOCAL_OWNER_OR_SETTINGS_REQUIRED')
   }
   const assignment = await tx.roleAssignment.findFirst({ where: {
     tenantId: actor.tenantId, membershipId: actor.membershipId, roleId: role.id,
     scope: 'TENANT', targetKey: `TENANT:${actor.tenantId}`, status: 'ACTIVE', revokedAt: null,
     validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }]
   }, select: { id: true } })
-  if (!assignment) throw new RpcFault('ACCESS_DENIED')
+  if (!assignment) throw new PurchaseStageFault('ACCESS_DENIED', 'RETURN_LOCAL_OWNER_ASSIGNMENT_REQUIRED')
 }
 
 export function localReturnApprovalReference(document: ReturnDocument): string {
@@ -251,18 +258,37 @@ export async function postPurchaseReturnStock(
   const readiness = await inspectPurchaseReturnStockReadiness(tx, document)
   if (readiness.length !== lines.length || readiness.some((row) =>
     !row.sourceValid || !row.stockReady || row.stockIssueCode !== 'READY')) {
-    throw new RpcFault('CONFLICT')
+    throw new PurchaseStageFault('CONFLICT', 'RETURN_STOCK_NOT_READY')
   }
+  // A purchase may be denominated in USD or another currency; inventory is valued
+  // in the functional currency. Use the original verified invoice's rate and the
+  // same cumulative rounding allocation as the credit ledger and stock replay.
+  const invoice=await tx.purchaseInvoice.findFirst({where:{
+    tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,
+    id:document.originalPurchaseInvoiceId,supplierPartyId:document.supplierPartyId
+  },include:{lines:true}})
+  const journal=invoice?await findVerifiedPurchaseInvoiceJournal(tx,actor,invoice):null
+  const payable=journal?.lines.find(line=>line.lineKey==='PAYABLE')
+  const fx=journal&&payable?journalPurchaseFx(payable,journal.baseCurrencyCode):null
+  if(!journal||!payable||!fx)throw new PurchaseStageFault('CONFLICT','RETURN_SOURCE_JOURNAL_UNVERIFIED')
   const now = new Date()
-  // Financial stock issue must match existing weighted-average value; no silent price variance.
-  const dimensions=new Set<string>()
+  // Price on the source invoice defines the supplier credit, NOT stock issue value.
+  const positions=new Map<string,VerifiedWeightedAverageStock>()
+  const costs=new Map<string,ReturnType<typeof valueAvailableIssue>>()
   for(const line of lines){
    if(!line.warehouseId||line.conversionNumerator!==1n||line.conversionDenominator!==1n||line.quantityScale!==line.baseQuantityScale||line.returnedQuantityScaled!==line.returnedBaseQuantityScaled)throw new RpcFault('CONFLICT')
    const key=JSON.stringify([line.warehouseId,line.productId,line.productVariantId,line.unitId])
-   if(dimensions.has(key))throw new RpcFault('CONFLICT')
-   dimensions.add(key)
-   const stock=await readVerifiedWeightedAverageStock(tx,actor,{tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,warehouseId:line.warehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,conversionNumerator:'1',conversionDenominator:'1',effectiveAt:now.toISOString()})
-   if(stock.lastMovementPostedAt>=now||stock.currencyCode!==line.currencyCode||stock.quantityScale!==line.quantityScale||stock.availableQuantityScaled<line.returnedQuantityScaled||allocateWeightedAverageIssueCost(stock.valueMinor,stock.quantityScaled,line.returnedQuantityScaled)!==line.lineTotalMinor-line.taxMinor)throw new RpcFault('CONFLICT')
+   const stock=positions.get(key)??await readVerifiedWeightedAverageStock(tx,actor,{tenantId:actor.tenantId,legalEntityId:document.legalEntityId,branchId:document.branchId,warehouseId:line.warehouseId,productId:line.productId,productVariantId:line.productVariantId,unitId:line.unitId,storageLocationId:null,storageBinId:null,lotId:null,conversionNumerator:'1',conversionDenominator:'1',effectiveAt:now.toISOString()})
+   if(stock.lastMovementPostedAt>now||stock.currencyCode!==fx.baseCurrencyCode||
+     payable.currencyCode!==line.currencyCode)
+     throw new PurchaseStageFault('CONFLICT','RETURN_STOCK_VALUE_OR_QUANTITY_INVALID')
+   const cost=valueAvailableIssue(stock,line.returnedQuantityScaled,line.quantityScale)
+   const issue=rescaleStockQuantity(line.returnedQuantityScaled,line.quantityScale,stock.quantityScale)
+   costs.set(line.id,cost)
+   // Repeated stock dimensions consume the remaining quantity and carrying value
+   // in line order, so rounding and availability match immutable replay.
+   positions.set(key,{...stock,quantityScaled:stock.quantityScaled-issue,
+     availableQuantityScaled:stock.availableQuantityScaled-issue,valueMinor:stock.valueMinor-cost.totalCostMinor})
   }
   const ids: string[] = []
   const duplicate = await tx.stockMovement.findFirst({ where: {
@@ -270,14 +296,25 @@ export async function postPurchaseReturnStock(
     sourceLineKey: { in: lines.map(line => line.lineKey) }, movementIndex: 0
   }, select: { id: true } })
   if (duplicate) throw new RpcFault('CONFLICT')
+  const costRows:ReturnStockCostRow[]=[]
+  let lastPostedAt=now
   for (const line of lines) {
-    ids.push(await postPurchaseReturnIssueLine(tx, actor, document, line, now))
+    const cost=costs.get(line.id)
+    if(!cost)throw new RpcFault('CONFLICT')
+    // Use actual monotonic wall-clock postings, never future-dated movements.
+    let at=new Date()
+    for(let attempt=0;at<=lastPostedAt&&attempt<50;attempt++){await delay(1);at=new Date()}
+    if(at<=lastPostedAt)throw new PurchaseStageFault('CONFLICT','RETURN_CLOCK_ORDER_INVALID')
+    const id=await postPurchaseReturnIssueLine(tx,actor,document,line,at,cost)
+    lastPostedAt=at
+    ids.push(id)
+    costRows.push({movementId:id,lineKey:line.lineKey,totalCostMinor:cost.totalCostMinor.toString(),currencyCode:cost.costCurrencyCode})
   }
   const changedLines = await tx.purchaseReturnLine.updateMany({ where: {
       tenantId: actor.tenantId, legalEntityId: document.legalEntityId,
       branchId: document.branchId, purchaseReturnId: document.id,
       OR: lines.map(line => ({ id: line.id, version: line.version })), status: 'APPROVED'
-    }, data: { status: 'POSTED', postedAt: now, updatedById: actor.userId,
+    }, data: { status: 'POSTED', postedAt: lastPostedAt, updatedById: actor.userId,
       version: { increment: 1 } } })
   if (changedLines.count !== lines.length) throw new RpcFault('CONFLICT')
   const changed = await tx.purchaseReturn.updateMany({ where: {
@@ -285,14 +322,14 @@ export async function postPurchaseReturnStock(
     branchId: document.branchId, id: document.id,
     version: document.version, status: 'APPROVED', postedLineCount: 0
   }, data: { status: 'POSTED', postedLineCount: lines.length,
-    sourceEventId: document.id, postedById: actor.userId, postedAt: now,
+    sourceEventId: document.id, postedById: actor.userId, postedAt: lastPostedAt,
     updatedById: actor.userId, version: { increment: 1 } } })
   if (changed.count !== 1) throw new RpcFault('CONFLICT')
   await appendPurchaseReturnStockAudit(tx, actor, {
     legalEntityId: document.legalEntityId, branchId: document.branchId,
     returnId: document.id, invoiceId: document.originalPurchaseInvoiceId,
     beforeVersion: document.version, afterVersion: document.version + 1,
-    lineCount: lines.length, movementIds: ids, lineFingerprint: fingerprint
+    lineCount: lines.length, movementIds: ids, lineFingerprint: fingerprint, costDigest: purchaseReturnCostDigest(costRows)
   })
   return { returnId: document.id, status: 'POSTED', version: document.version + 1,
     sourceEventId: document.id, postedLineCount: ids.length,

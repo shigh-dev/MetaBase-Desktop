@@ -14,7 +14,7 @@ export type AccountingPermission = typeof ACCOUNTING_PERMISSIONS[keyof typeof AC
 export const ACCOUNTING_RPC_GATE_PERMISSION = 'accounting.rpc.access' as const
 export const ACCOUNTING_RPC_GATE_DEFINITION = {
   code: ACCOUNTING_RPC_GATE_PERMISSION, module: 'accounting', resource: 'rpc', action: 'access',
-  riskLevel: 'LOW', allowedScope: 'TENANT', canUseOffline: false
+  riskLevel: 'LOW', allowedScope: 'TENANT', canUseOffline: true
 } as const
 const permissionMeta = [
   ['accounts','view','LOW'], ['accounts','manage','HIGH'],
@@ -25,7 +25,7 @@ const permissionMeta = [
 export const ACCOUNTING_PERMISSION_DEFINITIONS = Object.values(ACCOUNTING_PERMISSIONS).map((code,i) => ({
   code, module: 'accounting' as const, resource: permissionMeta[i][0],
   action: permissionMeta[i][1], riskLevel: permissionMeta[i][2],
-  allowedScope: 'LEGAL_ENTITY' as const, canUseOffline: false
+  allowedScope: 'LEGAL_ENTITY' as const, canUseOffline: true
 }))
 export function authorizeAccounting(ctx: RpcContext, code: AccountingPermission,
   legalEntityId: string): Promise<AuthorizedFeatureActor> {

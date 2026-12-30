@@ -45,7 +45,7 @@ export class CloudDirectory {
   if(!isConnectDeviceId(code))throw new Error('CONNECT_ID_INVALID')
   if(code===this.identity.code)throw new Error('CONNECT_SELF')
   const {value}=await this.db.get('codes/'+code,signal)
-  if(value===null)throw new Error('CONNECT_CLOUD_PEER_OFFLINE')
+  if(value===null)throw new Error('CONNECT_PEER_NOT_FOUND')
   const record=verifyDirectory(value,code,expected)
   if(record.uid===this.uid||record.peerId===this.identity.peerId)throw new Error('CONNECT_SELF')
   if(record.seen===0||this.now()-record.seen>CLOUD_LEASE_MS)throw new Error('CONNECT_CLOUD_PEER_OFFLINE')

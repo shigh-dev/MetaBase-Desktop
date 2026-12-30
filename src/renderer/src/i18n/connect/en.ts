@@ -1,5 +1,28 @@
 // src/renderer/src/i18n/connect/en.ts
 export default {
+  "shareMyRecords": "Enable read access to my business records",
+  "shareMyRecordsHint": "The other connected device may synchronize the approved read-only records from this installation. Each device grants access independently.",
+  "CONNECT_REAUTH_REQUIRED": "Owner reauthentication failed. Check the password and owner account.",
+  "CONNECT_WORKSPACE_DENIED": "This device workspace, license, or administrator security settings reject Connect.",
+  "CONNECT_REMOTE_WORKSPACE_DENIED": "Remote workspace authorization failed. Check its license and administrator security settings.",
+  "CONNECT_DATA_SCHEMA_MISMATCH": "The branch data schema does not match the approved sharing definition. Update both devices and review the schema.",
+
+  "CONNECT_REMOTE_SESSION_INVALID": "The remote device session expired or was locked. Ask its owner to sign in and enable Connect again.",
+  "CONNECT_REMOTE_OWNER_REQUIRED": "The remote device requires an active owner account.",
+  "pairOnlyHint": "Accept this device connection. Business and financial access must be approved separately.",
+  "consentPending": "Data permission pending",
+  "consentGranted": "Business read access enabled.",
+  "policyWarning": "Device connections remain available. Sharing business records is disabled because the reviewed data policy does not match this version.",
+  "CONNECT_SESSION_INVALID": "The local or remote session is no longer valid. Sign in again on the affected device.",
+  "CONNECT_OWNER_REQUIRED": "An active owner account is required on the affected device.",
+  "CONNECT_CONSENT_REQUIRED": "The branch has not approved business read access. Ask its owner to enable sharing.",
+  "CONNECT_POLICY_MISMATCH": "The branch data security policy does not match this version. Connection is allowed, but records cannot be shared until the policy is reviewed.",
+  "CONNECT_RELATIONSHIP_INVALID": "The device relationship is missing, changed, or revoked. Check the connection and reconnect if necessary.",
+  "CONNECT_PEER_NOT_FOUND": "No device was found with this ID. Verify all 12 digits.",
+  "CONNECT_PAIR_REJECTED": "The connection request was rejected.",
+  "CONNECT_OPERATION_FAILED": "The operation could not be completed. Check the Connect diagnostic log for the failed stage.",
+  "CONNECT_DATASET_DENIED": "This dataset is not authorized for sharing.",
+
 
 
 
@@ -110,7 +133,7 @@ export default {
   "unassigned": "Reconnect required",
   "repairHint": "Send a new request to assign a role.",
   "reject": "Reject",
-  "approved": "Request accepted. Business read access is enabled.",
+  "approved": "Device connected. Approve business sharing separately.",
   "requestCancelled": "Request cancelled or rejected.",
   "errId": "Enter exactly 12 digits.",
   "errCollision": "This device code conflicts with an existing identity. Contact the administrator.",

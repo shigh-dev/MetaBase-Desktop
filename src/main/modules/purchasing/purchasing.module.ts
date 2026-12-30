@@ -10,7 +10,7 @@ import { PURCHASE_INVOICE_METHODS } from '../../../shared/contracts/purchase-inv
 import { PURCHASING_FINANCIAL_INTEGRITY_METHODS } from '../../../shared/contracts/purchasing-financial-integrity'
 import { PURCHASING_RPC_GATE_PERMISSION } from './purchasing.rpc-policy'
 
-import { PURCHASE_DIRECT_METHOD } from '../../../shared/contracts/purchase-direct'
+import { PURCHASE_DIRECT_METHOD, PURCHASE_DIRECT_CASH_METHOD } from '../../../shared/contracts/purchase-direct'
 
 import { PURCHASE_SETTLEMENT_METHODS } from '../../../shared/contracts/purchase-settlement'
 
@@ -27,7 +27,7 @@ const expectedMethods: readonly string[] = [
   ...Object.values(GOODS_RECEIPT_POST_METHODS),
   ...Object.values(PURCHASE_INVOICE_METHODS),
   ...Object.values(PURCHASING_FINANCIAL_INTEGRITY_METHODS),
-  PURCHASE_DIRECT_METHOD,
+  PURCHASE_DIRECT_METHOD, PURCHASE_DIRECT_CASH_METHOD,
   ...Object.values(PURCHASE_SETTLEMENT_METHODS)
 ]
 

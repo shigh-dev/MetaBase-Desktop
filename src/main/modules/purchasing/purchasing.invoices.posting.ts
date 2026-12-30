@@ -14,6 +14,7 @@ import { appendPurchasingDocumentAudit } from './purchasing.documents.audit'
 import type { PurchasingActor } from './purchasing.permission-definitions'
 import type { PurchaseInvoicePostingBlocker, PostPurchaseInvoiceRequest } from '../../../shared/contracts/purchase-invoices'
 import { preparePurchaseLabor } from './purchasing.invoices.accounting-setup'
+import { PurchaseStageFault } from './purchasing.policies'
 import { MAX_ACCOUNTING_MINOR } from '../../../shared/contracts/accounting/accounting-common'
 
 type Tx = Prisma.TransactionClient
@@ -128,7 +129,7 @@ export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, reques
   if (invoice.version !== request.version) throw new RpcFault('CONFLICT')
   const now = new Date()
   const plan = await planPurchaseInvoicePosting(tx, actor, invoice, now, allowLaborSetup)
-  if (plan.blocker !== null) throw new RpcFault(plan.blocker === 'ACCESS_DENIED' ? 'ACCESS_DENIED' : 'CONFLICT')
+  if (plan.blocker !== null) throw new PurchaseStageFault(plan.blocker === 'ACCESS_DENIED' ? 'ACCESS_DENIED' : ['BASE_CURRENCY_REQUIRED','PERIOD_NOT_READY','RULES_NOT_READY','ACCOUNTS_NOT_READY'].includes(plan.blocker) ? 'SETUP_REQUIRED' : 'CONFLICT', plan.blocker)
   const { scope, period, debit, credit, payable, dr, cr, tr, taxAccount, tax, amount, labor, currencyCode, fx, base, baseCurrencyCode } = plan
   const fee = labor > 0n ? await preparePurchaseLabor(tx, actor, invoice.legalEntityId, dr, now) : null
   if (fee && [debit.id, credit.id, taxAccount?.id].includes(fee.account.id)) throw new RpcFault('CONFLICT')
@@ -217,6 +218,7 @@ export async function postPurchaseInvoice(tx: Tx, actor: PurchasingActor, reques
     before: { id: invoice.id, status: 'APPROVED', version: invoice.version },
     after: { id: invoice.id, status: 'POSTED', version: invoice.version + 1 }, financialPosting: true,
     changedFields: ['status', 'version', 'postedAt', 'postedById', 'postedLineCount', 'accountingDate'], lineFingerprint: digest })
-  if (!(await inspectPurchaseInvoiceIntegrity(tx, actor, posted)).valid) throw new RpcFault('CONFLICT')
+  const verified = await inspectPurchaseInvoiceIntegrity(tx, actor, posted)
+  if (!verified.valid) throw new PurchaseStageFault('CONFLICT', verified.issues.join(','))
   return { ...purchaseInvoiceRecord(posted), journalCode: recorded.entryCode }
 }

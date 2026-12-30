@@ -200,24 +200,16 @@ export async function preparePurchaseAccounting(tx: Tx, actor: PurchasingActor, 
   }
   const accounts: LedgerAccount[] = await tx.ledgerAccount.findMany({ where: { ...scope, code: { in: [inventoryCode, payableCode, taxCode] } }, take: 4, orderBy: { code: 'asc' } })
   const debit = accounts.find(a => a.code === inventoryCode), credit = accounts.find(a => a.code === payableCode), taxAccount = accounts.find(a => a.code === taxCode)
-  if (!debit) {
-    // An initial party opening may legitimately precede the first purchase.
-    // Permit creation of only the missing purchase ledgers if the existing
-    // chart consists solely of the known opening control/equity ledgers.
-    if (taxAccount || accounts.length !== (credit ? 1 : 0) ||
-      (credit && (credit.type !== 'LIABILITY' || credit.normalBalance !== 'CREDIT' ||
-        !credit.requiresPartyAccount || !validSetupAccount(credit, false)))) return conflict()
-    if (await tx.journalEntry.count({where:{...scope,sourceType:{not:'PARTY_OPENING'}}}) ||
-      await tx.ledgerAccount.count({where:{...scope,NOT:{OR:[
-        {code:'SAL-AR',sourceKey:'METABASE:SALES_ACCOUNTING_V1'},
-        {code:payableCode,sourceKey:setupKey},
-        {code:'OPN-EQUITY',sourceKey:'METABASE:OPENING_ACCOUNTING_V1'},
-        {sourceKey:'METABASE:PARTY_OPENING_FX_V1',OR:[{code:{startsWith:'SAL-AR-'}},{code:{startsWith:'PUR-AP-'}}]}
-      ]}}})) return conflict()
+  // Add only missing, reserved purchase accounts; unrelated sales/opening/cash
+  // accounts and journals do not prevent setup and are never modified here.
+  if (accounts.length !== Number(!!debit)+Number(!!credit)+Number(!!taxAccount) ||
+    (debit && (debit.type !== 'ASSET' || debit.normalBalance !== 'DEBIT' || debit.requiresPartyAccount || !validSetupAccount(debit, false))) ||
+    (credit && (credit.type !== 'LIABILITY' || credit.normalBalance !== 'CREDIT' || !credit.requiresPartyAccount || !validSetupAccount(credit, false))) ||
+    (taxAccount && !validSetupAccount(taxAccount, true))) return conflict()
+  if (!debit || !credit) {
+    if (taxAccount) return conflict()
     actions.push('CREATE_LEDGER_ACCOUNTS')
-  } else if (!credit || accounts.length !== (taxAccount ? 3 : 2) || debit.type !== 'ASSET' || debit.normalBalance !== 'DEBIT' || debit.requiresPartyAccount ||
-    credit.type !== 'LIABILITY' || credit.normalBalance !== 'CREDIT' || !credit.requiresPartyAccount ||
-    !validSetupAccount(debit, false) || !validSetupAccount(credit, false) || (taxAccount && !validSetupAccount(taxAccount, true))) return conflict()
+  }
   const rules: PostingRule[] = await tx.postingRule.findMany({ where: { ...scope, NOT: { ruleSetKey: ruleSet, ruleCode: laborRuleCode, postingPurpose: laborPurpose, lineNumber: 4 }, OR: [
     { sourceType: 'PURCHASE_INVOICE' }, { ruleSetKey: ruleSet }, { ruleCode: { in: ['PUR-INV-DR', 'PUR-AP-CR', taxRuleCode] } }
   ] }, take: 6, orderBy: [{ ruleVersion: 'asc' }, { lineNumber: 'asc' }] })
